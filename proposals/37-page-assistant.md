@@ -580,7 +580,7 @@ graph TD
 четырнадцати. Во frontmatter `SKILL.md` — `internal: true`: `skill_matcher`
 и `agent_capabilities` его не отдают.
 `ASSUMPTION:` флага `internal` во frontmatter сейчас нет; его добавляет
-ASI-008 вместе с фильтром в `skill_matcher`. *Проверено:* во frontmatter
+ASI-015…ASI-017 вместе с фильтром в `skill_matcher`. *Проверено:* во frontmatter
 скиллов только `name` и `description`. Флаг нужен и по объёму: ответ
 `agent_capabilities` упирается в 4 КБ, а каталог скиллов растёт линейно.
 
@@ -995,7 +995,7 @@ class AssistLLMUnavailableError(AssistError): ...  # LLM не настроен
 
 | Транспорт | Когда | Как |
 |---|---|---|
-| `tools` | `model_catalog` отмечает надёжный вызов тулов (*поправка ревью:* у `ModelInfo` такого поля нет — ASI-010 добавляет `tool_calls: bool = False`; модель вне каталога идёт по `json`) | `LLMAdapter.chat(messages, tools)`; каждый read-тул и каждое служебное действие (`ask_user`, `propose`, `answer`, `ready`) — функция. Текст без вызова функции трактуется как `answer` с одним блоком без цитат; маркеры `[E3]` в тексте распознаются как цитаты. |
+| `tools` | `model_catalog` отмечает надёжный вызов тулов (*поправка ревью:* у `ModelInfo` такого поля нет — ASI-005…ASI-021 добавляет `tool_calls: bool = False`; модель вне каталога идёт по `json`) | `LLMAdapter.chat(messages, tools)`; каждый read-тул и каждое служебное действие (`ask_user`, `propose`, `answer`, `ready`) — функция. Текст без вызова функции трактуется как `answer` с одним блоком без цитат; маркеры `[E3]` в тексте распознаются как цитаты. |
 | `json` | модель без надёжных тулов; либо две подряд невалидные функции в сессии — тогда `assist_turn.protocol = "json"` до конца сессии | `tools=[]`, в системном промпте схема ниже, ответ — один JSON-объект. Валидация и одна попытка починки с текстом ошибки валидатора, по образцу `curator_proposers._choose`. |
 
 Два яруса моделей: шаги чтения ведёт `lite_model` с набором
@@ -1478,7 +1478,7 @@ with request_identity.suspended():        # дальше пишет сервер
 `filter_chip`, `banner`, `button`, `kbd`, `row`, `group`, `empty`,
 `skeleton`, `page_header`. В таблице выше читать: `badge` → `tag`/`status`,
 `callout` → `banner(tone)`, `button_row` → ряд `button`; чип контекста
-строится на `id_chip` с кнопкой снятия. Новые макросы ASI-020: `side_panel`,
+строится на `id_chip` с кнопкой снятия. Новые макросы ASI-044…ASI-045: `side_panel`,
 `chip` (снимаемый), `segmented`, `composer`, `cite_chip`, `diff_card`,
 `thread_message`, `choice_group`.
 
@@ -1534,7 +1534,7 @@ with request_identity.suspended():        # дальше пишет сервер
 завершённого хода возвращает `#assist-live` без него. Мост WS → HTMX —
 существующий `cod_doc/static/cod_doc_ws.js`: он уже подключается к
 `/ws/projects/{slug}` и переводит сообщения в HTMX-события
-(`htmx.trigger(row, 'cod_doc:reload-row', …)`). ASI-022 добавляет в него
+(`htmx.trigger(row, 'cod_doc:reload-row', …)`). ASI-052…ASI-054 добавляет в него
 ветку `assist.*` → `htmx.trigger(document.body, "assist:refresh")` и
 выставляет состояние соединения (`window.codDocWs.connected`), которое
 читает условие опроса выше. Его же дорабатывает WUI-004.
@@ -1688,7 +1688,7 @@ MCP (`assist_turn` на демоне `:8801`) или CLI, публикует с�
 | доля предложений, чей дифф применяется без `stale_base` и без ошибки операции | ≥ 90 % |
 | срабатывания второго рубежа маскировки | 0 на корпусе без секретов |
 
-`ASSUMPTION:` пороги стартовые; владелец утверждает их при приёмке ASI-019.
+`ASSUMPTION:` пороги стартовые; владелец утверждает их при приёмке ASI-042…ASI-043.
 Заодно калибруются пороги правил пробелов (как у `doc_node_health`) и квоты
 §15.3. Отчёт — `docs/system/audit/assist-bench-<дата>.md`. Невыполнение
 порогов по транспорту `tools` означает транспорт `json` по умолчанию для
@@ -1697,113 +1697,162 @@ MCP (`assist_turn` на демоне `:8801`) или CLI, публикует с�
 ## 20. Пересмотренные фазы и задачи
 
 План `assist-2026-11`, префикс `ASI`, секция на фазу. Заменяет §4 и §8
-RFC 37.
+RFC 37. Ревизия 2026-11-28: задачи §20 первой редакции (34 штуки)
+уточнены по коду и раздроблены до 1–4 ч на исполнителя; у каждой задачи
+в БД — чек-лист приёмки с тестом, падающим до правки, `affects_files` и
+документ проектирования (`task_doc` с ключом `design`). Поправки
+проектирования, найденные при постановке, — §22.
 
 ### 20.1. Фазы
 
-| Фаза | Выход | Задач | Недель |
+| Фаза | Задачи | Задач | Часов |
 |---|---|---|---|
-| A. Общий фундамент LLM | приватность, шлюз, суточный учёт — доступны и куратору | 5 | 1 |
-| B. Ядро | ход по вопросу и документу из CLI и MCP, без предложений | 9 | 1,5 |
-| C. Предложения | правка вопроса, секции, ADR через approval; строгие цитаты | 4 | 1 |
-| D. Замер | отчёт §19.3, решение по транспорту | 1 | 0,5 |
-| E. Веб | панель, `⌘J`, потоки A и B макета в браузере | 7 | 1,5 |
-| F. Остальные линзы и режим `check` | панель на всех экранах, поток C | 6 | 1,5 |
-| G. Поток (V2) | `stream_chat` + SSE, только по итогам замера задержек | 2 | 0,5 |
-| Итого | | 34 | ~7,5 (V1 = A–F, ~7) |
+| A. Общий фундамент LLM | ASI-001…ASI-010 | 10 | 26.5 |
+| B. Ядро | ASI-011…ASI-031 | 21 | 72 |
+| C. Предложения | ASI-032…ASI-041 | 10 | 33 |
+| D. Замер | ASI-042…ASI-043 | 2 | 8 |
+| E. Веб | ASI-044…ASI-064 | 21 | 64 |
+| F. Остальные линзы и режим `check` | ASI-065…ASI-080 | 16 | 53 |
+| G. Поток (V2) | ASI-081…ASI-083 | 3 | 12 |
+| Итого | | 83 | 268.5 |
 
-Рост относительно §8 RFC 37 (19 задач, ~4 недели): общий фундамент,
-которого в коде не оказалось (5 задач), сущность хода и политика, две новые
-линзы, режим `check`, компоненты Ledger.
+Задача ScriptedAdapter перенесена из ядра в секцию A: на нём тестируется шлюз.
+Предпосылка вне плана — STO-022 (`begin_nested()` на SQLite не откатывается):
+откат транзакции хода на неё опирается.
 
 ### 20.2. Задачи
 
-**Секция A — общий фундамент LLM**
+**Секция A — Общий фундамент LLM**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-001 | `services/llm_privacy.py`: `llm-ignore`, встроенные и дополнительные маски | тест: ссылка под шаблоном даёт отказ; каждый вид секрета из фикстуры заменён на `[masked:…]` | — |
-| ASI-002 | Миграция `0059_llm_spend`, `services/llm_spend.py`, запись в `sync_registry` | тест: два вызова в один день дают одну строку с суммой; проверка лимита возвращает остаток и время сброса | — |
-| ASI-003 | `services/llm_gateway.py`: маскировка, фолбэк рассуждений, таймаут, повтор, учёт; гейт `test_llm_single_gateway` с ratchet-списком | тест со `ScriptedAdapter`: секрет не доходит до адаптера; 400 «Reasoning is mandatory» повторяется с `effort: minimal`; расход записан | ASI-001, ASI-002 |
-| ASI-004 | `context_get` для целей `question`, `adr`, `story` | тест на каждую цель: L1 содержит прямые связи через `relations`, укладывается в бюджет токенов | — |
-| ASI-005 | Зарегистрировать Q1–Q4 RFC 37 в БД как решённые (решения §10–§12), ADR «Ассистент: предложения применяет человек, ревизия от его имени»; статус RFC 37 | вопросы и ADR есть в БД со ссылками на RFC 37 | — |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-001 | Implement: llm_privacy — llm-ignore и маскировка секретов перед LLM | feature | medium | 3 | — |
+| ASI-002 | Migration: 0059_llm_spend — суточный журнал расхода LLM | migration | medium | 2 | — |
+| ASI-003 | Implement: llm_spend — запись расхода и проверка суточных лимитов | feature | medium | 3 | ASI-002 |
+| ASI-004 | Refactor: LLMAdapter.chat — параметр reasoning и вызов без тулов | refactor | medium | 2 | — |
+| ASI-005 | Test: ScriptedAdapter — сценарный LLM-адаптер для тестов шлюза и хода | test | medium | 2 | ASI-004 |
+| ASI-006 | Implement: llm_gateway — единая точка вызова LLM с маской и учётом | feature | high | 4 | ASI-001, ASI-003, ASI-004, ASI-005 |
+| ASI-007 | Test: гейт test_llm_single_gateway с ratchet-списком прямых вызовов | test | medium | 1.5 | ASI-006 |
+| ASI-008 | Refactor: ai_text.call_lite и предлагатели куратора — через llm_gateway | refactor | medium | 3 | ASI-006, ASI-007 |
+| ASI-009 | Implement: context_get для целей question, adr и story | feature | medium | 4 | — |
+| ASI-010 | Docs: зарегистрировать решения Q1–Q4 RFC 37, ADR о применении и OQ-1…6 | docs | low | 2 | — |
 
-**Секция B — ядро**
+**Секция B — Ядро**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-006 | Миграция `0060_assist`, доменные сущности, репозитории, `sync_registry` | тест миграции upgrade/downgrade на SQLite и Postgres; вторая открытая сессия на предмет отклоняется индексом | — |
-| ASI-007 | `policy.py`, `check_assist_turn`, запись ассистента под `request_identity.suspended()` + гейт вызывающих, `assist.policy_changed` | параметризованный тест по матрице §15.1: каждая ячейка даёт ожидаемый допуск или `AssistAccessError`; под Bearer-токеном reader'а событие `assist.turn` пишется от `agent:assist` без `AccessDeniedError` | ASI-006 |
-| ASI-008 | Реестр линз, линзы `question` и `document`, `gaps.py`, `skills/assist/**`, флаг `internal` в `skill_matcher`; гейт реестра | `gaps` на фикстуре вопроса без владельца и вариантов возвращает оба пробела; `agent_capabilities` не содержит скилл `assist` | ASI-004 |
-| ASI-009 | `read_tools.py`, `citations.py`; гейт подмножества `READER_TOOLS` | тест: чтение регистрирует `E<n>` с ревизией; ссылка под `llm-ignore` возвращает отказ без чтения | ASI-001 |
-| ASI-010 | `protocol.py`: схема действия, транспорты `tools`/`json`, починка; `ScriptedAdapter`; поле `ModelInfo.tool_calls` в `model_catalog` | тесты на каждый элемент сценария §19.2, относящийся к разбору | — |
-| ASI-011 | `turns.py`, `loop.py`: `turn_start`, `turn_run`, `turn`, `cancel`, `recover_interrupted`; два яруса; остановки; событие `assist.turn` | тесты: каждое значение `stopped` достижимо сценарием; второй ход → `AssistBusyError`; после имитации рестарта ход `interrupted` | ASI-003, ASI-007…010 |
-| ASI-012 | `sessions.py`: `open`, `close`, `get`, `list`, `sweep`, итог, FTS-вид `assist`; `target_handlers.py` в `event_wiring` | тесты: `summary` закрытой сессии находится `search`; переименование документа переносит `target_ref`; удаление предмета удаляет сессию | ASI-006, ASI-003 |
-| ASI-013 | CLI `cod-doc ask` (+ REPL, `--json`), регенерация `_cod-doc` | `CliRunner`: ход по вопросу со `ScriptedAdapter` печатает ответ с цитатами; `--json` разбирается | ASI-011, ASI-012 |
-| ASI-014 | MCP `assist_tools.py`, профили, `ASSIST_TURN_TOOLS`, `docs/mcp-integration.md`; гейт паритета | `agent` видит четыре тула чтения; reader под токеном читает сессию и получает отказ на ход по чужому вопросу | ASI-011, ASI-012 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-011 | Migration: 0060_assist — политика, сессии, ходы и реплики ассистента | migration | high | 4 | ASI-002 |
+| ASI-012 | Implement: домен ассистента, ошибки, настройки и хранилище строк | feature | medium | 3 | ASI-011 |
+| ASI-013 | Implement: assist policy — уровень доступа, матрица ролей, check_assist_turn | feature | high | 4 | ASI-012 |
+| ASI-014 | Implement: запись событий assist.* от agent:assist под suspended() и гейт | feature | medium | 2 | ASI-012 |
+| ASI-015 | Implement: флаг internal в каталоге скиллов и тексты skills/assist | feature | medium | 3 | — |
+| ASI-016 | Implement: реестр линз, разрешение предмета и карточка пробелов | feature | medium | 4 | ASI-012, ASI-015 |
+| ASI-017 | Implement: lens_context — пакет контекста линз question и document | feature | medium | 3 | ASI-001, ASI-009, ASI-016 |
+| ASI-018 | Implement: read_tools — реестр тулов чтения хода с отказом по llm-ignore | feature | medium | 4 | ASI-001, ASI-009, ASI-016 |
+| ASI-019 | Implement: citations — реестр evidence сессии и проверка цитат | feature | medium | 2.5 | ASI-012 |
+| ASI-020 | Implement: protocol — схема действия ассистента, разбор и починка (json) | feature | high | 4 | ASI-012, ASI-015 |
+| ASI-021 | Implement: транспорт tools, выбор транспорта и ModelInfo.tool_calls | feature | medium | 3 | ASI-018, ASI-020 |
+| ASI-022 | Implement: turn_start — проверки, сессия предмета и постановка хода | feature | high | 4 | ASI-003, ASI-012, ASI-013, ASI-014, ASI-016, ASI-021 |
+| ASI-023 | Implement: loop и turn_run — два яруса моделей, остановки, событие assist.turn | feature | high | 4 | ASI-006, ASI-017, ASI-018, ASI-019, ASI-021, ASI-022 |
+| ASI-024 | Implement: бюджет хода, отмена, heartbeat, recover_interrupted, фоновый запуск | feature | medium | 4 | ASI-023 |
+| ASI-025 | Implement: sessions — open, get, list, context_set, close и итог сессии | feature | medium | 4 | ASI-006, ASI-013, ASI-014, ASI-017 |
+| ASI-026 | Implement: поиск по итогам сессий, sweep и рутина assist_sweep | feature | medium | 3.5 | ASI-024, ASI-025 |
+| ASI-027 | Implement: target_handlers — перенос и удаление сессий по событиям предмета | feature | medium | 2 | ASI-026 |
+| ASI-028 | Implement: CLI cod-doc ask — ход, gaps, show, list, policy show | feature | medium | 4 | ASI-024, ASI-025 |
+| ASI-029 | Implement: CLI ask — open, cancel, close, context, policy set и REPL | feature | medium | 3 | ASI-028 |
+| ASI-030 | Implement: MCP assist_* — тулы чтения, профиль agent и READER_TOOLS | feature | medium | 3 | ASI-025 |
+| ASI-031 | Implement: MCP assist_turn и управление, ASSIST_TURN_TOOLS, гейт паритета | feature | medium | 4 | ASI-029, ASI-030 |
 
-**Секция C — предложения**
+**Секция C — Предложения**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-015 | `CURATOR_OPS`: `section_patch`, `section_add`, `question_create`, `question_update`, `question_option_add`, `question_option_update`, `question_answer`; контрактный тест | `test_curator_ops_contract` проходит для каждой; согласовать с ACU: операции RFC 28 §3.6 добавляются здесь один раз | — |
-| ASI-016 | `CURATOR_OPS`: `adr_create`, `adr_update`, `task_create`, `task_update`, `task_add_dependency`, `story_add_criterion`, `scenario_create`, `relate`, `finding_dismiss`, `revision_annotate` | то же; `adr_update` отказывает на не-`proposed`; `task_update` отказывает на поле вне allowlist | ASI-015 |
-| ASI-017 | `proposals.py`: `propose` → `request_doc_patch(extra=…)`, `apply_as="resolver"`, `max_pending`, `apply_edited` на всех поверхностях | тест: применённое предложение даёт ревизию с автором применившего и `proposed_by` в payload; устаревшая база → `expired(stale_base)` | ASI-011, ASI-015 |
-| ASI-018 | Строгие цитаты: метка «не подтверждено», `STRICT_CITE_OPS`, `dropped_blocks` | тест: блок без цитаты присутствует в ответе с `confirmed=false` и отсутствует в теле `adr_create` | ASI-017 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-032 | Refactor: контракт CuratorOp — preview, ApplyContext, пакет curator_ops | refactor | high | 3 | — |
+| ASI-033 | Implement: CURATOR_OPS section_patch и section_add | feature | medium | 3 | ASI-032 |
+| ASI-034 | Implement: CURATOR_OPS для вопросов — create, update, option_*, answer | feature | medium | 4 | ASI-032 |
+| ASI-035 | Implement: CURATOR_OPS adr_create, adr_update и relate | feature | medium | 3 | ASI-032 |
+| ASI-036 | Implement: CURATOR_OPS task_create, task_update, task_add_dependency | feature | medium | 3 | ASI-032 |
+| ASI-037 | Implement: CURATOR_OPS для story, scenario, finding и revision_annotate | feature | medium | 3 | ASI-032 |
+| ASI-038 | Implement: approval_service — extra, edited_args, допуск слабых ролей | feature | medium | 4 | ASI-032, ASI-033, ASI-034 |
+| ASI-039 | Implement: правка и применение предложения на MCP и CLI, автор веб-решения | feature | medium | 3 | ASI-038 |
+| ASI-040 | Implement: assist_service.proposals — действие propose создаёт approval | feature | high | 4 | ASI-024, ASI-033, ASI-038 |
+| ASI-041 | Implement: строгие цитаты — STRICT_CITE_OPS, dropped_blocks, метка в ответе | feature | medium | 3 | ASI-040, ASI-035, ASI-034 |
 
-**Секция D — замер**
+**Секция D — Замер**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-019 | `scripts/assist_bench.py`, прогон на моделях Гермеса, отчёт в `docs/system/audit/`, калибровка порогов пробелов и квот | отчёт с таблицей метрик §19.3; владелец утвердил пороги и транспорт по умолчанию | ASI-013, ASI-018 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-042 | Implement: scripts/assist_bench.py — прогон набора ходов и отчёт метрик | feature | medium | 4 | ASI-028, ASI-041, ASI-039 |
+| ASI-043 | Chore: замер ассистента на моделях узла, отчёт и калибровка порогов | chore | medium | 4 | ASI-042 |
 
-**Секция E — веб**
+**Секция E — Веб**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-020 | Макросы Ledger: `side_panel`, `chip` (снимаемый), `segmented`, `composer`, `cite_chip`, `diff_card`, `thread_message`, `choice_group`; примеры на `/ui/kit` | проверка в браузере на 1280 px и 390 px: панель 420 px справа / лист снизу, страница под ней не сдвигается | — |
-| ASI-021 | `pages/assist.py`, шаблоны, `api/jobs.py`, страница сессии и вход без JS, `recover_interrupted` при старте | тест маршрутов; сценарий без JS: POST → 303 → страница с ответом | ASI-019, ASI-020 |
-| ASI-022 | `cod_doc_assist.js`: `⌘J`, определение объекта, выделение; `assist_target` на страницах вопроса и документа; ветка `assist.*` в `cod_doc_ws.js` и опрос | в браузере: `⌘J` на вопросе открывает панель с чипом вопроса; при отключённом WS реплики появляются опросом | ASI-021 |
-| ASI-023 | Карточки предложений (применить / отклонить / править), быстрые действия, вкладка «Тред» на вопросе, карточка «Черновик ассистента», блок «Сессии», фильтр на странице «Предложения» | в браузере пройдены потоки A и B макета: вопрос → ADR-черновик → ревизия от человека; документ → правка → ревизия | ASI-022 |
-| ASI-024 | Настройки проекта: уровень доступа и лимиты; корзина `assist` на странице расходов; состояние `off` | при `off` на страницах нет кнопки, скрипта и маршрутов (404); смена уровня видна в журнале | ASI-021 |
-| ASI-025 | «Развернуть документ» и «Применить комментарии» → быстрые ходы `generate`; удаление прямой записи; заметка в release notes | на странице документа обе кнопки создают предложения, а не секции | ASI-023 |
-| ASI-026 | Проверка в браузере агентом `ui-verify`: клавиши, уточнение, отмена хода, конкурентный ход, мобильный лист | отчёт со снимками; консоль без ошибок | ASI-023, ASI-024 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-044 | Implement: макросы Ledger side_panel, segmented, chip, composer | feature | medium | 3 | — |
+| ASI-045 | Implement: макросы Ledger thread_message, cite_chip, choice_group, diff_card | feature | medium | 3 | ASI-044 |
+| ASI-046 | Implement: личность веб-сессии для ассистента и допуск assist-POST | feature | medium | 3 | — |
+| ASI-047 | Implement: api/jobs.py — фоновые задачи хода и восстановление прерванных | feature | high | 3 | ASI-024 |
+| ASI-048 | Implement: стенд браузерных проверок ассистента со ScriptedAdapter | chore | medium | 3 | ASI-020, ASI-024 |
+| ASI-049 | Implement: pages/assist.py — панель, пробелы, ход, лента, отмена | feature | high | 4 | ASI-024, ASI-025, ASI-043, ASI-044, ASI-045, ASI-046, ASI-047, ASI-048 |
+| ASI-050 | Implement: страницы сессии ассистента и вход без JS | feature | medium | 3 | ASI-049 |
+| ASI-051 | Implement: чипы контекста, поиск «приложить» и закрытие сессии в вебе | feature | medium | 3 | ASI-049 |
+| ASI-052 | Implement: assist_target, док панели и вход «Ассистент» в base.html | feature | medium | 3 | ASI-049, ASI-050 |
+| ASI-053 | Implement: cod_doc_assist.js — ⌘J, текущий объект, выделение, композер | feature | high | 4 | ASI-052, ASI-051 |
+| ASI-054 | Implement: события assist.* в cod_doc_ws.js и опрос при потере WS | feature | medium | 2 | ASI-053 |
+| ASI-055 | Implement: карточки предложений в ленте — применить, отклонить, править | feature | high | 4 | ASI-040, ASI-041, ASI-053 |
+| ASI-056 | Implement: быстрые действия линзы и кнопка «Разобрать» в панели | feature | medium | 2 | ASI-055 |
+| ASI-057 | Implement: «Тред» и «Черновик ассистента» на вопросе, блок «Сессии» | feature | medium | 3 | ASI-055 |
+| ASI-058 | Implement: фильтр по источнику на странице «Предложения» | feature | low | 3 | ASI-055 |
+| ASI-059 | Implement: страница настроек ассистента проекта — уровень и лимиты | feature | medium | 3 | ASI-013, ASI-046, ASI-052 |
+| ASI-060 | Implement: состояние off и деградация панели без LLM и бюджета | feature | medium | 3 | ASI-059, ASI-057 |
+| ASI-061 | Implement: корзины llm_spend на странице расходов проекта | feature | low | 2 | ASI-003, ASI-013 |
+| ASI-062 | Refactor: «Развернуть документ» → быстрый ход generate, без прямой записи | refactor | medium | 3 | ASI-056 |
+| ASI-063 | Refactor: «Применить комментарии» → быстрый ход generate через approval | refactor | medium | 4 | ASI-062, ASI-033 |
+| ASI-064 | Test: сквозная браузерная проверка секции E агентом ui-verify | test | medium | 3 | ASI-056, ASI-057, ASI-054, ASI-060, ASI-063 |
 
-**Секция F — остальные линзы и режим `check`**
+**Секция F — Остальные линзы и режим `check`**
 
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-027 | Линзы `section`, `task`; `assist_target` в peek-листе | тесты пакета и пробелов; в браузере: выделение абзаца → линза `section` с выделением в реплике | ASI-023 |
-| ASI-028 | Линзы `plan`, `story`, `adr`; «Задачи по истории» вместо формы генерации | тесты пакета и пробелов; на истории ход `generate` создаёт предложения `task_create` | ASI-023, ASI-016 |
-| ASI-029 | Линзы `finding`, `curator_item`; `data-assist-*` на строках очереди куратора | в браузере: `⌘J` на строке очереди → ответ «почему в приоритете» и черновик закрытия | ASI-023, ASI-016 |
-| ASI-030 | Линза `revision` (поток C), операция `revision_annotate` в ленте журнала | в браузере: дифф → объяснение и вопросы автору → событие `revision.annotated` от человека | ASI-029 |
-| ASI-031 | Линза `project` на всех экранах; гейт `test_assist_target_on_pages` | гейт проходит без записей в allowlist, кроме страниц входа и `/ui/kit` | ASI-027…030 |
-| ASI-032 | Режим `check`: `Lens.checks` для `document`, `plan`, `question`, `revision`; замечания в ленте; кнопка «Сгенерировать правку» | тест: детерминированные замечания присутствуют без вызова LLM; в браузере проверка готовности документа | ASI-027 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-065 | Implement: линза section — пакет контекста, пробелы, быстрые действия | feature | medium | 3 | ASI-016, ASI-018, ASI-024 |
+| ASI-066 | Implement: линза task — пакет контекста, пробелы, быстрые действия | feature | medium | 3 | ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037 |
+| ASI-067 | Implement: ассистент в шторке peek и вход по выделению и заголовку секции | feature | medium | 4 | ASI-065, ASI-066, ASI-056, ASI-057 |
+| ASI-068 | Implement: линза plan — декомпозиция, критический путь, пробелы | feature | medium | 3 | ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037 |
+| ASI-069 | Implement: линза story — критерии, покрытие, задачи по истории | feature | medium | 3 | ASI-009, ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037 |
+| ASI-070 | Implement: линза adr — альтернативы, последствия, соседние решения | feature | medium | 3 | ASI-009, ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037, ASI-041 |
+| ASI-071 | Implement: ассистент на страницах плана, истории, ADR; замена формы задач | feature | medium | 3 | ASI-068, ASI-069, ASI-070, ASI-067 |
+| ASI-072 | Implement: линзы finding и curator_item — предмет, контекст, операции | feature | medium | 4 | ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037 |
+| ASI-073 | Implement: очередь куратора на странице «Предложения» с входом в ассистента | feature | medium | 4 | ASI-072, ASI-067, ASI-058 |
+| ASI-074 | Implement: линза revision — дифф, события интервала, задетые якоря | feature | medium | 3 | ASI-016, ASI-018, ASI-024, ASI-035, ASI-036, ASI-037 |
+| ASI-075 | Implement: страница ревизии с диффом, пояснениями и входом в ассистента | feature | medium | 3 | ASI-074, ASI-067 |
+| ASI-076 | Implement: линза project — глобальный вход с любого экрана | feature | medium | 3 | ASI-016, ASI-018, ASI-024, ASI-025, ASI-072 |
+| ASI-077 | Implement: assist_target на всех страницах проекта и гейт страниц | feature | medium | 4 | ASI-076, ASI-071, ASI-073, ASI-075 |
+| ASI-078 | Implement: режим check — детерминированные замечания document и question | feature | high | 4 | ASI-024, ASI-016, ASI-028 |
+| ASI-079 | Implement: детерминированные проверки check для plan, revision, adr, section | feature | medium | 3 | ASI-078, ASI-068, ASI-070, ASI-074, ASI-065 |
+| ASI-080 | Implement: замечания check в ленте и кнопка «Сгенерировать правку» | feature | medium | 3 | ASI-078, ASI-056, ASI-067 |
 
-Документация (обновление `web-frontend.md`, `docs/mcp-integration.md`,
-статус RFC 37) и audit-отчёт закрытия каждой секции — часть Definition of
-Done соответствующих задач, отдельными задачами не выносятся.
+**Секция G — Поток (V2)**
 
-**Секция G — поток (V2)**
-
-| ID | Задача | Приёмка | Зависит от |
-|---|---|---|---|
-| ASI-033 | `stream_chat` в `OpenAICompatAdapter` | тест на записанном потоке; `capabilities.streaming=True` | ASI-019 (решение по замеру) |
-| ASI-034 | SSE-маршрут хода, потоковый вывод блоков ответа | в браузере ответ появляется по блокам; без SSE работает прежний путь | ASI-033, ASI-023 |
+| ID | Задача | Тип | Приоритет | Ч | Зависит от |
+|---|---|---|---|---|---|
+| ASI-081 | Implement: stream_chat в OpenAICompatAdapter с фрагментами аргументов и usage | feature | low | 4 | ASI-043 |
+| ASI-082 | Implement: поток финального ответа в шлюзе и цикле хода, концентратор чанков | feature | low | 4 | ASI-081, ASI-024, ASI-041 |
+| ASI-083 | Implement: SSE-маршрут хода и потоковый показ блоков ответа в панели | feature | low | 4 | ASI-082, ASI-055, ASI-054 |
 
 ### 20.3. Связанные открытые задачи
 
 | Задача | Решение | Куда |
 |---|---|---|
-| ADO-114 (сайдбар документа: оценка, стиль, готовность) | поглощена | ASI-032, режим `check` линзы `document` |
-| ADO-147 (история: генерация задач как помощник) | поглощена | ASI-028, линза `story` |
-| WUI-005 (peek-лист: правка документов, комментарии, AI expand) | остаётся; часть «AI expand» поглощена | лист объявляет `data-assist-*` (ASI-027), отдельной AI-кнопки в листе нет |
-| ADO-117 (генерация документа: выбор контекстных документов) | остаётся; использует общий компонент | поиск «приложить» из ASI-022 переиспользуется формой генерации |
+| ADO-114 (сайдбар документа: оценка, стиль, готовность) | поглощена | ASI-078…ASI-080, режим `check` линзы `document` |
+| ADO-147 (история: генерация задач как помощник) | поглощена | ASI-068…ASI-071, линза `story` |
+| WUI-005 (peek-лист: правка документов, комментарии, AI expand) | остаётся; часть «AI expand» поглощена | лист объявляет `data-assist-*` (ASI-065…ASI-067), отдельной AI-кнопки в листе нет |
+| ADO-117 (генерация документа: выбор контекстных документов) | остаётся; использует общий компонент | поиск «приложить» из ASI-052…ASI-054 переиспользуется формой генерации |
 | ADO-118 (шаблон намерения на `DocumentType`) | остаётся | линза `document` читает шаблоны, когда они появятся |
-| WUI-004 (живое обновление по WS) | остаётся; зависит от ASI-022 | общая ветка в `cod_doc_ws.js` |
-| ADO-108 (Mermaid: починка диаграммы через LLM) | остаётся | вызов обязан идти через `llm_gateway` (ratchet ASI-003) |
-| ACU-014 (включение `curator_sweep`, `curator_auto`) | остаётся; добавить зависимость | `curator_auto` включается после ASI-003: до него фоновые вызовы идут без приватности и суточного лимита |
-| ACU-015 (документация RFC 28, аудит закрытия) | остаётся; расширить | описать `llm_privacy`, `llm_spend`, корзину `curator`; операции RFC 28 §3.6 — ссылкой на ASI-015 |
+| WUI-004 (живое обновление по WS) | остаётся; зависит от ASI-052…ASI-054 | общая ветка в `cod_doc_ws.js` |
+| ADO-108 (Mermaid: починка диаграммы через LLM) | остаётся | вызов обязан идти через `llm_gateway` (ratchet ASI-004…ASI-008) |
+| ACU-014 (включение `curator_sweep`, `curator_auto`) | остаётся; добавить зависимость | `curator_auto` включается после ASI-004…ASI-008: до него фоновые вызовы идут без приватности и суточного лимита |
+| ACU-015 (документация RFC 28, аудит закрытия) | остаётся; расширить | описать `llm_privacy`, `llm_spend`, корзину `curator`; операции RFC 28 §3.6 — ссылкой на ASI-032…ASI-034 |
 | DEBT-017 (номер 37 в плане `web-accounts-2026-10`) | остаётся | не связана с ассистентом |
 
 ### 20.4. Задача вне плана: авторы `ai:`
@@ -1818,7 +1867,14 @@ Done соответствующих задач, отдельными задач�
 | Регрессионный тест | запись через каждый из двух маршрутов даёт `actor_kind == "agent"` |
 | Бэкфилл | *Проверено:* `activity_event.actor_kind` — хранимая колонка (`infra/models/activity.py:47`). Миграция данных переписывает `actor_id` и `actor_kind` у событий с префиксом `ai:` и `author` у их ревизий |
 
-После ASI-025 оба маршрута перестают писать напрямую, гейт остаётся.
+После ASI-062…ASI-063 оба маршрута перестают писать напрямую, гейт остаётся.
+
+Задачи вне плана (план `tech-debt`, секция E):
+
+| Задача | Тип | Ч | Зависит от |
+|---|---|---|---|
+| Bug: авторы ai:expand и ai:apply-comments классифицируются как human | bug | 2 | — |
+| Migration: бэкфилл авторов ai:* в revision и activity_event | migration | 2 | <DEBT-AI-a> |
 
 ## 21. Открытые вопросы за владельцем
 
@@ -1826,7 +1882,113 @@ Done соответствующих задач, отдельными задач�
 |---|---|---|---|
 | OQ-1 | Реплики людей в треде без вызова модели. Вкладка «Тред · 6» макета читается и как диалог с ассистентом, и как обсуждение между людьми | (а) тред = только диалог с ассистентом; (б) реплика `note` без LLM в том же треде; (в) отдельная сущность обсуждения, расширение `comment_service` на вопросы | (а) в V1. Вариант (б) превращает `local`-таблицу в носитель решений людей, которые должны реплицироваться; обсуждение между людьми — отдельный RFC по варианту (в) |
 | OQ-2 | Репликация тредов на ноутбуки-реплики | (а) всё `local`, тред читается с узла через MCP/веб; (б) `summary` закрытых сессий — `authored`; (в) сессии и реплики — `journal` | (а). Пересмотреть, если появится второй узел с LLM или работа офлайн с тредами |
-| OQ-3 | Оплата ходов `reader`/`responder` | (а) квота 30 000 токенов в сутки на участника из бюджета проекта (заложено); (б) ходы только writer+; (в) отдельный бюджет проекта на не-writer | (а), значение утвердить по ASI-019 |
+| OQ-3 | Оплата ходов `reader`/`responder` | (а) квота 30 000 токенов в сутки на участника из бюджета проекта (заложено); (б) ходы только writer+; (в) отдельный бюджет проекта на не-writer | (а), значение утвердить по ASI-042…ASI-043 |
 | OQ-4 | Строгость `actor_kind_for_author` к неизвестному префиксу | (а) оставить `human`, полагаться на гейт литералов; (б) возвращать отдельный вид `unknown`; (в) падать с ошибкой | (а) сейчас, (в) отдельной задачей после чистки `ai:` — гейт литералов не видит авторов, пришедших извне через токен |
 | OQ-5 | Видимость сессий линзы `project` (без предмета) | (а) всем участникам, как остальные (заложено); (б) только автору и admin | (а): транскрипт — рабочий материал проекта (§3.10 RFC 37); (б) потребует фильтра по автору во всех выборках и в FTS |
 | OQ-6 | Пороги §19.3 как условие входа в фазу веба | (а) жёсткий блок фазы E; (б) пороги определяют только транспорт по умолчанию, фаза E идёт в любом случае | (а) для «валидное действие после починки» и p95; остальные — (б) |
+
+## 22. Уточнения проектирования при постановке задач (2026-11-28)
+
+Найдено при сверке §9–§21 с кодом `main` @ 796aa672 во время постановки
+задач плана `assist-2026-11`. Каждая строка — расхождение проекта с кодом и
+принятое решение; решение заложено в задачи §20. Где строка противоречит
+§9–§21, действует строка.
+
+### 22.1. Секции A–B
+
+| Где | Проблема | Решение | Основание |
+|---|---|---|---|
+| RFC 37 §15.4 (источник шаблонов llm-ignore) | Файл `<project_root>/.cod-doc/llm-ignore` на узел с LLM не попадает: каталог `.cod-doc/` целиком в `.gitignore`, а на Гермесе каталог проекта — снапшот, а не клон. Первая линия приватности на основном узле была бы пустой, и это не было бы заметно. | `llm_privacy.load_policy(project_root, *, extra_ignore, extra_mask)` принимает шаблоны из двух источников; добавлен `Config.privacy.ignore: {слаг: [шаблоны]}` в конфиге узла (ASI-001). Корень проекта сервисы берут из `ProjectModel.root_path` (как `question_service/verify.py:205`). Окончательный носитель шаблонов — вопрос владельцу. | .gitignore:13; cod_doc/config.py:140-145 (комментарий у repo_url: «на узле (Гермес) каталог проекта — снапшот, а не клон») |
+| RFC 37 §15.4 (маски) и §11.2 («llm_privacy — только stdlib») | Выражения для AWS/GitHub/Slack/PEM/JWT уже есть в `sensitivity_scanner`; RFC заводит второй набор тех же регулярных выражений. Метка документа `sensitivity=restricted` в слое приватности не учтена вовсе: restricted-документ не реплицируется, но ушёл бы в облачную модель. | ASI-001 импортирует выражения из `sensitivity_scanner` (публичный кортеж `SECRET_PATTERNS`); `read_tools`, `lens_context` и `turn_start` отказывают по `sensitivity == 'restricted'` с причиной `restricted` (ASI-017, ASI-018, ASI-022). Допустимость `confidential` — вопрос владельцу. | cod_doc/services/sensitivity_scanner.py:47-51; cod_doc/infra/sync_registry.py (решение 12: restricted — local) |
+| RFC 37 §11.2, §15.3 (llm_gateway пишет llm_spend после каждого вызова) | Шлюз не может сам открывать транзакцию учёта: ход ассистента обязан писать расход отдельной короткой транзакцией, а прогон куратора идёт внутри пишущей транзакции рутины — вторая сессия на том же файле SQLite даёт `database is locked`. Сигнатуры шлюза в RFC нет. | Шлюз не принимает сессию: учёт — через `GatewayContext.spend: Callable[[Usage], None]`; `llm_spend.recorder(factory, …)` — своя транзакция (ассистент), `llm_spend.record(session, …)` — транзакция вызывающего (куратор). ASI-003, ASI-006, ASI-008. | cod_doc/services/routine_service.py:556-557 (OWN_TRANSACTION_CHECKS); cod_doc/services/curator_sweep_service.py:225-247 |
+| RFC 37 §11.2, §18 (фолбэк «Reasoning is mandatory» в шлюзе поверх LLMAdapter) | `LLMAdapter.chat` не принимает параметров рассуждений (`extra_body`), поэтому перенос логики `call_lite` в шлюз поверх адаптера невозможен без изменения протокола. `OpenAICompatAdapter.chat` всегда шлёт `tools` и `tool_choice='auto'`, включая пустой список — транспорт `json` и итог сессии (`tools=[]`) упали бы на провайдере. | ASI-004: параметры `reasoning: Literal['off','minimal'] \| None` и `response_format` в протоколе и трёх адаптерах; пустой `tools` не отправляется. | cod_doc/agent/adapters/base.py:131-141; cod_doc/agent/adapters/openai_compat.py:68-74; cod_doc/services/ai_text.py:387-413 |
+| RFC 37 §18 («LLM 4xx/5xx — один повтор через 2 с») | Адаптер уже повторяет 429/5xx/сетевые ошибки до 4 раз с задержками 2/4/8 с и превращает 400 в `LLMError(retryable=False, status_code=400)`. Повтор в шлюзе удвоил бы число попыток (до 8 вызовов на один шаг). | Шлюз добавляет только таймаут вызова с одним повтором и фолбэк рассуждений; повторы по статусу остаются в адаптере (ASI-006). | cod_doc/agent/retry.py:107-140; cod_doc/agent/adapters/openai_compat.py:78 |
+| RFC 37 §11.2 (вызовы LLM синхронные/асинхронные) | Существующие вызовы LLM синхронные (`openai.OpenAI`), адаптер — асинхронный. RFC не говорит, как синхронные потребители (куратор, `doc_node_intent`, sync-тулы MCP в потоке цикла событий) зовут шлюз. | `llm_gateway.chat` (async) и `chat_sync` (запуск в рабочем потоке с переносом contextvars, свежий адаптер на вызов). ASI-006; перевод `call_lite` — ASI-008. | cod_doc/services/ai_text.py:89,171,301,383; cod_doc/services/curator_sweep_service.py:430-440; cod_doc/agent/adapters/openai_compat.py:48 |
+| RFC 37 §13.3 (`close(summarize=True)` зовёт `llm_gateway.lite`) | Синхронная функция с вызовом LLM внутри транзакции нарушает правило §13.1 («во время сетевого вызова LLM транзакция не открыта») и блокирует поток цикла общего демона MCP на время вызова. | Разделено: `async summarize(...) -> str \| None` без открытой транзакции и детерминированный `close(..., summary=...)` (ASI-025). | RFC 37 §13.1 (абзац «Транзакции»); cod_doc/mcp/tools/_db.py (общий демон для всех харнессов) |
+| RFC 37 §13.2, §18 (heartbeat и `recover_interrupted`) | Heartbeat обновляется на шаге цикла, а между шагами — вызов LLM до 90 с + повтор + задержки `with_retry`: живой ход превышает порог 120 с и был бы признан прерванным. Кроме того, `recover_interrupted` вызывается только при старте веб-сервера: на узле, где ход запущен из CLI/MCP и процесс убит, сессия остаётся заблокированной частичным индексом навсегда. Исполнение, проигравшее гонку с восстановлением, продолжило бы писать в завершённый ход. | ASI-024: отдельная задача-тикер heartbeat раз в 30 с; ASI-022: `turn_start` восстанавливает зависший ход своей сессии на входе; ASI-023: claim хода условным `UPDATE … WHERE status='queued'` и проверка `status='running'` перед каждым пишущим блоком. | RFC 37 §13.1, §18; cod_doc/agent/retry.py:107 (до 14 с задержек); DDL ux_assist_turn_active |
+| RFC 37 §11.2, §13.1 (`cod_doc/api/jobs.py` — реестр фоновых задач хода) | Фоновый запуск нужен и MCP-демону (`assist_turn(wait=False)`, §17), а `mcp/` не может импортировать `api/`. Размещение реестра в `api/` оставило бы `wait=False` без исполнителя до фазы веба. | Реестр — `cod_doc/services/assist_service/background.py` (stdlib, по образцу `event_bus._BACKGROUND_TASKS`), ASI-024; `api/jobs.py` не создаётся, ASI-046…ASI-051 подключает `background.shutdown` и `recover_interrupted` к lifespan. | RFC 37 §17 (строка «Ход»); слои CLAUDE.md (presentation → services) |
+| RFC 37 §12.3 («события assist.* реплицируются как journal») | Событие уезжает только с `scope_kind` из известных реестру множеств; собственная область (`assist_session`) сделала бы все события ассистента локальными. Область события в RFC не задана. | Область события — область предмета сессии (`question`, `doc`, `section`, `task`, …), для `project`/`curator_item`/`revision` — `project`; `assist.policy_changed` — `project`. Событие видно в ленте предмета и проходит гейт `restricted` документа (ASI-014). | cod_doc/infra/sync_registry.py:488-495 (_local_event), :299-327 (_DOC_EVENT_SCOPES, _PLAIN_EVENT_SCOPES) |
+| RFC 37 §12.2 (DDL) и §19.1 (гейты миграции) | (1) DDL записан типами SQLite (`TEXT`-время, `INTEGER`-флаг, JSON в `TEXT`) — в репозитории `DateTime(timezone=True)`, `Boolean`, `JSON`. (2) `assist_session` с парой `target_kind` + `target_uid` роняет гейт REL-008 `test_no_new_link_tables` (детектор `<x>_kind` + `<x>_uid`). (3) Каждая миграция обязана иметь запись в `sync_epochs.MIGRATIONS` — RFC её не упоминает. (4) «Частичные индексы работают на SQLite и Postgres»: Postgres в CI не поднимается, исполняемой проверки нет. | ASI-002/006a: типы по конвенции моделей; запись `assist_session` в `ALLOWLIST` с обоснованием (прецедент `sync_op`); записи `0059_llm_spend: False`, `0060_assist: False`; для Postgres — проверка компиляции DDL под диалект и именованные ограничения для `is_unique_violation`. | cod_doc/infra/models/approvals.py:50-57; tests/infra/test_no_new_link_tables.py:61-68; cod_doc/infra/sync_epochs.py (MIGRATIONS); .github/workflows/ci.yml (нет сервиса postgres) |
+| RFC 37 §11.3 и строка ASI-008 («флаг internal в skill_matcher») | Каталог скиллов читают пять потребителей через `core/skills.iter_skill_records`; `agent_capabilities` матчер не зовёт. Фильтр в `skill_matcher` не скрыл бы `assist` из меню и сломал бы потолок 4 КБ (запас ~4 байта). | Фильтр в источнике: `iter_skill_records(include_internal=False)`, `get_skill_record(..., include_internal=False)`, та же проверка в `skill_service.get_skill_body` (ASI-015). | cod_doc/core/skills.py:65; cod_doc/mcp/tools/agent_tools.py:109-115; cod_doc/services/skill_service.py:56,117; tests/test_agent_profile.py:186-190 |
+| RFC 37 §11.2 (`protocol.py` зависит от `jsonschema`), §13.4 («починка по образцу curator_proposers._choose») | `jsonschema` нет в зависимостях проекта. `_choose` попытки починки не делает — он возвращает отказ; а его извлечение JSON (`re.search(r'\{.*\}')`) ломается на двух объектах в ответе. | Схема действий — pydantic v2 (уже зависимость): валидация, JSON-схема для промпта и для функций транспорта `tools` из одних моделей; свой сканер JSON-объектов; починка реализуется в цикле хода (ASI-020, ASI-023). | pyproject.toml (dependencies — пакета нет); cod_doc/services/curator_proposers.py:94-116 |
+| RFC 37 §13.4 / §19.1 (`test_assist_read_tools_subset`: каждый read-тул входит в READER_TOOLS) | `code_excerpt` — не MCP-тул, в `READER_TOOLS` его нет; гейт в формулировке RFC невыполним. Кроме того, тела MCP-тулов чтения сериализуют ответ в слое `mcp/`, который `services/` импортировать не вправе. | `INTERNAL_READ_TOOLS = {'code_excerpt'}` с обоснованием в гейте; read-тулы зовут сервисные функции и сериализуют результат сами, текстом для промпта (ASI-018). | cod_doc/mcp/access_policy.py:30-108; cod_doc/services/question_service/verify.py:195; tests/services/test_services_layering.py |
+| RFC 37 §14.1 (гейт: каждая операция линзы есть в CURATOR_OPS) при фазировке §20 | Линзы `question` и `document` объявляются в фазе B, а записи `CURATOR_OPS` для их операций появляются в фазе C (ASI-032…ASI-034/016). Гейт реестра в формулировке RFC красный всю фазу B. | Храповик `PENDING_OPS: {операция: задача}` в гейте реестра, обязан стать пустым после ASI-035…ASI-037 (ASI-016). Действие `propose` в фазе B не входит в набор разрешённых: `LoopDeps.propose = None` (ASI-023). | RFC 37 §20.2 (ASI-008 в секции B, ASI-015/016 в секции C); cod_doc/services/curator_ops.py (текущие операции) |
+| RFC 37 §15.2 (`check_assist_turn`, «роль берётся из request_identity»), §15.1 (столбец «platform admin») | Роль привязки снаружи не читается (`_Binding.role` приватна). `turn_start` пишет `requested_by=author` без `emit`, поэтому сверка автора с токеном (`check_author`) не выполнилась бы — reader мог бы назвать чужого автора. Роли «platform admin» в коде нет. | ASI-013: `request_identity.current_role()`, `owns()`, `check_assist_turn`; `policy.caller_from_request(author)` зовёт `check_author`; «platform admin» = локальный вызов без привязки (`role=None`) и правка конфига узла. | cod_doc/services/request_identity.py:98-106,164-180,204-216; cod_doc/services/access_service.py (ролей платформы нет) |
+| RFC 37 §15.5 (блок suspended() вокруг `_write_assist_rows`, список вызывающих turns/sessions) | `check_write` срабатывает только внутри `activity_service.emit`; запись `local`-таблиц под `suspended()` не нужна, а широкий блок исполняет лишний код без привязки. Список вызывающих из двух модулей растёт с каждым новым модулем ассистента (`proposals`). | Один модуль `assist_service/audit.py`: `emit()` (только `assist.*`) и `as_assistant()` для запроса approval; гейт `test_suspended_call_sites` держит три файла (ASI-014). | cod_doc/services/activity_service.py:130-135; cod_doc/services/request_identity.py:122-139 |
+| RFC 37 §17 (CLI `cod-doc ask <kind>:<ref> "…"`, гейт паритета по `turn_start`, `cancel`, `context_set`), §13.3 (`list`, `AssistConfig`, `policy_set(... = None)`) | (1) Позиционный предмет на уровне click-группы с подкомандами конфликтует с разбором подкоманд. (2) Сканер паритета находит мутации по вызову `activity_service.emit*` в том же файле; `turn_start`, `cancel`, `context_set` событий не пишут, а эмит ассистента идёт через другой модуль — детектор их не видит. (3) Имя `list` затеняет встроенный тип; `AssistConfig` не определён; `None` в `policy_set` не различает «не менять» и «сбросить». | Каноническая команда `ask turn` + сокращение через `Group.resolve_command` (ASI-028); явный список мутаций и распознавание `audit.emit` в спеке гейта (ASI-031); `list_sessions`, `Config.assist: AssistSettings`, сентинел `UNSET` (ASI-012, ASI-013, ASI-025). | tests/services/_surface_parity.py:52-62 (AUDIT_WRITE_CALLS), :94-99; cod_doc/config.py:170 (плоский Config) |
+| RFC 37 §12.5 (FTS-вид `assist`), §3.4 (правила пробелов документа) | (1) `search_service.reindex_all` стирает индекс проекта и пересобирает его из шести видов — строки нового вида пропали бы при первом `cod-doc reindex`; список scope продублирован в CLI. (2) Правило «раздел, обязательный для типа, отсутствует» опирается на `doc_type_guides`, где есть только текст-подсказка `guide_for`, машинного перечня разделов нет. | ASI-026: вид `assist` в `_VALID_SCOPES`, в `reindex_all` и в `click.Choice`; ASI-016: правило обязательных разделов отложено до ADO-118, «число без ссылки» и «принятый ADR вне связей» перенесены в режим `check` (ASI-078…ASI-080). | cod_doc/services/search_service.py:81,159,477-497; cod_doc/cli/cmd_search.py:27; cod_doc/services/doc_type_guides.py:318 |
+| RFC 37 §19.1 (пути тестов), §17 (assist_close для слабых ролей), §13.4 (переключение на json) | (1) `tests/mcp/test_server_profiles.py` не существует — файл `tests/test_server_profiles.py`; состав `AGENT_TOOLS` дополнительно закреплён в `tests/test_agent_profile.py` (ровно 8 имён). (2) §15.1 разрешает `responder` закрыть свою сессию, §17 не включает `assist_close` ни в `READER_TOOLS`, ни в `ASSIST_TURN_TOOLS`. (3) §13.4 говорит «две подряд невалидные функции», §18 — «две неудачи за сессию». | Пути исправлены в задачах ASI-030/b; для слабых ролей закрытие через MCP недоступно (решение в пользу §17, ASI-031); счётчик неудач транспорта — за сессию, без сброса (ASI-021). | tests/test_server_profiles.py; tests/test_agent_profile.py:40-58; RFC 37 §15.1/§17/§13.4/§18 |
+
+### 22.2. Секции C–D
+
+| Где | Проблема | Решение | Основание |
+|---|---|---|---|
+| RFC 37 §10 «Автор применённой правки», §14.3 (`apply_as: "resolver"`), ASI-017 | RFC вводит флаг `payload.apply_as == "resolver"`, при котором `resolve` передаёт в `CuratorOp.apply` `author=resolved_by`, и утверждает, что для куратора поведение не меняется. В коде `resolve` передаёт `resolved_by` всегда, для любого `doc_patch`; тест это закрепляет. Флаг ничего не переключает, а приёмка ASI-038…ASI-040 «ревизия с автором применившего» не падает до правки. | Флаг `apply_as` не вводить. Падающий-до-правки тест ASI-038…ASI-040 — на происхождение (`proposed_by`/`session_id` в `approval.resolved`, `reason` ревизии) и на `extra`, а не на автора. | cod_doc/services/approval_service.py:470; tests/services/test_curator_ops_applier.py:142 |
+| RFC 37 §15.1 (responder/reader применяют `question_answer` сами), §17 | `approval_service.resolve` эмитит `approval.resolved` без `preauthorized` — под токеном роли ниже writer `check_write` отклонит решение ещё до операции. MCP-тул `approval_resolve` не входит ни в `READER_TOOLS`, ни в `QUESTION_ANSWER_TOOLS` и дополнительно эмитит второе событие `approval.resolved` без `preauthorized`. В вебе путь `/proposals/{id}/approve` не входит в `_ANSWER_WRITE`, а объектной проверки под веб-сессией нет (веб не делает `request_identity.bind`). | ASI-038: `resolve` вычисляет `preauthorized` через `check_question_answer` для операций `question_answer`/`question_option_add`. ASI-039: `approval_resolve` в `QUESTION_ANSWER_TOOLS`, удалить дублирующий `emit` в туле. Для веба (секция E, ASI-055…ASI-058): маршрут применения в панели обязан сам проверять операцию и владельца вопроса до вызова `resolve` и быть добавлен в `web_access` отдельным правилом; без этого responder в вебе применить ответ не сможет. | cod_doc/services/approval_service.py:450-459; cod_doc/mcp/tools/approval_tools.py:199-209; cod_doc/mcp/access_policy.py:113; cod_doc/api/web_access.py:53; cod_doc/api/auth.py:324 |
+| RFC 37 §14.3 `apply_edited`, §13.3 (`assist_service.apply_edited`), §17 (`assist_apply_edited`, `cod-doc ask apply-edited`), §19.1 (паритет) | `apply_edited` описан как `deny("superseded: edited")` + прямой вызов `CuratorOp.apply` из `assist_service` с оговоркой «такой отказ не включает 30-дневное подавление». Подавление не читает комментарий (цикл по статусам `pending`/`denied`), то есть потребовался бы спецслучай в `request_doc_patch`; правленая запись прошла бы мимо approval (нет записи о применённых аргументах); `assist_service` вызывал бы запись сервиса-владельца, что противоречит собственному гейту §19.1 «ассистент не пишет сам». | `approval_service.resolve(..., edited_args=…)`: один approval, статус `approved`, `payload.applied_args`/`applied_diff`, та же проверка устаревания, предмет менять нельзя (`CuratorOp.subject_keys`). Поверхности — существующие `approval_resolve(edited_args=…)` и `cod-doc approval approve --args-file`. Из §13.3, §17 и списка паритета `apply_edited`/`assist_apply_edited`/`ask apply-edited` убрать (минус один тул в каталоге, ASI-028…ASI-029/014). | cod_doc/services/approval_service.py:318-331; RFC 37 §19.1 `test_assist_no_direct_writes` |
+| RFC 37 §14.3, строка `section_add` (head = головная ревизия документа) | `doc_service.add_section` пишет ревизию `SECTION` новой секции; ревизий `DOCUMENT` при изменении состава секций не пишется (меняется только `document.last_updated`). Голова документа после добавления секции прежняя: устаревание по ней не сработает, контрактная проверка «head меняется после записи» (§19.1) упадёт. | `head` у `section_add` — токен оглавления `toc:<sha256 упорядоченного списка якорей>`; в `CuratorOp` вводится `head_kind ∈ revision\|token\|none`, контрактный тест параметризуется по нему (ASI-032/b). | cod_doc/services/doc_service.py:468-479 |
+| RFC 37 §14.3, строки `finding_dismiss` и `revision_annotate`; §19.1 `test_curator_ops_contract` | У находок ревизий нет вовсе — «head = статус находки» не `revision_id`; у `revision_annotate` и всех создающих операций головы нет. Формулировка гейта «для каждой операции: head меняется после записи» невыполнима для 6 из 20 операций. Событие `revision.annotated` с областью `revision` было бы `local` для sync и не попало бы в ленту сущности. | `head_kind`: `token` для `finding_dismiss` (`finding:<status>`), `none` для создающих и `revision_annotate`; гейт проверяет смену головы только при `head_kind != none`. `revision.annotated` пишется в области сущности ревизии (`scope_kind`/`scope_id` владельца), `revision_id` — в payload. | cod_doc/services/finding_service/queries.py:277-286; cod_doc/infra/sync_registry.py:299-312, 489-496 |
+| RFC 37 §14.3 (`question_create` → `relate(question → предмет, about)`), §12.4 | До фазы C RFC 39 рёбра вопроса живут в двух хранилищах. `relate` пишет в `relation`; `question_service.linked_questions`, блок «вопросы» на странице документа и карточке задачи, `open_questions_for_context` и проверка `question_link` куратора читают только `open_question_link`. Вопрос, созданный ассистентом и привязанный через `relate`, на странице предмета не появится. | `question_create` привязывает предмет через `question_service.link(relation=ABOUT)` (как MCP `question_create(links=…)`); `relation_service.relations` это ребро читает. Переключение на `relate` — после фазы C RFC 39. `adr_create → resolves → question` остаётся через `relate` (страница вопроса читает граф). | cod_doc/services/question_service/links.py:193-230; cod_doc/api/web/pages/docs.py:1365; cod_doc/api/web/task_detail.py:180; cod_doc/services/relation_service/read.py:7-8; cod_doc/mcp/tools/question_tools.py:77-78 |
+| RFC 37 §10/§15.5 («ревизия и событие сервиса-владельца + proposed_by, approval_id в payload») | У `revision` нет payload (есть `reason`), payload событий сервисов-владельцев задан их кодом и параметра для дополнительных полей нет; `adr_service.create` и `relation_service.relate` не принимают даже `reason`. Дописать `proposed_by` в событие владельца нельзя без правки всех 12 сервисных функций. | Происхождение несут: `revision.reason` (`doc_patch <id8>: <op> (предложил agent:assist)` через `ApplyContext.reason`, где сервис принимает `reason`) и payload `approval.resolved` (`op`, `proposed_by`, `session_id`, `edited`); `resolve()` возвращает `revision_id`. Строку §15.5 исправить. | cod_doc/services/doc_service.py:569-588; cod_doc/services/adr_service.py:156-169, 205-213; cod_doc/services/relation_service/edges.py:304-313 |
+| RFC 37 §13.4 (схема `propose.proposals[].body_blocks`), §10 «Утверждение без источника» | `body_blocks` — один список блоков на предложение, а у `adr_create`/`adr_update` четыре текстовых поля (`context`, `decision`, `alternatives`, `consequences`). Правило «тело собирается из `body_blocks`» не определяет, в какое поле идёт блок; не определено и поведение, когда отброшены все блоки обязательного поля. | `body_blocks` — объект «имя поля → блоки»; `STRICT_CITE_OPS` — отображение операции в `StrictSpec(fields, required)`; строгое поле прямо в `args` отклоняется; пустое обязательное поле (`adr_create.decision`) отклоняет предложение (ASI-041). Схему в `protocol.py` и `skills/assist/SKILL.md` править в ASI-005…ASI-021 либо в ASI-041. | cod_doc/services/adr_service.py:156-169 |
+| RFC 37 §14.3 (сигнатура `CuratorOp`), §3.6 | `request_doc_patch` отвергает пустой `diff`, но RFC не определяет, кто строит diff и проверяет аргументы для 17 новых операций до создания approval. Текущий `apply` трёх операций пишет `reason="curator doc_patch: …"` — для предложений ассистента это ложная атрибуция. Один файл `curator_ops.py` с 20 операциями вырос бы до ~1000 строк. | Контракт `CuratorOp(head, apply, preview, head_kind, subject_keys)`, `ApplyContext`, пакет `curator_ops/` — отдельная задача ASI-032 до добавления операций. | cod_doc/services/approval_service.py:308-311; cod_doc/services/curator_ops.py:103, 135, 163 |
+| RFC 37 §14.3, строки `task_update`, `task_create`, `adr_update` | Сервисной `task_update` нет (есть `update_description`/`update_acceptance`, каждая пишет свою ревизию). `task_service.create` принимает `plan_id`/`section_id`, а не scope и букву. `adr_service.update` на `accepted` ADR при неизменных полях молча возвращает строку — «отказ, если статус не proposed» сервис сам не гарантирует. | Учтено в ASI-035/b: операция проверяет статус ADR сама; `task_update` зовёт две сервисные функции под одной проверкой устаревания; резолв плана и секции — `plan_service.require_plan_in_project` и `get_section_by_letter`. | cod_doc/services/task_service.py:482-490, 849, 878; cod_doc/services/adr_service.py:310-311 |
+| RFC 37 §3.6/§14.3 (срок жизни предложения), §12.5 (ретеншн реплик `proposal` — бессрочно) | Любой approval получает `expires_at = now + 48 ч`, рутина `approval_stale` переводит просроченные в `expired`. RFC об этом молчит: карточка предложения в бессрочном треде через двое суток станет «истекло», кнопки «Применить» не будет. | `request_doc_patch(expires_in_hours=…)`, ключ `assist.proposal_ttl_hours` (по умолчанию 48, как у куратора). Карточка в вебе (ASI-055…ASI-058) обязана показывать состояние `expired` и предлагать «Перегенерировать» так же, как для `stale_base`. | cod_doc/services/approval_service.py:56, 199-203; cod_doc/services/routine_service.py:135 |
+| RFC 37 §19.3 (замер), §13.3 `TurnResult`, §12.2 `assist_turn`, §17 (`cod-doc ask`) | Метрики «валидное действие с первой попытки / после починки» требуют счётчиков невалидных действий и починок на ход — их нет ни в `assist_turn`, ни в `TurnResult`, ни в payload `assist.turn`; длительность хода и транспорт в `TurnResult` тоже не входят. Форсировать транспорт (`tools`/`json`) для сравнения нечем: у `cod-doc ask` нет флага, в конфиге нет ключа. Набор 80 ходов (~2,4 млн токенов) превышает суточные лимиты по умолчанию (400 000 / 100 000). Ходы `generate` и метрика применимости пишут в корпус — замер на живой БД недопустим. Имя отчёта `assist-bench-<дата>.md` не соответствует схеме каталога `docs/system/audit/<дата>-<тема>.md`. | ASI-011…ASI-012: колонки `assist_turn.invalid_actions`, `repairs` (INTEGER DEFAULT 0). ASI-022…ASI-024/013: в `TurnResult` и `--json` поля `protocol`, `llm_calls`, `steps`, `invalid_actions`, `repairs`, `masked`, `refused`, `duration_ms`; ключ `assist.protocol: auto\|tools\|json` (по умолчанию `auto`); `cod-doc ask close --no-summarize`. ASI-042: работа только на копии БД с поднятыми лимитами в копии; имя отчёта `<дата>-assist-bench.md`. | RFC 37 §12.2, §13.3, §15.3; docs/system/audit/ (имена файлов `2026-11-03-oidc-web-login.md` и т.п.) |
+| RFC 37 §20.4 (гейт `test_author_prefix_known`, бэкфилл), §12.1 (номера миграций) | (1) «Множества префиксов, которое знает `actor_kind_for_author`» в коде нет — функция состоит из сравнений. (2) Гейт в формулировке RFC упал бы не на двух, а на пяти местах: ещё `f"approval:{…}"` и `"cli:update"` (дважды). (3) Задача «не ждёт RFC», её миграция данных займёт `0059`, который §12.1 отдаёт `llm_spend`. (4) На локальной копии БД cod-doc строк с `ai:` нет — объём бэкфилла не измерен. | Гейт формулируется через функцию: литерал с `:` и результатом `HUMAN`, не начинающийся с `human:`; allowlist с обоснованиями для `approval:` и `cli:update`. В §12.1 и задачах ASI-002…ASI-003/ASI-011…ASI-012 писать «следующий свободный номер» (`0060`/`0061`, если DEBT сольётся первым). Задача разделена: <DEBT-AI-a> (литералы и гейт) и <DEBT-AI-b> (миграция, после измерения объёма на узле). | cod_doc/domain/entities.py:453-465; cod_doc/services/approval_service.py:254; cod_doc/services/update_service.py:196; cod_doc/services/repair_service.py:655; cod_doc/infra/migrations/versions/20261105_0058_relation_graph.py |
+| RFC 37 §10 («ревизия всегда от имени применившего») — веб | Страница «Предложения» подписывает решение константой `human:web` независимо от владельца OIDC-сессии; хелпер автора по сессии существует только в `questions.py`. Применение из веба даст ревизию от `human:web`, а не от человека. | ASI-039: общий `api/web/_author.py::web_author(request)`, `proposals.py` передаёт его в `resolve`. Маршруты панели (ASI-046…ASI-051/023) обязаны использовать тот же хелпер. | cod_doc/api/web/pages/proposals.py:31, 118; cod_doc/api/web/pages/questions.py:73-80 |
+
+### 22.3. Секции E–G
+
+| Где | Проблема | Решение | Основание |
+|---|---|---|---|
+| RFC 37 §15.2 («в вебе роль берётся из SessionGate»), §15.1 | SessionGate передаёт маршрутам только хендл: в scope['state'] кладутся web_handle и web_projects, ролей нет; request_identity в вебе не привязывается, поэтому check_write и check_question_answer пропускают всё, и объектной проверки (reader — только свой вопрос) в вебе нет. | ASI-046: гейт кладёт state['web_identity']; маршруты ассистента исполняются внутри identity_scope(request, slug) = request_identity.bind + enter_project. Сервисные проверки работают как под Bearer-токеном; автор — human:<handle>. | cod_doc/api/web_session.py:147-152; cod_doc/services/request_identity.py:190-204,242-260 |
+| RFC 37 §15.1 (ход discuss/generate для responder и адресованного reader) | web_access отклоняет любой POST проекта от роли ниже writer; исключение одно — ответ на вопрос для responder (_ANSWER_WRITE). POST /p/{slug}/assist/turn от responder/reader получит 403 до маршрута. | ASI-046: исключение _ASSIST_WRITE (turn, cancel, proposals/apply\|deny) для reader и responder; допуск по объекту решает сервис под привязкой. context, close, proposals/edit, settings — writer+. | cod_doc/api/web_access.py:53,142-159 |
+| RFC 37 §10, §14.3 («ревизия от имени применившего», apply_as=resolver) | Страница «Предложения» применяет approval с resolved_by='human:web' независимо от OIDC-сессии. После ASI-038…ASI-040 это значение станет автором ревизии правки. | ASI-055: общий помощник web_author(request) (перенос _author из pages/questions.py:73-80) и его использование в proposals.py и маршрутах ассистента. | cod_doc/api/web/pages/proposals.py:31,114-121 |
+| RFC 37 §14.2 (линза curator_item: «строка очереди куратора (/p/{slug}/proposals)»), ASI-029 | Очереди куратора в вебе нет: страница «Предложения» показывает ожидающие doc_patch и вопросы куратора; curator_service.next в cod_doc/api не вызывается. У находки нет своей страницы. | ASI-073: лениво подгружаемый блок очереди на /proposals (GET /p/{slug}/proposals/queue), строки с data-assist-*; находка открывается линзой finding со строки очереди. | cod_doc/api/web/pages/proposals.py:66-98; cod_doc/api/web/navigation.py:95-103 |
+| RFC 37 §14.2 (target_ref curator_item = <check>:<ref предмета>) | ref пункта очереди не везде пригоден как ключ: question_link — строка с пробелами и стрелкой ('Q-1 → document:guide'), unplaced — '<N> docs' (меняется при каждой раскладке), proposals и sync_conflict — агрегаты без предмета. Кроме того, next() по умолчанию обходит все секции корпуса. | ASI-072: curator_item_key() нормализует ключ; линза поддерживает drift, link, master, question_link, question_answered, question; finding → своя линза; агрегаты → линза project. next() зовётся с skip_links=True везде, кроме вида link. | cod_doc/services/curator_service.py:311-316,455-466,493-540,578-600 |
+| RFC 37 §14.2 (линза revision: «страница ревизии и диффа», target_ref <a>..<b>) | Страницы одной ревизии нет — только журнал /p/{slug}/revisions с первой строкой диффа. Сервиса диффа между двумя ревизиями нет: ревизия хранит собственный дифф. | ASI-075 добавляет GET /p/{slug}/revisions/{revision_id}; ASI-074 ограничивает линзу одиночной ревизией, диапазон — вне V1. | cod_doc/api/web/pages/revisions.py:82-153; cod_doc/services/revision_service.py:204-260 |
+| RFC 37 §16.1 (POST /p/{slug}/settings/assist) | Страницы настроек проекта нет. /settings — конфиг узла, доступен только оператору, POST — только с loopback. Форме уровня доступа негде жить. | ASI-059: новая страница GET/POST /p/{slug}/settings/assist; маршрут вне префикса /assist и доступен при access_level=off. | cod_doc/api/web/pages/settings.py:20; cod_doc/api/web_access.py:126-139 |
+| RFC 37 §16.6 («вкладка „Тред · N“» на странице вопроса) | У страницы вопроса нет вкладок: это стопка карточек section.task-card в колонке main.task-content. | ASI-057: тред и черновик ассистента — карточки в основной колонке; вкладочный механизм не вводится. | cod_doc/templates/web/project/question_show.html:57-262 |
+| RFC 37 §16.3 (приоритет 3: открытый peek-лист; панель «перекрывает инспектор») | Шторка peek открывается dialog.showModal(): всё вне <dialog> инертно, включая #assist-dock в <body>. Клавиши палитры при открытой шторке намеренно отключены. | ASI-067: второй контейнер #peek-assist-dock внутри <dialog id="peek">; скрипт выбирает док по состоянию шторки; Esc в панели не закрывает шторку. | cod_doc/static/cod_doc_peek.js:207; cod_doc/static/cod_doc_palette.js:22-23,217 |
+| RFC 37 §16.3 («базовый шаблон проекта», <main data-assist-kind>) | Базового шаблона проекта нет — один base.html, слаг он вычисляет сам. Селектор main неоднозначен: страницы вопроса и задачи содержат вложенный <main class="task-content">. | ASI-052: атрибуты на внешнем <main class="content">, док и кнопка в base.html под условием _slug; клиент ищет main.content. | cod_doc/templates/web/base.html:143-144,196; cod_doc/templates/web/project/question_show.html:57 |
+| RFC 37 §16.3 (приоритет 2: строка «в фокусе или с aria-selected="true"») | В шаблонах списков нет aria-selected и фокусируемых строк: строка кита — <article class="l-row">, фокус получает вложенная ссылка a.l-row-link. | ASI-053: источник — document.activeElement.closest('[data-assist-kind]'); для мыши — кнопка на строке (ASI-067, ASI-073). | cod_doc/templates/web/_ui/ledger.html:135-141 |
+| RFC 37 §16.1, §10 (при off «базовый шаблон не подключает скрипт и не рендерит кнопку») | base.html не знает уровня доступа ассистента: обработчики страниц его не передают, а читать assist_policy на каждом рендере — запрос к БД на страницу. | ASI-052: Jinja-глобал assist_ui(slug) с кэшем на слаг (TTL 5 с) и явным сбросом после policy_set; ASI-060 закрепляет состояние off тестом-перебором маршрутов. | cod_doc/templates/web/base.html:138-144; cod_doc/api/web/templates_env.py:158-159 |
+| RFC 37 §18 («Второй ход… → 409 и фрагмент»), §16.1 | htmx 2.0.4 не вставляет ответы 4xx/5xx; исключение в приложении сделано только для HX-Reswap: none. Фрагмент с кодом 409 не появится в панели. | ASI-049: ожидаемые состояния (busy, budget, llm, privacy, closed) отдаются HTMX-запросу кодом 200 с заголовком X-Assist-State; 409 — только запросу без HX-Request. | cod_doc/static/cod_doc_app.js:88-94 |
+| RFC 37 §11.1 (templates/web/assist/*) | package-data перечисляет каталоги шаблонов поимённо; новый каталог не попадёт в колесо, и установленный рантайм сервисов останется без шаблонов. | Шаблоны ассистента кладутся в существующие _frag/ и project/ (ASI-049, ASI-050). | pyproject.toml:113-125; tests/test_package_data_covers_assets.py |
+| RFC 37 §16.3, §19.1 (гейт test_assist_target_on_pages) | Механизм гейта не определён: контекст шаблона — обычный словарь в каждом обработчике, часть страниц собирает его вспомогательной функцией, имя шаблона бывает условным выражением. | ASI-077: AST-гейт — обработчик с шаблоном-страницей (расширяет base.html, не _frag/) обязан содержать константу 'assist_target'; allowlist — только страницы узла. | cod_doc/api/web/pages/docs.py:149,1359 |
+| RFC 37 §11.2 (ход — asyncio.Task в процессе веб-сервера), §13.1 | turn_run — корутина с синхронной Session: запросы к SQLite и read-тулы исполнялись бы в потоке цикла событий и останавливали WebSocket и async-обработчики на время каждого шага. Существующие LLM-маршруты блокируют только рабочий поток threadpool. | ASI-047: транзакции шага — через anyio.to_thread.run_sync; публикация в event_bus — из корутины в цикле сервера (очереди подписчиков не потокобезопасны, publish_sync без цикла молча ничего не делает — cod_doc/services/event_bus.py:89-103). Тест test_turn_does_not_block_event_loop. | cod_doc/api/deps.py:79; cod_doc/api/web/pages/docs.py:1414-1433 |
+| RFC 37 §18 («Рестарт узла… при старте recover_interrupted: heartbeat старше 120 с») | Быстрый рестарт оставит ход running со свежим heartbeat: при старте он не будет помечен, а частичный уникальный индекс активного хода заблокирует сессию навсегда. Убрать порог нельзя — ход может исполнять другой процесс (MCP-демон, CLI). | ASI-047: recover_interrupted при старте и далее каждые 60 с фоновой задачей веб-процесса, по всем БД проектов реестра. | proposals/37-page-assistant.md:1623 |
+| RFC 37 §16.4 (события assist.* шины) | Шина маршрутизируется по слагу проекта, сервисы знают project_id; queue_emit из рабочего потока не публикует (нет цикла событий). Кто и как публикует события хода, в RFC не сказано. | ASI-054: turn_run получает слаг один раз и публикует await event_bus.publish(slug, …) из корутины после возврата из потока; тест через /ws. | cod_doc/services/event_bus.py:89-124; cod_doc/services/task_service.py:169,649-659 |
+| RFC 37 §16.6 («Применить комментарии» → быстрый ход generate; прямая запись удаляется) | Прежний маршрут делает две вещи: правит секции и переводит учтённые комментарии в applied. section_patch о комментариях не знает — после конверсии комментарии остались бы открытыми. | ASI-063: необязательный args.comment_ids у section_patch; пометка applied — в apply операции (одинаково для веба, CLI и MCP); comment_ids вне отпечатка предложения. | cod_doc/api/web/pages/comments.py:264-299 |
+| RFC 37 §16.6, §20.3 (ADO-147: «Задачи по истории» вместо формы генерации) | Не сказано, что делать с существующими маршрутами генерации и сохранения задач по истории и с функциями ai_text.expand_doc_sections, comment_service.apply_open_with_ai, ai_generate.generate_tasks_for_story: после конверсии у первых двух вызывающих в пакете не остаётся. | ASI-062/025b/028d удаляют маршруты, шаблоны черновиков и осиротевшие функции вместе с записями ratchet-списка test_llm_single_gateway. | cod_doc/api/web/pages/stories.py:932-1096; cod_doc/api/web/pages/docs.py:1424-1433; cod_doc/api/web/pages/comments.py:194 |
+| RFC 37 §3.4, §14.2 («обязательные разделы типа (doc_type_guides)») | doc_type_guides хранит только прозу для промпта (dict[str, str], guide_for → str); машинного перечня обязательных разделов нет, а заголовки допускают перевод («may be renamed in source language»). | ASI-078: section_outline(doc_type) разбирает нумерованный перечень гайда; детерминированное правило сравнивает только количество секций, содержательное сопоставление остаётся модели. | cod_doc/services/doc_type_guides.py:15-30,318-320 |
+| RFC 37 §14.2 (check линзы question: «битые ссылки (relation_verify)») | relation_service.verify изменяет данные: дописывает to_uid найденным целям. Линза обязана только читать (гейт test_assist_no_direct_writes). | ASI-078: проверка строится на чтении relation_service.relations; verify из линзы не вызывается. | cod_doc/services/relation_service/verify.py:43-93 |
+| RFC 37 §3.3 («adr_graph на глубину 1»), §14.2 | adr_service.graph отдаёт граф supersede всего проекта без параметра глубины. Lens.ops — статическое отображение, а «adr_update только для proposed» зависит от состояния предмета. | ASI-070: соседи — adr_service.relations + backlinks; необязательное поле Lens.ops_filter и TargetInfo.state для сужения операций по состоянию предмета. | cod_doc/services/adr_service.py:974,1015-1022,1075 |
+| RFC 37 §3.3 (линза section: link_suggest_for_section в пакете контекста) | link_service.semantic.suggest_for_section пишет строки предложений ссылок (_upsert_suggestion), то есть не является чтением. | ASI-065: функция из линзы не вызывается; в пакет идут только уже сохранённые предложения. | cod_doc/services/link_service/semantic.py:80,146,273 |
+| RFC 37 §3.3 (линза plan: страница /p/{slug}/plans/{id}) | Маршрут адресует план по row_id — локальному ключу узла. Как target_ref он не совпадает на реплике и расходится с context_get(plan, <scope>). | ASI-068/028d: target_ref = plan.scope; страница передаёт scope в assist_target. | cod_doc/api/web/pages/plans.py:116-117 |
+| RFC 37 §12.2, §13.3 (линза project: индекс открытой сессии исключает project; TargetRef.screen) | Не определено, сколько открытых сессий project допустимо и как get-or-create выбирает сессию; у TargetRef нет поля для фильтров экрана; пакет «FTS по реплике» требует текст реплики, которого нет в сигнатуре Lens.context. | ASI-076: одна открытая сессия project на автора; TargetRef.filters; необязательный аргумент utterance у Lens.context; curator_next с skip_links=True и limit=5. | proposals/37-page-assistant.md:654-656,875-880,1154 |
+| RFC 37 §20.2 ASI-033/034 («потоковый вывод блоков ответа») | ChatChunk.tool_call_delta — вызов тула целиком (так его отдаёт MockAdapter); фрагментов аргументов и usage в чанке нет. На транспорте tools ответ — аргументы функции answer, приходящие строковыми фрагментами; бюджет считается по usage, которого в потоке без stream_options нет. stream_chat в пакете никто не вызывает, SSE в приложении нет. | ASI-081: ChatChunk получает tool_call_index, usage, usage_estimated; tool_call_delta — фрагмент. ASI-082: BlockStreamParser + концентратор чанков хода в памяти (не event_bus: §16.4 запрещает содержимое реплик в /ws). ASI-083: первый SSE-маршрут, нативный EventSource. | cod_doc/agent/adapters/base.py:91-96; cod_doc/agent/adapters/mock.py:79-111; cod_doc/agent/adapters/openai_compat.py:38-44,58-79 |
+| RFC 37 §11.2 (protocol.py зависит от jsonschema) | jsonschema не объявлен в зависимостях проекта — в uv.lock он присутствует только транзитивно. | Вне секций E–G (ASI-005…ASI-021): объявить зависимость явно и обновить uv.lock, иначе uv sync --frozen в CI зависит от чужого дерева зависимостей. | pyproject.toml:22-40; uv.lock:507,1303 |
+| RFC 37 §19 (браузерные проверки ASI-020…034) | Нет способа подставить сценарий LLM в работающий сервер: ScriptedAdapter создаётся только из кода теста. Сервер, запущенный из каталога репозитория, подхватывает настоящую БД cod-doc через discovery рабочей области. | ASI-048: стенд scripts/assist_stand.py — временный COD_DOC_HOME, адаптер-плагин через adapters.json (ScriptedAdapter.from_config + COD_DOC_ASSIST_SCRIPT), cwd вне репозитория, agent_enabled=false. | cod_doc/agent/adapters/registry.py:61-104; cod_doc/config.py:548-590 |
+
+### 22.4. Вопросы владельцу, возникшие при постановке
+
+| # | Вопрос | Варианты | Рекомендация |
+|---|---|---|---|
+| PQ-1 | Где живут шаблоны llm-ignore на узле с LLM (Гермес)? Файл `.cod-doc/llm-ignore` туда не приезжает: каталог `.cod-doc/` в `.gitignore`, каталог проекта на узле — снапшот. | (а) конфиг узла `privacy.ignore: {слаг: [шаблоны]}` в `~/.cod-doc/config.yaml` — правит оператор узла; (б) версионируемый файл в корне репозитория (например `.llm-ignore`) + доставка снапшота на узел; (в) колонка в БД (`assist_policy` или настройки проекта), правка через `cod-doc ask policy set --ignore …` и веб-настройки | (а) сейчас — реализуется в ASI-001 без новых таблиц и работает для куратора и ассистента; файл в корне проекта читается дополнительно, если он есть. (в) — отдельной задачей, когда шаблоны понадобится править admin'у проекта без доступа к узлу. |
+| PQ-2 | Какие метки `sensitivity` документа закрывают его от облачной модели? В RFC 37 метка не упомянута. | (а) только `restricted` (как граница репликации); (б) `restricted` и `confidential`; (в) метка не влияет, только llm-ignore | (а): `restricted` уже означает «не покидает узел» в `sync_registry`; `confidential` реплицируется и закрывается точечно через llm-ignore. Заложено в ASI-017/009a/011a. |
+| PQ-3 | Расширение замороженного набора профиля `agent` (RFC 25: 6 имён, RFC 39 добавил 2) четырьмя тулами чтения ассистента — подтверждается? | (а) да: `assist_gaps`, `assist_get`, `assist_list`, `assist_policy_get` на `agent` (RFC 37 §17); (б) только `assist_get` и `assist_list` (чтение тредов), остальное — standard/full; (в) нет: треды читаются куратором через `ctx_search` по итогам сессий | (б): требование макета — «треды читают другие агенты»; карточка пробелов и политика куратору не нужны, а каждый тул в дефолтном профиле — постоянный расход контекста клиента. Задача ASI-030 написана под (а) по тексту RFC; при выборе (б) из неё убираются два имени. |
+| PQ-4 | Лимит хода считает все токены всех вызовов хода (контекст отправляется заново на каждом шаге). При пакете ~12 000 токенов и лимите 60 000 ход упирается в бюджет на 4–5 шаге чтения, раньше потолка шагов. Оставить так до замера? | (а) оставить, калибровать по ASI-019; (б) считать лимит хода только по выходным токенам и результатам тулов; (в) поднять `tokens_per_turn` по умолчанию до 120 000 | (а): расход денег определяется именно суммой входных токенов; замер ASI-042…ASI-043 покажет медиану и число шагов, после чего меняется значение по умолчанию, а не формула. |
+| PQ-5 | Значение `actor` в `llm_spend` и `requested_by` хода для вызовов через MCP без явного автора — `"mcp"` (дефолт существующих тулов). Суточная квота участника тогда общая на всех агентов, не назвавших себя. Допустимо? | (а) да, дефолт `mcp` как у остальных тулов; (б) `assist_turn` требует `author` явно (без значения по умолчанию) | (б) для `assist_turn` и `assist_open`: тул расходует деньги узла, и квота «на участника» без автора теряет смысл; под Bearer-токеном автор и так сверяется с владельцем. В ASI-031 заложен (а) ради единообразия каталога — сменить при подтверждении. |
+| PQ-6 | Автор записи маршрута «Применить комментарии»: тело секции сгенерировано моделью, но человек просмотрел его в форме и нажал «принять». RFC §20.4 предписывает `agent:apply-comments`, а §10 того же RFC — «ревизия от имени применившего». | (а) `agent:apply-comments`, как в §20.4; (б) автор — владелец веб-сессии (`human:<handle>`), происхождение — в `reason` ревизии | (а): задача минимальна и не ждёт RFC; после ASI-062…ASI-063 маршрут перестаёт писать напрямую и вопрос снимается. |
+| PQ-7 | Бэкфилл `ai:*` переписывает атрибуцию строк append-only журнала (`revision.author`, `activity_event.actor_id`). Прецедент 0037 историю не переписывал. | (а) переписать автора и вид актора (заложено в DEBT-AI-b); (б) переписать только `actor_kind`, оставив `actor_id = 'ai:…'`, и научить `actor_kind_for_author` легаси-префиксу `ai`; (в) не трогать данные, если на узлах строк нет | Сначала измерить объём на узле (запросы из приёмки <DEBT-AI-b>). При нуле строк — (в), задача закрывается без миграции; иначе (а): меняется атрибуция, а не содержимое записи. |
+| PQ-8 | Срок жизни предложения ассистента. Сейчас любой approval истекает через 48 ч (рутина `approval_stale`), а тред с карточкой предложения хранится бессрочно. | (а) 48 ч, как у куратора (заложено, ключ `assist.proposal_ttl_hours`); (б) 7 дней для ассистента; (в) без срока, пока открыта сессия | (а) до замера; пересмотреть по данным ASI-043 и первой неделе работы панели. |
+| PQ-9 | Замер ASI-043: где брать копию БД и сколько токенов разрешено потратить (оценка 4,8 млн на два транспорта). | (а) копия БД проекта `cod-doc` с узла Гермес, оба транспорта; (б) один транспорт (`tools`), второй — только если пороги 1–2 не выполнены; (в) сокращённый набор 10/5/3 | (б): вдвое дешевле, а второй прогон нужен только при провале `tools`. |
+| PQ-10 | Где в вебе показывать очередь куратора, с которой работает линза curator_item? Сейчас её нет ни на одной странице. | (а) блок на странице «Предложения», подгружается после загрузки страницы; (б) отдельная страница /p/{slug}/curator и вкладка в разделе Decisions; (в) не показывать: линза curator_item только через CLI/MCP | (а): предложения куратора и очередь — один разбор; новая вкладка увеличила бы полосу, а вариант (в) оставляет поток макета без экрана. Заложено в ASI-073. |
+| PQ-11 | Удалять ли маршруты прямой AI-записи вместе с формами: «Развернуть документ», «Применить комментарии», «Сгенерировать задачи по истории»? После замены быстрыми ходами массового сохранения нет: каждое предложение применяется отдельно. | (а) удалить все три маршрута и осиротевшие функции (заложено в ASI-062, ASI-063, ASI-071); (б) оставить старые маршруты на один релиз за флагом конфига; (в) удалить expand и apply-comments, форму задач по истории оставить | (а): два из трёх маршрутов пишут от неизвестного префикса автора ai:, параллельный путь записи обходит approval и гейт test_llm_single_gateway. |
+| PQ-12 | Диапазон ревизий <a>..<b> в линзе revision: нужен ли в V1? Сервиса диффа между двумя ревизиями нет. | (а) только одиночная ревизия в V1 (заложено в ASI-074); (б) диапазон в пределах одной сущности: конкатенация диффов ревизий между a и b; (в) полноценный дифф состояний — отдельный RFC | (а) сейчас, (б) отдельной задачей после ASI-075, если поток C макета окажется востребован. |
+| PQ-13 | Закрытие сессии в вебе ролью responder: матрица §15.1 даёт «свою», но сессия на предмет общая. | (а) в вебе закрывает только writer+; responder — через MCP assist_close (заложено в ASI-051); (б) responder закрывает сессию, которую сам открыл; (в) responder закрывает любую сессию по вопросу | (а): закрытие запускает итог сессии (расход бюджета) и прячет общий тред из панели; для ответчика достаточно хода и применения question_answer. |
+| PQ-14 | Потоковый вывод (секция G): какая гранулярность нужна в панели? | (а) по блокам ответа; потоковые блоки помечены как предварительные, цитаты проверяются в конце (заложено в ASI-082/b); (б) по токенам внутри блока; (в) не делать поток, если замер ASI-019 покажет, что финальный вызов — меньше трети длительности хода | (в) как условие входа в секцию G, при входе — (а): поток по токенам на транспорте tools требует разбора незавершённых строк JSON и показывает текст до проверки цитат. |
+| PQ-15 | Какие экраны узла (вне проекта) должны получать ассистента? Сейчас /, /settings, /standards, /ui/kit проекта не имеют, а политика и бюджет привязаны к проекту. | (а) никакие: ⌘J работает только на страницах проекта (заложено в ASI-052, ASI-077); (б) на / — выбор проекта, затем линза project | (а): у страниц узла нет проекта, а значит нет ни политики, ни бюджета, ни корпуса для ответа. |
+
