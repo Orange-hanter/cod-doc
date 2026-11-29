@@ -48,7 +48,7 @@ from cod_doc.infra.models import (
     RoutineModel,
     RoutineRunModel,
 )
-from cod_doc.services import activity_service
+from cod_doc.services import activity_service, request_identity
 from cod_doc.services.run_id import get_current_run_id
 
 if TYPE_CHECKING:
@@ -690,7 +690,25 @@ def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
     Concurrency policy 'skip': if there's an existing 'running' run for
     this routine, this call returns the existing row with status='skipped'
     instead of starting a new one.
+
+    Под Bearer-токеном (RFC 29 §3.8) запустить может роль writer+, а пишет
+    рутина от своего имени (``actor_id=routine.name``) — так же, как из
+    демона-планировщика. Поэтому сверка ``author`` с владельцем токена для
+    её записей снята (``request_identity.suspended``), а сам владелец ложится
+    в ``routine.fired`` как ``triggered_by``.
     """
+    caller = request_identity.check_write_role()
+    with request_identity.suspended():
+        return _run(session, project_id, name, triggered_by=caller.handle if caller else None)
+
+
+def _run(
+    session: Session,
+    project_id: int,
+    name: str,
+    *,
+    triggered_by: str | None,
+) -> RoutineRun:
     routine = session.execute(
         select(RoutineModel).where(
             RoutineModel.project_id == project_id,
@@ -726,6 +744,7 @@ def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
         actor_id=routine.name,
         scope_kind="routine",
         scope_id=routine.name,
+        payload={"triggered_by": triggered_by} if triggered_by else None,
         summary=f"Routine {routine.name!r} fired",
     )
 

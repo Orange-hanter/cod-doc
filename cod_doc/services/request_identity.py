@@ -46,6 +46,7 @@ __all__ = [
     "check_author",
     "check_question_answer",
     "check_write",
+    "check_write_role",
     "current",
     "current_tools",
     "enter_project",
@@ -123,14 +124,17 @@ def bind(identity: Identity) -> Iterator[Identity]:
 def suspended() -> Iterator[None]:
     """Снять привязку на время блока: запись делает сервер, а не владелец токена.
 
-    Два места, оба — запись, которую делает не вызывающий:
+    Три места, все — запись, которую делает не вызывающий:
 
     - служебный журнал хранилища доступа (``access_service``): право на само
       действие — роль admin — проверено до блока, а ``check_write`` спрашивал
       бы роль в проекте, которого у хранилища нет;
     - пересчёт производной таблицы ``link`` (``link_service.resolver``) от
       ``author="system"``: каскад записи, уже прошедшей проверку, или чтение
-      (``curator_next``, ``ctx_drift_gate``, ``link_verify``).
+      (``curator_next``, ``ctx_drift_gate``, ``link_verify``);
+    - прогон рутины (``routine_service.run_now``): её события пишутся от
+      ``routine:<name>``, а не от владельца токена; право запустить —
+      роль writer+ — проверено до блока (:func:`check_write_role`).
     """
     token = _BINDING.set(None)
     try:
@@ -196,11 +200,25 @@ def check_write(author: str | None) -> None:
     binding = _BINDING.get()
     if binding is None:
         return
+    check_write_role()
+    _check_author(binding.identity, author)
+
+
+def check_write_role() -> Identity | None:
+    """Половина ``check_write``: роль не ниже writer, без сверки ``author``.
+
+    Для записи, которую по просьбе владельца делает сервер от своего имени
+    (прогон рутины): кто зовёт — проверяется здесь, а сама запись идёт под
+    :func:`suspended`. Возвращает владельца (``None`` — привязки нет).
+    """
+    binding = _BINDING.get()
+    if binding is None:
+        return None
     identity = binding.identity
     if binding.role is None or not role_at_least(binding.role, ROLE_WRITER):
         msg = f"{identity.handle!r}: роль {binding.role or 'нет'!r} не позволяет запись"
         raise AccessDeniedError(msg)
-    _check_author(identity, author)
+    return identity
 
 
 def check_author(author: str | None) -> None:
