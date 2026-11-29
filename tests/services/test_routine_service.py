@@ -633,9 +633,7 @@ def test_run_now_releases_stale_running_row(engine_with_schema) -> None:  # type
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
-        routines.create(
-            session, proj_id, name="r1", check_name="approval_stale", trigger="manual"
-        )
+        routines.create(session, proj_id, name="r1", check_name="approval_stale", trigger="manual")
         routine_row = session.execute(
             select(RoutineModel).where(RoutineModel.name == "r1")
         ).scalar_one()

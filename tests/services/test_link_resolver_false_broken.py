@@ -86,9 +86,7 @@ def test_web_route_links_resolve_to_entities(factory, tmp_path: Path) -> None:  
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
         _doc(session, pid, "architecture/flow-events", anchor="overview")
-        session.add(
-            ADRModel(project_id=pid, adr_id="ADR-019", title="t", status="accepted")
-        )
+        session.add(ADRModel(project_id=pid, adr_id="ADR-019", title="t", status="accepted"))
         session.flush()
         sid = _doc(
             session,
@@ -123,9 +121,7 @@ def test_stored_web_route_row_is_reclassified_on_verify(factory, tmp_path: Path)
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
-        session.add(
-            ADRModel(project_id=pid, adr_id="ADR-019", title="t", status="accepted")
-        )
+        session.add(ADRModel(project_id=pid, adr_id="ADR-019", title="t", status="accepted"))
         session.flush()
         sid = _doc(session, pid, "MASTER", body="[c](/p/orakul/adr/ADR-019)")
         links.sync_section(session, sid)
