@@ -684,6 +684,31 @@ def delete(session: Session, project_id: int, name: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+#: Сколько прогон может висеть в ``running``, прежде чем его сочтут брошенным.
+#: Самая долгая проверка (``curator_sweep`` с LLM) укладывается в минуты; сутки
+#: с запасом отделяют живой прогон от строки, которую процесс оставил, умерев
+#: посреди проверки (``finally`` не успел), — а при ``concurrency='skip'`` такая
+#: строка глушила рутину навсегда: ``adr_health_daily`` молчал с 2026-09-29.
+STALE_RUN_AGE = timedelta(hours=24)
+
+
+def _release_stale_run(run: RoutineRunModel, *, now: datetime | None = None) -> bool:
+    """Пометить брошенный ``running`` как ``failed``; ``True`` — пометили."""
+    started = run.started_at
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    moment = now or datetime.now(UTC)
+    if moment - started <= STALE_RUN_AGE:
+        return False
+    run.status = "failed"
+    run.finished_at = moment
+    run.error = (
+        f"stale: running since {started.isoformat()} without finishing; "
+        f"released after {STALE_RUN_AGE} by the next run"
+    )
+    return True
+
+
 def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
     """Manually fire a routine and persist a RoutineRun row.
 
@@ -707,7 +732,7 @@ def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
                 RoutineRunModel.status == "running",
             )
         ).scalar_one_or_none()
-        if existing is not None:
+        if existing is not None and not _release_stale_run(existing):
             return _run_to_domain(existing)
 
     run_row = RoutineRunModel(

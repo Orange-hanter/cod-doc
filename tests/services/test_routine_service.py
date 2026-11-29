@@ -624,3 +624,32 @@ def test_run_now_create_task_policy_creates_new_task_each_run(  # type: ignore[n
         assert {t.task_id for t in tasks} == {run1.created_task_id, run2.created_task_id}
         # The routine signature is embedded for traceability.
         assert all("<!-- routine:drift_creator -->" in (t.description or "") for t in tasks)
+
+
+def test_run_now_releases_stale_running_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """Брошенный ``running`` (процесс умер посреди проверки) не глушит рутину навсегда."""
+    from cod_doc.infra.models import RoutineRunModel
+
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session)
+        routines.create(
+            session, proj_id, name="r1", check_name="approval_stale", trigger="manual"
+        )
+        routine_row = session.execute(
+            select(RoutineModel).where(RoutineModel.name == "r1")
+        ).scalar_one()
+        stale = RoutineRunModel(
+            routine_id=routine_row.row_id,
+            status="running",
+            started_at=datetime.now(UTC) - routines.STALE_RUN_AGE - timedelta(minutes=1),
+        )
+        session.add(stale)
+        session.flush()
+
+        result = routines.run_now(session, proj_id, "r1")
+        assert result.status == "done"
+        assert stale.status == "failed"
+        assert stale.finished_at is not None
+        assert stale.error is not None
+        assert stale.error.startswith("stale:")

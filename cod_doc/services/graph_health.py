@@ -7,16 +7,22 @@
   (переиспользование, не копия) превращается в находку;
 - **немые рёбра** — ``dependency.note`` пуст: ребро без мотивации нельзя ни
   проверить, ни снять осознанно (ADO-202 требует ``note`` на новых рёбрах,
-  старые предъявляет эта рутина). Только пока зависимая задача не закрыта:
-  у закрытой ребро уже ничего не держит, и мотивировать его задним числом —
-  работа без пользы. Замер на живой БД 2026-09-27: 129 из 147 немых рёбер
-  висели на ``done``/``cancelled`` и забили бы очередь ``curator_next``;
+  старые предъявляет эта рутина). Только пока ребро держит: обе задачи не
+  закрыты. У закрытой зависимой или закрытого блокера ребро уже ничего не
+  держит, и мотивировать его задним числом — работа без пользы. Замер на
+  живой БД 2026-09-27: 129 из 147 немых рёбер висели на ``done``/``cancelled``;
+  2026-11-30 правило по одной зависимой давало 254 из 293 открытых находок
+  cod-doc;
 - **мёртвые рёбра** — блокер закрыт дольше :data:`DEAD_EDGE_AGE`, а зависимая
   задача так и не начата: ребро больше ничего не держит, а очередь его помнит;
 - **кросс-плановые рёбра** — задачи разных планов: законны, но аудит плана их
-  не видит, поэтому их надо видеть здесь;
-- **секции** — позиции плана вне ``0..n-1`` (дубли, пропуски, легаси ``-1``)
-  и слаги вне конвенции ``validate_section_slug``.
+  не видит, поэтому их надо видеть здесь. Тоже только пока ребро держит;
+- **секции** — позиции плана вне ``0..n-1`` (дубли, пропуски, легаси ``-1``).
+
+Слаги секций рутина не проверяет: конвенцию ``validate_section_slug`` уже
+держит запись (``plan_service`` отвергает чужой слаг при создании), так что
+нарушают её только легаси-секции, а переименование слага сломало бы ссылки на
+них. Находка о таком слаге не вела ни к какому действию.
 
 Модуль чистый в той части, которая решает: ``assess_*`` берут уже прочитанные
 строки и не знают про ``Session``. Сборка данных — в :func:`assess`, запись
@@ -49,8 +55,6 @@ from cod_doc.services import activity_service, finding_service, task_status_mach
 from cod_doc.services.activity_service import _uuid7
 from cod_doc.services.finding_service import FindingSeed
 from cod_doc.services.plan_service.audit import _find_cycles
-from cod_doc.services.validation import ValidationError
-from cod_doc.services.validation.structural import validate_section_slug
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -168,7 +172,10 @@ def assess_edges(edges: Iterable[EdgeRow], *, now: datetime) -> list[GraphIssue]
         scope_id = f"{edge.from_task_id}->{edge.to_task_id}:{edge.kind}"
         label = f"{edge.from_task_id} → {edge.to_task_id} ({edge.kind})"
         silent = edge.note is None or not edge.note.strip()
-        if silent and not task_status_machine.is_terminal(edge.from_status):
+        holds = not task_status_machine.is_terminal(
+            edge.from_status
+        ) and not task_status_machine.is_terminal(edge.to_status)
+        if silent and holds:
             issues.append(
                 GraphIssue(
                     code="edge_no_note",
@@ -196,7 +203,7 @@ def assess_edges(edges: Iterable[EdgeRow], *, now: datetime) -> list[GraphIssue]
                     ),
                 )
             )
-        if edge.from_plan_id != edge.to_plan_id:
+        if holds and edge.from_plan_id != edge.to_plan_id:
             issues.append(
                 GraphIssue(
                     code="edge_cross_plan",
@@ -213,28 +220,11 @@ def assess_edges(edges: Iterable[EdgeRow], *, now: datetime) -> list[GraphIssue]
 
 
 def assess_sections(sections: Iterable[SectionRow]) -> list[GraphIssue]:
-    """Позиции секций плана вне ``0..n-1`` и слаги вне конвенции. Только чтение."""
+    """Позиции секций плана вне ``0..n-1``. Только чтение."""
     issues: list[GraphIssue] = []
     positions_by_plan: dict[str, list[int]] = {}
     for section in sections:
         positions_by_plan.setdefault(section.plan_scope, []).append(section.position)
-        try:
-            validate_section_slug(section.slug)
-        except ValidationError:
-            issues.append(
-                GraphIssue(
-                    code="section_slug",
-                    scope_kind=SCOPE_SECTION,
-                    scope_id=f"{section.plan_scope}:{section.letter}",
-                    title=(
-                        f"Слаг секции {section.letter} плана {section.plan_scope} вне конвенции"
-                    ),
-                    body=(
-                        f"Слаг {section.slug!r} не вида '<LETTER>-<KebabSlug>' "
-                        f"(например 'A-Data-Core')."
-                    ),
-                )
-            )
 
     for plan_scope, positions in sorted(positions_by_plan.items()):
         ordered = sorted(positions)
