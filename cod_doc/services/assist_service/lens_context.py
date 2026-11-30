@@ -1,0 +1,390 @@
+"""Пакет контекста линз question и document (RFC 37 §13.4, §14.2, §15.4).
+
+До первого вызова модели ход получает пакет: предмет, прямые связи, для документа —
+дрейф и выделение. Состав правят чипы (``assist_session.context_json``): снятый
+исключается, приложенный добавляется. Только чтение: ``relation_service.verify`` и
+``link_service.semantic.suggest_for_section`` пишут и здесь не вызываются.
+Первая линия приватности — до чтения источника: ``llm-ignore`` и ``restricted``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+from sqlalchemy import select
+
+from cod_doc.domain.entities import AssistSessionStatus, EntityKind
+from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
+from cod_doc.infra.models import AssistSessionModel, DocumentModel
+from cod_doc.services import (
+    context_service,
+    entity_ref,
+    llm_privacy,
+    relation_service,
+    revision_service,
+)
+
+from . import store
+from .gaps import is_drifted
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.orm import Session
+
+    from .lenses import Lens, TargetInfo, TargetRef
+
+__all__ = [
+    "MIN_ITEM_TOKENS",
+    "PER_ITEM_TOKENS",
+    "THREAD_TAIL",
+    "ContextBudget",
+    "ContextItem",
+    "PacketResult",
+    "build",
+    "chips_for_storage",
+    "render",
+]
+
+PER_ITEM_TOKENS: Final = 600
+THREAD_TAIL: Final = 6
+MIN_ITEM_TOKENS: Final = 80
+AGENT: Final = "agent:assist"
+_CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
+_THREAD_KINDS: Final = ("text", "reply", "clarify")
+_DOC_KINDS: Final = frozenset({"document", "section"})
+#: Виды, которые знает ``context_get``; у остальных связей в пакет идёт только заголовок.
+_READABLE: Final = frozenset({"document", "task", "plan", "module", "question", "adr", "story"})
+#: Виды ссылок, у которых есть ревизии (``EntityKind`` с тем же значением).
+_REVISIONED: Final = _READABLE | {"section", "scenario"}
+_ID_KEYS: Final = (("task_id", "task"), ("story_id", "story"), ("doc_key", "document"))
+
+Source = Literal["target", "lens", "attached"]
+
+
+@dataclass(frozen=True, slots=True)
+class ContextItem:
+    ref: str  # 'question:Q-012', 'document:KEY', 'section:KEY#anchor', 'adr:ADR-021'
+    source: Source
+    by: str  # 'agent:assist' для target/lens, автор чипа для attached
+    excluded: bool = False
+    revision: str | None = None
+    tokens: int = 0
+    title: str | None = None
+    body: str = ""  # усечён и замаскирован; в context_json не сохраняется
+
+
+@dataclass(frozen=True, slots=True)
+class ContextBudget:
+    tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class PacketResult:
+    items: tuple[ContextItem, ...]
+    refused: tuple[tuple[str, str], ...]  # (ref, 'llm-ignore' | 'restricted' | 'not-found')
+    truncated: bool
+    masked: int
+    #: Снятые чипы: их надо сохранить, иначе линза вернёт элемент на следующем ходу.
+    excluded: tuple[ContextItem, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Cand:
+    ref: str
+    source: Source
+    by: str
+    title: str | None = None
+    why: str = ""
+    body: str | None = None  # готовое тело (реплики прошлых сессий): читать нечего
+
+
+def _tokens(text: str) -> int:
+    return max(1, len(text) // _CHARS_PER_TOKEN)
+
+
+def _inline(value: object) -> str:
+    if isinstance(value, dict):
+        return "; ".join(f"{k}: {v}" for k, v in value.items() if v not in (None, "", [], {}))
+    return str(value)
+
+
+def _render_data(data: Mapping[str, Any]) -> str:
+    """``target_summary`` + ``core`` ответа ``context_get`` в компактный текст."""
+    lines: list[str] = []
+    for key, value in {**data["target_summary"], **data["core"]}.items():
+        if value in (None, "", [], {}):
+            continue
+        if isinstance(value, list):
+            lines.append(f"{key}:")
+            lines.extend(f"- {_inline(v)}" for v in value)
+        else:
+            lines.append(f"{key}: {_inline(value)}")
+    return "\n".join(lines)
+
+
+def _doc_row(session: Session, project_id: int, doc_key: str) -> DocumentModel | None:
+    return session.scalars(
+        select(DocumentModel).where(
+            DocumentModel.project_id == project_id, DocumentModel.doc_key == doc_key
+        )
+    ).one_or_none()
+
+
+def _refusal(
+    session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
+) -> str | None:
+    """Причина отказа до чтения источника; ``None`` — читать можно."""
+    if cand.body is not None:
+        return None
+    if llm_privacy.is_ignored(policy, cand.ref):
+        return "llm-ignore"
+    kind, _, key = cand.ref.partition(":")
+    if kind in _DOC_KINDS:
+        doc = _doc_row(session, project_id, key.split("#", 1)[0])
+        if doc is None:
+            return "not-found"
+        if doc.sensitivity == "restricted":
+            return "restricted"
+    return None
+
+
+def _read(session: Session, project_id: int, cand: _Cand) -> str | None:
+    """Тело кандидата; ``None`` — источника нет."""
+    if cand.body is not None:
+        return cand.body
+    kind, _, key = cand.ref.partition(":")
+    text = cand.title or cand.ref
+    if kind in _READABLE:
+        try:
+            data = context_service.context_get(
+                session, project_id, kind, key, depth="L1", token_budget=PER_ITEM_TOKENS
+            )
+        except ValueError:
+            return None
+        text = _render_data(data)
+    return f"связь: {cand.why}\n{text}" if cand.why else text
+
+
+def _related_cands(data: Mapping[str, Any]) -> list[_Cand]:
+    out: list[_Cand] = []
+    for entries in data["related"].values():
+        for e in entries:
+            ref = e.get("ref") or next((f"{kind}:{e[k]}" for k, kind in _ID_KEYS if e.get(k)), None)
+            if ref and e.get("resolved") is not False:
+                out.append(_Cand(ref, "lens", AGENT, e.get("title"), e.get("why", "")))
+    return out
+
+
+def _relation_cands(session: Session, project_id: int, graph_ref: str) -> list[_Cand]:
+    try:
+        views = relation_service.relations(
+            session, project_id=project_id, ref=graph_ref, include_derived=False
+        )
+    except relation_service.RelationError:
+        return []
+    return [
+        _Cand(v.other_ref, "lens", AGENT, v.other_title, v.label)
+        for v in views
+        if v.other is not None and v.resolved
+    ]
+
+
+def _thread_cand(session: Session, project_id: int, info: TargetInfo) -> _Cand | None:
+    """Хвост реплик прошлых (закрытых) сессий предмета одним элементом."""
+    past = session.scalars(
+        select(AssistSessionModel)
+        .where(
+            AssistSessionModel.project_id == project_id,
+            AssistSessionModel.target_kind == info.kind,
+            AssistSessionModel.target_ref == info.ref,
+            AssistSessionModel.status != AssistSessionStatus.OPEN.value,
+        )
+        .order_by(AssistSessionModel.updated_at.desc(), AssistSessionModel.row_id.desc())
+        .limit(THREAD_TAIL)
+    ).all()
+    tail: list[str] = []
+    newest: str | None = None
+    for s in past:  # от новых к старым
+        msgs = store.messages(session, s, kinds=_THREAD_KINDS)[-(THREAD_TAIL - len(tail)) :]
+        if msgs and newest is None:
+            newest = s.session_id
+        tail = [f"{m.role}: {m.body}" for m in msgs] + tail
+        if len(tail) >= THREAD_TAIL:
+            break
+    if newest is None:
+        return None
+    return _Cand(f"assist:{newest}", "lens", AGENT, "Прошлые обсуждения", body="\n".join(tail))
+
+
+def _target_items(
+    session: Session,
+    project_id: int,
+    lens: Lens,
+    info: TargetInfo,
+    target: TargetRef,
+    policy: llm_privacy.PrivacyPolicy,
+    budget: ContextBudget,
+) -> tuple[list[ContextItem], int, dict[str, Any]]:
+    """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
+    data = context_service.context_get(
+        session, project_id, info.kind, info.ref, depth="L1", token_budget=budget.tokens
+    )
+    body = _render_data(data)
+    pieces: list[tuple[str, str, str]] = []
+    if lens.name == "document":
+        doc = _doc_row(session, project_id, info.ref)
+        if doc is not None and is_drifted(session, doc):
+            body += "\nДрейф: файл и БД разошлись (правка на диске или конфликт)."
+        if target.selection:
+            ref = f"section:{info.ref}#{target.anchor}" if target.anchor else f"document:{info.ref}"
+            pieces.append((ref, "Выделение", target.selection))
+    pieces.insert(0, (info.graph_ref or f"{info.kind}:{info.ref}", info.title, body))
+    items: list[ContextItem] = []
+    masked = 0
+    for ref, title, text in pieces:
+        m = llm_privacy.mask(policy, text)
+        masked += m.hits
+        items.append(
+            ContextItem(
+                ref,
+                "target",
+                AGENT,
+                revision=info.head_revision,
+                tokens=_tokens(m.text),
+                title=title,
+                body=m.text,
+            )
+        )
+    return items, masked, data
+
+
+def _heads(session: Session, project_id: int, refs: Sequence[str]) -> dict[str, str | None]:
+    """Головные ревизии пакета: один запрос на вид ссылки."""
+    parsed: dict[str, EntityRef] = {}
+    for r in refs:
+        try:
+            e = parse_ref(r)
+        except RefSyntaxError:  # 'assist:AS-001' — ревизий нет
+            continue
+        if e.kind in ENTITY_KINDS and e.kind.value in _REVISIONED:
+            parsed[r] = e
+    found = entity_ref.resolve_many(session, project_id, parsed.values())
+    ids: dict[str, list[int]] = {}
+    for e in parsed.values():
+        if (hit := found.get(e)) is not None:
+            ids.setdefault(e.kind.value, []).append(hit.row_id)
+    heads = {
+        (kind, row_id): head
+        for kind, rows in ids.items()
+        for row_id, head in revision_service.heads_for_entities(
+            session, EntityKind(kind), rows, project_id=project_id
+        ).items()
+    }
+    return {
+        r: heads.get((e.kind.value, hit.row_id))
+        for r, e in parsed.items()
+        if (hit := found.get(e)) is not None
+    }
+
+
+def build(
+    session: Session,
+    project_id: int,
+    lens: Lens,
+    info: TargetInfo,
+    target: TargetRef,
+    *,
+    chips: Sequence[Mapping[str, Any]],
+    policy: llm_privacy.PrivacyPolicy,
+    budget: ContextBudget,
+) -> PacketResult:
+    items, masked, data = _target_items(session, project_id, lens, info, target, policy, budget)
+
+    # Предмет исключить нельзя: чип с source='target' игнорируется.
+    dropped = [c for c in chips if c.get("excluded") and c.get("source") != "target"]
+    off = {c["ref"] for c in dropped}
+    cands = [
+        _Cand(c["ref"], "attached", c.get("by") or AGENT, c.get("title"))
+        for c in chips
+        if c.get("source") == "attached" and not c.get("excluded")
+    ]
+    cands += _related_cands(data)
+    if lens.name == "document":
+        cands += _relation_cands(session, project_id, info.graph_ref or "")
+    elif (thread := _thread_cand(session, project_id, info)) is not None:
+        cands.append(thread)
+
+    refused: list[tuple[str, str]] = []
+    kept: list[ContextItem] = []
+    truncated = False
+    used = 0
+    seen = {i.ref for i in items}
+    for cand in cands:
+        if cand.ref in off or cand.ref in seen:
+            continue
+        seen.add(cand.ref)
+        if (why := _refusal(session, project_id, cand, policy)) is not None:
+            refused.append((cand.ref, why))
+            continue
+        room = budget.tokens - used
+        if room < MIN_ITEM_TOKENS:
+            truncated = True
+            continue
+        if (body := _read(session, project_id, cand)) is None:
+            refused.append((cand.ref, "not-found"))
+            continue
+        m = llm_privacy.mask(policy, body)
+        text = m.text
+        if _tokens(text) > room:
+            truncated = True
+            text = text[: room * _CHARS_PER_TOKEN]
+        tokens = _tokens(text)
+        used += tokens
+        masked += m.hits
+        kept.append(
+            ContextItem(cand.ref, cand.source, cand.by, title=cand.title, tokens=tokens, body=text)
+        )
+
+    heads = _heads(session, project_id, [i.ref for i in kept])
+    return PacketResult(
+        items=(*items, *(replace(i, revision=heads.get(i.ref)) for i in kept)),
+        refused=tuple(refused),
+        truncated=truncated,
+        masked=masked,
+        excluded=tuple(
+            ContextItem(
+                c["ref"],
+                "attached" if c.get("source") == "attached" else "lens",
+                c.get("by") or AGENT,
+                excluded=True,
+                title=c.get("title"),
+            )
+            for c in dropped
+        ),
+    )
+
+
+def render(packet: PacketResult) -> str:
+    """Markdown для промпта: заголовок на элемент и тело."""
+    return "\n\n".join(
+        f"### {i.ref}" + (f" — {i.title}" if i.title else "") + f" [{i.source}]\n{i.body}"
+        for i in packet.items
+    )
+
+
+def chips_for_storage(packet: PacketResult) -> list[dict[str, Any]]:
+    """Форма ``assist_session.context_json``: без тел; снятые чипы остаются."""
+    return [
+        {
+            "ref": i.ref,
+            "source": i.source,
+            "by": i.by,
+            "excluded": i.excluded,
+            "revision": i.revision,
+            "tokens": i.tokens,
+            "title": i.title,
+        }
+        for i in (*packet.items, *packet.excluded)
+    ]

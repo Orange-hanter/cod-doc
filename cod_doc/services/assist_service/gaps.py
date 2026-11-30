@@ -34,6 +34,7 @@ __all__ = [
     "STALE_DAYS",
     "Gap",
     "document_gaps",
+    "is_drifted",
     "question_gaps",
 ]
 
@@ -182,7 +183,7 @@ class _DocumentFacts:
     drifted: bool
 
 
-def _drifted(session: Session, doc: DocumentModel) -> bool:
+def is_drifted(session: Session, doc: DocumentModel) -> bool:
     project = session.get(ProjectModel, doc.project_id)
     if project is None:
         return False
@@ -213,7 +214,7 @@ def _document_facts(session: Session, project_id: int, doc_key: str) -> _Documen
         doc_key=doc_key,
         sections=[(s.anchor, s.body) for s in doc.sections],
         open_findings=len(findings),
-        drifted=_drifted(session, doc),
+        drifted=is_drifted(session, doc),
     )
 
 

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import select
 
@@ -16,13 +16,17 @@ from cod_doc.domain.entities import AssistMode, AssistTargetKind, EntityKind
 from cod_doc.infra.models import DocumentModel, OpenQuestionModel
 from cod_doc.services import question_service, revision_service
 
+from . import lens_context
 from .errors import AssistTargetError
 from .gaps import Gap, document_gaps, question_gaps
+from .lens_context import ContextBudget, ContextItem, PacketResult
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
 __all__ = [
     "LENSES",
@@ -41,9 +45,6 @@ __all__ = [
 ]
 
 SELECTION_MAX_CHARS: Final = 2000
-#: Бюджет пакета контекста в токенах (RFC 37 §14.1).
-ContextBudget = int
-
 #: Read-тулы ассистента, RFC 37 §13.4. Сверка с реестром ``read_tools.py`` — ASI-018.
 READ_TOOL_NAMES: Final = (
     "context_get",
@@ -110,16 +111,6 @@ class TargetInfo:
 
 
 @dataclass(frozen=True, slots=True)
-class ContextItem:
-    ref: str  # грамматика RFC 39: 'question:Q-001', 'document:KEY#anchor'
-    source: Literal["target", "lens", "attached"]
-    by: str
-    excluded: bool = False
-    revision: str | None = None
-    tokens: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class QuickAction:
     name: str  # 'propose_answer'
     label: str  # «Предложить ответ»
@@ -133,8 +124,12 @@ class Lens:
     name: str
     target_kind: AssistTargetKind
     resolve: Callable[[Session, int, TargetRef], TargetInfo]
-    #: Последние аргументы — бюджет и реплика пользователя (FTS-пакет линзы project).
-    context: Callable[[Session, int, TargetInfo, ContextBudget, str], list[ContextItem]]
+    #: Пакет контекста хода (ASI-017): предмет, чипы сессии, политика приватности, бюджет.
+    context: Callable[
+        [Session, int, TargetInfo, TargetRef, Sequence[Mapping[str, Any]], PrivacyPolicy,
+         ContextBudget],
+        PacketResult,
+    ]  # fmt: skip
     gaps: Callable[[Session, int, TargetInfo], list[Gap]]
     #: Режим check; в фазе B пусто (ASI-078…080 вправе заменить Gap на Remark).
     checks: Callable[[Session, int, TargetInfo], list[Gap]]
@@ -197,11 +192,17 @@ def _resolve_document(session: Session, project_id: int, target: TargetRef) -> T
 # --- реестр ------------------------------------------------------------------------------
 
 
-def _target_context(
-    _s: Session, _p: int, info: TargetInfo, _budget: ContextBudget, _utterance: str = ""
-) -> list[ContextItem]:
-    """Заглушка: настоящие сборщики пакета — ASI-017, реестр они не меняют."""
-    return [ContextItem(ref=info.graph_ref or info.ref, source="target", by="target")]
+def _packet(
+    s: Session,
+    p: int,
+    info: TargetInfo,
+    target: TargetRef,
+    chips: Sequence[Mapping[str, Any]],
+    policy: PrivacyPolicy,
+    budget: ContextBudget,
+) -> PacketResult:
+    lens = LENSES[info.kind]
+    return lens_context.build(s, p, lens, info, target, chips=chips, policy=policy, budget=budget)
 
 
 def _no_checks(_s: Session, _p: int, _info: TargetInfo) -> list[Gap]:
@@ -213,7 +214,7 @@ LENSES: Final[dict[str, Lens]] = {
         name="question",
         target_kind=AssistTargetKind.QUESTION,
         resolve=_resolve_question,
-        context=_target_context,
+        context=_packet,
         gaps=lambda s, p, i: question_gaps(s, p, i.ref),
         checks=_no_checks,
         ops={
@@ -253,7 +254,7 @@ LENSES: Final[dict[str, Lens]] = {
         name="document",
         target_kind=AssistTargetKind.DOCUMENT,
         resolve=_resolve_document,
-        context=_target_context,
+        context=_packet,
         gaps=lambda s, p, i: document_gaps(s, p, i.ref),
         checks=_no_checks,
         ops={
