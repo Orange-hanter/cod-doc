@@ -101,6 +101,7 @@ import click
 from cod_doc.cli.activity import activity
 from cod_doc.cli.adr import adr
 from cod_doc.cli.approval import approval
+from cod_doc.cli.ask import ask
 from cod_doc.cli.cmd_access import access, actor, member, oidc, token
 from cod_doc.cli.cmd_adapter import adapter
 from cod_doc.cli.cmd_agent import agent
@@ -198,6 +199,7 @@ main.add_command(scenario)
 main.add_command(question)
 main.add_command(rel)
 main.add_command(approval)
+main.add_command(ask)
 main.add_command(doc)
 main.add_command(link)
 main.add_command(revision)

@@ -447,7 +447,7 @@ _CTX_SEARCH_DEFAULT_LIMIT = 20
 @click.option("--project", "-p", required=True, help="Слаг проекта")
 @click.option(
     "--scope",
-    type=click.Choice(["task", "doc", "story", "adr", "finding", "question"]),
+    type=click.Choice(["task", "doc", "story", "adr", "finding", "question", "assist"]),
     default=None,
     help="Ограничить поиск одним kind'ом",
 )

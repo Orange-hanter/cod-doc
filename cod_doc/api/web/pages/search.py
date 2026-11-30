@@ -70,7 +70,7 @@ def search_page(
             "scope": scope,
             "result": result,
             "index_error": error_message,
-            "scopes": ["task", "doc", "story", "adr", "finding", "question"],
+            "scopes": ["task", "doc", "story", "adr", "finding", "question", "assist"],
         },
     )
 

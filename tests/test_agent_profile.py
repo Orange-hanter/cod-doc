@@ -38,14 +38,14 @@ def test_agent_profile_in_valid_set() -> None:
     assert "agent" in VALID_PROFILES
 
 
-def test_agent_tools_frozenset_has_eight_names() -> None:
-    """RFC 25 §3.2/§3.5 (CUR-008 + CUR-016) plus RFC 39: 6 curator names and 2 graph readers.
+def test_agent_tools_frozenset_has_twelve_names() -> None:
+    """RFC 25 §3.2/§3.5 (CUR-008 + CUR-016), RFC 39 (2 graph readers), RFC 37 (4 assistant readers).
 
     CUR-016 swapped ``ctx_docs`` for ``curator_next``: the doc card carries
     the same corpus slice in its drift half and adds the work queue, so the
     raw listing no longer earns one of the six slots.
     """
-    assert len(AGENT_TOOLS) == 8
+    assert len(AGENT_TOOLS) == 12
     expected = {
         "agent_capabilities",
         "curator_next",
@@ -56,6 +56,11 @@ def test_agent_tools_frozenset_has_eight_names() -> None:
         # RFC 39 §3.7: read-only graph navigation for the curator
         "relations",
         "relation_types",
+        # RFC 37 §17: read-only assistant tools, no LLM spend
+        "assist_gaps",
+        "assist_get",
+        "assist_list",
+        "assist_policy_get",
     }
     assert expected == AGENT_TOOLS
 
@@ -224,3 +229,12 @@ def test_agent_tool_is_registered_callable(tool_name: str) -> None:
     assert callable(tool.fn)
     # No NotImplementedError in docstring — implementation is live.
     assert "Pending implementation" not in (tool.description or "")
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_assist_skill_absent_from_capabilities(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COD_DOC_ACTIVE_PROFILE", profile)
+    capabilities = live_mcp._tool_manager._tools["agent_capabilities"].fn
+    assert "assist" not in {s["name"] for s in capabilities()["skills"]}

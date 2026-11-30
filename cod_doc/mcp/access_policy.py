@@ -16,15 +16,19 @@
 отвечает только на вопрос, адресованный ему (``owner``), роль ``responder`` —
 на любой вопрос проекта.
 
+``ASSIST_TURN_TOOLS`` — второе такое исключение: ход ассистента страницы (RFC 37 §17).
+Имя тула право не даёт — его решает объектная проверка в ``assist_service``
+(``policy.authorize`` → ``request_identity.check_assist_turn``) и квота участника.
+
 Гейт тест ``tests/api/test_bearer_gate.py::test_reader_tools_exist`` держит
-оба списка честными: каждое имя — живой тул полного каталога.
+все три списка честными: каждое имя — живой тул полного каталога.
 """
 
 from __future__ import annotations
 
 from typing import Final
 
-__all__ = ["QUESTION_ANSWER_TOOLS", "READER_TOOLS"]
+__all__ = ["ASSIST_TURN_TOOLS", "QUESTION_ANSWER_TOOLS", "READER_TOOLS"]
 
 READER_TOOLS: Final = frozenset(
     {
@@ -36,6 +40,10 @@ READER_TOOLS: Final = frozenset(
         "adr_topic_list",
         "agent_capabilities",
         "agent_get",
+        "assist_gaps",
+        "assist_get",
+        "assist_list",
+        "assist_policy_get",
         "approval_get",
         "approval_list",
         "capabilities",
@@ -111,3 +119,11 @@ READER_TOOLS: Final = frozenset(
 #: Право решает не имя тула, а объектная проверка в ``question_service``
 #: (``resolve`` / ``add_option``), поэтому тулов здесь ровно два.
 QUESTION_ANSWER_TOOLS: Final = frozenset({"question_resolve", "question_option_add"})
+
+#: Тулы хода ассистента, доступные слабым ролям поверх чтения. ``assist_turn`` зовёт LLM —
+#: побочный эффект до ``emit``, поэтому он здесь только вместе с объектной проверкой и квотой
+#: участника, которые срабатывают в ``turn_start`` до вызова модели. ``assist_close``
+#: нарочно вне списка (RFC 37 §17): закрытие зовёт LLM за итогом и пишет событие сервера.
+ASSIST_TURN_TOOLS: Final = frozenset(
+    {"assist_open", "assist_turn", "assist_turn_cancel", "assist_context_set"}
+)

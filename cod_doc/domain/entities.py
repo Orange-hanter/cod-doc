@@ -818,3 +818,155 @@ class TraceCall:
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+
+# --- Ассистент страницы (RFC 37 §12.2, §13.2) ---------------------------------
+
+#: Автор реплик и событий ассистента; ``actor_kind_for_author`` даёт ``agent``.
+ASSIST_AUTHOR: Final = "agent:assist"
+
+
+class AssistTargetKind(StrEnum):
+    QUESTION = "question"
+    ADR = "adr"
+    DOCUMENT = "document"
+    SECTION = "section"
+    TASK = "task"
+    PLAN = "plan"
+    STORY = "story"
+    FINDING = "finding"
+    CURATOR_ITEM = "curator_item"
+    REVISION = "revision"
+    PROJECT = "project"
+
+
+class AssistSessionStatus(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+    ABANDONED = "abandoned"
+
+
+class AssistTurnStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+
+
+class AssistStopped(StrEnum):
+    ANSWERED = "answered"
+    CLARIFY = "clarify"
+    MAX_STEPS = "max_steps"
+    BUDGET = "budget"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"
+
+
+class AssistMode(StrEnum):
+    DISCUSS = "discuss"
+    GENERATE = "generate"
+    CHECK = "check"
+
+
+class AssistMessageRole(StrEnum):
+    USER = "user"
+    AGENT = "agent"
+    TOOL = "tool"
+
+
+class AssistMessageKind(StrEnum):
+    TEXT = "text"
+    REPLY = "reply"
+    CLARIFY = "clarify"
+    EVIDENCE = "evidence"
+    PROPOSAL = "proposal"
+    REMARK = "remark"
+    STEP = "step"
+    ERROR = "error"
+    SUMMARY = "summary"
+
+
+class AssistAccessLevel(StrEnum):
+    """Порядок силы: ``off < read < draft``."""
+
+    OFF = "off"
+    READ = "read"
+    DRAFT = "draft"
+
+
+@dataclass(slots=True)
+class AssistPolicy:
+    project_id: int
+    access_level: AssistAccessLevel
+    changed_by: str
+    changed_at: datetime | None
+    tokens_per_turn: int | None = None
+    tokens_per_day: int | None = None
+    tokens_per_member_day: int | None = None
+    #: min(строка, потолок узла); заполняет ``assist_service.policy.policy_get``.
+    effective_level: AssistAccessLevel | None = None
+
+
+@dataclass(slots=True)
+class AssistSession:
+    row_id: int
+    project_id: int
+    session_id: str
+    target_kind: AssistTargetKind
+    target_ref: str
+    lens: str
+    status: AssistSessionStatus
+    author: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    target_uid: str | None = None
+    summary: str | None = None
+    context: list[dict[str, Any]] = field(default_factory=list)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    closed_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class AssistTurn:
+    row_id: int
+    session_id: int
+    turn_no: int
+    mode: AssistMode
+    status: AssistTurnStatus
+    requested_by: str
+    spend_actor: str
+    requester_role: str
+    protocol: str
+    created_at: datetime
+    stopped: AssistStopped | None = None
+    model: str | None = None
+    lite_model: str | None = None
+    steps: int = 0
+    llm_calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    invalid_actions: int = 0
+    repairs: int = 0
+    cancel_requested: bool = False
+    error_code: str | None = None
+    error_detail: str | None = None
+    run_id: str | None = None
+    started_at: datetime | None = None
+    heartbeat_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class AssistMessage:
+    row_id: int
+    session_id: int
+    seq: int
+    role: AssistMessageRole
+    kind: AssistMessageKind
+    author: str
+    body: str
+    created_at: datetime
+    turn_id: int | None = None
+    payload: dict[str, Any] | list[Any] | None = None

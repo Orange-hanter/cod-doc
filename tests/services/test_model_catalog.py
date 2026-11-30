@@ -140,3 +140,27 @@ def test_ollama_cloud_models_match_cloud_catalog() -> None:
     local = model_catalog.matching_provider("http://127.0.0.1:11434/v1")
     assert "qwen3.5:397b" in {m.model_id for m in local.models}
     assert "kimi-k3" not in {m.model_id for m in local.models}
+
+
+def test_tool_calls_flag_present_for_catalog() -> None:
+    assert model_catalog.supports_tool_calls("anthropic/claude-sonnet-5.5") is True
+    assert model_catalog.supports_tool_calls("z-ai/glm-5.3-flash") is False
+    assert model_catalog.supports_tool_calls("nobody/unknown") is False
+
+
+def test_catalog_entries_declare_tool_calls() -> None:
+    """ASI-021: флаг задан явно у каждой записи, а не берётся по умолчанию."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(model_catalog))
+    entries = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "ModelInfo"
+        and any(k.arg == "model_id" for k in n.keywords)
+    ]
+    assert len(entries) == len(model_catalog.CATALOG)
+    assert all(any(k.arg == "tool_calls" for k in e.keywords) for e in entries)

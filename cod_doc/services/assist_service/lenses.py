@@ -1,0 +1,298 @@
+"""Линзы ассистента (RFC 37 §14.1): вид предмета, правила пробелов, read-тулы и операции.
+
+В фазе B две линзы — ``question`` и ``document``. Операции только объявлены: их
+исполнение (``CURATOR_OPS``, ``propose``) приходит в секции C. Модуль не импортирует
+``curator_ops``; согласованность проверяет гейт ``test_assist_lens_registry.py``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+from sqlalchemy import select
+
+from cod_doc.domain.entities import AssistMode, AssistTargetKind, EntityKind
+from cod_doc.infra.models import DocumentModel, OpenQuestionModel
+from cod_doc.services import question_service, revision_service
+
+from . import lens_context
+from .errors import AssistTargetError
+from .gaps import Gap, document_gaps, question_gaps
+from .lens_context import ContextBudget, ContextItem, PacketResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from sqlalchemy.orm import Session
+
+    from cod_doc.services.llm_privacy import PrivacyPolicy
+
+__all__ = [
+    "LENSES",
+    "READ_TOOL_NAMES",
+    "SELECTION_MAX_CHARS",
+    "ContextBudget",
+    "ContextItem",
+    "Gap",
+    "GapCard",
+    "Lens",
+    "QuickAction",
+    "TargetInfo",
+    "TargetRef",
+    "lens_for",
+    "resolve_target",
+]
+
+SELECTION_MAX_CHARS: Final = 2000
+#: Read-тулы ассистента, RFC 37 §13.4. Сверка с реестром ``read_tools.py`` — ASI-018.
+READ_TOOL_NAMES: Final = (
+    "context_get",
+    "ctx_search",
+    "doc_get",
+    "doc_section_get",
+    "question_get",
+    "adr_get",
+    "task_get",
+    "story_get",
+    "finding_get",
+    "relations",
+    "revision_get",
+    "revision_list",
+    "activity_list",
+    "structure_context",
+    "code_excerpt",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TargetRef:
+    kind: str
+    ref: str = ""
+    screen: str | None = None
+    selection: str | None = None  # длиннее SELECTION_MAX_CHARS обрезается с '…'
+    anchor: str | None = None
+
+    def __post_init__(self) -> None:
+        sel = self.selection
+        if sel is not None and len(sel) > SELECTION_MAX_CHARS:
+            object.__setattr__(self, "selection", sel[: SELECTION_MAX_CHARS - 1] + "…")
+
+    @classmethod
+    def parse(cls, text: str) -> TargetRef:
+        """``question:Q-012``, ``document:adr/ADR-001``, ``section:key#anchor``, ``project``."""
+        kind, _, ref = text.partition(":")
+        try:
+            AssistTargetKind(kind)
+        except ValueError:
+            raise AssistTargetError(kind, ref, "неизвестный вид предмета") from None
+        if kind == AssistTargetKind.SECTION:
+            ref, _, anchor = ref.partition("#")
+            return cls(kind, ref, anchor=anchor or None)
+        return cls(kind, ref)
+
+
+@dataclass(frozen=True, slots=True)
+class GapCard:
+    target: TargetRef
+    lens: str
+    gaps: tuple[Gap, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TargetInfo:
+    kind: str
+    ref: str
+    uid: str | None
+    title: str
+    head_revision: str | None
+    graph_ref: str | None  # ref в грамматике RFC 39; None у project/curator_item
+    state: str | None = None  # состояние предмета для Lens.ops_filter (RFC 37 §22, ASI-070)
+
+
+@dataclass(frozen=True, slots=True)
+class QuickAction:
+    name: str  # 'propose_answer'
+    label: str  # «Предложить ответ»
+    mode: AssistMode
+    text: str  # реплика по умолчанию
+    op: str | None = None  # операция, которую действие предлагает (ASI-065…076)
+
+
+@dataclass(frozen=True, slots=True)
+class Lens:
+    name: str
+    target_kind: AssistTargetKind
+    resolve: Callable[[Session, int, TargetRef], TargetInfo]
+    #: Пакет контекста хода (ASI-017): предмет, чипы сессии, политика приватности, бюджет.
+    context: Callable[
+        [Session, int, TargetInfo, TargetRef, Sequence[Mapping[str, Any]], PrivacyPolicy,
+         ContextBudget],
+        PacketResult,
+    ]  # fmt: skip
+    gaps: Callable[[Session, int, TargetInfo], list[Gap]]
+    #: Режим check; в фазе B пусто (ASI-078…080 вправе заменить Gap на Remark).
+    checks: Callable[[Session, int, TargetInfo], list[Gap]]
+    ops: Mapping[str, tuple[str, ...]]  # ключ — значение AssistMode
+    read_tools: tuple[str, ...]
+    turn_access: Literal["writer", "question"]
+    actions: tuple[QuickAction, ...]
+    prompt: str  # 'lenses/question.md'
+    #: Сужает операции по состоянию предмета (``adr_update`` только у ``proposed``).
+    ops_filter: Callable[[TargetInfo, tuple[str, ...]], tuple[str, ...]] | None = None
+
+
+# --- question ----------------------------------------------------------------------------
+
+
+def _resolve_question(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    q = question_service.get(session, project_id, target.ref)
+    if q is None or q.row_id is None:
+        raise AssistTargetError(target.kind, target.ref)
+    uid = session.scalars(
+        select(OpenQuestionModel.uid).where(OpenQuestionModel.row_id == q.row_id)
+    ).one()
+    return TargetInfo(
+        kind="question",
+        ref=q.question_id,
+        uid=uid,
+        title=q.title,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.QUESTION, q.row_id, project_id=project_id
+        ),
+        graph_ref=f"question:{q.question_id}",
+        state=q.status.value,
+    )
+
+
+# --- document ----------------------------------------------------------------------------
+
+
+def _resolve_document(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    doc = session.scalars(
+        select(DocumentModel).where(
+            DocumentModel.project_id == project_id, DocumentModel.doc_key == target.ref
+        )
+    ).one_or_none()
+    if doc is None:
+        raise AssistTargetError(target.kind, target.ref)
+    return TargetInfo(
+        kind="document",
+        ref=doc.doc_key,
+        uid=doc.uid,
+        title=doc.title,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.DOCUMENT, doc.row_id, project_id=project_id
+        ),
+        graph_ref=f"document:{doc.doc_key}",
+        state=doc.status,
+    )
+
+
+# --- реестр ------------------------------------------------------------------------------
+
+
+def _packet(
+    s: Session,
+    p: int,
+    info: TargetInfo,
+    target: TargetRef,
+    chips: Sequence[Mapping[str, Any]],
+    policy: PrivacyPolicy,
+    budget: ContextBudget,
+) -> PacketResult:
+    lens = LENSES[info.kind]
+    return lens_context.build(s, p, lens, info, target, chips=chips, policy=policy, budget=budget)
+
+
+def _no_checks(_s: Session, _p: int, _info: TargetInfo) -> list[Gap]:
+    return []
+
+
+LENSES: Final[dict[str, Lens]] = {
+    "question": Lens(
+        name="question",
+        target_kind=AssistTargetKind.QUESTION,
+        resolve=_resolve_question,
+        context=_packet,
+        gaps=lambda s, p, i: question_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": (
+                "question_create",
+                "question_update",
+                "question_option_add",
+                "question_option_update",
+                "question_answer",
+                "adr_create",
+                "relate",
+            ),
+            "check": (),
+        },
+        read_tools=READ_TOOL_NAMES,
+        turn_access="question",
+        actions=(
+            QuickAction(
+                "propose_answer",
+                "Предложить ответ",
+                AssistMode.GENERATE,
+                "Предложи ответ на вопрос, опираясь на источники.",
+                op="question_answer",
+            ),
+            QuickAction(
+                "draft_adr",
+                "ADR-черновик",
+                AssistMode.GENERATE,
+                "Составь черновик ADR по этому вопросу.",
+                op="adr_create",
+            ),
+        ),
+        prompt="lenses/question.md",
+    ),
+    "document": Lens(
+        name="document",
+        target_kind=AssistTargetKind.DOCUMENT,
+        resolve=_resolve_document,
+        context=_packet,
+        gaps=lambda s, p, i: document_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": ("question_create", "section_patch", "section_add"),
+            "check": (),
+        },
+        read_tools=READ_TOOL_NAMES,
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "missing_sections",
+                "Недостающие разделы",
+                AssistMode.GENERATE,
+                "Каких разделов не хватает документу? Предложи недостающие.",
+                op="section_add",
+            ),
+            QuickAction(
+                "check_readiness",
+                "Проверить готовность",
+                AssistMode.CHECK,
+                "Проверь, готов ли документ к принятию.",
+            ),
+        ),
+        prompt="lenses/document.md",
+    ),
+}
+
+
+def lens_for(target: TargetRef) -> Lens:
+    lens = LENSES.get(target.kind)
+    if lens is None:
+        raise AssistTargetError(
+            target.kind, target.ref, "нет линзы; доступны: " + ", ".join(sorted(LENSES))
+        )
+    return lens
+
+
+def resolve_target(session: Session, project_id: int, target: TargetRef) -> tuple[Lens, TargetInfo]:
+    lens = lens_for(target)
+    return lens, lens.resolve(session, project_id, target)

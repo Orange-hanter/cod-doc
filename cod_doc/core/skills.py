@@ -60,10 +60,17 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return out, body
 
 
-def iter_skill_records() -> list[dict[str, Any]]:
+def _is_internal(meta: dict[str, str]) -> bool:
+    return meta.get("internal", "").lower() in {"true", "yes", "1"}
+
+
+def iter_skill_records(*, include_internal: bool = False) -> list[dict[str, Any]]:
     """Walk ``skills/<name>/SKILL.md`` files and return catalog entries.
 
-    Returns ``[{name, description, path}]`` sorted by name. Unknown / missing
+    Returns ``[{name, description, path, internal}]`` sorted by name. Skills
+    with ``internal: true`` (prompts of in-process agents, e.g. ``assist``)
+    are dropped unless ``include_internal``: the catalog is what external
+    agents see, and ``agent_capabilities`` has a 4 KB ceiling. Unknown / missing
     frontmatter fields are reported as empty strings rather than failing —
     the catalog should always render even if a skill is being authored.
     """
@@ -76,26 +83,37 @@ def iter_skill_records() -> list[dict[str, Any]]:
             continue
         text = skill_md.read_text(encoding="utf-8")
         meta, _body = _parse_frontmatter(text)
+        internal = _is_internal(meta)
+        if internal and not include_internal:
+            continue
         records.append(
             {
                 "name": meta.get("name") or skill_dir.name,
                 "description": meta.get("description", ""),
                 "path": str(skill_md.relative_to(SKILLS_ROOT.parent.parent)),
+                "internal": internal,
             }
         )
     return records
 
 
-def get_skill_record(name: str) -> dict[str, Any] | None:
-    """Return ``{name, description, path, body}`` for one skill, or None."""
+def get_skill_record(name: str, *, include_internal: bool = False) -> dict[str, Any] | None:
+    """Return ``{name, description, path, internal, body}`` for one skill, or None.
+
+    An internal skill is ``None`` unless ``include_internal``.
+    """
     skill_md = SKILLS_ROOT / name / "SKILL.md"
     if not skill_md.is_file():
         return None
     text = skill_md.read_text(encoding="utf-8")
     meta, body = _parse_frontmatter(text)
+    internal = _is_internal(meta)
+    if internal and not include_internal:
+        return None
     return {
         "name": meta.get("name") or name,
         "description": meta.get("description", ""),
         "path": str(skill_md.relative_to(SKILLS_ROOT.parent.parent)),
+        "internal": internal,
         "body": body,
     }

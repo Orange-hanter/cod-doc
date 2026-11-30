@@ -281,6 +281,11 @@ def test_search_finds_seeded_doc(v1_client) -> None:
     assert "modules/M1-auth/overview" in refs
 
 
+def test_search_scope_assist_is_accepted(v1_client) -> None:
+    r = v1_client.get("/api/v1/projects/demo/search", params={"q": "x", "scope": "assist"})
+    assert r.status_code == 200
+
+
 def test_search_scope_filter(v1_client) -> None:
     # Ingest findings, reindex, then search with scope=finding.
     v1_client.post(

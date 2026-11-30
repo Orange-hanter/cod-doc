@@ -386,11 +386,12 @@ def test_mcp_public_bind_with_store_and_allowed_host(
 
 
 def test_reader_tools_exist() -> None:
-    from cod_doc.mcp.access_policy import QUESTION_ANSWER_TOOLS, READER_TOOLS
+    from cod_doc.mcp.access_policy import ASSIST_TURN_TOOLS, QUESTION_ANSWER_TOOLS, READER_TOOLS
     from cod_doc.mcp.profile_counts import catalog
 
     assert READER_TOOLS - catalog() == set()
     assert QUESTION_ANSWER_TOOLS - catalog() == set()
+    assert ASSIST_TURN_TOOLS - catalog() == set()
     assert "tool_call_safe" not in READER_TOOLS
 
 

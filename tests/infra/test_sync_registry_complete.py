@@ -243,6 +243,10 @@ def test_registry_classifies_tables_per_rfc() -> None:
         # настройки веб-логина (0056): ключ подписи сессии сервера
         "oidc_meta",
         "llm_spend",
+        "assist_policy",
+        "assist_session",
+        "assist_turn",
+        "assist_message",
     }
     assert {"link", "link_suggestion", "doc_node_suggestion", "doc_code_claim"} <= by_cls[
         SyncClass.DERIVED

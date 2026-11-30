@@ -93,3 +93,27 @@ def test_skill_loader_relocated_to_core_and_reexported() -> None:
     recs = core_fn()
     assert isinstance(recs, list)
     assert all({"name", "description", "path"} <= r.keys() for r in recs)
+
+
+# --------------------------------------------------------------------------- #
+# internal: true (ASI-015)                                                      #
+# --------------------------------------------------------------------------- #
+
+
+def test_internal_skill_is_hidden_from_catalog() -> None:
+    assert "assist" not in {r["name"] for r in iter_skill_records()}
+    internal = [r for r in iter_skill_records(include_internal=True) if r["name"] == "assist"]
+    assert internal
+    assert internal[0]["internal"] is True
+
+
+def test_internal_skill_not_served_outside() -> None:
+    from cod_doc.services import skill_service
+
+    assert get_skill_record("assist") is None
+    assert skill_service.get_skill("assist") is None
+    assert skill_service.get_skill_body("assist") is None
+    assert "assist" not in {r["name"] for r in skill_service.list_skills()}
+    rec = get_skill_record("assist", include_internal=True)
+    assert rec is not None
+    assert rec["body"]

@@ -4,7 +4,7 @@ Four profiles. The tool counts below are derived, not hand-kept (DEBT-001):
 ``python -m cod_doc.mcp.profile_counts --write`` rewrites them, and the
 pre-commit hook runs it through ``scripts/regen.sh``:
 
-- ``agent`` (RFC 25 §3.2/§3.5, **default**) — 8 curator tools for the
+- ``agent`` (RFC 25 §3.2/§3.5, **default**) — 12 curator tools for the
   default AI agent, whose role is documentation availability and search,
   not task execution: ``agent_capabilities`` announces the role,
   ``curator_next`` hands over the doc card (what is broken and what to do
@@ -20,16 +20,17 @@ pre-commit hook runs it through ``scripts/regen.sh``:
   (blanket auto-repair) out of the allowlist: the curator's value is that
   it judges each ``curator_next.priority`` entry on its own merits, and it
   already has the ready-made command for each in ``suggested_action``.
-  The allowlist is a frozen RFC 25 set of 6 names — growing it by a
-  carpet-bombing tool would trade that judgement for a single call that
+  The allowlist is a frozen RFC 25 set of 6 names, grown since by RFC 39 (+2
+  graph readers) and RFC 37 (+4 read-only assistant tools, no LLM spend) —
+  growing it by a carpet-bombing tool would trade that judgement for a single call that
   rewrites whatever it happens to find.
 - ``minimal`` — 21-tool cold-start surface for non-agent integrations
   that still want a curated subset of CRUD tools.
-- ``standard`` — 198-tool DB-backed surface; drops only the remaining
+- ``standard`` — 208-tool DB-backed surface; drops only the remaining
   legacy YAML-backed agent tools (run_agent_once, get_agent_context, …).
   The legacy YAML CRUD tools were removed in STB-002 (2026-06-08) once
   the DB became the source of truth.
-- ``full`` — all 202 tools the server registers, including the remaining
+- ``full`` — all 212 tools the server registers, including the remaining
   legacy agent tools. For admin / migration / debugging sessions.
 
 Active profile is chosen at server start via CLI ``--profile`` or env
@@ -39,7 +40,7 @@ Active profile is chosen at server start via CLI ``--profile`` or env
 from __future__ import annotations
 
 # --------------------------------------------------------------------------- #
-# Agent — 8 curator tools for the default AI agent (RFC 25 §3.2/§3.5,        #
+# Agent — 12 curator tools for the default AI agent (RFC 25 §3.2/§3.5,        #
 # CUR-008 + CUR-016).                                                        #
 # The role is documentation availability and search, not task execution:     #
 # read drift, search the corpus, assemble Snowball context, escalate.        #
@@ -71,6 +72,12 @@ AGENT_TOOLS: frozenset[str] = frozenset(
         # relations (relate/unrelate/relation_type_*) stays standard/full.
         "relations",
         "relation_types",
+        # RFC 37 §17: assistant threads are read by other agents — read-only,
+        # no LLM spend. Turn/close/policy_set tools stay standard/full.
+        "assist_gaps",
+        "assist_get",
+        "assist_list",
+        "assist_policy_get",
     }
 )
 

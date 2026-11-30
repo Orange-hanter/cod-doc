@@ -26,6 +26,9 @@ class ModelInfo:
     input_per_million: float  # USD per 1M input tokens
     output_per_million: float  # USD per 1M output tokens
     notes: str = ""  # short capability hint
+    # надёжный вызов функций (ASI-021): модель отдаёт tool_calls, а не текст с JSON;
+    # поднять флаг можно только по отчёту замера ASI-042…043
+    tool_calls: bool = False
 
     def describe(self) -> str:
         """Format a one-line label for the <option> text."""
@@ -52,6 +55,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=2.0,
         output_per_million=10.0,
         notes="Обычный выбор. Выход до 128K.",
+        tool_calls=True,
     ),
     ModelInfo(
         model_id="anthropic/claude-opus-5.5",
@@ -60,6 +64,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=4.0,
         output_per_million=20.0,
         notes="Верх списка. Выход до 128K.",
+        tool_calls=True,
     ),
     ModelInfo(
         model_id="z-ai/glm-5.3-flash",
@@ -68,6 +73,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=0.15,
         output_per_million=0.5,
         notes="Дешёвый длинный выход. Лучший GDPval из тройки flash.",
+        tool_calls=False,
     ),
     ModelInfo(
         model_id="~deepseek/deepseek-flash-latest",
@@ -76,6 +82,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=0.3,
         output_per_million=1.2,
         notes="Алиас DeepSeek V4.1 Flash. Лучший AA-LCR из тройки.",
+        tool_calls=False,
     ),
     ModelInfo(
         model_id="~openai/gpt-luna-latest",
@@ -84,6 +91,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=0.1,
         output_per_million=0.5,
         notes="Алиас GPT-6 Luna. Быстрые подсказки.",
+        tool_calls=True,
     ),
     ModelInfo(
         model_id="anthropic/claude-haiku-4.5",
@@ -92,6 +100,7 @@ CATALOG: tuple[ModelInfo, ...] = (
         input_per_million=1.0,
         output_per_million=5.0,
         notes="Быстрая. Потолок выхода ровно 64K.",
+        tool_calls=True,
     ),
 )
 
@@ -102,6 +111,12 @@ def get(model_id: str) -> ModelInfo | None:
         if m.model_id == model_id:
             return m
     return None
+
+
+def supports_tool_calls(model_id: str) -> bool:
+    """Модель вне каталога — False: транспорт json."""
+    info = get(model_id)
+    return info is not None and info.tool_calls
 
 
 def is_known(model_id: str) -> bool:

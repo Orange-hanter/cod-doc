@@ -172,6 +172,20 @@ def resolve(session: Session, project_id: int, ref: EntityRef) -> ResolvedRef | 
     return resolve_many(session, project_id, [ref]).get(ref)
 
 
+def resolve_row(
+    session: Session, project_id: int, kind: RefKind, row_id: int
+) -> ResolvedRef | None:
+    """Сущность по ``row_id`` (адрес ревизии); ``None`` — нет в проекте."""
+    _check_entity(kind)
+    stmt, _, _ = _query(kind, project_id)
+    # row_id — первая колонка после uid; фильтр по колонке самого select
+    row = session.execute(stmt.where(stmt.selected_columns[1] == row_id)).first()
+    if row is None:
+        return None
+    uid, rid, key, title = row
+    return ResolvedRef(kind, uid or "", rid, key, title)
+
+
 def describe(
     session: Session, project_id: int, items: Iterable[tuple[RefKind, str]]
 ) -> dict[str, ResolvedRef]:

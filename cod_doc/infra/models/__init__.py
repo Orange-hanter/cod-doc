@@ -31,6 +31,7 @@ from .adrs import (
     ADRTopicModel,
 )
 from .approvals import ApprovalDocRevisionLinkModel, ApprovalModel, ApprovalTaskLinkModel
+from .assist import AssistMessageModel, AssistPolicyModel, AssistSessionModel, AssistTurnModel
 from .base import Base, SyncUidMixin, _utcnow
 from .comments import DocCommentModel
 from .commits import CommitLinkModel
@@ -118,6 +119,10 @@ __all__ = [
     "ApprovalDocRevisionLinkModel",
     "ApprovalModel",
     "ApprovalTaskLinkModel",
+    "AssistMessageModel",
+    "AssistPolicyModel",
+    "AssistSessionModel",
+    "AssistTurnModel",
     "Base",
     "ChangesetModel",
     "CodeBoundaryModel",

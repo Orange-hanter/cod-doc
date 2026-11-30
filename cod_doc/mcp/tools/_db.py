@@ -64,7 +64,7 @@ def _enter_project(factory: sessionmaker[Session], slug: str) -> None:
     role = request_identity.enter_project(uid, slug)
     if role not in (request_identity.ROLE_READER, request_identity.ROLE_RESPONDER):
         return
-    from cod_doc.mcp.access_policy import QUESTION_ANSWER_TOOLS, READER_TOOLS
+    from cod_doc.mcp.access_policy import ASSIST_TURN_TOOLS, QUESTION_ANSWER_TOOLS, READER_TOOLS
 
     tools = request_identity.current_tools()
     # Поверх чтения слабые роли пускаются в «ответ на вопрос»: право на
@@ -72,10 +72,12 @@ def _enter_project(factory: sessionmaker[Session], slug: str) -> None:
     # (check_question_answer), здесь — только имя тула. Гейт обязан стоять и
     # для responder'а: проверка в emit откатит запись, но не побочные эффекты
     # до неё (doc_export пишет файлы, sync_* ходит в сеть, *_analyze зовёт LLM).
-    allowed = READER_TOOLS | QUESTION_ANSWER_TOOLS
+    # Ход ассистента зовёт LLM — именно такой эффект, поэтому ASSIST_TURN_TOOLS входит
+    # только вместе с объектной проверкой и квотой участника в assist_service.turn_start.
+    allowed = READER_TOOLS | QUESTION_ANSWER_TOOLS | ASSIST_TURN_TOOLS
     if tools is None or not tools <= allowed:
         names = ", ".join(sorted(tools or ())) or "?"
-        msg = f"роль {role!r} в {slug!r}: тул {names} не из списка чтения/ответов"
+        msg = f"роль {role!r} в {slug!r}: тул {names} не из списка чтения/ответов/хода ассистента"
         raise request_identity.AccessDeniedError(msg)
 
 

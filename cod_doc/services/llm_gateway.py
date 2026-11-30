@@ -82,9 +82,13 @@ class LLMReply:
     reasoning: Reasoning | None
 
 
+def is_available(cfg: Config) -> bool:
+    """Тестовые/внешние адаптеры (mock, register_adapter) ключа не требуют."""
+    return cfg.llm_adapter != "openai_compat" or cfg.is_configured
+
+
 def adapter_from_config(cfg: Config) -> LLMAdapter:
-    # Тестовые/внешние адаптеры (mock, register_adapter) ключа не требуют.
-    if cfg.llm_adapter == "openai_compat" and not cfg.is_configured:
+    if not is_available(cfg):
         raise LLMUnavailableError("LLM не настроен: задайте API-ключ в /settings")
     from cod_doc.agent.adapters.registry import get_adapter_from_config
 

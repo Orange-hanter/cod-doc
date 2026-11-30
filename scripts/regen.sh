@@ -5,6 +5,7 @@
 #
 #   - числа тулов MCP: докстринг cod_doc/mcp/profiles.py и docs/mcp-integration.md
 #     (python -m cod_doc.mcp.profile_counts --write);
+#   - блок схемы в skills/assist/SKILL.md (python -m cod_doc.services.assist_service.protocol --write);
 #   - zsh-дополнение cod_doc/cli/completion/_cod-doc
 #     (python -m cod_doc.cli.completion --write).
 #
@@ -25,6 +26,9 @@ fi
 cd "$REPO_ROOT" || exit 0
 
 "$PY" -m cod_doc.mcp.profile_counts --write
+
+# ASI-020: блок схемы действий ассистента в skills/assist/SKILL.md
+"$PY" -m cod_doc.services.assist_service.protocol --write
 
 if ! "$PY" -m cod_doc.cli.completion --check >/dev/null 2>&1; then
   "$PY" -m cod_doc.cli.completion --write >/dev/null && echo "cod_doc/cli/completion/_cod-doc"
