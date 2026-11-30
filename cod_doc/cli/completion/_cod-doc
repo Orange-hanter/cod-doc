@@ -1107,6 +1107,7 @@ _cod-doc() {
     '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
     '(--by)--by=[Кто одобряет]:by' \
     '(--comment)--comment=:comment' \
+    '(--args-file)--args-file=[JSON-объект аргументов операции; применить их вместо предложенных]:args-file:_files' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' \
     '1:approval-id' && ret=0

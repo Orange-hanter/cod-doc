@@ -9,11 +9,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import get_config, get_project, get_project_db
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import search_service
+from cod_doc.services.assist_service import policy
 
 router = APIRouter()
 
@@ -83,7 +84,8 @@ def search_reindex(
     """Rebuild FTS index for this project."""
     session, project_id = db
     try:
-        counts = search_service.reindex_all(session, project_id)
+        level = policy.policy_get(session, project_id, cfg=get_config()).effective_level
+        counts = search_service.reindex_all(session, project_id, assist_level=level)
     except search_service.SearchIndexMissing as exc:
         session.rollback()
         return RedirectResponse(

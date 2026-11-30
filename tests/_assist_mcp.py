@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,7 +17,7 @@ from cod_doc.infra.models import ProjectModel
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.mcp.tools import assist_tools
 from cod_doc.services import question_service
-from cod_doc.services.assist_service import TargetRef, policy, sessions
+from cod_doc.services.assist_service import TargetRef, policy, sessions, store
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -75,6 +76,15 @@ def project_uid() -> str:
     return str(
         with_db(lambda s, pid: s.scalar(select(ProjectModel.uid).where(ProjectModel.row_id == pid)))
     )
+
+
+def closed_assist_session(s: Any, pid: int) -> None:
+    """Закрытая сессия с итогом мимо индекса: индексирует её проверяемый путь."""
+    row = store.create_session(
+        s, pid, kind="question", ref="Q-900", uid=None, lens="question", author="human:alice",
+        title="Q-900", context=[], now=datetime.now(UTC),
+    )  # fmt: skip
+    row.status, row.summary = "closed", "ротация ключей решена через KMS"
 
 
 def open_session(ref: str = "question:Q-001") -> str:

@@ -6,10 +6,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy import select
 
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import ProjectModel
-from cod_doc.services import approval_service
+from cod_doc.infra.models import ActivityEventModel, ProjectModel
+from cod_doc.services import approval_service, doc_service
+from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+from tests.services.test_curator_ops_contract import _BODY, CONTRACT_CASES, _patch
+from tests.services.test_curator_ops_contract import _propose as _contract_propose
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -121,3 +125,207 @@ def test_an_empty_diff_is_refused(engine_with_schema: Engine) -> None:
         approval_service.request_doc_patch(
             session, _project(session), op="link_retarget", args=_ARGS, diff=" ", rationale="r"
         )
+
+
+# --------------------------------------------------------------------- #
+# ASI-038: extra, edited_args, происхождение, TTL, count_pending         #
+# --------------------------------------------------------------------- #
+
+_PATCH = CONTRACT_CASES["section_patch"]
+
+
+def _setup_body(session: Session, pid: int) -> str:
+    doc = doc_service.get(session, pid, "guide")
+    assert doc is not None and doc.row_id is not None
+    return next(
+        s.body
+        for s in doc_service.get_sections(session, doc.row_id, project_id=pid)
+        if s.anchor == "setup"
+    )
+
+
+def _status(session: Session, pid: int, approval_id: str) -> str:
+    approval = approval_service.get(session, pid, approval_id)
+    assert approval is not None
+    return approval.status
+
+
+def _approve_edited(
+    session: Session, pid: int, approval_id: str, edited: dict[str, Any]
+) -> dict[str, Any]:
+    return approval_service.resolve(
+        session,
+        pid,
+        approval_id,
+        decision="approve",
+        resolved_by="human:dakh",
+        edited_args=edited,
+    )
+
+
+def test_extra_is_stored_and_ignored_by_fingerprint(engine_with_schema: Engine) -> None:
+    def propose(extra: dict[str, Any]) -> approval_service.DocPatchRequest:
+        return approval_service.request_doc_patch(
+            session,
+            pid,
+            op="link_retarget",
+            args=_ARGS,
+            diff="-a\n+b\n",
+            rationale="r",
+            extra=extra,
+        )
+
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        first = propose({"session_id": "s-1", "turn_no": 1})
+        again = propose({"session_id": "s-2", "turn_no": 7})
+
+    assert (first.outcome, again.outcome) == ("created", "duplicate")
+    assert first.fingerprint == approval_service.doc_patch_fingerprint("link_retarget", _ARGS)
+    assert first.approval is not None and again.approval is not None
+    assert first.approval.payload["extra"] == {"session_id": "s-1", "turn_no": 1}
+    # duplicate не перезаписывает extra существующего approval
+    assert again.approval.payload["extra"] == {"session_id": "s-1", "turn_no": 1}
+
+
+def test_resolved_event_carries_provenance(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(
+            session, pid, _PATCH, args, requested_by="agent:assist", extra={"session_id": "s-1"}
+        )
+
+        result = approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
+
+        session.flush()
+        event = session.execute(
+            select(ActivityEventModel).where(ActivityEventModel.kind == "approval.resolved")
+        ).scalar_one()
+        assert event.payload["op"] == "section_patch"
+        assert event.payload["proposed_by"] == "agent:assist"
+        assert event.payload["session_id"] == "s-1"
+        assert event.payload["edited"] is False
+        head = CURATOR_OPS["section_patch"].head(session, pid, args)
+        assert head is not None and result["revision_id"] == head
+
+
+def test_edited_args_apply_instead_of_original(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(session, pid, _PATCH, args)
+        edited = {**args, "new_body": "Правленое тело.\n"}
+
+        result = _approve_edited(session, pid, approval_id, edited)
+
+        assert _setup_body(session, pid) == "Правленое тело.\n"
+        approval = result["approval"]
+        assert approval["status"] == "approved"
+        assert approval["decision_comment"] == "edited"
+        assert approval["payload"]["args"] == args
+        assert approval["payload"]["applied_args"] == edited
+        assert "Правленое тело." in approval["payload"]["applied_diff"]
+        # Отказа не было: то же предложение память отказа не подавляет.
+        _patch(session, pid, "setup", _BODY)
+        assert _contract_propose(session, pid, _PATCH, args) != approval_id
+
+
+def test_edited_args_cannot_change_subject(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(session, pid, _PATCH, args)
+
+        for subject in ({"anchor": "usage"}, {"doc_key": "other"}):
+            with pytest.raises(ValueError, match="меняют предмет"):
+                _approve_edited(session, pid, approval_id, {**args, **subject})
+
+        assert _status(session, pid, approval_id) == "pending"
+        assert _setup_body(session, pid) == _BODY
+
+
+def test_edited_args_invalid_keeps_pending(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(session, pid, _PATCH, args)
+
+        with pytest.raises(CuratorOpError, match="непустая строка"):
+            _approve_edited(session, pid, approval_id, {**args, "new_body": " "})
+
+        assert _status(session, pid, approval_id) == "pending"
+        assert _setup_body(session, pid) == _BODY
+
+
+def test_edited_args_only_with_approve(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(session, pid, _PATCH, args)
+
+        with pytest.raises(ValueError, match="edited_args"):
+            approval_service.resolve(
+                session,
+                pid,
+                approval_id,
+                decision="deny",
+                resolved_by="human:dakh",
+                edited_args=args,
+            )
+
+        assert _status(session, pid, approval_id) == "pending"
+
+
+def test_edited_args_respect_stale_base(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = _PATCH.seed(session, pid)
+        approval_id = _contract_propose(session, pid, _PATCH, args)
+        _patch(session, pid, "setup", _BODY + "Правка человека.\n")
+
+        result = _approve_edited(
+            session, pid, approval_id, {**args, "new_body": "Правленое тело.\n"}
+        )
+
+        assert result["approval"]["status"] == "expired"
+        assert "applied_args" not in result["approval"]["payload"]
+        assert _setup_body(session, pid) == _BODY + "Правка человека.\n"
+
+
+def test_ttl_is_configurable(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        default = _propose(session, pid).approval
+        week = approval_service.request_doc_patch(
+            session,
+            pid,
+            op="link_retarget",
+            args={**_ARGS, "new": "c.md"},
+            diff="-a\n+c\n",
+            rationale="r",
+            expires_in_hours=168,
+        ).approval
+
+    for approval, hours in ((default, 48), (week, 168)):
+        assert approval is not None and approval.expires_at is not None
+        left = approval.expires_at.replace(tzinfo=UTC) - datetime.now(UTC)
+        assert timedelta(hours=hours - 1) < left <= timedelta(hours=hours)
+
+
+def test_count_pending(engine_with_schema: Engine) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        ids = []
+        for new in ("b.md", "c.md", "d.md"):
+            approval = _propose(session, pid, args={**_ARGS, "new": new}).approval
+            assert approval is not None
+            ids.append(approval.approval_id)
+        approval_service.resolve(session, pid, ids[0], decision="deny", resolved_by="human:dakh")
+
+        assert approval_service.count_pending(session, pid, ids) == 2
+        assert approval_service.count_pending(session, pid, ids[:2]) == 1
+        assert approval_service.count_pending(session, pid, []) == 0
+        assert approval_service.count_pending(session, pid + 1, ids) == 0

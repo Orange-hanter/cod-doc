@@ -412,7 +412,7 @@ class TurnResult:
     mode: AssistMode
     stopped: AssistStopped | None  # None — ход ещё исполняет другой вызов turn_run
     messages: tuple[AssistMessage, ...]  # реплики этого хода, включая реплику пользователя
-    proposals: tuple[str, ...]  # в фазе B всегда пусто
+    proposals: tuple[str, ...]  # approval_id предложений этого хода
     tokens_in: int
     tokens_out: int
     budget_left: llm_spend.BudgetLeft
@@ -503,15 +503,20 @@ def _result(
         session, project_id, bucket="assist", actor=turn.spend_actor,
         project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
     )  # fmt: skip
+    thread = [m for m in store.messages(session, row) if m.turn_id == turn.row_id]
     return TurnResult(
         session_id=row.session_id,
         turn_no=turn.turn_no,
         mode=AssistMode(turn.mode),
         stopped=AssistStopped(turn.stopped) if turn.stopped else None,
-        messages=tuple(
-            store.to_message(m) for m in store.messages(session, row) if m.turn_id == turn.row_id
+        messages=tuple(store.to_message(m) for m in thread),
+        proposals=tuple(
+            dict.fromkeys(
+                m.payload_json["approval_id"]
+                for m in thread
+                if m.kind == AssistMessageKind.PROPOSAL.value and isinstance(m.payload_json, dict)
+            )
         ),
-        proposals=(),
         tokens_in=turn.tokens_in,
         tokens_out=turn.tokens_out,
         budget_left=left,

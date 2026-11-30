@@ -25,7 +25,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -35,10 +35,12 @@ from cod_doc.infra.models import (
     ApprovalModel,
     ApprovalTaskLinkModel,
 )
-from cod_doc.services import activity_service
+from cod_doc.services import activity_service, request_identity
 from cod_doc.services.run_id import get_current_run_id
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sqlalchemy.orm import Session
 
 #: ACU-008 (RFC 28 §3.6): готовая правка документации от фонового куратора —
@@ -58,6 +60,10 @@ DEFAULT_TTL_HOURS = 48
 #: памяти куратор предлагал бы отклонённое каждую ночь; без срока — никогда
 #: больше, даже когда документ вокруг уже изменился.
 DENIAL_MEMORY_DAYS = 30
+#: ASI-038 (RFC 37 §15.1): операции, решение по которым доступно ролям ниже
+#: writer — те же две записи, что ``mcp.access_policy.QUESTION_ANSWER_TOOLS``
+#: открывает напрямую. Право на конкретный вопрос решает объектная проверка.
+_QUESTION_ANSWER_OPS: Final = frozenset({"question_answer", "question_option_add"})
 
 
 @dataclass
@@ -232,6 +238,7 @@ def request(
             "approval_type": approval_type,
             "linked_task_refs": task_refs,
             "linked_doc_revision_ids": doc_revs,
+            **({"session_id": sid} if (sid := _session_id(payload or {})) else {}),
         },
         summary=f"Approval {m.approval_id} requested ({approval_type})",
     )
@@ -280,10 +287,14 @@ def doc_patch_fingerprint(op: str, args: dict[str, Any]) -> str:
 
     Diff и текст обоснования модель формулирует каждый раз по-разному; сама
     правка — нет. Ключи сортируются, чтобы порядок в словаре не делал из
-    одного предложения два.
+    одного предложения два. ``comment_ids`` (ASI-063) — не правка, а список
+    учтённых ею комментариев: то же тело с другим набором — то же предложение.
     """
     canonical = json.dumps(
-        {"op": op, "args": args}, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        {"op": op, "args": {k: v for k, v in args.items() if k != "comment_ids"}},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -298,6 +309,8 @@ def request_doc_patch(
     rationale: str,
     base_revision_id: str | None = None,
     requested_by: str = "agent:curator",
+    extra: Mapping[str, Any] | None = None,
+    expires_in_hours: int | None = DEFAULT_TTL_HOURS,
     now: datetime | None = None,
 ) -> DocPatchRequest:
     """ACU-008 (RFC 28 §3.3 п.4–5, §3.6): предложить правку документации.
@@ -307,6 +320,10 @@ def request_doc_patch(
     разойдётся к моменту одобрения — исполнитель (ACU-009) правку не
     применит. Повтор того же предложения не плодит approval: ждущий — тот
     же, недавно отклонённый — молчит. ``now`` — для тестов памяти отказа.
+
+    ``extra`` (ASI-038) — данные предлагавшего (``session_id``, ``turn_no``,
+    ``basis``…): лежат в ``payload["extra"]``, в отпечаток не входят, при
+    ``duplicate`` у существующего approval не перезаписываются.
     """
     if not op.strip():
         raise ValueError("doc_patch: op обязателен")
@@ -344,9 +361,66 @@ def request_doc_patch(
             "diff": diff,
             "rationale": rationale,
             "run_id": get_current_run_id(),
+            **({"extra": dict(extra)} if extra is not None else {}),
         },
+        expires_in_hours=expires_in_hours,
     )
     return DocPatchRequest("created", fingerprint, approval)
+
+
+def count_pending(session: Session, project_id: int, approval_ids: Sequence[str]) -> int:
+    """Сколько из ``approval_ids`` ещё ждут решения."""
+    if not approval_ids:
+        return 0
+    return int(
+        session.execute(
+            select(func.count())
+            .select_from(ApprovalModel)
+            .where(
+                ApprovalModel.project_id == project_id,
+                ApprovalModel.approval_id.in_(approval_ids),
+                ApprovalModel.status == PENDING,
+            )
+        ).scalar_one()
+    )
+
+
+def _session_id(payload: Mapping[str, Any]) -> str | None:
+    """Сессия ассистента из ``extra`` — единственный его ключ, который читает сервис."""
+    session_id: str | None = (payload.get("extra") or {}).get("session_id")
+    return session_id
+
+
+def _provenance(m: ApprovalModel) -> dict[str, Any]:
+    """Происхождение решения для payload события: что, кем и в какой сессии предложено."""
+    payload = m.payload_json or {}
+    return {
+        "op": payload.get("op"),
+        "proposed_by": m.requested_by,
+        "session_id": _session_id(payload),
+    }
+
+
+def _object_preauthorized(session: Session, project_id: int, m: ApprovalModel, author: str) -> bool:
+    """Право решить approval; значение — ``preauthorized`` для событий решения.
+
+    Роли ниже writer решают только ``doc_patch`` с операцией из
+    :data:`_QUESTION_ANSWER_OPS` — и только по вопросу, на который вправе
+    ответить сами (``check_question_answer``). Всё остальное — обычный
+    ``check_write``, но здесь, до изменения статуса: отказ оставляет approval
+    ``pending``, а не полагается на откат транзакции вызывающим.
+    """
+    payload = m.payload_json or {}
+    if m.approval_type != DOC_PATCH or payload.get("op") not in _QUESTION_ANSWER_OPS:
+        request_identity.check_write(author)
+        return False
+    from cod_doc.services import question_service
+
+    question_id = str((payload.get("args") or {}).get("question_id", ""))
+    question = question_service.get(session, project_id, question_id)
+    # Вопроса уже нет — owner неизвестен: reader получит отказ, остальным остаётся deny.
+    owner = question.owner if question is not None else None
+    return request_identity.check_question_answer(author, owner, question_id)
 
 
 def _as_utc(moment: datetime) -> datetime:
@@ -415,11 +489,19 @@ def resolve(
     decision: str,
     resolved_by: str,
     comment: str | None = None,
+    edited_args: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Approve or deny. Returns the updated approval dict + wake_hint for callers.
 
     ``wake_hint`` carries enough info for the caller to call ``run_agent_once``
     with reason='approval_resolved'. It is None if no tasks were linked.
+
+    ``edited_args`` (ASI-038) — одобрить ``doc_patch`` с правлеными аргументами:
+    применяются они, исходные остаются в ``payload["args"]``, применённые — в
+    ``payload["applied_args"]`` / ``["applied_diff"]``. Предмет правки
+    (``CuratorOp.subject_keys``) менять нельзя; аргументы проходят ``preview``
+    операции. ``revision_id`` в результате — голова предмета после применения
+    (операции с ``head_kind == "revision"``), иначе ``None``.
     """
     if decision not in ("approve", "deny"):
         raise ValueError("decision must be 'approve' or 'deny'")
@@ -435,16 +517,43 @@ def resolve(
     if m.status != "pending":
         raise ValueError(f"Approval is already {m.status!r}, cannot resolve.")
 
-    now = datetime.now(UTC)
-    if m.approval_type == DOC_PATCH and decision == "approve":
-        stale = _doc_patch_stale_reason(session, project_id, m.payload_json or {})
+    payload = m.payload_json or {}
+    applies = m.approval_type == DOC_PATCH and decision == "approve"
+    if edited_args is not None and not applies:
+        raise ValueError("edited_args допустимы только при approve предложения doc_patch")
+    # До любой записи: отказ в доступе и негодные edited_args оставляют approval pending.
+    preauthorized = _object_preauthorized(session, project_id, m, resolved_by)
+    args = dict(payload.get("args") or {})
+    if applies:
+        from cod_doc.services import curator_ops
+
+        op = curator_ops.require(str(payload.get("op", "")))
+        if edited_args is not None:
+            if any(edited_args.get(k) != args.get(k) for k in op.subject_keys):
+                raise ValueError(
+                    f"edited_args меняют предмет правки: {list(op.subject_keys)} править нельзя"
+                )
+            applied_diff = op.preview(session, project_id, edited_args)
+        stale = _doc_patch_stale_reason(session, project_id, payload)
         if stale is not None:
-            return _expire_stale(session, project_id, m, resolved_by=resolved_by, reason=stale)
+            return _expire_stale(
+                session,
+                project_id,
+                m,
+                resolved_by=resolved_by,
+                reason=stale,
+                preauthorized=preauthorized,
+            )
 
     m.status = "approved" if decision == "approve" else "denied"
     m.resolved_by = resolved_by
-    m.resolved_at = now
+    m.resolved_at = datetime.now(UTC)
     m.decision_comment = comment
+    if edited_args is not None:
+        m.decision_comment = comment or "edited"
+        # Новый словарь: JSON-колонка без MutableDict мутацию на месте не видит.
+        m.payload_json = {**payload, "applied_args": edited_args, "applied_diff": applied_diff}
+        args = dict(edited_args)
     session.flush()
 
     activity_service.emit_for_write(
@@ -454,20 +563,31 @@ def resolve(
         resolved_by,
         scope_kind="approval",
         scope_id=approval_id,
-        payload={"decision": decision, "comment": comment},
+        payload={
+            "decision": decision,
+            "comment": comment,
+            **_provenance(m),
+            "edited": edited_args is not None,
+        },
         summary=f"Approval {approval_id} {decision}d",
+        preauthorized=preauthorized,
     )
 
     # ACU-009: одобренный doc_patch исполняется здесь же, в транзакции
     # решения. Исключение в операции откатывает и само одобрение — approval
     # не может остаться `approved` с неприменённой правкой.
     applied: dict[str, Any] | None = None
-    if m.approval_type == DOC_PATCH and decision == "approve":
-        from cod_doc.services import curator_ops
-
-        payload = m.payload_json or {}
-        op = curator_ops.require(str(payload.get("op", "")))
-        applied = op.apply(session, project_id, dict(payload.get("args") or {}), resolved_by)
+    revision_id: str | None = None
+    if applies:
+        applied = op.apply(
+            session,
+            project_id,
+            args,
+            resolved_by,
+            curator_ops.ApplyContext(approval_id=m.approval_id, proposed_by=m.requested_by),
+        )
+        if op.head_kind == "revision":
+            revision_id = op.head(session, project_id, args)
 
     domain = _to_domain(m, session)
 
@@ -487,6 +607,7 @@ def resolve(
         "approval": _approval_to_dict(domain),
         "wake_hint": wake_hint,
         "applied": applied,
+        "revision_id": revision_id,
     }
 
 
@@ -517,6 +638,7 @@ def _expire_stale(
     *,
     resolved_by: str,
     reason: str,
+    preauthorized: bool,
 ) -> dict[str, Any]:
     """Одобрение пришло к устаревшей правке: approval истекает, ничего не пишется."""
     m.status = "expired"
@@ -531,13 +653,15 @@ def _expire_stale(
         resolved_by,
         scope_kind="approval",
         scope_id=m.approval_id,
-        payload={"reason": reason},
+        payload={"reason": reason, **_provenance(m)},
         summary=f"Approval {m.approval_id} expired: {reason}",
+        preauthorized=preauthorized,
     )
     return {
         "approval": _approval_to_dict(_to_domain(m, session)),
         "wake_hint": None,
         "applied": None,
+        "revision_id": None,
     }
 
 

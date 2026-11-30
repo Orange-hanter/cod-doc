@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select, text
 
 import tests.services.test_assist_turn_start as base
+from cod_doc.config import Config
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
     AssistMessageModel,
@@ -96,6 +97,22 @@ def test_rename_collision_keeps_newer_open_session(s: Session, pid: int) -> None
     docs.rename(s, project_id=pid, document_id=old_id, new_doc_key="x/new", author=AUTHOR)
     assert (moving.status, moving.target_ref, newer.status) == ("closed", "x/new", "open")
     assert moving.summary and "Ходов: 0" in moving.summary
+
+
+@pytest.mark.parametrize(("ceiling", "indexed"), [("off", 0), ("draft", 1)])
+def test_rename_collision_close_respects_node_ceiling(
+    s: Session, pid: int, ceiling: str, indexed: int
+) -> None:
+    """ASI-026: закрытие обработчиком события видит потолок узла — итог при ``off`` не в индексе."""
+    node = Config()
+    node.assist.max_access_level = ceiling  # type: ignore[assignment]
+    node.save()
+    old_id, _ = _docs(s, pid)
+    _make(s, pid, "document", "x/old")
+    _make(s, pid, "document", "x/new")
+    docs.rename(s, project_id=pid, document_id=old_id, new_doc_key="x/new", author=AUTHOR)
+    rows = s.execute(text("SELECT count(*) FROM db_search_idx WHERE kind = 'assist'")).scalar()
+    assert rows == indexed
 
 
 def test_entity_delete_removes_sessions(s: Session, pid: int) -> None:

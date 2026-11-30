@@ -24,7 +24,9 @@ from ._surface_parity import (
 SPEC = ServiceSpec(
     name="approval_service",
     known_mutations=frozenset({"request", "request_doc_patch", "resolve", "cancel"}),
-    known_reads=frozenset({"get", "list_approvals", "to_dict", "doc_patch_fingerprint"}),
+    known_reads=frozenset(
+        {"get", "list_approvals", "to_dict", "doc_patch_fingerprint", "count_pending"}
+    ),
     internal_only={
         "request_doc_patch": (
             "предложение doc_patch собирает только фоновый куратор (RFC 28 §3.6) — из "

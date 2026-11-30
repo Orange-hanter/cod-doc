@@ -233,6 +233,7 @@ async def test_plain_text_answer_is_unconfirmed(factory: sessionmaker[Session], 
     assert res.stopped == "answered"
     blocks = res.messages[-1].payload["blocks"]
     assert [b["confirmed"] for b in blocks] == [False]
+    assert res.messages[-1].body == "Просто текст без действия. [не подтверждено]"
     assert _events(factory)[0].payload["returned"]["unconfirmed"] == 1
 
 
@@ -296,7 +297,7 @@ async def test_prompt_order(factory: sessionmaker[Session], pid: int) -> None:
     # история — не больше history_turns реплик, шаги и evidence в неё не входят
     assert [m["content"] for m in messages[2:]] == [
         "Второй вопрос",
-        "Второй ответ.",
+        "Второй ответ. [не подтверждено]",  # история — body реплик, метка в нём (ASI-041)
         "Третий вопрос",
     ]
 
@@ -425,7 +426,7 @@ async def test_cancel_requested_checked_before_llm_call(
     assert len(_events(factory)) == 1
 
 
-async def test_generate_without_propose_handler_rejects_propose(
+async def test_generate_offers_propose_and_repairs_rejected_proposal(
     factory: sessionmaker[Session], pid: int
 ) -> None:
     propose = {
@@ -438,8 +439,9 @@ async def test_generate_without_propose_handler_rejects_propose(
     adapter = _script(READY, propose, ANSWER)
     res = await _turn(factory, pid, adapter, mode=AssistMode.GENERATE)
     assert (res.stopped, res.proposals) == ("answered", ())
-    assert _actions(adapter.calls[1]) == {"ask", "answer"}
-    assert "недоступно" in adapter.calls[2]["messages"][-1]["content"]
+    assert _actions(adapter.calls[1]) == {"ask", "propose", "answer"}
+    # предмет сессии подставлен (question_id), отказ операции ушёл модели текстом починки
+    assert "нужен resolution" in adapter.calls[2]["messages"][-1]["content"]
 
 
 TOOL_MAIN, TOOL_LITE = "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-4.5"

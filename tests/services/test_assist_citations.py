@@ -6,8 +6,8 @@ from cod_doc.services.assist_service.citations import (
     STRICT_CITE_OPS,
     Block,
     EvidenceRegistry,
-    blocks_to_markdown,
     extract_cites,
+    render_blocks,
     validate_blocks,
     validate_ids,
 )
@@ -79,7 +79,8 @@ def test_inline_markers_are_extracted() -> None:
     assert block.cites == ("E1", "E2", "E3")
     assert block.text == text
     assert block.confirmed is True
-    assert blocks_to_markdown((block, Block("второй", (), False))) == f"{text}\n\nвторой"
+    rendered = render_blocks((block, Block("второй", (), False)))
+    assert rendered == f"{text} [E1]\n\nвторой [не подтверждено]"
 
 
 def test_refused_read_is_not_citable() -> None:
@@ -101,4 +102,4 @@ def test_index_for_prompt_lists_id_ref_revision_size() -> None:
 
 
 def test_strict_cite_ops() -> None:
-    assert frozenset({"adr_create", "adr_update", "question_answer"}) == STRICT_CITE_OPS
+    assert frozenset({"adr_create", "adr_update", "question_answer"}) == frozenset(STRICT_CITE_OPS)

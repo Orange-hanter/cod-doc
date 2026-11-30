@@ -581,6 +581,64 @@ def test_responder_denied_tools_outside_read_list(
     assert "не из списка чтения/ответов" in text
 
 
+def test_responder_resolves_only_question_answer_proposals(
+    project: tuple[str, Path], store: None, mcp_client: TestClient
+) -> None:
+    """ASI-039: ``approval_resolve`` открыт слабой роли по имени, право решает операция."""
+    from cod_doc.mcp.access_policy import QUESTION_ANSWER_TOOLS
+    from cod_doc.services import approval_service, question_service
+
+    assert "approval_resolve" in QUESTION_ANSWER_TOOLS
+    uid, db_path = project
+    token = _issue("po", uid, "responder")
+    engine = make_engine(f"sqlite:///{db_path}")
+    try:
+        with transactional(make_session_factory(engine)) as session:
+            row = ProjectRepository(session).get_by_slug("demo")
+            assert row is not None and row.row_id is not None
+            qid = question_service.create(
+                session, project_id=row.row_id, title="T", question="Как?", author="human:walt"
+            ).question_id
+            ids = {}
+            for op, args in (
+                ("question_answer", {"question_id": qid, "resolution": "PO решил"}),
+                ("section_patch", {"doc_key": "guide", "anchor": "setup", "new_body": "x\n"}),
+            ):
+                proposal = approval_service.request_doc_patch(
+                    session,
+                    row.row_id,
+                    op=op,
+                    args=args,
+                    diff="+\n",
+                    rationale="r",
+                    requested_by="agent:assist",
+                ).approval
+                assert proposal is not None
+                ids[op] = proposal.approval_id
+    finally:
+        engine.dispose()
+
+    def resolve(op: str) -> tuple[bool, str]:
+        return _tool_result(
+            _call(
+                mcp_client,
+                "approval_resolve",
+                token,
+                project="demo",
+                approval_id=ids[op],
+                decision="approve",
+                resolved_by="human:po",
+            )
+        )
+
+    is_error, text = resolve("section_patch")
+    assert is_error
+    assert "роль 'responder' не позволяет запись" in text
+    is_error, text = resolve("question_answer")
+    assert not is_error, text
+    assert _question_status(db_path, qid) == ("resolved", "PO решил")
+
+
 def test_kind_prefix_must_match_handle(
     project: tuple[str, Path], store: None, mcp_client: TestClient
 ) -> None:

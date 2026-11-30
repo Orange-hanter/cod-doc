@@ -144,3 +144,32 @@ def test_an_ambiguous_or_unknown_prefix_fails_cleanly(factory: sessionmaker) -> 
 
     assert result.exit_code == 1
     assert "найдено 0" in result.output
+
+
+def test_approve_with_args_file(factory: sessionmaker, tmp_path: Path) -> None:
+    approval_id = _propose(factory)
+    edited = {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "edited.md"}
+    args_file = tmp_path / "edited.json"
+
+    for broken in ("{не json", '["список", "а не объект"]'):
+        args_file.write_text(broken, encoding="utf-8")
+        failed = CliRunner().invoke(
+            main,
+            ["approval", "approve", approval_id, "-p", _PROJECT, "--args-file", str(args_file)],
+        )
+        assert failed.exit_code != 0
+        assert "--args-file" in failed.output
+        assert "Traceback" not in failed.output
+        assert not isinstance(failed.exception, json.JSONDecodeError)
+    assert "[гайд](old.md)" in _setup_body(factory)
+
+    args_file.write_text(json.dumps(edited), encoding="utf-8")
+    result = json.loads(
+        _run(
+            "approve", approval_id, "--by", "human:dakh", "--args-file", str(args_file), "--json"
+        ).output
+    )
+
+    assert result["approval"]["status"] == "approved"
+    assert result["approval"]["payload"]["applied_args"] == edited
+    assert "[гайд](edited.md)" in _setup_body(factory)
