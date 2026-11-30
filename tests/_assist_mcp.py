@@ -98,3 +98,25 @@ def open_session(ref: str = "question:Q-001") -> str:
             )
         )
     )
+
+
+def say(
+    sid: str, role: str, kind: str, body: str = "", payload: Any = None, *, at: datetime
+) -> None:
+    """Реплика ``kind`` в ленту сессии ``sid`` с временем ``at``."""
+
+    def add(s: Any, pid: int) -> None:
+        row = store.session_by_id(s, pid, sid)
+        assert row is not None
+        store.append_message(
+            s, row, turn=None, role=role, kind=kind, author=LOCAL.author, body=body,
+            payload=payload, now=at,
+        )  # fmt: skip
+
+    with_db(add)
+
+
+def close_session(sid: str, summary: str) -> None:
+    with_db(
+        lambda s, pid: sessions.close(s, pid, sid, caller=LOCAL, cfg=Config.load(), summary=summary)
+    )

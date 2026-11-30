@@ -115,7 +115,7 @@ def test_panel_without_lens_is_stub_with_sessions_link(client: TestClient) -> No
 
 
 def test_cite_href_is_internal_only() -> None:
-    from cod_doc.api.web.pages.assist import _ref_href
+    from cod_doc.api.web.assist_view import ref_href as _ref_href
 
     assert _ref_href("demo", "url:javascript:alert(1)") == ""
     assert _ref_href("demo", "question:Q-001") == "/p/demo/questions/Q-001"

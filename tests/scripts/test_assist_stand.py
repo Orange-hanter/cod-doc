@@ -161,7 +161,7 @@ async def test_scripted_adapter_from_config_reads_scenario(
     assert again.choices[0].message.content == "первый"
 
 
-@pytest.mark.parametrize("name", ["answer", "clarify", "propose", "slow", "error"])
+@pytest.mark.parametrize("name", ["answer", "clarify", "propose", "adr_draft", "slow", "error"])
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     path = SCENARIOS / f"{name}.json"
     data = json.loads(path.read_text())

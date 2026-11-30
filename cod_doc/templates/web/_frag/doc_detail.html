@@ -212,3 +212,6 @@
     </div>
   </div>
 </section>
+
+{#- ASI-057: сессии ассистента по документу — только на странице, не в шторке. #}
+{% if not peek %}{% with sessions=assist_sessions, slug=project.name %}{% include "_frag/assist_sessions.html" %}{% endwith %}{% endif %}

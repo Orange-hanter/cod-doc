@@ -630,6 +630,9 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-actions { margin-bottom: var(--space-2); }
 .l-assist-actions > .l-assist-action, .l-assist-gaps .l-assist-action { flex: none; margin: 0; }
 .l-assist-action .l-btn { height: 36px; }
+/* Тред и черновик на странице вопроса, «Сессии» документа (ASI-057). */
+.q-thread, .q-assist-draft { min-width: 0; overflow-wrap: anywhere; }
+.l-assist-sessions { margin-top: var(--space-4); }
 .l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
 .l-assist-live { margin: var(--space-2) 0; }
 /* Цитата выделения над композером (ASI-053): длинная прокручивается, а не толкает композер. */

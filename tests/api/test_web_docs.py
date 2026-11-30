@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +21,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import doc_service as docs
+from tests._assist_mcp import assist_demo, close_session, open_session, with_db  # noqa: F401
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -859,3 +860,32 @@ def test_doc_show_back_bar_returns_to_referring_task(docs_client) -> None:
     ).text
     assert f'href="/p/{entry.name}/tasks/X-1" data-back' in page
     assert 'class="back-bar-label">X-1</span>' in page
+
+
+# --- ASI-057: блок «Сессии» ассистента на странице документа ---------------------------
+
+
+def test_doc_page_shows_sessions_block(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    def corpus(s: Any, pid: int) -> None:
+        docs.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Guide", author="human:a",
+        )  # fmt: skip
+
+    with_db(corpus)
+    for i in range(6):
+        close_session(open_session("document:guide"), f"итог сессии {i + 1}")
+    with TestClient(app, follow_redirects=False) as client:
+        r = client.get("/p/demo/docs/guide")
+        assert r.status_code == 200, r.text
+        start = r.text.index('id="assist-sessions"')
+        block = r.text[start : r.text.index("</section>", start)]
+        assert "Сессии ассистента" in block
+        assert 'href="/p/demo/assist/AS-006"' in block and "итог сессии 6" in block
+        assert block.count('href="/p/demo/assist/AS-') == 5
+        assert "AS-001" not in block  # самая старая — за пределом пяти
+        peek = client.get("/p/demo/docs/guide", params={"peek": 1})
+        assert peek.status_code == 200, peek.text
+        assert "assist-sessions" not in peek.text

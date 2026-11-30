@@ -38,11 +38,10 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
+from cod_doc.api.web.assist_view import evidence_index, message_view, ref_href
 from cod_doc.api.web.errors import ValidationWebError, WebError
-from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.pages.palette import search_groups
 from cod_doc.api.web.pages.proposals import ProposalOutcome, resolve_proposal
-from cod_doc.api.web.pages.questions import _link_href
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import (
@@ -75,14 +74,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cod_doc.config import Config
-    from cod_doc.domain.entities import AssistMessage, AssistSession
+    from cod_doc.domain.entities import AssistSession
     from cod_doc.services.assist_service import SessionView
 
 router = APIRouter()
 
 _MODES = (("discuss", "Обсудить"), ("generate", "Сгенерировать"), ("check", "Проверить"))
 _HIDDEN_KINDS = frozenset({"evidence"})
-_STUB_KINDS = frozenset({"proposal", "remark"})
 _LLM_OFF = "LLM не настроен: задайте API-ключ в /settings"
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
 LIST_LIMIT: Final = 50
@@ -99,49 +97,6 @@ GAPS_DEFAULT_TEXT: Final = "Закрой эти пробелы: найди не�
 
 def _htmx(request: Request) -> bool:
     return request.headers.get("HX-Request", "").lower() == "true"
-
-
-def _ref_href(slug: str, ref: str) -> str:
-    """Ссылка на объект по ref RFC 39 (``question:Q-001``); ``""`` — у объекта нет страницы."""
-    kind, _, key = ref.partition(":")
-    if kind == "question":
-        return f"/p/{slug}/questions/{key}"
-    # url: ref приходит из корпуса и может нести javascript: — ссылка только внутренняя.
-    return "" if kind == "url" else _link_href(slug, kind, key)
-
-
-def _message_view(
-    msg: AssistMessage,
-    slug: str,
-    evidence: dict[str, dict[str, Any]],
-    cards: dict[str, dict[str, Any]],
-) -> dict[str, Any]:
-    """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии."""
-    kind = msg.kind.value
-    payload = msg.payload if isinstance(msg.payload, dict) else {}
-    view: dict[str, Any] = {
-        "seq": msg.seq, "role": msg.role.value, "kind": kind, "author": msg.author,
-        "when": msg.created_at, "assumptions": payload.get("assumptions") or (), "blocks": [],
-        "options": list(enumerate(payload.get("options") or ())) if kind == "clarify" else None,
-    }  # fmt: skip
-    if kind == "step":
-        view["line"] = f"прочитано: {msg.body}"
-    elif kind == "proposal" and str(payload.get("approval_id")) in cards:
-        view["proposal"] = cards[str(payload["approval_id"])]
-    elif kind in _STUB_KINDS:
-        view["line"] = f"{kind} {payload.get('approval_id') or msg.seq}"
-    elif isinstance(payload.get("blocks"), list):
-        view["blocks"] = [
-            {
-                "html": render_markdown(b.get("text", "")),
-                "confirmed": bool(b.get("confirmed")),
-                "cites": [evidence[c] for c in b.get("cites", []) if c in evidence],
-            }
-            for b in payload["blocks"]
-        ]
-    else:
-        view["blocks"] = [{"html": render_markdown(msg.body), "confirmed": None, "cites": []}]
-    return view
 
 
 #: Поля аргументов, которые человек правит перед применением (ASI-055); предмет правки
@@ -211,15 +166,9 @@ def _feed_context(
         if m.seq > after and m.kind.value == "proposal" and isinstance(m.payload, dict)
         if (a := approval_service.get(session, pid, str(m.payload.get("approval_id")))) is not None
     }
-    evidence = {
-        e["id"]: {**e, "href": _ref_href(slug, e.get("ref", ""))}
-        for m in messages
-        if m.kind.value == "evidence" and isinstance(m.payload, list)
-        for e in m.payload
-        if isinstance(e, dict) and "id" in e
-    }
+    evidence = evidence_index(slug, messages)
     new = [
-        _message_view(m, slug, evidence, cards)
+        message_view(m, slug, evidence, cards)
         for m in messages
         if m.seq > after and m.kind.value not in _HIDDEN_KINDS
     ]
@@ -298,7 +247,7 @@ def _panel_context(
         "target": target,
         # выделение в секции документа (ASI-053): чип — `doc_key#anchor`
         "target_label": (info.ref or info.title) + (f"#{target.anchor}" if target.anchor else ""),
-        "target_href": _ref_href(slug, info.graph_ref or ""),
+        "target_href": ref_href(slug, info.graph_ref or ""),
         "lens": lens.name,
         "rights": "draft" if draft else "read-only",
         "gaps": card.gaps,
@@ -307,7 +256,7 @@ def _panel_context(
                 "ref": c.ref,
                 "title": c.title,
                 "excluded": c.excluded,
-                "href": _ref_href(slug, c.ref),
+                "href": ref_href(slug, c.ref),
                 # str, не Markup из `| tojson`: xmlattr экранирует только str, а кавычки
                 # JSON закрыли бы атрибут.
                 "remove_vals": json.dumps({"remove": c.ref}, ensure_ascii=False),

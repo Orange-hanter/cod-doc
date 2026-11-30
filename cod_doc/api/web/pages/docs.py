@@ -17,6 +17,7 @@ from cod_doc.api.deps import (
     try_open_project_db,
 )
 from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.errors import ValidationWebError, set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown
@@ -1410,6 +1411,10 @@ def doc_show(
             "comment_total": comments.total,
             # шторка (peek_doc.html) base.html не расширяет — переменную не читает
             "assist_target": assist_target("document", doc.doc_key, title=doc.title),
+            # ASI-057: блок «Сессии» — только на странице, не в шторке
+            "assist_sessions": []
+            if peek
+            else subject_sessions(request, session, project_db_id, slug, "document", doc.doc_key),
         },
     )
 

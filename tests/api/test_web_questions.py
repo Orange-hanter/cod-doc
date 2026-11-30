@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cod_doc.api.server import app
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import (
@@ -20,8 +21,11 @@ from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import doc_service, question_service
+from tests._assist_mcp import assist_demo, close_session, open_session, say  # noqa: F401
+from tests.api.test_web_assist_proposals import _propose
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 SLUG = "oq-demo"
@@ -321,3 +325,68 @@ def test_long_title_threshold_is_120(q_client, length: int, long: bool) -> None:
     )
     assert r.status_code == 200
     assert ('class="task-hero-title l-title-long"' in r.text) is long
+
+
+# --- ASI-057: тред и черновик ассистента на странице вопроса ---------------------------
+
+
+@pytest.fixture
+def assist_client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
+    with TestClient(app, follow_redirects=False) as c:
+        yield c
+
+
+def _section(html: str, marker: str) -> str:
+    start = html.index(marker)
+    return html[start : html.index("</section>", start)]
+
+
+def test_question_page_shows_thread_card(assist_client: TestClient) -> None:
+    base = datetime.now(UTC) - timedelta(hours=1)
+    first = open_session()
+    say(first, "user", "text", "первая реплика", at=base)
+    say(first, "agent", "step", "question_get Q-001", at=base + timedelta(seconds=1))
+    say(first, "agent", "evidence", payload=[{"id": "E1", "ref": "question:Q-001"}],
+        at=base + timedelta(seconds=1))  # fmt: skip
+    say(first, "agent", "reply", "ответ один", at=base + timedelta(seconds=2))
+    close_session(first, "итог первой")
+    second = open_session()
+    assert second != first
+    say(second, "user", "text", "вторая сессия", at=datetime.now(UTC) + timedelta(seconds=1))
+
+    r = assist_client.get("/p/demo/questions/Q-001")
+    assert r.status_code == 200, r.text
+    card = _section(r.text, 'id="thread"')
+    assert "Тред" in card
+    assert '<span class="count-chip">4</span>' in card
+    texts = ("первая реплика", "ответ один", "итог первой", "вторая сессия")
+    order = [card.index(t) for t in texts]
+    assert order == sorted(order)
+    assert 'data-kind="step"' not in card and 'data-kind="evidence"' not in card
+    assert "question_get Q-001" not in card
+    assert r.text.index('id="links"') < r.text.index('id="thread"')
+
+
+def test_question_page_shows_assistant_draft(assist_client: TestClient) -> None:
+    args = {
+        "title": "CSV для экспорта",
+        "context": "Экспорт читают люди. <img src=x onerror=alert(1)>",
+        "decision": "CSV.",
+    }
+    aid = _propose("adr_create", args, ref="question:Q-001")
+    r = assist_client.get("/p/demo/questions/Q-001")
+    assert r.status_code == 200, r.text
+    card = _section(r.text, f'id="draft-{aid}"')
+    assert "Черновик ассистента" in card and "CSV для экспорта" in card
+    assert "Экспорт читают люди." in card and "Решение" in card
+    assert "<img src=x" not in card
+    base = f"/p/demo/assist/AS-001/proposals/{aid}"
+    assert f'action="{base}/apply"' in card and f'action="{base}/deny"' in card
+    assert r.text.index(f'id="draft-{aid}"') < r.text.index('id="options"')
+
+
+def test_question_page_without_sessions_has_no_thread_card(assist_client: TestClient) -> None:
+    r = assist_client.get("/p/demo/questions/Q-001")
+    assert r.status_code == 200, r.text
+    assert 'id="thread"' not in r.text
+    assert "Черновик ассистента" not in r.text
