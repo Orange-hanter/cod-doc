@@ -174,3 +174,26 @@ def test_recorder_commits_in_own_transaction(db_url: str, project_id: int) -> No
             assert llm_spend.usage(s, project_id, bucket="assist").tokens == 10
     finally:
         engine.dispose()
+
+
+def test_daily_summary_groups_by_bucket_and_actor(
+    engine_with_schema: Engine, project_id: int
+) -> None:
+    today, yesterday = NOW.date(), date(2026, 11, 29)
+    with Session(engine_with_schema) as s:
+        _rec(s, project_id, 10, 5, now=datetime(2026, 11, 29, 23, 0, tzinfo=UTC))
+        _rec(s, project_id, 100, 0, bucket="curator", actor="agent:curator",
+             now=datetime(2026, 11, 29, 1, 0, tzinfo=UTC))  # fmt: skip
+        _rec(s, project_id, 1, 1)
+        _rec(s, project_id, 2, 2, actor="human:b")
+        _rec(s, project_id, 999, 0, now=datetime(2026, 11, 10, tzinfo=UTC))  # вне 14 дней
+        s.commit()
+        assert llm_spend.daily_summary(s, project_id, now=NOW) == [
+            llm_spend.SpendDay(today, "assist", Usage(2, 3, 3)),
+            llm_spend.SpendDay(yesterday, "assist", Usage(1, 10, 5)),
+            llm_spend.SpendDay(yesterday, "curator", Usage(1, 100, 0)),
+        ]
+        assert llm_spend.by_actor(s, project_id, bucket="assist", day=today) == [
+            llm_spend.ActorSpend("human:b", Usage(1, 2, 2)),
+            llm_spend.ActorSpend("human:a", Usage(1, 1, 1)),
+        ]

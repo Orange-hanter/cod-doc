@@ -217,7 +217,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/code-refs` | Список code-refs проекта | `link_service.list_code_refs` | ✅ | OBI-021 |
 | `GET /p/{slug}/code-refs/preview` | Preview первых 20 строк файла (JSON) | `link_service.list_code_refs` + filesystem | ✅ | OBI-021 |
 | `GET /p/{slug}/metrics` | Completion stats: sparkline + percentiles by type | `metrics_service.summary` + `sparkline_buckets` | ✅ | OBI-002 |
-| `GET /p/{slug}/costs` | Dashboard затрат по моделям (trace calls + pricing) | `trace_service.aggregate_by_model_for_project` | ✅ | PCA-925 |
+| `GET /p/{slug}/costs` | Dashboard затрат по моделям (trace calls + pricing); блок «Суточный расход» — `llm_spend` по дням и корзинам за 14 дней, остаток суточного лимита ассистента, участники за сегодня (схема без `llm_spend` — блок скрыт) | `trace_service.aggregate_by_model_for_project` + `llm_spend.daily_summary`/`by_actor` | ✅ | PCA-925, ASI-061 |
 
 **Сортировка списков (WUI-006).** Списки tasks, docs, plans, stories, adr, questions и scenarios принимают `?sort=<ключ>&dir=asc|desc` — новых маршрутов это не добавляет. Механизм один (`cod_doc/api/web/sorting.py`): сортировка внутри группы (колонка доски, полка ADR, возможность), пустые значения в конце при любом направлении, неизвестный ключ — порядок страницы по умолчанию. Там же быстрый фильтр строк (клавиша `/`) — без запроса к серверу.
 

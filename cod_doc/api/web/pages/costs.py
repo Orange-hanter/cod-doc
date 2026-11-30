@@ -2,21 +2,49 @@
 
 Aggregates trace_call rows per model and applies the static pricing
 dict from `openai_compat._PRICING_USD_PER_MTOK` to estimate USD cost.
+ASI-061: плюс суточный учёт ``llm_spend`` по корзинам за 14 дней — то, по чему
+работают лимиты ассистента (RFC 37 §15.3).
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import get_config, get_project, get_project_db
 from cod_doc.api.web.templates_env import templates
-from cod_doc.services import trace_service
+from cod_doc.services import llm_spend, trace_service
+from cod_doc.services.assist_service import policy
 
 router = APIRouter()
+
+
+def _spend(session: Session, project_id: int) -> dict[str, Any] | None:
+    """Блок «Суточный расход»; ``None`` — схема без ``llm_spend`` (блок скрыт)."""
+    cfg = get_config()
+    today = llm_spend.utc_day()
+    try:
+        limits = policy.effective_limits(
+            policy.policy_get(session, project_id, cfg=cfg), cfg, weak_role=False
+        )
+        left = llm_spend.check(
+            session, project_id, bucket="assist", actor="", project_day=limits.tokens_per_day,
+            member_day=None,
+        )  # fmt: skip
+        return {
+            "days": llm_spend.daily_summary(session, project_id),
+            "today": today,
+            "actors": llm_spend.by_actor(session, project_id, bucket="assist", day=today),
+            "limit_day": limits.tokens_per_day,
+            "left_today": left.project,
+        }
+    except OperationalError:
+        session.rollback()
+        return None
 
 
 @router.get("/p/{slug}/costs", response_class=HTMLResponse)
@@ -44,5 +72,6 @@ def costs_dashboard(
             "project": {"name": proj.entry.name},
             "rows": rows,
             "totals": totals,
+            "spend": _spend(session, project_db_id),
         },
     )
