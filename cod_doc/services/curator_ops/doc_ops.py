@@ -13,7 +13,7 @@ from cod_doc.infra.models import SectionModel
 from cod_doc.services import doc_service, doc_tree_service, markdown_parse, revision_service
 from cod_doc.services.doc_errors import SectionAlreadyExistsError
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -105,6 +105,7 @@ def _link_retarget_apply(
 
 
 def _patched_body(section: SectionModel, args: Args) -> str:
+    check_keys(args, required=("doc_key", "anchor", "new_body"), optional=("comment_ids",))
     new_body = args.get("new_body")
     if not isinstance(new_body, str) or not new_body.strip():
         raise CuratorOpError("new_body — непустая строка")

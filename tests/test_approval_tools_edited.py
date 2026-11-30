@@ -62,3 +62,32 @@ def test_approval_resolve_emits_single_event(factory: sessionmaker) -> None:  # 
             )
         ).all()
     assert len(events) == 1
+
+
+def _events(factory: sessionmaker, kind: str, approval_id: str) -> int:  # noqa: F811
+    with transactional(factory, commit=False) as session:
+        return len(
+            session.scalars(
+                select(ActivityEventModel).where(
+                    ActivityEventModel.kind == kind, ActivityEventModel.scope_id == approval_id
+                )
+            ).all()
+        )
+
+
+def test_approval_request_emits_single_event(factory: sessionmaker) -> None:  # noqa: F811
+    out = _tool("approval_request")(
+        project=_PROJECT, approval_type="manual", requested_by="human:dakh"
+    )
+
+    assert _events(factory, "approval.requested", out["approval_id"]) == 1
+
+
+def test_approval_cancel_emits_single_event(factory: sessionmaker) -> None:  # noqa: F811
+    approval_id = _propose(factory)
+
+    _tool("approval_cancel")(
+        project=_PROJECT, approval_id=approval_id, reason="не нужно", cancelled_by="human:dakh"
+    )
+
+    assert _events(factory, "approval.cancelled", approval_id) == 1

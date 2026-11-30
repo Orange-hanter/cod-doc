@@ -144,3 +144,16 @@ def test_section_patch_comment_ids_are_validated_and_stay_out_of_the_fingerprint
         assert op.preview(session, pid, {**args, "comment_ids": [3, 1]})
         with pytest.raises(CuratorOpError, match="comment_ids"):
             op.preview(session, pid, {**args, "comment_ids": "3,1"})
+
+
+def test_section_patch_rejects_args_outside_allowlist(engine_with_schema: Engine) -> None:
+    op = CURATOR_OPS["section_patch"]
+    args = {"doc_key": "guide", "anchor": "setup", "new_body": "Новое.\n", "heading": "Чужое"}
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        _doc(session, pid)
+
+        with pytest.raises(CuratorOpError, match="вне допустимого набора"):
+            op.preview(session, pid, args)
+        with pytest.raises(CuratorOpError, match="вне допустимого набора"):
+            op.apply(session, pid, args, "human:dakh", ApplyContext())
