@@ -37,8 +37,8 @@ _MIN_ADAPTER_POSITIONAL = 2
 #: путь от корня репо → (сколько нарушений осталось, причина + задача перевода)
 RATCHET: dict[str, tuple[int, str]] = {
     "cod_doc/services/ai_text.py": (
-        4,
-        "improve/suggest/call_lite до перевода на шлюз — ASI-008 снимает call_lite",
+        3,
+        "improve_text/suggest/generate до перевода на шлюз — ASI-062…ASI-063 (call_lite снят ASI-008)",
     ),
     "cod_doc/services/ai_generate.py": (
         1,

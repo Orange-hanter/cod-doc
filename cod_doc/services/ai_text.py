@@ -12,10 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    from openai.types.chat import ChatCompletion
+from cod_doc.services import llm_gateway, llm_privacy
 
+if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
 
 class AIBackendError(RuntimeError):
@@ -353,10 +354,6 @@ def expand_doc_sections(
 
 # ── Low-level lite-model helper ────────────────────────────────────────────
 
-#: Текст 400 от OpenRouter, когда модель не даёт выключить рассуждения.
-_REASONING_MANDATORY = "Reasoning is mandatory"
-_HTTP_BAD_REQUEST = 400
-
 
 def _call_lite_raw(prompt: str, cfg: Config, *, max_tokens: int = 1024) -> str:
     """Call the lite model with a single user message and return the raw string.
@@ -367,74 +364,37 @@ def _call_lite_raw(prompt: str, cfg: Config, *, max_tokens: int = 1024) -> str:
     return call_lite(prompt, cfg, max_tokens=max_tokens).text
 
 
-def call_lite(prompt: str, cfg: Config, *, max_tokens: int = 1024) -> LiteReply:
-    """То же, что ``_call_lite_raw``, плюс токены ответа — для учёта в прогоне."""
-    import time as _time
+def call_lite(
+    prompt: str, cfg: Config, *, max_tokens: int = 1024, policy: PrivacyPolicy | None = None
+) -> LiteReply:
+    """То же, что ``_call_lite_raw``, плюс токены ответа — для учёта в прогоне.
 
-    if not cfg.api_key:
-        raise AIBackendError("LLM backend not configured: set the API key in /settings.")
-
+    Идёт через ``llm_gateway`` (маска, таймаут, фолбэк рассуждений, ASI-008). Без
+    ``policy`` действуют встроенные и узловые маски; ``llm-ignore`` применяет тот,
+    кто собирает промпт. Расход не пишется: его считает вызывающий по ``LiteReply``.
+    Рассуждения выключены намеренно: у reasoning-модели ``max_tokens`` — общий бюджет
+    вывода, и они тратят его до первого токена ответа (``llm_gateway``).
+    """
     try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise AIBackendError("openai package is not installed.") from exc
-
-    model = cfg.lite_model.strip() if cfg.lite_model and cfg.lite_model.strip() else cfg.model
-    client = OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
-
-    _t = _time.monotonic()
-
-    def _create(reasoning: dict[str, object]) -> ChatCompletion:
-        return client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
+        adapter = llm_gateway.adapter_from_config(cfg)
+        ctx = llm_gateway.GatewayContext(
+            policy=policy or llm_privacy.load_policy(None, extra_mask=cfg.privacy.mask)
+        )
+        reply = llm_gateway.chat_sync(
+            adapter,
+            ctx,
+            [{"role": "user", "content": prompt}],
+            model=llm_gateway.lite_model(cfg),
             max_tokens=max_tokens,
             temperature=0.3,
-            extra_body={"reasoning": reasoning},
+            reasoning="off",
         )
-
-    try:
-        # Рассуждения выключены намеренно. У reasoning-модели `max_tokens` —
-        # общий бюджет вывода, и рассуждения тратят его до того, как напечатан
-        # первый токен ответа: замер на `anthropic/claude-sonnet-5` через
-        # OpenRouter — 2740 токенов, все до единого reasoning,
-        # `finish_reason="length"`, пустой `content` и счёт на 4 цента за ничто.
-        # Все вызовы этой функции просят структурированный JSON или короткую
-        # выжимку с бюджетом 400…2048 токенов, то есть ломались бы все.
-        # Ключ нестандартный, но незнакомые поля тела OpenAI-совместимые
-        # серверы игнорируют.
-        try:
-            completion = _create({"enabled": False})
-        except Exception as exc:
-            status = getattr(exc, "status_code", None)
-            if status != _HTTP_BAD_REQUEST or _REASONING_MANDATORY not in str(exc):
-                raise
-            # Часть моделей выключить рассуждения не даёт: OpenRouter отвечает 400
-            # «Reasoning is mandatory…» (`z-ai/glm-5.3-flash`,
-            # `minimax/minimax-m3.1-flash`, 2026-10-22). Минимальное усилие —
-            # ближайшее к «выключено»: на обеих 0…20 токенов рассуждений и
-            # готовый JSON в бюджете 200.
-            completion = _create({"effort": "minimal"})
-    except Exception as exc:
+    except llm_gateway.LLMUnavailableError as exc:
+        raise AIBackendError("LLM backend not configured: set the API key in /settings.") from exc
+    except llm_gateway.LLMCallError as exc:
         raise AIBackendError(f"LLM call failed: {exc}") from exc
-
-    choice = completion.choices[0]
-    raw = (choice.message.content or "").strip()
-    if not raw:
-        # Почему пусто — иначе причину ищут в сети или ключе, а она в бюджете.
-        usage = completion.usage
-        details = usage.completion_tokens_details if usage else None
-        thought = (details.reasoning_tokens if details else 0) or 0
-        if choice.finish_reason == "length" and thought:
-            raise AIBackendError(
-                f"Модель {model} потратила весь бюджет ответа ({max_tokens} токенов) "
-                f"на рассуждения ({thought}) и не напечатала ни одного токена ответа. "
-                "Возьми модель без reasoning или подними бюджет."
-            )
-        raise AIBackendError(f"LLM returned empty response (finish_reason={choice.finish_reason}).")
-    usage = completion.usage
     return LiteReply(
-        text=raw,
-        tokens_in=int(getattr(usage, "prompt_tokens", 0) or 0),
-        tokens_out=int(getattr(usage, "completion_tokens", 0) or 0),
+        text=(reply.message.content or "").strip(),
+        tokens_in=reply.tokens_in,
+        tokens_out=reply.tokens_out,
     )
