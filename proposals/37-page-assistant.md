@@ -1320,12 +1320,13 @@ def check_assist_turn(*, lens: str, mode: str, question_owner: str | None) -> No
 
 | Лимит | Ключ | По умолчанию | Считается по |
 |---|---|---|---|
-| На ход | `assist.budget.tokens_per_turn` | 60 000 | `assist_turn.tokens_in + tokens_out` |
-| На проект в сутки | `assist.budget.tokens_per_day` | 400 000 | `SUM(llm_spend)` по `(project, 'assist', day)` |
-| На участника в сутки | `assist.budget.tokens_per_member_day` | 100 000 writer+, 30 000 reader/responder | `llm_spend` по `(project, 'assist', day, actor)` |
+| На ход | `assist.budget.tokens_per_turn` | 100 000 | `assist_turn.tokens_in + tokens_out` |
+| На проект в сутки | `assist.budget.tokens_per_day` | 2 000 000 | `SUM(llm_spend)` по `(project, 'assist', day)` |
+| На участника в сутки | `assist.budget.tokens_per_member_day` | 1 000 000 writer+, 300 000 reader/responder | `llm_spend` по `(project, 'assist', day, actor)` |
 
 `ASSUMPTION:` значения квоты участника и граница суток (UTC) — стартовые,
 уточняются замером §19.3.
+Значения откалиброваны замером: `docs/system/audit/2026-11-30-assist-bench.md`.
 
 Проверка — в `turn_start` (отказ `AssistBudgetError` до создания хода) и
 перед каждым вызовом LLM (остаток меньше `assist.budget.reserve = 4000` →

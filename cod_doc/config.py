@@ -179,10 +179,10 @@ class PrivacySettings(BaseModel):
 class AssistBudget(BaseModel):
     """Лимиты токенов ассистента (RFC 37 §15.3)."""
 
-    tokens_per_turn: int = 60_000
-    tokens_per_day: int = 400_000
-    tokens_per_member_day: int = 100_000  # writer и выше
-    tokens_per_member_day_weak: int = 30_000  # reader / responder
+    tokens_per_turn: int = 100_000
+    tokens_per_day: int = 2_000_000
+    tokens_per_member_day: int = 1_000_000  # writer и выше
+    tokens_per_member_day_weak: int = 300_000  # reader / responder
     reserve: int = 4_000
 
 

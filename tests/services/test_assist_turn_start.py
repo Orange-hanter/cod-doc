@@ -202,14 +202,14 @@ def test_reader_on_foreign_question_denied(s: Session, pid: int) -> None:
 
 def test_budget_exhausted_before_turn(s: Session, pid: int) -> None:
     llm_spend.record(
-        s, pid, bucket="assist", actor="human:alice", tokens_in=100_000, tokens_out=0, now=NOW
+        s, pid, bucket="assist", actor="human:alice", tokens_in=1_000_000, tokens_out=0, now=NOW
     )
     with pytest.raises(AssistBudgetError) as ei:
         _start(s, pid)
     assert ei.value.scope == "member"
     assert ei.value.resets_at == datetime(2026, 12, 1, tzinfo=UTC)
     llm_spend.record(
-        s, pid, bucket="assist", actor="human:zed", tokens_in=400_000, tokens_out=0, now=NOW
+        s, pid, bucket="assist", actor="human:zed", tokens_in=2_000_000, tokens_out=0, now=NOW
     )
     with pytest.raises(AssistBudgetError) as ei:
         _start(s, pid, caller=BOB)
@@ -221,7 +221,7 @@ def test_member_budget_is_shared_by_authors_of_one_token(s: Session, pid: int) -
     human = Caller("human:alice", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
     agent = Caller("agent:alice/bot", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
     llm_spend.record(
-        s, pid, bucket="assist", actor="member:u1", tokens_in=100_000, tokens_out=0, now=NOW
+        s, pid, bucket="assist", actor="member:u1", tokens_in=1_000_000, tokens_out=0, now=NOW
     )
     for caller in (human, agent):
         with pytest.raises(AssistBudgetError) as ei:

@@ -269,8 +269,8 @@ def test_effective_limits_weak_role_uses_weak_member_budget(
     cfg = _cfg()
     with transactional(factory) as s:
         row = pol.policy_get(s, pid, cfg=cfg)
-    assert pol.effective_limits(row, cfg, weak_role=True).tokens_per_member_day == 30_000
-    assert pol.effective_limits(row, cfg, weak_role=False).tokens_per_member_day == 100_000
+    assert pol.effective_limits(row, cfg, weak_role=True).tokens_per_member_day == 300_000
+    assert pol.effective_limits(row, cfg, weak_role=False).tokens_per_member_day == 1_000_000
 
 
 @contextlib.contextmanager

@@ -405,7 +405,10 @@ async def test_turn_wraps_start_and_run(factory: sessionmaker[Session], pid: int
         return (r.turn_no, r.mode, r.stopped, _kinds(r), r.tokens_in, r.tokens_out, r.proposals)
 
     assert shape(whole) == shape(split)
-    assert (whole.budget_left.project, whole.budget_left.member) == (400_000 - 240, 100_000 - 240)
+    assert (whole.budget_left.project, whole.budget_left.member) == (
+        2_000_000 - 240,
+        1_000_000 - 240,
+    )
     # ход уже завершён: повторный запуск ничего не исполняет (сценарий пуст) и отдаёт тот же итог
     assert await turn_run(factory, pid, ticket.turn_id, adapter=_script(), cfg=_cfg()) == split
 
