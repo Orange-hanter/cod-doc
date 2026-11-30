@@ -68,7 +68,7 @@ def _tab_group(slug: str, q: str) -> dict[str, Any] | None:
     return {"label": "Go to", "items": items} if items else None
 
 
-def _search_groups(slug: str, q: str) -> tuple[list[dict[str, Any]], str | None]:
+def search_groups(slug: str, q: str) -> tuple[list[dict[str, Any]], str | None]:
     """Хиты FTS по видам и сообщение об ошибке индекса (или ``None``)."""
     if not q.strip():
         return [], None
@@ -115,7 +115,7 @@ def palette(request: Request, q: str = "", project: str = "") -> HTMLResponse:
         slug = ""
         groups = _project_groups(q)
     else:
-        found, index_error = _search_groups(slug, q)
+        found, index_error = search_groups(slug, q)
         tabs = _tab_group(slug, q)
         # Пустой запрос — только переходы; с запросом — сначала содержимое:
         # ради него палитру и открывают, а вкладки видны в полосе и так.

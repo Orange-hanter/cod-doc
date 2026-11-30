@@ -7,11 +7,23 @@
   <div class="l-assist-head">
     {{ ui.tag(rights, "info" if rights == "draft" else "neutral", title="Права ассистента в проекте") }}
   </div>
-  <div class="l-assist-chips">
-    {{ ui.chip(target_label, href=target_href or None, tone="info") }}
-    {{ ui.chip("пакет " ~ lens) }}
-    {%- for c in context if not c.excluded %}{{ ui.chip(c.title or c.ref) }}{% endfor %}
+  {% include "_frag/assist_chips.html" %}
+  {%- if session_open or not sid %}
+  <div class="l-assist-tools">
+    <details class="l-assist-attach">
+      <summary>Приложить</summary>
+      <input type="search" name="q" placeholder="Поиск по проекту…" aria-label="Приложить источник"
+             hx-get="/p/{{ slug }}/assist/attach" hx-trigger="input changed delay:300ms, search"
+             hx-vals='{{ {"sid": sid} | tojson }}' hx-target="#assist-attach" hx-swap="outerHTML">
+      <div id="assist-attach"></div>
+    </details>
+    {%- if session_open %}
+    {{ ui.button("Закрыть сессию", "ghost", size="sm", attrs={
+        "hx-post": "/p/" ~ slug ~ "/assist/" ~ sid ~ "/close",
+        "hx-target": "#assist-panel", "hx-swap": "outerHTML"}) }}
+    {%- endif %}
   </div>
+  {%- endif %}
   {%- if gaps %}
   <section class="l-assist-gaps">
     {{ ui.banner("Пробелы: " ~ (gaps | length), "warn") }}

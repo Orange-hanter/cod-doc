@@ -178,6 +178,9 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State` | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049 |
 | `GET /p/{slug}/assist/{sid}/messages` | Реплики после `after` (OOB в ленту) и `#assist-live`; опрос — пока ход активен | `assist_service.get` | ✅ | ASI-049 |
 | `POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel` | Отмена хода (флаг `cancel_requested`) → обновлённый `#assist-live` | `assist_service.cancel` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/{sid}/context` | Чипы контекста: `add`/`remove` (повторяемые, ref RFC 39) → фрагмент `#assist-chips`; пока идёт ход — набор не меняется, 200 + `X-Assist-State: busy`; writer+ | `assist_service.context_set` | ✅ | ASI-051 |
+| `GET /p/{slug}/assist/attach` | Поиск «приложить» (`q`, `sid`): хиты палитры кнопками с `data-ref`, закрытое от LLM (llm-ignore, restricted) отфильтровано; пустой `q` и нет FTS-индекса — подсказка | `search_service.search` | ✅ | ASI-051 |
+| `POST /p/{slug}/assist/{sid}/close` | Закрыть сессию: итог моделью lite, при отказе — детерминированный → панель предмета без сессии; writer+ | `assist_service.summarize` + `close` | ✅ | ASI-051 |
 | `GET /p/{slug}/questions` | Открытые вопросы: фильтры статус/приоритет/владелец, счётчики open/resolved/dropped и битых ссылок | `question_service.list_for_project` + `broken_links` | ✅ | OQM-004 |
 | `GET /p/{slug}/questions/new` | Форма нового вопроса: заголовок, вопрос, контекст, приоритет, владелец, варианты построчно | — | ✅ | OQM-004 |
 | `POST /p/{slug}/questions/new` | Создать вопрос → редирект на карточку; ошибка валидации → форма с `?error=` | `question_service.create` | ✅ | OQM-004 |

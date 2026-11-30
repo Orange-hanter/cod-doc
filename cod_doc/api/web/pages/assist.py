@@ -9,6 +9,9 @@ Routes:
 - ``POST /p/{slug}/assist/turn``                              — ход; без HTMX — 303 на страницу сессии.
 - ``GET  /p/{slug}/assist/{sid}/messages?after=``             — новые реплики (OOB) + ``#assist-live``.
 - ``POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel``      — флаг отмены + ``#assist-live``.
+- ``POST /p/{slug}/assist/{sid}/context`` (``add``, ``remove``) — чипы контекста (ASI-051).
+- ``GET  /p/{slug}/assist/attach?q=&sid=``                    — поиск «приложить» (ASI-051).
+- ``POST /p/{slug}/assist/{sid}/close``                       — итог и закрытие → панель (ASI-051).
 
 Каждый вызов сервиса — внутри ``identity_scope``: роль, уровень и автор проверяются
 так же, как на MCP/CLI. htmx не вставляет ответы 4xx, поэтому ожидаемые состояния
@@ -18,6 +21,8 @@ Routes:
 
 from __future__ import annotations
 
+import asyncio
+import json
 from collections import Counter
 from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import urlencode
@@ -32,6 +37,7 @@ from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.errors import ValidationWebError, WebError
 from cod_doc.api.web.markdown import render_markdown
+from cod_doc.api.web.pages.palette import search_groups
 from cod_doc.api.web.pages.questions import _link_href
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistSessionStatus
@@ -51,6 +57,7 @@ from cod_doc.services.assist_service import (
     policy,
 )
 from cod_doc.services.assist_service.lenses import resolve_target
+from cod_doc.services.assist_service.turns import check_ref
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
@@ -58,7 +65,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cod_doc.config import Config
-    from cod_doc.domain.entities import AssistMessage
+    from cod_doc.domain.entities import AssistMessage, AssistSession
     from cod_doc.services.assist_service import SessionView
 
 router = APIRouter()
@@ -72,6 +79,9 @@ LIST_LIMIT: Final = 50
 # shortcut: счётчики фильтров считаются по 1000 последних сессий; точный счёт — отдельным
 # запросом сервиса, когда у проекта их станет больше.
 _COUNT_CAP: Final = 1000
+_ATTACH_HINT: Final = "Найдите документ, задачу, ADR, вопрос или историю"
+#: Вид хита FTS → вид ref RFC 39; прочие совпадают.
+_REF_KIND: Final = {"doc": "document"}
 _STATUS_LABEL: Final = {"open": "открыты", "closed": "закрыты", "abandoned": "брошены"}
 
 
@@ -187,7 +197,20 @@ def _panel_context(
         "lens": lens.name,
         "rights": "draft" if draft else "read-only",
         "gaps": card.gaps,
-        "context": [c for c in view.context if c.source != "target"] if view else [],
+        "context": [
+            {
+                "ref": c.ref,
+                "title": c.title,
+                "excluded": c.excluded,
+                "href": _ref_href(slug, c.ref),
+                # str, не Markup из `| tojson`: xmlattr экранирует только str, а кавычки
+                # JSON закрыли бы атрибут.
+                "remove_vals": json.dumps({"remove": c.ref}, ensure_ascii=False),
+            }
+            for c in (view.context if view else ())
+            if c.source != "target"
+        ],
+        "session_open": view is not None and view.session.status is AssistSessionStatus.OPEN,
         "modes": [
             (v, label, None if v != "generate" or draft else "нужен уровень draft")
             for v, label in _MODES
@@ -196,6 +219,10 @@ def _panel_context(
         "composer_reason": _LLM_OFF if composer == "disabled" else None,
         "panel_notice": notice,
     }
+
+
+def _session_target(s: AssistSession) -> TargetRef:
+    return TargetRef(s.target_kind.value, s.target_ref)
 
 
 def _target(
@@ -253,8 +280,9 @@ def _state_response(
         ctx, state = panel(composer="off", notice=f"Предмет закрыт от LLM: {exc.reason}"), "privacy"
     elif isinstance(exc, AssistLLMUnavailableError | llm_gateway.LLMUnavailableError):
         ctx, state = panel(composer="disabled"), "llm"
-    else:  # AssistSessionClosedError: панель предмета заново
-        ctx, state = panel(notice=str(exc)), "closed"
+    else:  # закрыта (или занята при закрытии): панель предмета заново
+        ctx = panel(notice=str(exc))
+        state = "busy" if isinstance(exc, AssistBusyError) else "closed"
     return _fragment(
         request, "_frag/assist_panel.html", ctx,
         **{"X-Assist-State": state, "HX-Retarget": "#assist-panel", "HX-Reswap": "outerHTML"},
@@ -363,6 +391,42 @@ def assist_gaps(
     except _EXPECTED as exc:
         return _state_response(request, exc)
     return _fragment(request, "_frag/assist_gaps.html", {"gaps": card.gaps})
+
+
+@router.get("/p/{slug}/assist/attach", response_class=HTMLResponse)
+def assist_attach(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    q: str = "",
+    sid: str = "",
+) -> Response:
+    """Поиск «приложить»: хиты палитры с ``data-ref``; закрытое от LLM не показывается."""
+    session, pid = db
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            policy.authorize(session, pid, caller=policy.caller_for_read(), action="gaps", cfg=cfg)
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    groups, hint = search_groups(slug, q) if q.strip() else ([], _ATTACH_HINT)
+    for g in groups:
+        refs = (f"{_REF_KIND.get(i['kind'], i['kind'])}:{i['ref']}" for i in g["items"])
+        g["items"] = [
+            i | {"ref": ref}
+            for i, ref in zip(g["items"], refs, strict=True)
+            if not _closed(session, pid, ref, cfg)
+        ]
+    ctx = {"slug": slug, "sid": sid, "hint": hint, "groups": [g for g in groups if g["items"]]}
+    return _fragment(request, "_frag/assist_attach.html", ctx)
+
+
+def _closed(session: Session, pid: int, ref: str, cfg: Config) -> bool:
+    try:
+        check_ref(session, pid, ref, cfg)
+    except AssistPrivacyError:
+        return True
+    return False
 
 
 @router.post("/p/{slug}/assist/turn", response_class=HTMLResponse)
@@ -480,6 +544,90 @@ def assist_cancel(
     return _fragment(request, "_frag/assist_messages.html", _feed_context(slug, view, after))
 
 
+@router.post("/p/{slug}/assist/{sid}/context", response_class=HTMLResponse)
+def assist_context(
+    request: Request,
+    slug: str,
+    sid: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    add: Annotated[list[str] | None, Form()] = None,
+    remove: Annotated[list[str] | None, Form()] = None,
+) -> Response:
+    """Чипы контекста; пока идёт ход — набор не меняется (200 + ``X-Assist-State: busy``)."""
+    session, pid = db
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            view = assist_service.get(session, pid, sid, caller=policy.caller_for_read(), cfg=cfg)
+            busy = view.active_turn is not None
+            if not busy:
+                try:
+                    assist_service.context_set(
+                        session, pid, sid, caller=policy.caller_from_request(web_author(request)),
+                        cfg=cfg, add=add or (), remove=remove or (),
+                    )  # fmt: skip
+                except (AssistTargetError, AssistPrivacyError, AssistSessionClosedError) as exc:
+                    raise ValueError(str(exc)) from exc  # ошибка ввода чипа — алерт, не 404
+                session.commit()
+            ctx = _panel_context(session, pid, slug, _session_target(view.session), cfg, sid=sid)
+    except _EXPECTED as exc:
+        session.rollback()
+        return _state_response(request, exc, back=f"/p/{slug}/assist/{sid}")
+    headers = {"X-Assist-State": "busy"} if busy else {}
+    return _fragment(request, "_frag/assist_chips.html", ctx, **headers)
+
+
+def _summarize(slug: str, pid: int, sid: str, caller: policy.Caller, cfg: Config) -> str | None:
+    """Итог моделью lite; ``None`` — LLM не настроен или шлюз отказал (итог соберёт ``close``)."""
+    try:
+        adapter = llm_gateway.adapter_from_config(cfg)
+    except llm_gateway.LLMUnavailableError:
+        return None
+    factory = session_factory_for_slug(slug)
+    return asyncio.run(
+        assist_service.summarize(factory, pid, sid, caller=caller, adapter=adapter, cfg=cfg)
+    )
+
+
+@router.post("/p/{slug}/assist/{sid}/close", response_class=HTMLResponse)
+def assist_close(
+    request: Request,
+    slug: str,
+    sid: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+) -> Response:
+    """Итог моделью lite в потоке обработчика (отказ шлюза — детерминированный) и закрытие."""
+    session, pid = db
+    cfg = get_config()
+    caller = policy.caller_from_request(web_author(request))
+    target: TargetRef | None = None
+
+    def panel(**kw: Any) -> dict[str, Any]:
+        assert target is not None
+        with identity_scope(request, slug):
+            return _panel_context(session, pid, slug, target, cfg, **kw)
+
+    try:
+        with identity_scope(request, slug):
+            view = assist_service.get(session, pid, sid, caller=policy.caller_for_read(), cfg=cfg)
+            target = _session_target(view.session)
+            # Снимок чтения закрыт: итог пишет расход своим соединением, иначе запись
+            # закрытия упрётся в устаревший снимок SQLite.
+            session.rollback()
+            summary = _summarize(slug, pid, sid, caller, cfg)
+            assist_service.close(session, pid, sid, caller=caller, cfg=cfg, summary=summary)
+            session.commit()
+            ctx = _panel_context(session, pid, slug, target, cfg)
+    except _EXPECTED as exc:
+        session.rollback()
+        return _state_response(
+            request, exc, panel=panel if target else None, back=f"/p/{slug}/assist/{sid}"
+        )
+    if not _htmx(request):
+        return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
+    return _fragment(request, "_frag/assist_panel.html", ctx)
+
+
 @router.get("/p/{slug}/assist/{sid}", response_class=HTMLResponse)
 def assist_session_page(
     request: Request,
@@ -498,7 +646,7 @@ def assist_session_page(
             s = row.session
             is_open = s.status is AssistSessionStatus.OPEN
             ctx = _panel_context(
-                session, pid, slug, TargetRef(s.target_kind.value, s.target_ref), cfg,
+                session, pid, slug, _session_target(s), cfg,
                 steps=steps, composer="on" if is_open else "off", sid=sid,
             )  # fmt: skip
     except _EXPECTED as exc:
