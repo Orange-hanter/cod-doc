@@ -148,5 +148,29 @@
       </div><div class="l-kit-caption"><code>ui.composer(action, placeholder, modes, mode, disabled_reason)</code> — обычный и отключённый.</div></div>
     </div>
   </section>
+
+  <section class="l-kit-section" id="assist-thread">
+    <h2>12 · Ассистент — лента</h2>
+    <div class="l-kit-stage l-kit-stage-block">
+      {{ ui.thread_message("user", "human:dakh", now, [{"html": "<p>Почему <code>US-201</code> заблокирована?</p>", "confirmed": true, "cites": []}], seq=1) }}
+      {% call ui.thread_message("agent", "assistant", now, [
+          {"html": "<p>Задачу держит <strong>agent:claude</strong>, замок снимется через 3 ч.</p>", "confirmed": true, "cites": [{"id": "E1", "ref": "KIT-010", "revision": "rev 14", "href": "#KIT-010"}]},
+          {"html": "<p>Вероятно, ждёт ответа по Q-148.</p>", "confirmed": false, "cites": [{"id": "E3", "ref": "Q-148", "revision": "rev 2", "href": "#Q-148"}]}
+        ], seq=2, assumptions=["Замок не продлевался"]) %}
+        <form onsubmit="return false">
+          {{ ui.choice_group("answer", [("a", "Показать замок"), ("b", "Показать вопрос"), ("c", "Ничего")], free_name="free") }}
+        </form>
+      {% endcall %}
+    </div>
+    <div class="l-kit-grid">
+      {% for st in ("pending", "applied", "denied", "expired") %}
+      <div class="l-kit-spec"><div class="l-kit-stage l-kit-stage-block">
+        {% call ui.diff_card("Уточнить критерий приёмки", assist_diff, state=st, op="replace_section", rationale="Критерий расходится с ADR-012.", basis=["E1", "E3"], dropped=["Абзац про лимиты"] if st == "pending" else [], author_note="ревизия будет от human:dakh", id="kit-diff-" ~ st) %}
+          {{ ui.button("Принять", "primary", size="sm") }}{{ ui.button("Отклонить", size="sm") }}
+        {% endcall %}
+      </div><div class="l-kit-caption"><code>ui.diff_card(…, state="{{ st }}")</code>{% if st == "pending" %} — действия только здесь{% endif %}.</div></div>
+      {% endfor %}
+    </div>
+  </section>
 </div>
 {% endblock %}

@@ -229,3 +229,68 @@
   </div>
 </form>
 {%- endmacro -%}
+
+{#- ── 12 Ассистент: лента сессии ───────────────────────────────────────── -#}
+
+{#- Цитата корпуса: id (E3) и ref; title — ревизия на момент чтения. data-peek
+    сюда не ставится: решение по peekable(kind) принимает вызывающий шаблон. -#}
+{%- macro cite_chip(id, ref, revision=None, href=None) -%}
+  {%- if href -%}<a class="l-cite" href="{{ href }}"{% if revision %} title="{{ revision }}"{% endif %}><span class="l-cite-id">{{ id }}</span> {{ ref }}</a>
+  {%- else -%}<span class="l-cite"{% if revision %} title="{{ revision }}"{% endif %}><span class="l-cite-id">{{ id }}</span> {{ ref }}</span>{%- endif -%}
+{%- endmacro -%}
+
+{#- Реплика. role: user | agent | tool. blocks — [{html, cites:[{id,ref,revision,href}],
+    confirmed}]. `b.html` — уже очищенный render_markdown: единственное место с
+    `| safe`; всё остальное идёт через автоэскейп. -#}
+{%- macro thread_message(role, author, at, blocks, kind="text", seq=None, assumptions=()) -%}
+<article class="l-msg l-msg-{{ role if role in ('user', 'agent', 'tool') else 'agent' }}" data-kind="{{ kind }}"{% if seq is not none %} id="assist-msg-{{ seq }}" data-seq="{{ seq }}"{% endif %}>
+  <header class="l-msg-head"><span class="l-msg-author">{{ author }}</span>
+    <time class="l-msg-time" title="{{ at | ts_tooltip }}">{{ at | relative_time }}</time></header>
+  {%- for b in blocks %}
+  <div class="l-msg-block{{ ' l-msg-unconfirmed' if b.confirmed is false }}">
+    <div class="doc-body">{{ b.html | safe }}</div>
+    {%- if b.confirmed is false %}{{ tag("не подтверждено", "warn") }}{% endif %}
+    {%- for c in b.cites %}{{ cite_chip(c.id, c.ref, c.revision, c.href) }}{% endfor %}
+  </div>
+  {%- endfor %}
+  {%- if assumptions %}
+  <ul class="l-msg-assumptions">{% for a in assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
+  {%- endif %}
+  {%- if caller is defined %}{{ caller() }}{% endif %}
+</article>
+{%- endmacro -%}
+
+{#- Уточняющий вопрос: без JS — обычная форма. options — [(value, label)]. -#}
+{%- macro choice_group(name, options, free_name=None, free_placeholder="Свой ответ", attrs={}) -%}
+<fieldset class="l-choice"{{ attrs | xmlattr }}>
+  {%- for v, text in options %}<button type="submit" class="l-btn l-btn-secondary" name="{{ name }}" value="{{ v }}">{{ text }}</button>{% endfor -%}
+  {%- if free_name %}
+  <span class="l-choice-free"><input type="text" name="{{ free_name }}" placeholder="{{ free_placeholder }}" aria-label="{{ free_placeholder }}"><button type="submit" class="l-btn l-btn-primary">Ответить</button></span>
+  {%- endif %}
+</fieldset>
+{%- endmacro -%}
+
+{#- Карточка предложения. diff_lines — [{kind: add|del|ctx, text}]. state:
+    pending | applied | denied | expired | superseded; действия — caller(),
+    только при pending. dropped — блоки, исключённые за отсутствием цитаты. -#}
+{%- macro diff_card(title, diff_lines, state="pending", op=None, rationale=None, basis=(), dropped=(), author_note=None, id=None) -%}
+{%- set st = state if state in ("pending", "applied", "denied", "expired", "superseded") else "pending" -%}
+<section class="l-diff-card l-diff-card-{{ st }}"{% if id %} id="{{ id }}"{% endif %}>
+  <header class="l-diff-card-head">
+    <h3 class="l-diff-card-title">{{ title }}</h3>
+    {%- if op %}{{ tag(op, "info") }}{% endif %}
+    {{ tag(st, tone_of("done" if st == "applied" else "blocked" if st == "denied" else "stale" if st in ("expired", "superseded") else "open")) }}
+  </header>
+  {%- if rationale %}<p class="l-diff-card-why">{{ rationale }}</p>{% endif %}
+  <pre class="l-diff">{% for l in diff_lines %}<span class="l-diff-{{ l.kind if l.kind in ('add', 'del') else 'ctx' }}">{{ l.text }}</span>
+{% endfor %}</pre>
+  {%- if basis %}
+  <p class="l-diff-card-basis">{{ label("Основание") }} {% for b in basis %}<span class="l-cite">{{ b }}</span> {% endfor %}</p>
+  {%- endif %}
+  {%- if dropped %}
+  <div class="l-diff-card-dropped">{{ label("Не вошло: нет подтверждения") }}<ul>{% for d in dropped %}<li>{{ d }}</li>{% endfor %}</ul></div>
+  {%- endif %}
+  {%- if author_note %}<p class="l-diff-card-note">{{ author_note }}</p>{% endif %}
+  {%- if st == "pending" and caller is defined %}<div class="l-diff-card-actions">{{ caller() }}</div>{% endif %}
+</section>
+{%- endmacro -%}

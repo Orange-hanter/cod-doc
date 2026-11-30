@@ -146,3 +146,72 @@ def test_segmented_disabled_and_composer_disabled() -> None:
     closed = _render('{% call ui.side_panel("p", "T") %}x{% endcall %}')
     assert " hidden" in closed
     assert " hidden" not in _render('{% call ui.side_panel("p", "T", open=True) %}x{% endcall %}')
+
+
+def test_kit_page_renders_assist_thread() -> None:
+    with _client() as client:
+        r = client.get("/ui/kit")
+    body = r.text
+    for marker in (
+        'class="l-msg',
+        "l-msg-unconfirmed",
+        'class="l-cite"',
+        'class="l-choice"',
+        'class="l-diff-card',
+        "l-diff-add",
+        "l-diff-del",
+        'id="assist-thread"',
+    ):
+        assert marker in body, marker
+
+
+def test_diff_card_states() -> None:
+    lines = [
+        {"kind": "del", "text": "-old"},
+        {"kind": "add", "text": "+new"},
+        {"kind": "ctx", "text": " c"},
+    ]
+    seen = set()
+    for state in ("pending", "applied", "denied", "expired", "superseded"):
+        html = _render(
+            '{% call ui.diff_card("T", lines, state=state, dropped=["блок X"],'
+            ' author_note="ревизия будет от human:я") %}'
+            '<button class="act">Принять</button>{% endcall %}',
+            lines=lines,
+            state=state,
+        )
+        assert f"l-diff-card-{state}" in html
+        assert ('class="act"' in html) == (state == "pending"), state
+        assert "l-diff-add" in html and "l-diff-del" in html and "l-diff-ctx" in html
+        assert "Не вошло: нет подтверждения" in html and "блок X" in html
+        assert "human:я" in html
+        seen.add(html.split('class="l-diff-card ')[1].split('"')[0])
+    assert len(seen) == 5
+
+
+def test_thread_message_unconfirmed_and_escaping() -> None:
+    from datetime import UTC, datetime
+
+    evil = '"><script>alert(1)</script>'
+    blocks = [
+        {"html": "<p>ok</p>", "confirmed": True, "cites": []},
+        {
+            "html": "<p>x</p>",
+            "confirmed": False,
+            "cites": [{"id": "E3", "ref": evil, "revision": evil, "href": "/t/1"}],
+        },
+    ]
+    html = _render(
+        '{{ ui.thread_message("agent", evil, at, blocks, seq=4) }}'
+        '{{ ui.choice_group("c", [(evil, evil)], free_name="f") }}'
+        '{{ ui.diff_card(evil, [{"kind": "add", "text": evil}], basis=[evil]) }}',
+        at=datetime.now(UTC),
+        blocks=blocks,
+        evil=evil,
+    )
+    assert "<script>" not in html
+    assert html.count("l-msg-unconfirmed") == 1
+    assert "не подтверждено" in html
+    assert 'id="assist-msg-4"' in html and "<p>ok</p>" in html
+    assert 'class="l-cite"' in html and "E3" in html
+    assert 'name="f"' in html and "Ответить" in html
