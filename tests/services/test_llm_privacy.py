@@ -207,3 +207,18 @@ def test_policy_reloads_same_size_rewrite(tmp_path: Path) -> None:
     policy = lp.load_policy(tmp_path)
     assert lp.is_ignored(policy, "a/b.crt")
     assert not lp.is_ignored(policy, "a/b.key")
+
+
+def test_dsn_password_with_at_sign_is_masked_whole() -> None:
+    """Ревью #322: пароль DSN с `@` маскируется целиком, а не хвостом после первого `@`."""
+    res = lp.mask(lp.load_policy(None), "url = postgres://app:p@ss@db.local:5432/x")
+    assert "p@ss" not in res.text
+    assert "ss@db" not in res.text
+    assert "@db.local" in res.text
+
+
+def test_empty_code_path_is_closed() -> None:
+    """Ревью #322: пустой путь `code:` — fail-closed."""
+    policy = lp.load_policy(None)
+    assert lp.is_ignored(policy, "code:")
+    assert lp.is_ignored(policy, "code:#symbol")

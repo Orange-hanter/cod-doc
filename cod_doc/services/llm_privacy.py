@@ -92,7 +92,7 @@ _BUILTIN_AFTER: Final[tuple[tuple[str, str, int], ...]] = (
         rf"|[^\s,;\"']{{{_MIN_SECRET_LEN},}}))",
         re.IGNORECASE,
     ),
-    ("dsn_password", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:(?P<secret>[^\s@/]+)@", re.IGNORECASE),
+    ("dsn_password", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:(?P<secret>[^\s/]+)@", re.IGNORECASE),
 )
 _PLACEHOLDER_RE: Final = re.compile(
     r"<.*>|\$\{.*\}|\{\{.*\}\}|none|null|true|false", re.IGNORECASE | re.DOTALL
@@ -215,8 +215,8 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
     elif kind == "code" or not kind:
         path = ref[len("code:") :] if kind else ref
         normalized = _normalize_path(path.split("#", 1)[0])
-        if normalized is None:
-            return True  # fail-closed: вне корня проекта
+        if not normalized:
+            return True  # fail-closed: вне корня проекта или пустой путь
         target, is_doc = normalized, False
     else:
         # Сущность БД (task:, adr:, …) — не файл, правилам llm-ignore не подлежит.

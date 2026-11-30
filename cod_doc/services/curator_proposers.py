@@ -89,10 +89,16 @@ def _closed(policy: PrivacyPolicy | None, ref: str) -> bool:
     return policy is not None and llm_privacy.is_ignored(policy, ref)
 
 
+_OVERFETCH = 3  # запас кандидатов на отсев llm-ignore
+
+
 def _open_candidates(
     policy: PrivacyPolicy | None, candidates: list[str], *, doc: bool
 ) -> list[str]:
-    return [c for c in candidates if not _closed(policy, f"doc:{c}" if doc else c)]
+    # Фильтр до обрезки: кандидаты выбираются с запасом (_OVERFETCH), иначе закрытые
+    # llm-ignore вытесняли бы открытые из первых MAX_CANDIDATES.
+    opened = [c for c in candidates if not _closed(policy, f"doc:{c}" if doc else c)]
+    return opened[:MAX_CANDIDATES]
 
 
 def link_target(raw: str) -> str | None:
@@ -153,7 +159,7 @@ def _code_candidates(session: Session, project_id: int, old_path: str) -> list[s
             (RepoFileModel.path == name) | RepoFileModel.path.like(f"%/{name}"),
         )
         .order_by(RepoFileModel.path)
-        .limit(MAX_CANDIDATES)
+        .limit(MAX_CANDIDATES * _OVERFETCH)
     ).scalars()
     return [path for path in rows if path != old_path.lstrip("/")]
 
@@ -164,10 +170,14 @@ def _doc_candidates(session: Session, project_id: int, old: str, exclude: str | 
     if not query:
         return []
     hits = search_service.search(
-        session, project_id=project_id, query=query, scope="doc", limit=MAX_CANDIDATES + 1
+        session,
+        project_id=project_id,
+        query=query,
+        scope="doc",
+        limit=MAX_CANDIDATES * _OVERFETCH + 1,
     )
     keys = [str(hit["ref"]) for hit in hits["by_kind"].get("doc", [])]
-    return [key for key in keys if key != exclude][:MAX_CANDIDATES]
+    return [key for key in keys if key != exclude]
 
 
 def _render_doc_target(session: Session, project_id: int, old: str, doc_key: str) -> str:

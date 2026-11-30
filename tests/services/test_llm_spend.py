@@ -148,6 +148,17 @@ def test_invalid_input_rejected(engine_with_schema: Engine, project_id: int) -> 
             _rec(s, project_id, 1, 1, bucket="other")
         with pytest.raises(ValueError, match="tokens"):
             _rec(s, project_id, -1, 1)
+        with pytest.raises(ValueError, match="calls"):
+            llm_spend.record(
+                s,
+                project_id,
+                bucket="assist",
+                actor="human:a",
+                tokens_in=1,
+                tokens_out=1,
+                calls=-1,
+                now=NOW,
+            )
         with pytest.raises(ValueError, match="tz"):
             _rec(s, project_id, 1, 1, now=datetime(2026, 1, 1))
         _rec(s, project_id, 0, 0)

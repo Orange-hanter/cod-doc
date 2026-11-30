@@ -120,8 +120,8 @@ def record(
     """
     if bucket not in BUCKETS:
         raise ValueError(f"unknown bucket: {bucket!r}")
-    if tokens_in < 0 or tokens_out < 0:
-        raise ValueError("tokens must be non-negative")
+    if tokens_in < 0 or tokens_out < 0 or calls < 0:
+        raise ValueError("calls and tokens must be non-negative")
     session.execute(
         upsert_statement(
             session.get_bind().dialect.name,

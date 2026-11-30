@@ -95,3 +95,14 @@ def test_without_policy_everything_goes_to_the_model(project) -> None:
     _run(project, model, None)
 
     assert len(model.prompts) == 1
+
+
+def test_closed_candidates_do_not_crowd_out_open_ones() -> None:
+    """Ревью #322: отсев llm-ignore идёт до обрезки до MAX_CANDIDATES."""
+    from cod_doc.services import curator_proposers as cp
+
+    policy = llm_privacy.load_policy(None, extra_ignore=["secret/**"])
+    closed = [f"secret/f{i}.py" for i in range(cp.MAX_CANDIDATES)]
+    opened = [f"src/f{i}.py" for i in range(cp.MAX_CANDIDATES)]
+    got = cp._open_candidates(policy, closed + opened, doc=False)
+    assert got == opened[: cp.MAX_CANDIDATES]
