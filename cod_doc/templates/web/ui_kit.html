@@ -121,5 +121,32 @@
     {{ ui.page_header("Кто подтверждает выплату комиссии первым — агентство-инициатор или партнёр, и что происходит, если вторая сторона не подтверждает в течение 14 дней после статуса Completed: автоматическое подтверждение, эскалация в арбитраж или блокировка новых заявок?", eyebrow="Q-148 · блокирует 4 задачи") }}
     <p class="l-muted"><code>ui.page_header(title, eyebrow, lead)</code>: заголовок длиннее 120 знаков набирается на шаг ниже и режется до 3 строк (правило 7).</p>
   </section>
+
+  <section class="l-kit-section" id="side-panel">
+    <h2>12 · Ассистент</h2>
+    <div class="l-kit-grid">
+      <div class="l-kit-spec"><div class="l-kit-stage">
+        {{ ui.button("Показать панель", attrs={"onclick": "document.getElementById('kit-assist-panel').hidden = false"}) }}
+        {% call ui.side_panel("kit-assist-panel", "Ассистент", meta="read · черновик") %}
+          {{ ui.chip("US-201", href="#US-201") }}
+          {{ ui.chip("линза: auth-bundle", tone="info", removable=True) }}
+          {{ ui.chip("ADR-012", excluded=True, removable=True) }}
+        {% endcall %}
+      </div><div class="l-kit-caption"><code>ui.side_panel(id, title, open, meta)</code> — справа 420 px поверх страницы, ниже 900 px нижний лист.</div></div>
+      <div class="l-kit-spec"><div class="l-kit-stage">
+        {{ ui.segmented("kit-mode", assist_modes, "ask", label="Режим") }}
+      </div><div class="l-kit-caption"><code>ui.segmented(name, options, value)</code> — радио без JS; отключённый пункт с причиной в <code>title</code>.</div></div>
+      <div class="l-kit-spec"><div class="l-kit-stage">
+        {{ ui.chip("US-201 · предмет сессии", href="#US-201") }}
+        {{ ui.chip("линза: auth-bundle", tone="info", removable=True, remove_attrs={"data-kit": "remove"}) }}
+        {{ ui.chip("ADR-012", excluded=True, removable=True) }}
+      </div><div class="l-kit-caption"><code>ui.chip(text, href, tone, removable, excluded)</code>.</div></div>
+      <div class="l-kit-spec"><div class="l-kit-stage l-kit-stage-block">
+        {{ ui.composer("#", "Спросить про этот объект…", assist_modes, "ask") }}
+        <p></p>
+        {{ ui.composer("#", "Спросить про этот объект…", assist_modes, "ask", disabled_reason="Ассистент выключен для проекта.") }}
+      </div><div class="l-kit-caption"><code>ui.composer(action, placeholder, modes, mode, disabled_reason)</code> — обычный и отключённый.</div></div>
+    </div>
+  </section>
 </div>
 {% endblock %}

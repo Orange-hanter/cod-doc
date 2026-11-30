@@ -85,6 +85,13 @@ _TASKS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# (value, label, причина отключения | None) — формат options у ui.segmented.
+_ASSIST_MODES: tuple[tuple[str, str, str | None], ...] = (
+    ("ask", "Спросить", None),
+    ("explain", "Объяснить", None),
+    ("generate", "Предложить правку", "Нужен уровень write"),
+)
+
 _SWATCHES: tuple[tuple[str, str], ...] = (
     ("--bg-inset", "бумага, фон экрана"),
     ("--bg", "поверхность"),
@@ -106,5 +113,10 @@ def ui_kit(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "ui_kit.html",
-        {"stories": _STORIES, "tasks": _TASKS, "swatches": _SWATCHES},
+        {
+            "stories": _STORIES,
+            "tasks": _TASKS,
+            "swatches": _SWATCHES,
+            "assist_modes": _ASSIST_MODES,
+        },
     )
