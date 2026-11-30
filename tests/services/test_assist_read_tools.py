@@ -19,6 +19,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
+    ActivityEventModel,
     Base,
     DocumentModel,
     FindingModel,
@@ -34,6 +35,7 @@ from cod_doc.services import (
     question_service,
     relation_service,
     revision_service,
+    search_service,
     story_service,
 )
 from cod_doc.services.assist_service import read_tools as rt
@@ -86,6 +88,10 @@ def env(engine_with_schema: Any, tmp_path: Path) -> Iterator[tuple[rt.ReadContex
     (tmp_path / "src" / "auth.ts").write_text("export function validate() {}\n" * 5)
     (tmp_path / "secrets").mkdir()
     (tmp_path / "secrets" / "key.txt").write_text("hunter2\n")
+    (tmp_path / "src" / "alias.txt").symlink_to(tmp_path / "secrets" / "key.txt")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_text("outside\n")
+    (tmp_path / "src" / "escape.txt").symlink_to(outside)
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         p = ProjectModel(slug="p", title="P", root_path=str(tmp_path), config_json={})
@@ -127,14 +133,49 @@ def env(engine_with_schema: Any, tmp_path: Path) -> Iterator[tuple[rt.ReadContex
                 severity="warn", title="t", path="d/one.md", status="open",
             )
         )  # fmt: skip
+        for uid, path in (("f-sec", "secrets/key.txt"), ("f-doc", "d/secret.md")):
+            fm = FindingModel(
+                project_id=pid, finding_uid=uid, source="ai_review", fingerprint=uid,
+                severity="warn", title="Биллинг утечка", path=path, status="open",
+            )  # fmt: skip
+            s.add(fm)
+            s.flush()
+            search_service.index_finding(s, fm)
+        s.add_all(
+            ActivityEventModel(
+                id=f"00000000-0000-0000-0000-00000000000{i}",
+                project_id=pid,
+                actor_kind="human",
+                kind="doc.edited",
+                scope_kind=sk,
+                scope_id=si,
+                payload={},
+            )
+            for i, (sk, si) in enumerate(
+                (("document", "d/secret"), ("section", "d/restricted#intro"), ("doc", "d/one"))
+            )
+        )
         facts = json.loads((FIXTURES / "structure-facts.v1.json").read_text(encoding="utf-8"))
         facts["facts"]["entities"] = [
             {
                 "id": "entity:src/auth.ts#validate", "observedId": "entity:src/auth.ts#validate",
                 "kind": "function", "name": "validate", "label": "validate()",
                 "path": "src/auth.ts", "confidence": "extracted",
-            }
+            },
+            {
+                "id": "entity:secrets/key.txt#k", "observedId": "entity:secrets/key.txt#k",
+                "kind": "function", "name": "k", "label": "k()",
+                "path": "secrets/key.txt", "confidence": "extracted",
+            },
         ]  # fmt: skip
+        facts["facts"]["dependencies"] = [
+            {
+                "from": "entity:src/auth.ts#validate",
+                "to": "entity:secrets/key.txt#k",
+                "relation": "calls",
+                "confidence": "extracted",
+            }
+        ]
         ingest_structure(s, pid, facts=facts, trust_tier="trusted_local", project_slug="p")
         doc_row = s.scalars(select(DocumentModel).where(DocumentModel.doc_key == "d/one")).one()
         rid = revision_service.list_for_entity(
@@ -319,3 +360,68 @@ def test_tool_schemas_are_valid_function_defs() -> None:
         assert d["parameters"]["type"] == "object"
         assert d["parameters"]["additionalProperties"] is False
     assert [d["name"] for d in rt.function_defs(["doc_get"])] == ["doc_get"]
+
+
+def test_code_excerpt_gates_the_file_actually_read(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    # symlink внутри корня на закрытый файл; и symlink наружу корня
+    assert _call(env, "code_excerpt", {"ref": "src/alias.txt"}).refused is not None
+    res = _call(env, "code_excerpt", {"ref": "src/escape.txt"})
+    assert res.refused is not None and "outside" not in res.text
+
+
+def test_activity_list_hides_every_document_scope_kind(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    res = _call(env, "activity_list", {})
+    assert "d/secret" not in res.text and "d/restricted" not in res.text
+    assert "d/one" in res.text
+    assert _call(env, "activity_list", {"scope_kind": "document", "scope_id": "d/secret"}).refused
+    sec = _call(env, "activity_list", {"scope_kind": "section", "scope_id": "d/restricted#intro"})
+    assert sec.refused == "restricted"
+
+
+def test_finding_get_and_search_gate_the_finding_path(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    assert _call(env, "finding_get", {"finding_uid": "f-sec"}).refused == "llm-ignore"
+    assert _call(env, "finding_get", {"finding_uid": "f-doc"}).refused == "llm-ignore"
+    assert _call(env, "finding_get", {"finding_uid": "f1"}).refused is None
+    res = _call(env, "ctx_search", {"query": "утечка", "scope": "finding"})
+    assert "f-sec" not in res.text and "f-doc" not in res.text
+
+
+def test_structure_context_drops_ignored_dependencies(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    res = _call(env, "structure_context", {"path": "src/auth.ts"})
+    assert "secrets/key.txt" not in res.text
+    assert res.refused_count >= 1
+
+
+def test_revision_get_refuses_unresolvable_owner(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    ctx = env[0]
+    rev = revision_service.write(
+        ctx.session,
+        project_id=ctx.project_id,
+        entity_kind=EntityKind.TASK,
+        entity_id=99999,
+        author=AUTHOR,
+        diff="SECRET-DIFF",
+    )
+    res = _call(env, "revision_get", {"revision_id": rev.revision_id})
+    assert res.refused is not None and "SECRET-DIFF" not in res.text
+    story = story_service.get(ctx.session, "US-001", project_id=ctx.project_id)
+    assert story is not None and story.row_id is not None
+    rev2 = revision_service.write(
+        ctx.session,
+        project_id=ctx.project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=story.row_id,
+        author=AUTHOR,
+        diff="ok-diff",
+    )
+    assert _call(env, "revision_get", {"revision_id": rev2.revision_id}).refused is None

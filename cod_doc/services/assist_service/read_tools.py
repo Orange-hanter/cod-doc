@@ -13,20 +13,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
 from cod_doc.domain.relations import EntityRef, RefKind
-from cod_doc.infra.models import DocumentModel, ProjectModel, SectionModel
-from cod_doc.infra.models.structure import CodeEntityModel, CodeStructureSnapshotModel
+from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel
+from cod_doc.infra.models.structure import (
+    CodeContractModel,
+    CodeEntityModel,
+    CodeStructureSnapshotModel,
+)
 from cod_doc.services import (
     activity_service,
     adr_service,
     doc_service,
     entity_ref,
     finding_service,
+    link_service,
     llm_privacy,
     question_service,
     relation_service,
@@ -68,6 +74,8 @@ _REVISIONS_MAX: Final = 10
 _ACTIVITY_MAX: Final = 20
 _ERR_MAX: Final = 300
 _SEARCH_KIND_REF: Final = {"doc": "document"}
+_DOC_SCOPE_KINDS: Final = ("doc", "document", "section")
+_CODE_REF_PREFIXES: Final = ("entity:", "contract:")
 _REVISION_KINDS: Final = ("document", "section", "task", "plan", "story", "module")
 _CONTEXT_KINDS: Final = ("document", "task", "plan", "module", "question", "adr", "story")
 
@@ -168,19 +176,58 @@ def _blocked_docs(ctx: ReadContext, keys: Collection[str]) -> set[str]:
     }
 
 
-def _doc_key_of(ctx: ReadContext, kind: EntityKind, entity_id: int) -> str | None:
-    """Ключ документа ревизии document/section; у остальных видов — ``None``."""
-    if kind is EntityKind.DOCUMENT:
-        stmt = select(DocumentModel.doc_key).where(DocumentModel.row_id == entity_id)
-    elif kind is EntityKind.SECTION:
-        stmt = (
-            select(DocumentModel.doc_key)
-            .join(SectionModel, SectionModel.document_id == DocumentModel.row_id)
-            .where(SectionModel.row_id == entity_id)
-        )
-    else:
+def _code_ignored(ctx: ReadContext, path: str) -> bool:
+    return llm_privacy.is_ignored(ctx.policy, f"code:{path}")
+
+
+def _doc_key_at_path(ctx: ReadContext, path: str | None) -> str | None:
+    if not path:
         return None
-    return ctx.session.scalar(stmt.where(DocumentModel.project_id == ctx.project_id))
+    return ctx.session.scalar(
+        select(DocumentModel.doc_key).where(
+            DocumentModel.project_id == ctx.project_id, DocumentModel.path == path
+        )
+    )
+
+
+def _gate_path(ctx: ReadContext, path: str | None) -> None:
+    """Файл под llm-ignore или документ, лежащий по этому пути, закрыт — отказ."""
+    if not path:
+        return
+    if _code_ignored(ctx, path):
+        raise _Refused("llm-ignore")
+    if (key := _doc_key_at_path(ctx, path)) is not None:
+        _gate_doc(ctx, key)
+
+
+def _finding_paths(ctx: ReadContext, uids: Collection[str]) -> dict[str, str | None]:
+    return dict(
+        ctx.session.execute(
+            select(FindingModel.finding_uid, FindingModel.path).where(
+                FindingModel.project_id == ctx.project_id, FindingModel.finding_uid.in_(uids)
+            )
+        ).all()
+    )
+
+
+def _path_blocked(ctx: ReadContext, path: str | None) -> bool:
+    try:
+        _gate_path(ctx, path)
+    except _Refused, LookupError:
+        return True
+    return False
+
+
+def _gate_revision_owner(ctx: ReadContext, kind: EntityKind, entity_id: int) -> None:
+    """Гейт по сущности-владельцу ревизии любого вида; не удалось определить — отказ."""
+    try:
+        ref_kind = RefKind(kind.value)
+        owner = entity_ref.resolve_row(ctx.session, ctx.project_id, ref_kind, entity_id)
+    except ValueError:
+        owner = None
+    if owner is None:
+        raise _Refused("llm-ignore")
+    _gate_target(ctx, owner.kind.value, owner.key)
 
 
 # --- результат ---------------------------------------------------------------------------
@@ -262,10 +309,15 @@ def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     )
     hits = [(kind, h) for kind, hs in res["by_kind"].items() for h in hs]
     blocked = _blocked_docs(ctx, [h["ref"] for kind, h in hits if kind == "doc"])
+    f_paths = _finding_paths(ctx, [h["ref"] for kind, h in hits if kind == "finding"])
     lines, refs = [], []
     for kind, h in hits:
         ref = f"{_SEARCH_KIND_REF.get(kind, kind)}:{h['ref']}"
-        if (kind == "doc" and h["ref"] in blocked) or llm_privacy.is_ignored(ctx.policy, ref):
+        if (
+            (kind == "doc" and h["ref"] in blocked)
+            or llm_privacy.is_ignored(ctx.policy, ref)
+            or (kind == "finding" and _path_blocked(ctx, f_paths.get(h["ref"])))
+        ):
             continue
         lines.append(f"- {ref} — {h['title']}: {h['snippet']}")
         refs.append(("search", ref))
@@ -358,6 +410,7 @@ def _load_finding(ctx: ReadContext, key: str) -> Mapping[str, Any]:
     f = finding_service.get_finding(ctx.session, ctx.project_id, key)
     if f is None:
         raise LookupError(key)
+    _gate_path(ctx, f.get("path"))  # путь находки — тоже источник: файл или документ
     return f
 
 
@@ -385,8 +438,7 @@ def _revision_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     r = revision_service.get(ctx.session, a["revision_id"], project_id=ctx.project_id)
     if r is None:
         raise LookupError(a["revision_id"])
-    if (key := _doc_key_of(ctx, r.entity_kind, r.entity_id)) is not None:
-        _gate_doc(ctx, key)
+    _gate_revision_owner(ctx, r.entity_kind, r.entity_id)
     text = render_fields(
         {
             "revision_id": r.revision_id,
@@ -421,10 +473,17 @@ def _revision_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     return _Draft("\n".join(lines) or "ревизий нет", refs)
 
 
+def _event_doc_key(scope_kind: str | None, scope_id: str | None) -> str | None:
+    """Ключ документа события: ``doc``/``document`` — scope_id, ``section`` — до ``#``."""
+    if not scope_id or scope_kind not in _DOC_SCOPE_KINDS:
+        return None
+    return scope_id.split("#", 1)[0]
+
+
 def _activity_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     scope_kind, scope_id = a.get("scope_kind"), a.get("scope_id")
-    if scope_kind == "doc" and scope_id:
-        _gate_doc(ctx, scope_id)
+    if (key := _event_doc_key(scope_kind, scope_id)) is not None:
+        _gate_doc(ctx, key)
     res = activity_service.list_events(
         ctx.session,
         ctx.project_id,
@@ -433,14 +492,47 @@ def _activity_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         limit=a.get("limit", _ACTIVITY_MAX),
     )
     items = res["items"]
-    blocked = _blocked_docs(ctx, [e["scope_id"] for e in items if e["scope_kind"] == "doc"])
-    shown = [e for e in items if not (e["scope_kind"] == "doc" and e["scope_id"] in blocked)]
+    keys = {e["id"]: _event_doc_key(e["scope_kind"], e["scope_id"]) for e in items}
+    blocked = _blocked_docs(ctx, {k for k in keys.values() if k is not None})
+    shown = [e for e in items if keys[e["id"]] not in blocked]
     lines = [
         f"- {e['ts']} {e['kind']} [{e['scope_kind']}:{e['scope_id']}] {e['summary'] or ''}"
         for e in shown
     ]
     refs = tuple(("activity", f"activity:{e['id']}") for e in shown)
     return _Draft("\n".join(lines) or "событий нет", refs, len(items) - len(shown))
+
+
+def _drop_ignored_graph(ctx: ReadContext, data: dict[str, Any], snapshot_id: int) -> int:
+    """Рёбра и gaps, чей конец или субъект лежит в файле под llm-ignore; число убранных."""
+    s = ctx.session
+    paths: dict[str, str] = {
+        k: v
+        for stmt in (
+            select(CodeEntityModel.observed_id, CodeEntityModel.path).where(
+                CodeEntityModel.snapshot_id == snapshot_id
+            ),
+            select(CodeContractModel.contract_id, CodeContractModel.path).where(
+                CodeContractModel.snapshot_id == snapshot_id
+            ),
+        )
+        for k, v in s.execute(stmt).all()
+    }
+
+    def closed(ref: str) -> bool:
+        path = paths.get(ref)
+        if path is None and ref.startswith(_CODE_REF_PREFIXES):
+            path = ref.partition(":")[2].split("#", 1)[0]
+        return path is not None and _code_ignored(ctx, path)
+
+    hidden = 0
+    deps = [d for d in data["dependencies"] if not (closed(d["from"]) or closed(d["to"]))]
+    hidden += len(data["dependencies"]) - len(deps)
+    data["dependencies"] = deps
+    gaps = [g for g in data["gaps"] if not any(closed(str(r)) for r in g.get("subjectRefs", ()))]
+    hidden += len(data["gaps"]) - len(gaps)
+    data["gaps"] = gaps
+    return hidden
 
 
 def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -476,6 +568,7 @@ def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         rows = [r for r in data[key] if not llm_privacy.is_ignored(ctx.policy, f"code:{r['path']}")]
         hidden += len(data[key]) - len(rows)
         data[key] = rows
+    hidden += _drop_ignored_graph(ctx, data, snap.row_id)
     data["suggestedFiles"] = [
         f for f in data["suggestedFiles"] if not llm_privacy.is_ignored(ctx.policy, f"code:{f}")
     ]
@@ -488,9 +581,27 @@ def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
 def _code_excerpt(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     ref = a["ref"]
     _gate(ctx, f"code:{ref}")
+    # Файл, который реально прочтётся, может отличаться от запрошенного пути: гейтим его до чтения.
+    path, fragment = question_service.split_code_ref(ref)
+    ok, matched, _ = link_service.resolve_code_ref(ctx.session, ctx.project_id, path, fragment)
+    if not ok or matched is None:
+        raise LookupError(ref)
+    _gate_path(ctx, matched)
+    root = ctx.session.scalar(
+        select(ProjectModel.root_path).where(ProjectModel.row_id == ctx.project_id)
+    )
+    if not root:
+        raise LookupError(ref)
+    root_dir = Path(root).resolve()
+    try:  # symlink не должен выводить за корень или к закрытому файлу
+        real = (root_dir / matched).resolve().relative_to(root_dir)
+    except ValueError:
+        raise _Refused("llm-ignore") from None
+    _gate_path(ctx, real.as_posix())
     ex: dict[str, Any] | None = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
     if ex is None:
         raise LookupError(ref)
+    _gate_path(ctx, ex["path"])
     lines = "\n".join(f"{ln['no']}: {ln['text']}" for ln in ex["lines"])
     return _Draft(f"{ex['path']}\n{lines}", (("code", f"code:{ref}"),))
 
