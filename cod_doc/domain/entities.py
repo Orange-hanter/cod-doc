@@ -899,10 +899,12 @@ class AssistPolicy:
     project_id: int
     access_level: AssistAccessLevel
     changed_by: str
-    changed_at: datetime
+    changed_at: datetime | None
     tokens_per_turn: int | None = None
     tokens_per_day: int | None = None
     tokens_per_member_day: int | None = None
+    #: min(строка, потолок узла); заполняет ``assist_service.policy.policy_get``.
+    effective_level: AssistAccessLevel | None = None
 
 
 @dataclass(slots=True)

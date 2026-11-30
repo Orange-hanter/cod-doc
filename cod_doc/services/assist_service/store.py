@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from cod_doc.domain.entities import (
@@ -57,6 +57,57 @@ def to_policy(m: AssistPolicyModel) -> AssistPolicy:
         tokens_per_turn=m.tokens_per_turn,
         tokens_per_day=m.tokens_per_day,
         tokens_per_member_day=m.tokens_per_member_day,
+    )
+
+
+def upsert_policy(
+    session: Session,
+    project_id: int,
+    *,
+    values: dict[str, Any],
+    changed_by: str,
+    now: datetime,
+) -> AssistPolicyModel:
+    """Строка политики проекта: обновить или создать; гонка на PK — один повтор как update."""
+    for attempt in range(_ATTEMPTS):
+        row = session.get(AssistPolicyModel, project_id)
+        if row is not None:
+            for key, value in values.items():
+                setattr(row, key, value)
+            row.changed_by = changed_by
+            row.changed_at = now
+            session.flush()
+            return row
+        ensure_outer_transaction(session)
+        try:
+            with session.begin_nested():
+                row = AssistPolicyModel(
+                    project_id=project_id, changed_by=changed_by, changed_at=now, **values
+                )
+                session.add(row)
+                session.flush()
+        except IntegrityError:
+            if attempt == _ATTEMPTS - 1:
+                raise
+            continue
+        return row
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def request_cancel_active(session: Session, project_id: int) -> None:
+    """``cancel_requested`` всем активным ходам сессий проекта."""
+    session.execute(
+        update(AssistTurnModel)
+        .where(
+            AssistTurnModel.status.in_(
+                [AssistTurnStatus.QUEUED.value, AssistTurnStatus.RUNNING.value]
+            ),
+            AssistTurnModel.session_id.in_(
+                select(AssistSessionModel.row_id).where(AssistSessionModel.project_id == project_id)
+            ),
+        )
+        .values(cancel_requested=True)
+        .execution_options(synchronize_session="fetch")
     )
 
 

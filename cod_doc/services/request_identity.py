@@ -17,6 +17,8 @@ Bearer-гейт (``api/auth.py``) резолвит токен в :class:`Identit
 - :func:`check_question_answer` — ответ на вопрос (``question_service.resolve``
   / ``add_option``): единственная запись, доступная роли ``reader`` — на вопрос,
   адресованный ему (``owner``), и роли ``responder`` — на любой вопрос проекта.
+- :func:`check_assist_turn` — ход ассистента (RFC 37 §15.2): ``responder`` —
+  только линза ``question``, ``reader`` — ещё и свой вопрос (``owner``).
 
 Модуль — stdlib: его импортирует ``activity_service``, а тот — почти всё.
 """
@@ -43,13 +45,16 @@ __all__ = [
     "allowed_authors",
     "author_allowed",
     "bind",
+    "check_assist_turn",
     "check_author",
     "check_question_answer",
     "check_write",
     "check_write_role",
     "current",
+    "current_role",
     "current_tools",
     "enter_project",
+    "owns",
     "role_at_least",
     "set_tools",
     "split_author",
@@ -147,6 +152,18 @@ def current() -> Identity | None:
     """Владелец текущего запроса; ``None`` — запрос локальный."""
     binding = _BINDING.get()
     return binding.identity if binding is not None else None
+
+
+def current_role() -> str | None:
+    """Роль привязки в проекте, куда вошёл запрос; ``None`` — привязки или входа нет."""
+    binding = _BINDING.get()
+    return binding.role if binding is not None else None
+
+
+def owns(handle: str | None) -> bool:
+    """``handle`` — голый handle владельца токена или его агента; нет привязки — ``False``."""
+    binding = _BINDING.get()
+    return binding is not None and bool(handle) and handle in binding.identity.authors
 
 
 def set_tools(tools: frozenset[str]) -> None:
@@ -294,6 +311,27 @@ def check_question_answer(author: str | None, owner: str | None, question_id: st
         f"(owner={owner!r}); ответить может только владелец, на кого вопрос заведён"
     )
     raise AccessDeniedError(msg)
+
+
+def check_assist_turn(*, lens: str, mode: str, question_owner: str | None) -> None:
+    """Ход ассистента: ``responder`` — только линза ``question``, ``reader`` — и свой вопрос.
+
+    Нет привязки или роль ≥ writer — пропуск. ``mode`` в решении не участвует
+    (операции по режиму отсекает ``assist_service.policy``), он только в тексте отказа.
+    """
+    binding = _BINDING.get()
+    if binding is None or (binding.role and role_at_least(binding.role, ROLE_WRITER)):
+        return
+    role = binding.role
+    allowed = lens == "question" and (
+        role == ROLE_RESPONDER or (role == ROLE_READER and owns(question_owner))
+    )
+    if not allowed:
+        msg = (
+            f"{binding.identity.handle!r}: роль {role or 'нет'!r} не позволяет ход "
+            f"{mode!r} на линзе {lens!r} (вопрос {question_owner!r})"
+        )
+        raise AccessDeniedError(msg)
 
 
 def allowed_authors(identity: Identity) -> str:
