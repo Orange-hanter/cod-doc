@@ -9,11 +9,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
@@ -34,7 +36,7 @@ from cod_doc.services import (
     request_identity,
 )
 
-from . import audit, lens_context, loop, policy, protocol, store
+from . import audit, background, lens_context, loop, policy, protocol, store
 from .errors import (
     AssistBudgetError,
     AssistLLMUnavailableError,
@@ -61,6 +63,7 @@ __all__ = [
     "TurnResult",
     "TurnTicket",
     "cancel",
+    "recover_interrupted",
     "turn",
     "turn_run",
     "turn_start",
@@ -69,6 +72,9 @@ __all__ = [
 MAX_USER_TEXT: Final = 8000
 TITLE_CHARS: Final = 120
 QUEUED_GRACE_S: Final = 5
+#: Период тикера heartbeat; порог ``heartbeat_stale_s`` (120 с) — четыре периода.
+HEARTBEAT_EVERY_S: float = 30.0
+logger = logging.getLogger(__name__)
 #: Реплики, на которые отвечают выбором (секции E–F добавят remark и proposal).
 _REPLYABLE: Final = (AssistMessageKind.CLARIFY.value,)
 _WEAK_ROLES: Final = (request_identity.ROLE_READER, request_identity.ROLE_RESPONDER)
@@ -90,7 +96,7 @@ def _aware(value: datetime) -> datetime:
 def _interrupt(
     session: Session, s: AssistSessionModel, turn: AssistTurnModel, now: datetime
 ) -> None:
-    """Зависший ход → ``done/interrupted`` с репликой ``error`` (общее с ``recover_interrupted``)."""
+    """Зависший ход → ``done/interrupted``: реплика ``error`` и событие ``assist.turn``."""
     turn.status = AssistTurnStatus.DONE.value
     turn.stopped = AssistStopped.INTERRUPTED.value
     turn.finished_at = now
@@ -99,6 +105,50 @@ def _interrupt(
         body="Ход прерван: исполнитель перестал отвечать.",
         payload={"code": "interrupted", "retryable": True}, now=now,
     )  # fmt: skip
+    slug = session.scalars(
+        select(ProjectModel.slug).where(ProjectModel.row_id == s.project_id)
+    ).one()
+    audit.emit_turn(session, s, turn, project_slug=slug)  # иначе у хода нет записи аудита
+
+
+def _stale(turn: AssistTurnModel, cfg: Config, now: datetime) -> bool:
+    seen = turn.heartbeat_at or turn.started_at or turn.created_at
+    return _aware(seen) < now - timedelta(seconds=cfg.assist.heartbeat_stale_s)
+
+
+def recover_interrupted(
+    session: Session, *, cfg: Config, project_id: int | None = None, now: datetime | None = None
+) -> int:
+    """Закрыть ходы ``queued``/``running`` без heartbeat дольше порога; вернуть их число.
+
+    Порог общий для всех процессов одной БД: ход демона MCP восстановит веб и наоборот.
+    Исполнитель, проигравший гонку, увидит ``done`` перед следующей записью и остановится.
+    """
+    now = now or datetime.now(UTC)
+    query = (
+        select(AssistTurnModel, AssistSessionModel)
+        .join(AssistSessionModel, AssistSessionModel.row_id == AssistTurnModel.session_id)
+        .where(
+            AssistTurnModel.status.in_(
+                [AssistTurnStatus.QUEUED.value, AssistTurnStatus.RUNNING.value]
+            )
+        )
+    )
+    if project_id is not None:  # БД hub-режима общая на проекты
+        query = query.where(AssistSessionModel.project_id == project_id)
+    stale = [(t, s) for t, s in session.execute(query) if _stale(t, cfg, now)]
+    for turn, row in stale:
+        _interrupt(session, row, turn, now)
+    session.flush()
+    return len(stale)
+
+
+def _limits(session: Session, project_id: int, cfg: Config, requester_role: str) -> policy.Limits:
+    return policy.effective_limits(
+        policy.policy_get(session, project_id, cfg=cfg),
+        cfg,
+        weak_role=requester_role in _WEAK_ROLES,
+    )
 
 
 def _reply_kind(
@@ -184,11 +234,7 @@ def turn_start(
     if not llm_gateway.is_available(cfg):
         raise AssistLLMUnavailableError("LLM не настроен: задайте API-ключ в /settings")
     _check_privacy(session, project_id, info, cfg)
-    limits = policy.effective_limits(
-        policy.policy_get(session, project_id, cfg=cfg),
-        cfg,
-        weak_role=allowed.requester_role in _WEAK_ROLES,
-    )
+    limits = _limits(session, project_id, cfg, allowed.requester_role)
     left = llm_spend.check(
         session, project_id, bucket="assist", actor=caller.author,
         project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
@@ -219,10 +265,8 @@ def turn_start(
         )  # fmt: skip
 
     active = store.active_turn(session, row)
-    if active is not None:
-        seen = active.heartbeat_at or active.started_at or active.created_at
-        if _aware(seen) < now - timedelta(seconds=cfg.assist.heartbeat_stale_s):
-            _interrupt(session, row, active, now)
+    if active is not None and _stale(active, cfg, now):
+        _interrupt(session, row, active, now)
     last = session.scalars(
         select(AssistTurnModel)
         .where(AssistTurnModel.session_id == row.row_id)
@@ -261,6 +305,12 @@ def cancel(
     cfg: Config,
     now: datetime | None = None,
 ) -> bool:
+    """Поднять ``cancel_requested``; ``False`` — ход уже завершён.
+
+    Идущий вызов LLM не прерывается: исполнитель читает флаг перед вызовом и после него,
+    отмена ждёт ответа или таймаута (до ``call_timeout_s``). Принудительная отмена задачи
+    оставила бы расход вызова незаписанным.
+    """
     now = now or datetime.now(UTC)
     row = store.session_by_id(session, project_id, session_id)
     turn = (
@@ -373,22 +423,24 @@ def _claim(
         transport={"lite": lite_transport, "main": main_transport},
     )
     privacy = policy_for(session, project_id, cfg)
-    spend = llm_spend.recorder(
-        session_factory, project_id, bucket="assist", actor=turn.requested_by
+    # Шлюз зовёт spend синхронно в цикле событий: там только буфер, запись делает цикл хода.
+    gateway = llm_gateway.GatewayContext(
+        privacy, spend=state.spent.append, timeout_s=cfg.assist.call_timeout_s
     )
-    gateway = llm_gateway.GatewayContext(privacy, spend=spend, timeout_s=cfg.assist.call_timeout_s)
-    return state, loop.LoopDeps(session_factory, project_id, adapter, cfg, privacy, gateway, now)
+    return state, loop.LoopDeps(
+        session_factory, project_id, adapter, cfg, privacy, gateway, now,
+        limits=_limits(session, project_id, cfg, turn.requester_role),
+        record_spend=llm_spend.recorder(
+            session_factory, project_id, bucket="assist", actor=turn.requested_by
+        ),
+    )  # fmt: skip
 
 
 def _result(
     session: Session, project_id: int, turn_id: int, cfg: Config, now: datetime
 ) -> TurnResult:
     turn, row = _owned(session, project_id, turn_id)
-    limits = policy.effective_limits(
-        policy.policy_get(session, project_id, cfg=cfg),
-        cfg,
-        weak_role=turn.requester_role in _WEAK_ROLES,
-    )
+    limits = _limits(session, project_id, cfg, turn.requester_role)
     left = llm_spend.check(
         session, project_id, bucket="assist", actor=turn.requested_by,
         project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
@@ -406,6 +458,34 @@ def _result(
         tokens_out=turn.tokens_out,
         budget_left=left,
     )
+
+
+async def _heartbeat(
+    session_factory: sessionmaker[Session],
+    turn_id: int,
+    every_s: float,
+    now: Callable[[], datetime],
+) -> None:
+    """Тикер живого хода: один вызов LLM с повторами адаптера длиннее ``heartbeat_stale_s``."""
+
+    def beat() -> None:
+        with transactional(session_factory) as s:
+            s.execute(
+                update(AssistTurnModel)
+                .where(
+                    AssistTurnModel.row_id == turn_id,
+                    AssistTurnModel.status == AssistTurnStatus.RUNNING.value,
+                )
+                .values(heartbeat_at=now())
+                .execution_options(synchronize_session=False)
+            )
+
+    while True:
+        await asyncio.sleep(every_s)
+        try:
+            await asyncio.to_thread(beat)
+        except OperationalError:  # database is locked: до порога ещё три периода
+            logger.warning("heartbeat хода %s пропущен", turn_id, exc_info=True)
 
 
 async def turn_run(
@@ -429,7 +509,11 @@ async def turn_run(
 
     claimed = await asyncio.to_thread(claim)
     if claimed is not None:
-        await loop.run(*claimed)
+        ticker = asyncio.create_task(_heartbeat(session_factory, turn_id, HEARTBEAT_EVERY_S, now))
+        try:
+            await loop.run(*claimed)
+        finally:
+            ticker.cancel()
     return await asyncio.to_thread(result)
 
 
@@ -446,8 +530,12 @@ async def turn(
     option: int | None = None,
     adapter: LLMAdapter,
     cfg: Config,
-) -> TurnResult:
-    """``turn_start`` в своей транзакции, затем ``turn_run`` (CLI и MCP)."""
+    wait: bool = True,
+) -> TurnResult | TurnTicket:
+    """``turn_start`` в своей транзакции, затем ``turn_run`` (CLI и MCP).
+
+    ``wait=False`` — исполнение уходит в ``background``, возвращается ``TurnTicket``.
+    """
 
     def start() -> TurnTicket:
         with transactional(session_factory) as s:
@@ -457,4 +545,8 @@ async def turn(
             )  # fmt: skip
 
     ticket = await asyncio.to_thread(start)
-    return await turn_run(session_factory, project_id, ticket.turn_id, adapter=adapter, cfg=cfg)
+    run = turn_run(session_factory, project_id, ticket.turn_id, adapter=adapter, cfg=cfg)
+    if wait:
+        return await run
+    background.spawn(run, name=f"assist-turn-{ticket.turn_id}")
+    return ticket

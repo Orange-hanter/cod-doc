@@ -33,7 +33,15 @@ from .errors import (
     AssistTargetError,
 )
 from .lenses import GapCard, TargetRef, resolve_target
-from .turns import TurnResult, TurnTicket, cancel, turn, turn_run, turn_start
+from .turns import (
+    TurnResult,
+    TurnTicket,
+    cancel,
+    recover_interrupted,
+    turn,
+    turn_run,
+    turn_start,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -78,6 +86,7 @@ __all__ = [
     "TurnTicket",
     "cancel",
     "gaps",
+    "recover_interrupted",
     "turn",
     "turn_run",
     "turn_start",

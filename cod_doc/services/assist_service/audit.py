@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import socket
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -17,11 +18,14 @@ from cod_doc.domain.entities import ASSIST_AUTHOR, AssistTargetKind
 from cod_doc.services import activity_service, request_identity
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from contextlib import AbstractContextManager
 
     from sqlalchemy.orm import Session
 
-__all__ = ["EventScope", "as_assistant", "emit", "scope_for"]
+    from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
+
+__all__ = ["EventScope", "as_assistant", "emit", "emit_turn", "scope_for"]
 
 _KIND_PREFIX: Final = "assist."
 #: Предметы, чья область события — их собственное имя (``sync_registry._PLAIN_EVENT_SCOPES``).
@@ -80,3 +84,45 @@ def emit(
             payload=payload,
             summary=summary,
         )
+
+
+def emit_turn(
+    session: Session,
+    row: AssistSessionModel,
+    turn: AssistTurnModel,
+    *,
+    project_slug: str,
+    read: Sequence[dict[str, Any]] = (),
+    remarks: int = 0,
+    unconfirmed: int = 0,
+    masked: int = 0,
+    refused: int = 0,
+) -> None:
+    """Событие ``assist.turn`` завершённого хода — одно на ход, в том числе прерванный."""
+    emit(
+        session,
+        row.project_id,
+        "assist.turn",
+        scope=scope_for(row.target_kind, row.target_ref, project_scope_id=project_slug),
+        payload={
+            "session_id": row.session_id,
+            "turn_no": turn.turn_no,
+            "mode": turn.mode,
+            "invoked_by": turn.requested_by,
+            "role": turn.requester_role,
+            "target": f"{row.target_kind}:{row.target_ref}",
+            "read": list(read),
+            "returned": {
+                "stopped": turn.stopped,
+                "proposals": [],
+                "remarks": remarks,
+                "unconfirmed": unconfirmed,
+            },
+            "tokens_in": turn.tokens_in,
+            "tokens_out": turn.tokens_out,
+            "masked": masked,
+            "refused": refused,
+            "node": socket.gethostname(),
+        },
+        summary=f"ход {turn.mode}: {turn.stopped}",
+    )

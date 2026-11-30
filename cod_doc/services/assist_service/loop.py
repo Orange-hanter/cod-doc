@@ -15,7 +15,6 @@ import html
 import json
 import logging
 import re
-import socket
 import traceback
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
@@ -29,7 +28,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
-from cod_doc.services import event_bus, llm_gateway, llm_privacy
+from cod_doc.services import event_bus, llm_gateway, llm_privacy, llm_spend
 
 # По имени: гейт test_llm_single_gateway считает любой `.chat(…)` прямым вызовом адаптера.
 from cod_doc.services.llm_gateway import chat as gateway_chat
@@ -39,7 +38,7 @@ from .errors import AssistError
 from .lenses import TargetRef, resolve_target
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
     from sqlalchemy.orm import Session, sessionmaker
@@ -47,6 +46,8 @@ if TYPE_CHECKING:
     from cod_doc.agent.adapters.base import ChatMessage, LLMAdapter, Reasoning
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
+
+    from .policy import Limits
 
 __all__ = ["LoopDeps", "Outcome", "TurnState", "build_messages", "run"]
 
@@ -97,6 +98,8 @@ class TurnState:
     masked: int = 0
     refused: int = 0
     read: list[read_tools.SourceRef] = field(default_factory=list)
+    #: Расход завершившихся вызовов: шлюз кладёт сюда из цикла событий, ``_settle`` пишет.
+    spent: list[llm_spend.Usage] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +111,9 @@ class LoopDeps:
     policy: PrivacyPolicy
     gateway: llm_gateway.GatewayContext
     now: Callable[[], datetime]
+    limits: Limits
+    #: ``llm_spend.recorder``: своя транзакция с коммитом, зовётся в рабочем потоке.
+    record_spend: Callable[[llm_spend.Usage], None]
     # shortcut: действие propose в наборы не входит, пока обработчика нет;
     # ASI-038…040 передаёт его и добавляет propose в набор основного яруса.
     propose: Callable[..., tuple[str, ...]] | None = None
@@ -129,6 +135,11 @@ class _End:
     retryable: bool = False
     #: Текст исключения после маски: только в ``error_detail``, в реплику не попадает.
     private: str | None = None
+    #: Поля payload реплики ``error`` сверх кода (область и сброс лимита).
+    extra: Mapping[str, Any] = field(default_factory=dict)
+
+
+_CANCELLED: Final = _End(AssistStopped.CANCELLED, code="cancelled", detail="Ход отменён.")
 
 
 @dataclass(slots=True)
@@ -157,7 +168,15 @@ async def _tx[T](deps: LoopDeps, fn: Callable[[Session], T]) -> T:
         with transactional(deps.session_factory) as s:
             return fn(s)
 
-    return await asyncio.to_thread(work)
+    block = asyncio.ensure_future(asyncio.to_thread(work))
+    try:
+        return await asyncio.shield(block)
+    except asyncio.CancelledError:
+        # Дедлайн хода: поток не прервать. Без ожидания блок дописал бы шаг после итога.
+        await asyncio.wait([block])
+        if not block.cancelled():
+            block.exception()  # итог блока уже не нужен: забрать, чтобы не шумел
+        raise
 
 
 def _live(s: Session, state: TurnState) -> tuple[AssistTurnModel, AssistSessionModel]:
@@ -178,11 +197,41 @@ def _counters(turn: AssistTurnModel, state: TurnState, now: datetime) -> None:
     turn.heartbeat_at = now
 
 
-def _checkpoint(s: Session, state: TurnState, deps: LoopDeps) -> bool:
-    """Перед вызовом LLM: счётчики прошлого вызова и флаг отмены."""
+def _checkpoint(s: Session, state: TurnState, deps: LoopDeps) -> tuple[_End | None, int]:
+    """Перед вызовом LLM: счётчики прошлого вызова, отмена, бюджет; вернуть остаток лимита хода."""
     turn, _ = _live(s, state)
-    _counters(turn, state, deps.now())
-    return turn.cancel_requested
+    now = deps.now()
+    _counters(turn, state, now)
+    if turn.cancel_requested:
+        return _CANCELLED, 0
+    reserve = deps.cfg.assist.budget.reserve
+    turn_left = deps.limits.tokens_per_turn - state.tokens_in - state.tokens_out
+    day = llm_spend.check(
+        s, deps.project_id, bucket="assist", actor=state.requested_by,
+        project_day=deps.limits.tokens_per_day, member_day=deps.limits.tokens_per_member_day,
+        now=now,
+    )  # fmt: skip
+    # max(…, 1): при reserve=0 вызов с max_tokens=0 провайдер отклонит
+    scope = "turn" if turn_left < max(reserve, 1) else day.scope_below(reserve)
+    if scope is None:
+        return None, turn_left
+    extra: dict[str, str] = {"scope": scope}
+    if scope != "turn":  # лимит хода не сбрасывается: новый ход начнёт с нуля
+        extra["resets_at"] = day.resets_at.isoformat()
+    end = _End(
+        AssistStopped.BUDGET, code="budget", detail=f"Исчерпан лимит токенов: {scope}.", extra=extra
+    )
+    return end, 0
+
+
+async def _settle(state: TurnState, deps: LoopDeps) -> None:
+    """Учесть завершившиеся вызовы: счётчики хода и ``llm_spend`` — запись на вызов, вне цикла."""
+    while state.spent:
+        used = state.spent.pop(0)
+        state.llm_calls += used.calls
+        state.tokens_in += used.tokens_in
+        state.tokens_out += used.tokens_out
+        await asyncio.to_thread(deps.record_spend, used)
 
 
 def _evidence(
@@ -328,6 +377,8 @@ def _step(
 ) -> tuple[list[str], int]:
     """Исполнить вызовы шага; вернуть тексты для модели и seq последней реплики."""
     turn, row = _live(s, state)
+    if turn.cancel_requested:  # отмена пришла во время вызова LLM: его результат отброшен
+        raise _Stop(_CANCELLED)
     now = deps.now()
     ctx = read_tools.ReadContext(s, deps.project_id, deps.policy, deps.cfg.assist.read_tokens)
     mark = state.registry.mark()
@@ -384,25 +435,27 @@ async def _call(
     transport = state.transport[tier.name]
     base = len(state.messages)
     while True:
-        if await _tx(deps, functools.partial(_checkpoint, state=state, deps=deps)):
-            raise _Stop(_End(AssistStopped.CANCELLED, code="cancelled", detail="Ход отменён."))
+        end, left = await _tx(deps, functools.partial(_checkpoint, state=state, deps=deps))
+        if end is not None:
+            raise _Stop(end)
         use_tools = transport.protocol == "tools"
-        reply = await gateway_chat(
-            deps.adapter,
-            deps.gateway,
-            [
-                {"role": "system", "content": _system(state, allowed, transport.protocol)},
-                *state.messages,
-            ],
-            model=tier.model,
-            max_tokens=tier.max_tokens,
-            tools=protocol.function_defs(allowed) if use_tools else None,
-            temperature=TEMPERATURE,
-            reasoning=tier.reasoning,
-        )
-        state.llm_calls += 1
-        state.tokens_in += reply.tokens_in
-        state.tokens_out += reply.tokens_out
+        try:
+            reply = await gateway_chat(
+                deps.adapter,
+                deps.gateway,
+                [
+                    {"role": "system", "content": _system(state, allowed, transport.protocol)},
+                    *state.messages,
+                ],
+                model=tier.model,
+                # один ответ не выводит ход за лимит больше чем на размер промпта
+                max_tokens=min(tier.max_tokens, left),
+                tools=protocol.function_defs(allowed) if use_tools else None,
+                temperature=TEMPERATURE,
+                reasoning=tier.reasoning,
+            )
+        finally:
+            await _settle(state, deps)  # и при ошибке `empty`: вызов оплачен
         state.masked += reply.masked
         try:
             out = (
@@ -508,7 +561,7 @@ def _write_result(
         )
         return 0, 0
     if action is None:
-        say("error", end.detail or "Ход завершён с ошибкой.", {"code": end.code, "retryable": end.retryable})  # fmt: skip
+        say("error", end.detail or "Ход завершён с ошибкой.", {"code": end.code, **end.extra, "retryable": end.retryable})  # fmt: skip
         return 0, 0
     blocks = citations.validate_blocks(state.registry, [b.model_dump() for b in action.blocks])
     say(
@@ -525,8 +578,10 @@ def _write_result(
     return len(action.remarks), sum(1 for b in blocks if not b.confirmed)
 
 
-def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> int:
+def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[int, AssistStopped]:
     turn, row = _live(s, state)
+    if turn.cancel_requested and end.action is not None:
+        end = _CANCELLED  # отмена пришла во время последнего вызова: его ответ отброшен
     now = deps.now()
     remarks, unconfirmed = _write_result(s, row, turn, state, end, now)
     _counters(turn, state, now)
@@ -542,35 +597,19 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> int:
     row.tokens_out += state.tokens_out
     row.updated_at = now
     read = dict.fromkeys((r.ref, r.revision) for r in state.read)
-    audit.emit(
+    audit.emit_turn(
         s,
-        deps.project_id,
-        "assist.turn",
-        scope=audit.scope_for(row.target_kind, row.target_ref, project_scope_id=state.project_slug),
-        payload={
-            "session_id": row.session_id,
-            "turn_no": turn.turn_no,
-            "mode": turn.mode,
-            "invoked_by": turn.requested_by,
-            "role": turn.requester_role,
-            "target": f"{row.target_kind}:{row.target_ref}",
-            "read": [{"ref": ref, "revision": rev} for ref, rev in list(read)[:MAX_READ_IN_EVENT]],
-            "returned": {
-                "stopped": end.stopped.value,
-                "proposals": [],
-                "remarks": remarks,
-                "unconfirmed": unconfirmed,
-            },
-            "tokens_in": state.tokens_in,
-            "tokens_out": state.tokens_out,
-            "masked": state.masked,
-            "refused": state.refused,
-            "node": socket.gethostname(),
-        },
-        summary=f"ход {turn.mode}: {end.stopped.value}",
+        row,
+        turn,
+        project_slug=state.project_slug,
+        read=[{"ref": ref, "revision": rev} for ref, rev in list(read)[:MAX_READ_IN_EVENT]],
+        remarks=remarks,
+        unconfirmed=unconfirmed,
+        masked=state.masked,
+        refused=state.refused,
     )
     s.flush()
-    return store.messages(s, row)[-1].seq
+    return store.messages(s, row)[-1].seq, end.stopped
 
 
 def _failed(
@@ -623,10 +662,10 @@ async def run(state: TurnState, deps: LoopDeps) -> Outcome:
         except Exception as exc:
             # Иначе ход остался бы running и держал сессию до heartbeat_stale_s.
             end = _failed(state, deps, "internal", _INTERNAL, exc)
-        seq = await _tx(deps, functools.partial(_finish, state=state, deps=deps, end=end))
+        seq, stopped = await _tx(deps, functools.partial(_finish, state=state, deps=deps, end=end))
     except _Aborted:
         return Outcome(None, aborted=True)
     await event_bus.publish(
-        state.project_slug, "assist.turn_done", {**head, "seq": seq, "stopped": end.stopped.value}
+        state.project_slug, "assist.turn_done", {**head, "seq": seq, "stopped": stopped.value}
     )
-    return Outcome(end.stopped)
+    return Outcome(stopped)
