@@ -20,9 +20,11 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from cod_doc.domain.entities import AssistMode
-from cod_doc.services import model_catalog
+from cod_doc.services import curator_ops, model_catalog
 from cod_doc.services.assist_service import read_tools
-from cod_doc.services.assist_service.citations import extract_cites
+from cod_doc.services.assist_service.citations import STRICT_CITE_OPS, extract_cites
+from cod_doc.services.assist_service.prompts import SCHEMA_END as _END
+from cod_doc.services.assist_service.prompts import SCHEMA_START as _START
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,8 +46,6 @@ TOOLS_FAILURES_TO_JSON: Final = 2
 _EXIT_DRIFT: Final = 1
 
 SKILL_PATH: Final = Path(__file__).resolve().parents[2] / "skills" / "assist" / "SKILL.md"
-_START: Final = "<!-- assist-action-schema -->"
-_END: Final = "<!-- /assist-action-schema -->"
 
 _CiteId = Annotated[str, Field(pattern=r"^E[0-9]+$")]
 
@@ -242,10 +242,17 @@ def parse_json_reply(content: str, allowed: Allowed) -> ParseOutcome:
 def check(action: AnyAction, allowed: Allowed) -> ParseOutcome:
     """Права: действие, тулы чтения, операции; remarks только в check."""
     if action.action not in allowed.actions:
+        # шаг чтения, ответивший сам: самая частая ошибка двухъярусного хода
+        early = "ready" in allowed.actions and action.action in ("answer", "propose")
         raise ActionParseError(
             "not_allowed",
             f"Действие {action.action!r} сейчас недоступно; разрешены: "
-            f"{', '.join(sorted(allowed.actions))}.",
+            f"{', '.join(sorted(allowed.actions))}."
+            + (
+                ' Ответ пишет следующий шаг: прочитанного хватает — верни {"action":"ready"}.'
+                if early
+                else ""
+            ),
         )
     if isinstance(action, Read):
         for c in action.calls:
@@ -275,36 +282,71 @@ def repair_message(error: ActionParseError) -> dict[str, str]:
 
 # --- схема -------------------------------------------------------------------
 
-_SCHEMA_LINES: Final = {
-    "read": (
-        f"read — 1–{MAX_READ_CALLS} вызовов тулов чтения:\n"
-        '  {"action":"read","calls":[{"tool":"doc_get","args":{"doc_key":"…"}}]}'
-    ),
-    "ready": 'ready — читать больше не нужно:\n  {"action":"ready"}',
+_HINTS: Final = {
+    "read": f"read — 1–{MAX_READ_CALLS} вызовов тулов чтения",
+    "ready": "ready — прочитанного хватает; ответ напишет следующий шаг",
     "ask": (
         f"ask — уточнение: ask и why до {MAX_ASK_CHARS} символов, "
-        f"{MIN_OPTIONS}–{MAX_OPTIONS} вариантов до {MAX_OPTION_CHARS} символов:\n"
-        '  {"action":"ask","ask":"…","why":"…","options":["…","…"]}'
+        f"{MIN_OPTIONS}–{MAX_OPTIONS} вариантов до {MAX_OPTION_CHARS} символов"
     ),
     "propose": (
-        f"propose — 1–{MAX_PROPOSALS} предложений; rationale до {MAX_RATIONALE_CHARS} символов, "
-        "basis — цитаты (минимум одна), body_blocks — поле тела → блоки; answer — блоки:\n"
-        '  {"action":"propose","proposals":[{"op":"…","args":{},"rationale":"…",'
-        '"basis":["E1"],"body_blocks":{"поле":[{"text":"…","cites":["E1"]}]}}],'
-        '"answer":[{"text":"…","cites":["E1"]}]}'
+        f"propose — 1–{MAX_PROPOSALS} предложений: op и его args, rationale до "
+        f"{MAX_RATIONALE_CHARS} символов, basis — цитаты; answer — блоки для человека"
     ),
-    "answer": (
-        "answer — ответ блоками {text, cites}; assumptions — догадки; "
-        "remarks — только в режиме check:\n"
-        '  {"action":"answer","blocks":[{"text":"…","cites":["E1"]}],"assumptions":[],'
-        '"remarks":[{"severity":"warn","text":"…","ref":null,"cites":["E1"]}]}'
-    ),
+    "answer": "answer — блоки {text, cites}; необязательно assumptions — догадки",
 }
+_ANY: Final = "…"
+_CITED: Final = BlockIn(text=f"{_ANY} [E1]", cites=["E1"])
+
+
+def _read_example(allowed: Allowed) -> Read:
+    defs = read_tools.function_defs(allowed.tools)
+    if not defs:  # блок SKILL.md: перечня тулов нет
+        return Read(action="read", calls=[ReadCall(tool="doc_get", args={"doc_key": _ANY})])
+    fn = defs[0]["function"]
+    args = dict.fromkeys(fn["parameters"].get("required", ()), _ANY)
+    return Read(action="read", calls=[ReadCall(tool=fn["name"], args=args)])
+
+
+def _propose_example(allowed: Allowed) -> Propose:
+    op = min(allowed.ops, default=None)
+    spec = STRICT_CITE_OPS.get(op or "")
+    params = curator_ops.CURATOR_OPS[op].params if op else None
+    proposal = ProposalIn(
+        op=op or _ANY,
+        args=dict.fromkeys(params.required, _ANY) if params else {},
+        rationale=_ANY,
+        basis=["E1"],
+        body_blocks={(spec.required or spec.fields)[0]: [_CITED]} if spec else None,
+    )
+    return Propose(action="propose", proposals=[proposal], answer=[_CITED])
+
+
+def _example(name: str, allowed: Allowed) -> _Strict:
+    """Минимальный пример действия — экземпляр модели: невалидный пример не соберётся."""
+    if name == "read":
+        return _read_example(allowed)
+    if name == "propose":
+        return _propose_example(allowed)
+    if name == "ask":
+        return Ask(action="ask", ask=_ANY, why=_ANY, options=[_ANY] * MIN_OPTIONS)
+    if name == "answer":
+        remarks = [RemarkIn(severity="warn", text=_ANY, cites=["E1"])]
+        return Answer(
+            action="answer",
+            blocks=[_CITED],
+            remarks=remarks if allowed.mode is AssistMode.CHECK else [],
+        )
+    return Ready(action="ready")
 
 
 def prompt_schema(allowed: Allowed) -> str:
-    """Схема только разрешённых на шаге действий — в системный промпт транспорта json."""
-    lines = [_SCHEMA_LINES[n] for n in ACTION_NAMES if n in allowed.actions]
+    """Форма только разрешённых на шаге действий — в системный промпт транспорта json."""
+    lines = [
+        f"{_HINTS[n]}:\n  {_example(n, allowed).model_dump_json(exclude_defaults=True)}"
+        for n in ACTION_NAMES
+        if n in allowed.actions
+    ]
     return "Ответ — один JSON-объект, одно действие:\n" + "\n".join(lines)
 
 

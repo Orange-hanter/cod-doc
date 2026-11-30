@@ -24,8 +24,12 @@ def _body(rel: str) -> str:
 
 def test_system_prompt_is_skill_plus_mode_plus_lens() -> None:
     got = prompts.system_prompt(mode="discuss", lens_prompt="lenses/question.md")
-    want = "\n\n".join(_body(r) for r in ("SKILL.md", "modes/discuss.md", "lenses/question.md"))
+    # блок схемы SKILL.md модели не идёт: схему своего шага даёт цикл хода (ASI-043)
+    head, _, rest = _body("SKILL.md").partition(prompts.SCHEMA_START)
+    skill = head.rstrip("\n") + "\n\n" + rest.partition(prompts.SCHEMA_END)[2].lstrip("\n")
+    want = "\n\n".join((skill, _body("modes/discuss.md"), _body("lenses/question.md")))
     assert got == want
+    assert '"action"' not in got
     assert not got.startswith("---")
 
 
