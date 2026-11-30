@@ -11,7 +11,7 @@ import os
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -176,6 +176,39 @@ class PrivacySettings(BaseModel):
     )
 
 
+class AssistBudget(BaseModel):
+    """Лимиты токенов ассистента (RFC 37 §15.3)."""
+
+    tokens_per_turn: int = 60_000
+    tokens_per_day: int = 400_000
+    tokens_per_member_day: int = 100_000  # writer и выше
+    tokens_per_member_day_weak: int = 30_000  # reader / responder
+    reserve: int = 4_000
+
+
+class AssistRetention(BaseModel):
+    steps_days: int = 30
+    abandoned_days: int = 7
+    project_lens_days: int = 90
+    idle_close_hours: int = 24
+
+
+class AssistSettings(BaseModel):
+    """Настройки ассистента страницы узла (RFC 37 §13.3)."""
+
+    max_access_level: Literal["off", "read", "draft"] = "draft"
+    max_steps: int = 8
+    max_clarify: int = 1
+    history_turns: int = 6
+    read_tokens: int = 4_000
+    max_pending: int = 10
+    call_timeout_s: float = 90.0
+    turn_deadline_s: float = 300.0
+    heartbeat_stale_s: float = 120.0
+    budget: AssistBudget = Field(default_factory=AssistBudget)
+    retention: AssistRetention = Field(default_factory=AssistRetention)
+
+
 class Config(BaseSettings):
     """Глобальная конфигурация COD-DOC."""
 
@@ -194,6 +227,7 @@ class Config(BaseSettings):
         super().__init__(**values)  # type: ignore[arg-type]
 
     privacy: PrivacySettings = Field(default_factory=PrivacySettings)
+    assist: AssistSettings = Field(default_factory=AssistSettings)
 
     # LLM adapter selection (PCA-302, proposal 10).
     # Built-in choices: "openai_compat" (default) | "anthropic" | "mock"
