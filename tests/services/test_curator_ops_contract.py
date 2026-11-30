@@ -28,7 +28,7 @@ from cod_doc.services import (
     question_service,
     revision_service,
 )
-from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -177,6 +177,44 @@ def _seed_question_link_retarget(session: Session, pid: int) -> Args:
     }
 
 
+def _question(session: Session, pid: int, *, options: bool = False) -> str:
+    created = question_service.create(
+        session,
+        project_id=pid,
+        title="Какой формат?",
+        question="Какой формат выбрать?",
+        author="human:t",
+        options=[("A", "первый")] if options else (),
+    )
+    return created.question_id
+
+
+def _touch_question(session: Session, pid: int, args: Args) -> None:
+    question_service.update(
+        session,
+        project_id=pid,
+        question_id=args["question_id"],
+        context="правка человека",
+        author="human:other",
+    )
+
+
+def _seed_question_update(session: Session, pid: int) -> Args:
+    return {"question_id": _question(session, pid), "question": "Уточнённая формулировка?"}
+
+
+def _seed_question_option_add(session: Session, pid: int) -> Args:
+    return {"question_id": _question(session, pid), "title": "B", "body": "второй"}
+
+
+def _seed_question_option_update(session: Session, pid: int) -> Args:
+    return {"question_id": _question(session, pid, options=True), "position": 1, "title": "A2"}
+
+
+def _seed_question_answer(session: Session, pid: int) -> Args:
+    return {"question_id": _question(session, pid, options=True), "chosen_option": 1}
+
+
 CONTRACT_CASES: dict[str, Case] = {
     "link_retarget": Case(
         op="link_retarget",
@@ -218,6 +256,46 @@ CONTRACT_CASES: dict[str, Case] = {
             "old": "old/a.py",
             "new": "new/a.py",
         },
+    ),
+    "question_create": Case(
+        op="question_create",
+        seed=lambda s, pid: {
+            "title": "Куда?",
+            "question": "Куда класть?",
+            "options": [{"title": "A"}],
+            "about": ["document:guide"],
+        },
+        disturb=None,
+        owner_event="question.created",
+        bad_args={"title": " ", "question": "q"},
+    ),
+    "question_update": Case(
+        op="question_update",
+        seed=_seed_question_update,
+        disturb=_touch_question,
+        owner_event="question.updated",
+        bad_args={"question_id": "Q-999", "question": "x"},
+    ),
+    "question_option_add": Case(
+        op="question_option_add",
+        seed=_seed_question_option_add,
+        disturb=_touch_question,
+        owner_event="question.option_added",
+        bad_args={"question_id": "Q-999", "title": "x"},
+    ),
+    "question_option_update": Case(
+        op="question_option_update",
+        seed=_seed_question_option_update,
+        disturb=_touch_question,
+        owner_event="question.option_updated",
+        bad_args={"question_id": "Q-999", "position": 1, "title": "x"},
+    ),
+    "question_answer": Case(
+        op="question_answer",
+        seed=_seed_question_answer,
+        disturb=_touch_question,
+        owner_event="question.resolved",
+        bad_args={"question_id": "Q-999", "resolution": "x"},
     ),
 }
 
@@ -345,3 +423,22 @@ def test_apply_reason_names_approval_and_proposer(engine_with_schema: Engine) ->
         assert approval_id[:8] in revision.reason
         assert "agent:assist" in revision.reason
         assert "curator" not in revision.reason
+
+
+def test_missing_required_args_raise_curator_op_error_not_key_error(
+    engine_with_schema: Engine,
+) -> None:
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        for name, op in CURATOR_OPS.items():
+            for call in (
+                lambda op=op: op.preview(session, pid, {}),
+                lambda op=op: op.apply(session, pid, {}, "human:t", ApplyContext()),
+                lambda op=op: op.head(session, pid, {}),
+            ):
+                try:
+                    call()
+                except CuratorOpError:
+                    pass
+                except KeyError as exc:  # pragma: no cover - это и ловим
+                    pytest.fail(f"{name}: KeyError {exc}")

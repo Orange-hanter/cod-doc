@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass
+from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -33,6 +35,35 @@ _ID_CHARS = 8
 
 class CuratorOpError(ValueError):
     """Предложение нельзя исполнить: незнакомая операция или нет её предмета."""
+
+
+def _guarded[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Отсутствующий обязательный аргумент — ``CuratorOpError``, а не ``KeyError``."""
+
+    @wraps(fn)
+    def wrapper(*a: P.args, **kw: P.kwargs) -> R:
+        try:
+            return fn(*a, **kw)
+        except KeyError as exc:
+            raise CuratorOpError(f"нет обязательного аргумента {exc.args[0]!r}") from None
+
+    return wrapper
+
+
+def check_keys(args: Args, *, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> None:
+    """Все ``required`` на месте, посторонних ключей нет (allowlist полей)."""
+    if missing := [k for k in required if k not in args]:
+        raise CuratorOpError(f"нет обязательных аргументов: {missing}")
+    if extra := sorted(set(args) - {*required, *optional}):
+        raise CuratorOpError(f"аргументы вне допустимого набора: {extra}")
+
+
+def field_diff(label: str, old: str | None, new: str | None) -> str:
+    """Unified diff одного текстового поля; пустая строка — поле не изменилось."""
+    old_lines, new_lines = (old or "").splitlines(), (new or "").splitlines()
+    return "\n".join(
+        difflib.unified_diff(old_lines, new_lines, f"{label}", f"{label}", lineterm="")
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,3 +88,7 @@ class CuratorOp:
     head_kind: HeadKind
     #: Ключи args, задающие предмет правки; их нельзя менять при правке предложения (ASI-038).
     subject_keys: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("head", "apply", "preview"):
+            object.__setattr__(self, name, _guarded(getattr(self, name)))

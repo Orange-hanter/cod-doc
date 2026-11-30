@@ -16,15 +16,10 @@ if TYPE_CHECKING:
 #: Операции линз, которых ещё нет в CURATOR_OPS (появляются в секции C).
 #: Список только уменьшается и обязан стать пустым после ASI-035…ASI-037.
 PENDING_OPS: Final[dict[str, str]] = {
-    "question_create": "ASI-032",
-    "question_update": "ASI-032",
-    "question_option_add": "ASI-032",
-    "question_option_update": "ASI-032",
-    "question_answer": "ASI-033",
     "adr_create": "ASI-033",
     "relate": "ASI-034",
 }
-PENDING_MAX: Final = 7
+PENDING_MAX: Final = 2
 
 
 def test_registry_invariants() -> None:
