@@ -40,7 +40,7 @@ def test_select_transport() -> None:
 
 def test_function_defs_cover_allowed_actions() -> None:
     def names(a: p.Allowed) -> list[str]:
-        out = [d["name"] for d in p.function_defs(a)]
+        out = [d["function"]["name"] for d in p.function_defs(a)]
         assert len(set(out)) == len(out)
         return out
 
@@ -50,9 +50,11 @@ def test_function_defs_cover_allowed_actions() -> None:
         "answer",
         "ask_user",
     ]
-    answer = next(d for d in p.function_defs(allowed("answer")) if d["name"] == "answer")
-    assert "action" not in answer["parameters"]["properties"]
-    assert "action" not in answer["parameters"].get("required", [])
+    answer = next(
+        d for d in p.function_defs(allowed("answer")) if d["function"]["name"] == "answer"
+    )
+    assert "action" not in answer["function"]["parameters"]["properties"]
+    assert "action" not in answer["function"]["parameters"].get("required", [])
 
 
 def test_parse_tool_calls_read() -> None:
@@ -131,3 +133,17 @@ def test_tool_result_messages_shape() -> None:
         {"role": "tool", "tool_call_id": "1", "content": "r1"},
         {"role": "tool", "tool_call_id": "2", "content": "r2"},
     ]
+
+
+def test_every_function_def_matches_chat_completions_shape() -> None:
+    from cod_doc.agent.tool_defs import TOOL_DEFINITIONS
+
+    ref = TOOL_DEFINITIONS[0]
+    every = ("read", "ask", "ready", "answer", "propose")
+    defs = p.function_defs(allowed(*every))
+    assert len(defs) > len(TOOLS)
+    for d in defs:
+        assert set(d) == set(ref) and d["type"] == "function"
+        assert set(d["function"]) == set(ref["function"])
+        assert d["function"]["name"] and d["function"]["description"]
+        assert d["function"]["parameters"]["type"] == "object"

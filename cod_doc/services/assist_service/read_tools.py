@@ -742,9 +742,11 @@ def function_defs(names: Collection[str]) -> list[dict[str, Any]]:
     return [
         {
             "type": "function",
-            "name": t.name,
-            "description": t.description,
-            "parameters": dict(t.params),
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": dict(t.params),
+            },
         }
         for t in READ_TOOLS.values()
         if t.name in names

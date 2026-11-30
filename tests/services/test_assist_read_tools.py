@@ -356,10 +356,13 @@ def test_tool_schemas_are_valid_function_defs() -> None:
     defs = rt.function_defs(READ_TOOL_NAMES)
     assert len(defs) == len(READ_TOOL_NAMES) == 15
     for d in defs:
-        assert d["type"] == "function" and d["name"] and d["description"]
-        assert d["parameters"]["type"] == "object"
-        assert d["parameters"]["additionalProperties"] is False
-    assert [d["name"] for d in rt.function_defs(["doc_get"])] == ["doc_get"]
+        assert set(d) == {"type", "function"} and d["type"] == "function"
+        fn = d["function"]
+        assert set(fn) == {"name", "description", "parameters"}
+        assert fn["name"] and fn["description"]
+        assert fn["parameters"]["type"] == "object"
+        assert fn["parameters"]["additionalProperties"] is False
+    assert [d["function"]["name"] for d in rt.function_defs(["doc_get"])] == ["doc_get"]
 
 
 def test_code_excerpt_gates_the_file_actually_read(

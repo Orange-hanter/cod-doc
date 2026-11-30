@@ -372,9 +372,11 @@ def function_defs(allowed: Allowed) -> list[dict[str, Any]]:
         defs.append(
             {
                 "type": "function",
-                "name": fn,
-                "description": _SERVICE_DESC[fn],
-                "parameters": params,
+                "function": {
+                    "name": fn,
+                    "description": _SERVICE_DESC[fn],
+                    "parameters": params,
+                },
             }
         )
     return defs
