@@ -104,6 +104,25 @@ def test_first_turn_attaches_context(client: TestClient) -> None:
     assert "document:guide" in [c["ref"] for c in chips]
 
 
+def test_live_indicator_cannot_stick() -> None:
+    """Пропущенный turn_done (пришёл до вставки #assist-live, обрыв WS) не оставляет
+    «идёт ход» навсегда: страховочный опрос без условия и перезапрос после вставки/переподключения."""
+    from types import SimpleNamespace
+
+    from cod_doc.api.web.templates_env import templates
+
+    active = SimpleNamespace(turn_no=2, requested_by="human:web", cancel_requested=False)
+    html = templates.env.get_template("_frag/assist_live.html").render(
+        slug="demo", sid="AS-001", active=active, last_seq=5, steps=False, notice=None
+    )
+    trigger = re.search(r'hx-trigger="([^"]*)"', html)
+    assert trigger is not None
+    assert re.search(r"every 10s\s*(?:,|$)", trigger.group(1)), trigger.group(1)
+    ws = (JS_DIR / "cod_doc_ws.js").read_text(encoding="utf-8")
+    assert "'assist:resync'" in ws  # переподключение
+    assert "'assist:resync'" in JS and "verb === 'post'" in JS  # перезапрос после ответа хода
+
+
 def test_ws_bridge_declares_assist_branch() -> None:
     ws = (JS_DIR / "cod_doc_ws.js").read_text(encoding="utf-8")
     assert "window.codDocWs" in ws

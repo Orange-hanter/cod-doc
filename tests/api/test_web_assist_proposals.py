@@ -191,6 +191,13 @@ def test_foreign_session_proposal_is_404(client: TestClient) -> None:
     assert _approval(aid).status == "pending"
 
 
+def test_diff_headers_are_context() -> None:
+    from cod_doc.api.web.snippets import diff_lines
+
+    kinds = [line["kind"] for line in diff_lines("--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n ctx")]
+    assert kinds == ["ctx", "ctx", "ctx", "del", "add", "ctx"]
+
+
 def test_apply_without_htmx_redirects(client: TestClient) -> None:
     aid = _propose()
     r = client.post(_url(aid, "apply"))

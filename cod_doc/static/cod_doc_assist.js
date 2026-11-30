@@ -239,6 +239,21 @@
     }
   });
 
+  // Индикатор хода не должен зависнуть: turn_done мог прийти до вставки #assist-live
+  // ответом POST хода (быстрый ход) или во время обрыва WS. Один перезапрос ленты после
+  // такой вставки и после переподключения; страховочный опрос every 10s — в шаблоне.
+  function recheckLive() {
+    const live = document.getElementById('assist-live');
+    const url = live && live.getAttribute('hx-get');
+    if (url) window.htmx.ajax('GET', url, { source: live, target: live, swap: 'outerHTML' });
+  }
+  document.body.addEventListener('assist:resync', recheckLive);
+  document.body.addEventListener('htmx:afterSettle', (ev) => {
+    const cfg = ev.detail && ev.detail.requestConfig;
+    // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём только #assist-live.
+    if (cfg && cfg.verb === 'post' && ev.target.id === 'assist-live') recheckLive();
+  });
+
   // ASI-055: предложение применено (заголовок HX-Trigger) — страница под панелью
   // устарела. Точечной замены блоков нет: строка со ссылкой на перезагрузку.
   document.body.addEventListener('assist:applied', () => {

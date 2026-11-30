@@ -53,9 +53,12 @@
     socket = new WebSocket(buildUrl());
 
     socket.addEventListener('open', () => {
+      const reconnected = attempt > 0;
       attempt = 0;
       state.connected = true;
       setDot('connected');
+      // События за время обрыва потеряны: панель ассистента перечитывает ленту.
+      if (reconnected && window.htmx) window.htmx.trigger(document.body, 'assist:resync', {});
     });
 
     socket.addEventListener('message', (raw) => {
