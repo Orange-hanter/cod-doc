@@ -58,6 +58,7 @@ from sqlalchemy.exc import OperationalError
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     ADRModel,
+    AssistPolicyModel,
     AssistSessionModel,
     DocumentModel,
     FindingModel,
@@ -478,14 +479,22 @@ def index_question(session: Session, question: OpenQuestionModel) -> None:
     )
 
 
-def _assist_is_indexable(row: AssistSessionModel) -> bool:
-    # Только итог закрытой сессии: открытая сессия и реплики — не документация (RFC 37 §12.5).
-    return row.status == "closed" and bool(row.summary)
+def _assist_off(session: Session, project_id: int) -> bool:
+    # Строка политики читается напрямую: services.assist_service импортирует этот модуль, не наоборот.
+    # shortcut: потолок узла (cfg.assist.max_access_level) здесь не виден; только строка проекта.
+    row = session.get(AssistPolicyModel, project_id)
+    return row is not None and row.access_level == "off"
+
+
+def _assist_is_indexable(session: Session, row: AssistSessionModel) -> bool:
+    # Только итог закрытой сессии: открытая сессия и реплики — не документация (RFC 37 §12.5);
+    # при уровне ``off`` ассистента для проекта нет вовсе (§10), итоги тоже.
+    return row.status == "closed" and bool(row.summary) and not _assist_off(session, row.project_id)
 
 
 def index_assist_session(session: Session, row: AssistSessionModel) -> None:
     """Refresh the FTS row for one assistant session; indexed only once closed with a summary."""
-    if not _assist_is_indexable(row):
+    if not _assist_is_indexable(session, row):
         unindex_assist_session(session, project_id=row.project_id, session_id=row.session_id)
         return
     _upsert_best_effort(
@@ -500,6 +509,23 @@ def index_assist_session(session: Session, row: AssistSessionModel) -> None:
 
 def unindex_assist_session(session: Session, *, project_id: int, session_id: str) -> None:
     _delete_best_effort(session, kind="assist", ref=session_id, project_id=project_id)
+
+
+def unindex_assist_project(session: Session, project_id: int) -> None:
+    """Убрать из индекса все итоги сессий проекта (уровень ассистента стал ``off``)."""
+    _execute_guarded(
+        session,
+        "DELETE FROM db_search_idx WHERE kind = 'assist' AND project_id = :p",
+        {"p": project_id},
+    )
+
+
+def reindex_assist_project(session: Session, project_id: int) -> None:
+    """Вернуть в индекс итоги закрытых сессий проекта (уровень ассистента вышел из ``off``)."""
+    for row in session.execute(
+        select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
+    ).scalars():
+        index_assist_session(session, row)
 
 
 def reindex_all(session: Session, project_id: int) -> dict[str, int]:
@@ -594,7 +620,7 @@ def reindex_all(session: Session, project_id: int) -> dict[str, int]:
     for a_row in session.execute(
         select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
     ).scalars():
-        if not _assist_is_indexable(a_row):
+        if not _assist_is_indexable(session, a_row):
             continue
         _insert(
             session,

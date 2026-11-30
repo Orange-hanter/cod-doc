@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistPolicy
 from cod_doc.infra.models import AssistPolicyModel, ProjectModel
-from cod_doc.services import activity_service, request_identity
+from cod_doc.services import activity_service, request_identity, search_service
 
 from . import store
 from .errors import AssistAccessError, AssistDisabledError
@@ -298,6 +298,13 @@ def policy_set(
         payload={"from": old, "to": _snapshot(after)},
         summary=f"Ассистент: политика {project.slug} изменена",
     )
+    was_off = before.effective_level is AssistAccessLevel.OFF
+    is_off = after.effective_level is AssistAccessLevel.OFF
+    if is_off and not was_off:
+        store.request_cancel_active(session, project_id)
+        search_service.unindex_assist_project(session, project_id)
+    elif was_off and not is_off:
+        search_service.reindex_assist_project(session, project_id)
     if values.get("access_level") == AssistAccessLevel.OFF.value:
         store.request_cancel_active(session, project_id)
     return after

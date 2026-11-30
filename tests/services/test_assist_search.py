@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 import tests.services.test_assist_turn_start as base
+from cod_doc.domain.entities import AssistAccessLevel as L
+from cod_doc.infra.models import AssistSessionModel
 from cod_doc.services import search_service
-from cod_doc.services.assist_service import close, sessions
+from cod_doc.services.assist_service import close, policy, sessions
+from cod_doc.services.assist_service.policy import Caller
 from tests.services.test_assist_turn_start import NOW, Q1, WRITER, _cfg
 
 if TYPE_CHECKING:
@@ -55,3 +58,33 @@ def test_open_session_and_raw_messages_not_indexed(s: Session, pid: int) -> None
     assert _index_rows(s, pid) == []
     found = search_service.search(s, project_id=pid, query="уникальноеслово")
     assert found["total"] == 0
+
+
+ADMIN = Caller("human:root", None, frozenset())
+
+
+def _hits(s: Session, pid: int, **kw: str) -> list[str]:
+    found = search_service.search(s, project_id=pid, query="ротация", **kw)
+    return [h["ref"] for h in found["by_kind"].get("assist", [])]
+
+
+def test_off_level_hides_summaries_and_read_restores_them(s: Session, pid: int) -> None:
+    _closed(s, pid)
+    assert _hits(s, pid) == ["AS-001"]
+    policy.policy_set(s, pid, caller=ADMIN, access_level=L.OFF, cfg=_cfg())
+    assert _hits(s, pid) == []
+    assert _hits(s, pid, scope="assist") == []
+    assert _index_rows(s, pid) == []
+    policy.policy_set(s, pid, caller=ADMIN, access_level=L.READ, cfg=_cfg())
+    assert _hits(s, pid) == ["AS-001"]
+    assert _hits(s, pid, scope="assist") == ["AS-001"]
+
+
+def test_off_level_skips_indexing_and_reindex_all(s: Session, pid: int) -> None:
+    _closed(s, pid)
+    policy.policy_set(s, pid, caller=ADMIN, access_level=L.OFF, cfg=_cfg())
+    row = s.scalars(select(AssistSessionModel)).one()
+    search_service.index_assist_session(s, row)
+    assert _index_rows(s, pid) == []
+    assert search_service.reindex_all(s, pid)["assist"] == 0
+    assert _index_rows(s, pid) == []
