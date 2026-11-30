@@ -16,10 +16,19 @@ def test_assist_settings_defaults() -> None:
     assert (a.max_pending, a.max_access_level, a.proposal_ttl_hours) == (10, "draft", 48)
     assert (a.call_timeout_s, a.turn_deadline_s, a.heartbeat_stale_s) == (90, 300, 120)
     b = a.budget
-    assert (b.tokens_per_turn, b.tokens_per_day) == (60_000, 400_000)
-    assert (b.tokens_per_member_day, b.tokens_per_member_day_weak) == (100_000, 30_000)
+    assert (b.tokens_per_turn, b.tokens_per_day) == (100_000, 2_000_000)
+    assert (b.tokens_per_member_day, b.tokens_per_member_day_weak) == (1_000_000, 300_000)
     assert b.reserve == 4000
     assert a.retention.steps_days == 30
+
+
+def test_assist_budget_defaults_match_bench() -> None:
+    """Калибровка ASI-043 (docs/system/audit/2026-11-30-assist-bench.md)."""
+    b = cfgmod.Config().assist.budget
+    assert b.tokens_per_turn == 100_000
+    assert b.tokens_per_day == 2_000_000
+    assert b.tokens_per_member_day == 1_000_000
+    assert b.tokens_per_member_day_weak == 300_000
 
 
 def test_assist_yaml_overrides_one_field(isolated_cod_doc_home: Path) -> None:
@@ -29,7 +38,7 @@ def test_assist_yaml_overrides_one_field(isolated_cod_doc_home: Path) -> None:
     )
     a = cfgmod.Config.load().assist
     assert a.budget.tokens_per_day == 1000
-    assert a.budget.tokens_per_turn == 60_000
+    assert a.budget.tokens_per_turn == 100_000
 
 
 def test_assist_settings_survive_save_load(isolated_cod_doc_home: Path) -> None:

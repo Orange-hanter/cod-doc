@@ -121,7 +121,7 @@ async def test_max_tokens_is_capped_by_turn_budget_left(
 
 @pytest.mark.parametrize(
     ("actor", "tokens", "scope"),
-    [(ALICE, 100_000 - 300, "member"), ("human:bob", 400_000 - 300, "project")],
+    [(ALICE, 1_000_000 - 300, "member"), ("human:bob", 2_000_000 - 300, "project")],
 )
 async def test_member_and_project_budget_stop_mid_turn(
     factory: sessionmaker[Session], pid: int, actor: str, tokens: int, scope: str

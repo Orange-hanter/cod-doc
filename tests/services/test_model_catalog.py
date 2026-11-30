@@ -164,3 +164,12 @@ def test_catalog_entries_declare_tool_calls() -> None:
     ]
     assert len(entries) == len(model_catalog.CATALOG)
     assert all(any(k.arg == "tool_calls" for k in e.keywords) for e in entries)
+
+
+def test_tool_calls_flags_match_bench() -> None:
+    """Фиксация замера 2026-11-30: у моделей узла транспорт json, не tools."""
+    glm = model_catalog.get("z-ai/glm-5.3-flash")
+    assert glm is not None
+    assert glm.tool_calls is False
+    # minimax-m3.1-flash в каталоге нет — транспорт json по умолчанию
+    assert model_catalog.supports_tool_calls("minimax/minimax-m3.1-flash") is False
