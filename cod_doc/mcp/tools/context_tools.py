@@ -620,14 +620,18 @@ def register(mcp: FastMCP) -> None:
         Parameters
         ----------
         project:     Project slug.
-        target_kind: One of ``document``, ``task``, ``plan``, ``module``.
+        target_kind: One of ``document``, ``task``, ``plan``, ``module``, ``question``,
+                     ``adr``, ``story``.
         target_id:   Identifier within the target kind:
                      - document → doc_key (e.g. ``modules/M1-auth/overview``)
                      - task     → task_id (e.g. ``AUTH-025``)
                      - plan     → plan scope (e.g. ``M1-auth-module``)
                      - module   → module_id (e.g. ``M1-auth``)
+                     - question → question_id (e.g. ``Q-012``)
+                     - adr      → adr_id (e.g. ``ADR-021``)
+                     - story    → story_id (e.g. ``US-023``)
         depth:       ``L0`` (metadata only) | ``L1`` (body + direct relations).
-                     L2/L3 reserved for future semantic expansion.
+                     L2/L3 for question/adr/story degrade to L1.
         token_budget: Approximate token ceiling (default 8000).
 
         ``core.master_stale`` (рядом с ``core.master_excerpt``, читаемым с диска):

@@ -71,6 +71,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0057_responder_role": False,
         # relation, relation_type — новые authored-таблицы (RFC 39, REL-005).
         "0058_relation_graph": True,
+        # llm_spend — local-таблица, уезжающих колонок нет.
+        "0059_llm_spend": False,
     }
 )
 

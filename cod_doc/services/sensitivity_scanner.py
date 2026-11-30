@@ -49,6 +49,14 @@ _SLACK_TOKEN_RE: Final = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{8,}\b")
 _PEM_BLOCK_RE: Final = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 _JWT_RE: Final = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
 
+# Публичный список (вид, выражение) для llm_privacy — те же regex, второго набора нет.
+SECRET_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    ("github_pat", _GITHUB_PAT_RE),
+    ("aws_access_key", _AWS_ACCESS_KEY_RE),
+    ("slack_token", _SLACK_TOKEN_RE),
+    ("jwt", _JWT_RE),
+)
+
 # Generic high-entropy run of base64-ish characters, 32–80 chars long.
 # We deliberately bound the upper end to avoid matching huge documents.
 _GENERIC_TOKEN_RE: Final = re.compile(r"\b[A-Za-z0-9+/=_-]{32,80}\b")

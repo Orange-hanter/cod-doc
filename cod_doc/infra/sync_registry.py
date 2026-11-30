@@ -898,6 +898,8 @@ _SPECS: tuple[TableSpec, ...] = (
     TableSpec("project_member", _L),
     # --- local: настройки веб-логина (0056) — ключ подписи сессии сервера
     TableSpec("oidc_meta", _L),
+    # --- local: суточный расход LLM (0059, RFC 37 §15.3) — расход реплики не уезжает
+    TableSpec("llm_spend", _L),
 )
 
 

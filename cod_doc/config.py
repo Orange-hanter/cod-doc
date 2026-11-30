@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -167,6 +167,15 @@ SECRET_FIELDS: tuple[str, ...] = (
 забытое здесь поле утекает наружу (ADO-096 добавил второй ключ — эмбеддера)."""
 
 
+class PrivacySettings(BaseModel):
+    """Приватность перед LLM (RFC 37 §15.4). Не секреты — в ``SECRET_FIELDS`` не входят."""
+
+    mask: list[str] = Field(default_factory=list, description="Доп. регулярные выражения масок")
+    ignore: dict[str, list[str]] = Field(
+        default_factory=dict, description="Слаг проекта → шаблоны llm-ignore"
+    )
+
+
 class Config(BaseSettings):
     """Глобальная конфигурация COD-DOC."""
 
@@ -183,6 +192,8 @@ class Config(BaseSettings):
         """Резолвит ``.env`` в момент создания объекта, а не на импорте модуля."""
         values.setdefault("_env_file", str(config_dir() / ".env"))
         super().__init__(**values)  # type: ignore[arg-type]
+
+    privacy: PrivacySettings = Field(default_factory=PrivacySettings)
 
     # LLM adapter selection (PCA-302, proposal 10).
     # Built-in choices: "openai_compat" (default) | "anthropic" | "mock"

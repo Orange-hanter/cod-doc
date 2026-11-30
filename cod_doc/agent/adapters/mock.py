@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import uuid
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -31,6 +31,7 @@ from cod_doc.agent.adapters.base import (
     ChatResponse,
     ChatUsage,
     FunctionCall,
+    Reasoning,
     ToolCall,
 )
 
@@ -70,8 +71,18 @@ class MockAdapter:
         model: str,
         max_tokens: int,
         temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+        response_format: Literal["json"] | None = None,
     ) -> ChatResponse:
-        self.calls.append({"messages": messages, "tools": tools, "model": model})
+        self.calls.append(
+            {
+                "messages": messages,
+                "tools": tools,
+                "model": model,
+                "reasoning": reasoning,
+                "response_format": response_format,
+            }
+        )
         if self._queue:
             return self._queue.pop(0)
         return self.text_response("Task complete.")

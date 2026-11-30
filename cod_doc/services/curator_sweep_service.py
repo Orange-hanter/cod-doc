@@ -35,7 +35,14 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
-from cod_doc.services import curator_service, doc_tree_service, repair_service, revision_service
+from cod_doc.services import (
+    curator_service,
+    doc_tree_service,
+    llm_privacy,
+    llm_spend,
+    repair_service,
+    revision_service,
+)
 from cod_doc.services.run_context import run_scope
 
 if TYPE_CHECKING:
@@ -47,6 +54,7 @@ if TYPE_CHECKING:
     from cod_doc.config import ProjectEntry
     from cod_doc.services.curator_proposers import Chooser
     from cod_doc.services.curator_sync_service import SyncReport
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
 DEFAULT_AUTHOR = curator_service.CURATOR_AUTHOR
 DEFAULT_MAX_AUTO = 50
@@ -138,13 +146,15 @@ def sweep(
     sync: SyncFn | None = None,
     chooser: Chooser | None = None,
     max_proposals: int = DEFAULT_MAX_PROPOSALS,
+    policy: PrivacyPolicy | None = None,
 ) -> SweepReport:
     """Один прогон куратора по очереди ``curator_next`` проекта.
 
     ``chooser`` — лёгкая модель для предлагателей (ACU-012); ``None`` — без
     LLM, пункты, которым нужно суждение, уходят человеку как есть.
     Предлагатели работают только при ``apply``: предложение — это запись
-    approval.
+    approval. ``policy`` — приватность перед LLM (RFC 37 §15.4); без неё строится
+    из ``llm-ignore`` проекта и конфига.
     """
     payload = curator_service.next(
         session,
@@ -172,7 +182,8 @@ def sweep(
         synced_docs, synced_master = _act(session, card, coords, report)
         handled: set[tuple[str, str]] = set()
         if chooser is not None:
-            handled = _propose(session, project_id, chooser, max_proposals, author, report)
+            policy = policy or build_policy(root_path, slug)
+            handled = _propose(session, project_id, chooser, max_proposals, author, report, policy)
             run.llm_calls = report.llm_calls
             run.llm_tokens_in = report.tokens_in
             run.llm_tokens_out = report.tokens_out
@@ -218,6 +229,7 @@ def _propose(
     max_proposals: int,
     author: str,
     report: SweepReport,
+    policy: PrivacyPolicy,
 ) -> set[tuple[str, str]]:
     """Предлагатели секции D; вернуть пункты очереди, закрытые предложением."""
     from cod_doc.services import curator_proposers
@@ -230,6 +242,7 @@ def _propose(
         max_proposals=max_proposals,
         author=author,
         stats=stats,
+        policy=policy,
     )
     # ACU-013: документам, которым не подошло ни одно правило, — раздел на выбор
     # модели. Общий потолок: `stats.created` считает предложения обоих.
@@ -240,11 +253,25 @@ def _propose(
         max_proposals=max_proposals,
         author=author,
         stats=stats,
+        policy=policy,
     )
     report.proposed = stats.proposed
     report.llm_calls = stats.llm_calls
     report.tokens_in = stats.tokens_in
     report.tokens_out = stats.tokens_out
+    if stats.llm_calls:
+        # В транзакции прогона (`record`, не `recorder`): рутина держит пишущую
+        # транзакцию, вторая сессия на том же файле SQLite недопустима. Откат
+        # прогона откатывает и учёт — принятое ограничение.
+        llm_spend.record(
+            session,
+            project_id,
+            bucket="curator",
+            actor=author,
+            tokens_in=stats.tokens_in,
+            tokens_out=stats.tokens_out,
+            calls=stats.llm_calls,
+        )
     return stats.handled
 
 
@@ -413,9 +440,11 @@ def sweep_project(
     def _to_clone(session: Session, project_id: int) -> SyncReport:
         return curator_sync_service.sync_project(session, project_id, entry=entry, author=author)
 
+    policy = build_policy(entry.root, entry.name) if propose else None
     return sweep(
         session,
         project_id,
+        policy=policy,
         root_path=entry.root,
         master_path=entry.master_path,
         slug=entry.name,
@@ -423,11 +452,21 @@ def sweep_project(
         max_auto=max_auto,
         author=author,
         sync=_to_clone if sync else None,
-        chooser=(chooser or default_chooser()) if propose else None,
+        chooser=(chooser or default_chooser(policy)) if propose else None,
     )
 
 
-def default_chooser() -> Chooser:
+def build_policy(root_path: Path | None, slug: str) -> PrivacyPolicy:
+    """`llm-ignore` проекта плюс `privacy` из конфига — один раз на прогон."""
+    from cod_doc.config import Config
+
+    privacy = Config.load().privacy
+    return llm_privacy.load_policy(
+        root_path, extra_ignore=privacy.ignore.get(slug, ()), extra_mask=privacy.mask
+    )
+
+
+def default_chooser(policy: PrivacyPolicy | None = None) -> Chooser:
     """Лёгкая модель из конфига: короткий ответ-выбор, бюджет 400 токенов."""
     from cod_doc.config import Config
     from cod_doc.services import ai_text
@@ -435,7 +474,7 @@ def default_chooser() -> Chooser:
     cfg = Config.load()
 
     def _choose(prompt: str) -> ai_text.LiteReply:
-        return ai_text.call_lite(prompt, cfg, max_tokens=_CHOOSER_MAX_TOKENS)
+        return ai_text.call_lite(prompt, cfg, max_tokens=_CHOOSER_MAX_TOKENS, policy=policy)
 
     return _choose
 

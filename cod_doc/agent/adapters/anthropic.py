@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -32,6 +32,7 @@ from cod_doc.agent.adapters.base import (
     ChatResponse,
     ChatUsage,
     FunctionCall,
+    Reasoning,
     ToolCall,
 )
 
@@ -76,7 +77,11 @@ class AnthropicAdapter:
         model: str,
         max_tokens: int,
         temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+        response_format: Literal["json"] | None = None,
     ) -> ChatResponse:
+        # reasoning/response_format: у Anthropic рассуждения выключены, пока не
+        # запрошены, JSON-режима нет — параметры принимаем и игнорируем.
         import anthropic
 
         anthropic_tools = _to_anthropic_tools(tools)

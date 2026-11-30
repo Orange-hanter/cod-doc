@@ -40,6 +40,7 @@ from cod_doc.services import (
     approval_service,
     curator_ops,
     doc_service,
+    llm_privacy,
     question_service,
     revision_service,
     search_service,
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.services.ai_text import LiteReply
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
     Chooser = Callable[[str], LiteReply]
 
@@ -80,6 +82,23 @@ class ProposerStats:
     @property
     def created(self) -> int:
         return sum(1 for p in self.proposed if p["outcome"] == "created")
+
+
+def _closed(policy: PrivacyPolicy | None, ref: str) -> bool:
+    """Источник закрыт `llm-ignore` (RFC 37 §15.4): его текст в промпт не идёт."""
+    return policy is not None and llm_privacy.is_ignored(policy, ref)
+
+
+_OVERFETCH = 3  # запас кандидатов на отсев llm-ignore
+
+
+def _open_candidates(
+    policy: PrivacyPolicy | None, candidates: list[str], *, doc: bool
+) -> list[str]:
+    # Фильтр до обрезки: кандидаты выбираются с запасом (_OVERFETCH), иначе закрытые
+    # llm-ignore вытесняли бы открытые из первых MAX_CANDIDATES.
+    opened = [c for c in candidates if not _closed(policy, f"doc:{c}" if doc else c)]
+    return opened[:MAX_CANDIDATES]
 
 
 def link_target(raw: str) -> str | None:
@@ -140,7 +159,7 @@ def _code_candidates(session: Session, project_id: int, old_path: str) -> list[s
             (RepoFileModel.path == name) | RepoFileModel.path.like(f"%/{name}"),
         )
         .order_by(RepoFileModel.path)
-        .limit(MAX_CANDIDATES)
+        .limit(MAX_CANDIDATES * _OVERFETCH)
     ).scalars()
     return [path for path in rows if path != old_path.lstrip("/")]
 
@@ -151,10 +170,14 @@ def _doc_candidates(session: Session, project_id: int, old: str, exclude: str | 
     if not query:
         return []
     hits = search_service.search(
-        session, project_id=project_id, query=query, scope="doc", limit=MAX_CANDIDATES + 1
+        session,
+        project_id=project_id,
+        query=query,
+        scope="doc",
+        limit=MAX_CANDIDATES * _OVERFETCH + 1,
     )
     keys = [str(hit["ref"]) for hit in hits["by_kind"].get("doc", [])]
-    return [key for key in keys if key != exclude][:MAX_CANDIDATES]
+    return [key for key in keys if key != exclude]
 
 
 def _render_doc_target(session: Session, project_id: int, old: str, doc_key: str) -> str:
@@ -187,13 +210,14 @@ def propose_link_retargets(
     max_proposals: int,
     author: str,
     stats: ProposerStats,
+    policy: PrivacyPolicy | None = None,
 ) -> None:
     """Предложить новые цели для битых ссылок документов и вопросов."""
     # Кандидаты на документы ищутся полнотекстом; пустой индекс молча дал бы
     # «нет кандидатов» каждой ссылке (тот же сторож, что у ctx_search).
     search_service.ensure_index(session, project_id)
-    _propose_doc_links(session, project_id, chooser, max_proposals, author, stats)
-    _propose_question_links(session, project_id, chooser, max_proposals, author, stats)
+    _propose_doc_links(session, project_id, chooser, max_proposals, author, stats, policy)
+    _propose_question_links(session, project_id, chooser, max_proposals, author, stats, policy)
 
 
 def _propose_doc_links(
@@ -203,6 +227,7 @@ def _propose_doc_links(
     max_proposals: int,
     author: str,
     stats: ProposerStats,
+    policy: PrivacyPolicy | None,
 ) -> None:
     rows = session.execute(
         select(LinkModel, SectionModel, DocumentModel)
@@ -218,10 +243,17 @@ def _propose_doc_links(
         old = link_target(link.raw)
         if old is None or link.kind not in _DOC_LINK_KINDS | {"code"}:
             continue
+        if _closed(policy, f"doc:{doc.doc_key}"):
+            stats.reported.append({"kind": "link", "ref": ref, "reason": "llm-ignore"})
+            continue
         if link.kind == "code":
-            candidates = _code_candidates(session, project_id, old)
+            candidates = _open_candidates(
+                policy, _code_candidates(session, project_id, old), doc=False
+            )
         else:
-            candidates = _doc_candidates(session, project_id, old, exclude=doc.doc_key)
+            candidates = _open_candidates(
+                policy, _doc_candidates(session, project_id, old, exclude=doc.doc_key), doc=True
+            )
         if not candidates:
             stats.reported.append({"kind": "link", "ref": ref, "reason": "нет кандидатов"})
             continue
@@ -278,6 +310,7 @@ def _propose_question_links(
     max_proposals: int,
     author: str,
     stats: ProposerStats,
+    policy: PrivacyPolicy | None,
 ) -> None:
     for broken in question_service.broken_links(session, project_id=project_id):
         if stats.created >= max_proposals:
@@ -288,9 +321,13 @@ def _propose_question_links(
         ref = f"{broken.question_id} → {kind}:{broken.to_ref}"
         path, _, fragment = broken.to_ref.partition("#")
         if kind == "code":
-            candidates = _code_candidates(session, project_id, path)
+            candidates = _open_candidates(
+                policy, _code_candidates(session, project_id, path), doc=False
+            )
         else:
-            candidates = _doc_candidates(session, project_id, path, exclude=None)
+            candidates = _open_candidates(
+                policy, _doc_candidates(session, project_id, path, exclude=None), doc=True
+            )
         if not candidates:
             stats.reported.append({"kind": "question_link", "ref": ref, "reason": "нет кандидатов"})
             continue
@@ -379,6 +416,7 @@ def propose_node_placements(
     max_proposals: int,
     author: str,
     stats: ProposerStats,
+    policy: PrivacyPolicy | None = None,
 ) -> None:
     """Предложить раздел документам Инбокса, которым не подошло ни одно правило.
 
@@ -400,6 +438,9 @@ def propose_node_placements(
             return
         doc = doc_service.get(session, project_id, placement.doc_key)
         if doc is None or doc.row_id is None:
+            continue
+        if _closed(policy, f"doc:{doc.doc_key}"):
+            stats.reported.append({"kind": "unplaced", "ref": doc.doc_key, "reason": "llm-ignore"})
             continue
         body = (doc_service.render_body(session, doc.row_id, project_id=project_id) or "")[
             :_BODY_CHARS

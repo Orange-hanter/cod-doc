@@ -13,7 +13,7 @@ adapter converts Anthropic's response INTO this format.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from decimal import Decimal
@@ -109,6 +109,10 @@ class AdapterCapabilities:
     parallel_tool_calls: bool = False
 
 
+# ASI-004: "off" — рассуждения выключены; "minimal" — наименьшее усилие
+# (для моделей, где выключить нельзя: 400 «Reasoning is mandatory»).
+Reasoning = Literal["off", "minimal"]
+
 # --------------------------------------------------------------------------- #
 # Protocol                                                                      #
 # --------------------------------------------------------------------------- #
@@ -133,6 +137,8 @@ class LLMAdapter(Protocol):
         model: str,
         max_tokens: int,
         temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+        response_format: Literal["json"] | None = None,
     ) -> ChatResponse:
         """Single-shot (non-streaming) chat completion."""
         ...
