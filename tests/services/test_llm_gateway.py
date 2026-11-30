@@ -1,0 +1,127 @@
+"""ASI-006: llm_gateway — маска, таймаут, фолбэк рассуждений, учёт расхода."""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import sys
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+import pytest
+
+from cod_doc.agent.retry import LLMError
+from cod_doc.config import Config
+from cod_doc.services import llm_gateway as gw
+from cod_doc.services import llm_privacy, request_identity
+from cod_doc.services.llm_spend import Usage
+from tests import _scripted_adapter as sa
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from cod_doc.agent.adapters.base import ChatResponse
+
+_MSG = [{"role": "user", "content": "hi"}]
+
+
+@pytest.fixture(autouse=True)
+def _clean_mandatory() -> None:
+    gw._REASONING_MANDATORY.clear()
+
+
+def _ctx(
+    spend: Callable[[Usage], None] | None = None, timeout_s: float = 90.0
+) -> gw.GatewayContext:
+    return gw.GatewayContext(policy=llm_privacy.load_policy(None), spend=spend, timeout_s=timeout_s)
+
+
+async def test_secret_never_reaches_adapter() -> None:
+    ad = sa.ScriptedAdapter([sa.text("ok")])
+    msgs = [{"role": "user", "content": "token ghp_" + "a" * 36 + "\nDB_PASSWORD=hunter2hunter2"}]
+    reply = await gw.chat(ad, _ctx(), msgs, model="m", max_tokens=50)
+    sent = ad.calls[0]["messages"][0]["content"]
+    assert "ghp_" + "a" * 36 not in sent
+    assert "hunter2hunter2" not in sent
+    assert reply.masked == 2
+
+
+async def test_reasoning_mandatory_falls_back_to_minimal() -> None:
+    ad = sa.ScriptedAdapter([sa.raise_reasoning_mandatory(), sa.text("a"), sa.text("b")])
+    reply = await gw.chat(ad, _ctx(), _MSG, model="m", max_tokens=50)
+    assert reply.message.content == "a"
+    assert [c["reasoning"] for c in ad.calls] == ["off", "minimal"]
+    await gw.chat(ad, _ctx(), _MSG, model="m", max_tokens=50)
+    assert ad.calls[2]["reasoning"] == "minimal"
+
+
+async def test_other_400_is_not_retried() -> None:
+    ad = sa.ScriptedAdapter([LLMError("bad schema", retryable=False, status_code=400)])
+    with pytest.raises(gw.LLMCallError) as ei:
+        await gw.chat(ad, _ctx(), _MSG, model="m", max_tokens=50)
+    assert ei.value.code == "bad_request"
+    assert ei.value.retryable is False
+    assert len(ad.calls) == 1
+
+
+async def test_timeout_retries_once_then_fails() -> None:
+    release = asyncio.Event()
+    ad = sa.ScriptedAdapter([sa.hang(release, sa.text("x")), sa.hang(release, sa.text("x"))])
+    with pytest.raises(gw.LLMCallError) as ei:
+        await gw.chat(ad, _ctx(timeout_s=0.05), _MSG, model="m", max_tokens=50)
+    assert ei.value.code == "timeout"
+    assert ei.value.retryable is True
+    assert len(ad.calls) == 2
+
+
+async def test_spend_recorded_per_call_including_failed_retry() -> None:
+    got: list[Usage] = []
+    release = asyncio.Event()
+    ad = sa.ScriptedAdapter([sa.hang(release, sa.text("x")), sa.text("ok", usage=(7, 3))])
+    await gw.chat(ad, _ctx(spend=got.append, timeout_s=0.05), _MSG, model="m", max_tokens=50)
+    assert got == [Usage(1, 7, 3)]
+
+
+def test_unconfigured_llm_raises_unavailable() -> None:
+    with pytest.raises(gw.LLMUnavailableError):
+        gw.adapter_from_config(Config(api_key=""))
+
+
+def test_chat_sync_works_inside_running_loop() -> None:
+    ident = request_identity.Identity(
+        actor_uid="a", handle="h", kind="human", token_label="t", authors=MappingProxyType({})
+    )
+    seen: list[object] = []
+
+    async def _probe() -> ChatResponse:
+        seen.append(request_identity.current())
+        return sa.text("ok")
+
+    def run() -> gw.LLMReply:
+        ad = sa.ScriptedAdapter([_probe])
+        return gw.chat_sync(ad, _ctx(), _MSG, model="m", max_tokens=5)
+
+    with request_identity.bind(ident):
+        assert run().message.content == "ok"
+
+        async def inner() -> gw.LLMReply:
+            return run()
+
+        assert asyncio.run(inner()).message.content == "ok"
+    assert seen == [ident, ident]
+
+
+async def test_tools_omitted_passes_empty_list_and_json_format() -> None:
+    ad = sa.ScriptedAdapter([sa.text("{}")])
+    await gw.chat(ad, _ctx(), _MSG, model="m", max_tokens=50, tools=None, json=True)
+    assert ad.calls[0]["tools"] == []
+    assert ad.calls[0]["response_format"] == "json"
+
+
+def test_import_does_not_load_openai() -> None:
+    code = "import sys, cod_doc.services.llm_gateway\nprint('openai' in sys.modules)\n"
+    proc = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "False"

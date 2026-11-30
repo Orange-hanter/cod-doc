@@ -1,0 +1,227 @@
+"""llm_gateway — единая точка вызова LLM: маска, таймаут, фолбэк рассуждений, учёт (ASI-006).
+
+Шлюз не открывает транзакций БД: расход пишет `GatewayContext.spend`, который строит
+вызывающий (`llm_spend.recorder` для хода ассистента, замыкание над `record` внутри
+открытой транзакции рутины). Остаток бюджета проверяет вызывающий. Повторы по статусам
+(429/5xx) делает `with_retry` адаптера; шлюз добавляет только таймаут вызова с одним
+повтором и фолбэк «Reasoning is mandatory» → `reasoning="minimal"`.
+
+`openai` не импортируется на уровне модуля: `cod_doc.agent.retry` грузится лениво.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
+
+from cod_doc.services import llm_privacy
+from cod_doc.services.llm_spend import Usage
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine, Mapping, Sequence
+
+    from cod_doc.agent.adapters.base import ChatMessage, ChatResponse, LLMAdapter, Reasoning
+    from cod_doc.config import Config
+    from cod_doc.services.llm_privacy import PrivacyPolicy
+
+_REASONING_MANDATORY_TEXT = "Reasoning is mandatory"
+_HTTP_BAD_REQUEST = 400
+_AUTH_STATUSES = frozenset({401, 403})
+_BAD_REQUEST_STATUSES = frozenset({400, 404, 422})
+
+# Кэш процесса: модели, которым нельзя выключить рассуждения.
+_REASONING_MANDATORY: set[str] = set()
+_MANDATORY_LOCK = threading.Lock()
+
+
+class LLMGatewayError(RuntimeError):
+    pass
+
+
+class LLMUnavailableError(LLMGatewayError):
+    """LLM не настроен на узле."""
+
+
+class LLMCallError(LLMGatewayError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: Literal["timeout", "bad_request", "auth", "upstream", "empty"],
+        retryable: bool,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.status_code = status_code
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayContext:
+    policy: PrivacyPolicy
+    spend: Callable[[Usage], None] | None = None
+    timeout_s: float = 90.0
+    retry_on_timeout: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class LLMReply:
+    message: ChatMessage
+    finish_reason: str
+    model: str
+    tokens_in: int
+    tokens_out: int
+    masked: int
+    reasoning: Reasoning | None
+
+
+def adapter_from_config(cfg: Config) -> LLMAdapter:
+    # Тестовые/внешние адаптеры (mock, register_adapter) ключа не требуют.
+    if cfg.llm_adapter == "openai_compat" and not cfg.is_configured:
+        raise LLMUnavailableError("LLM не настроен: задайте API-ключ в /settings")
+    from cod_doc.agent.adapters.registry import get_adapter_from_config
+
+    return get_adapter_from_config(cfg)
+
+
+def lite_model(cfg: Config) -> str:
+    return cfg.lite_model.strip() or cfg.model
+
+
+def _call_error(exc: Exception, status: int | None, retryable: bool) -> LLMCallError:
+    if status in _AUTH_STATUSES:
+        code: Literal["auth", "bad_request", "upstream"] = "auth"
+    elif status in _BAD_REQUEST_STATUSES:
+        code = "bad_request"
+    else:
+        code = "upstream"
+    return LLMCallError(str(exc), code=code, retryable=retryable, status_code=status)
+
+
+async def chat(
+    adapter: LLMAdapter,
+    ctx: GatewayContext,
+    messages: Sequence[Mapping[str, Any]],
+    *,
+    model: str,
+    max_tokens: int,
+    tools: Sequence[Mapping[str, Any]] | None = None,
+    temperature: float | None = None,
+    reasoning: Reasoning | None = "off",
+    json: bool = False,
+) -> LLMReply:
+    from cod_doc.agent.retry import LLMError
+
+    guarded, masked = llm_privacy.guard_messages(ctx.policy, messages)
+    with _MANDATORY_LOCK:
+        effective = "minimal" if reasoning == "off" and model in _REASONING_MANDATORY else reasoning
+    timeouts_left = ctx.retry_on_timeout
+    while True:
+        opt: dict[str, Any] = {}
+        if effective is not None:
+            opt["reasoning"] = effective
+        if json:
+            opt["response_format"] = "json"
+        try:
+            response: ChatResponse = await asyncio.wait_for(
+                adapter.chat(
+                    guarded,
+                    [dict(t) for t in tools or ()],
+                    model=model,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    **opt,
+                ),
+                ctx.timeout_s,
+            )
+            break
+        except TimeoutError as exc:
+            if timeouts_left <= 0:
+                raise LLMCallError(
+                    f"LLM не ответила за {ctx.timeout_s:g} с", code="timeout", retryable=True
+                ) from exc
+            timeouts_left -= 1
+        except LLMError as exc:
+            if (
+                exc.status_code == _HTTP_BAD_REQUEST
+                and _REASONING_MANDATORY_TEXT in str(exc)
+                and effective == "off"
+            ):
+                with _MANDATORY_LOCK:
+                    _REASONING_MANDATORY.add(model)
+                effective = "minimal"
+                continue
+            raise _call_error(exc, exc.status_code, exc.retryable) from exc
+    choice = response.choices[0]
+    msg = choice.message
+    usage = response.usage
+    if ctx.spend is not None:
+        ctx.spend(Usage(1, usage.prompt_tokens, usage.completion_tokens))
+    if not (msg.content or "").strip() and not msg.tool_calls:
+        hint = (
+            " Ответ оборван по лимиту токенов: у reasoning-модели рассуждения съели бюджет,"
+            " увеличьте max_tokens или выключите рассуждения."
+            if choice.finish_reason == "length"
+            else ""
+        )
+        raise LLMCallError(
+            f"LLM вернула пустой ответ (finish_reason={choice.finish_reason}).{hint}",
+            code="empty",
+            retryable=False,
+        )
+    return LLMReply(
+        message=msg,
+        finish_reason=choice.finish_reason,
+        model=response.model or model,
+        tokens_in=usage.prompt_tokens,
+        tokens_out=usage.completion_tokens,
+        masked=masked,
+        reasoning=effective,
+    )
+
+
+def chat_sync(
+    adapter: LLMAdapter,
+    ctx: GatewayContext,
+    messages: Sequence[Mapping[str, Any]],
+    *,
+    model: str,
+    max_tokens: int,
+    tools: Sequence[Mapping[str, Any]] | None = None,
+    temperature: float | None = None,
+    reasoning: Reasoning | None = "off",
+    json: bool = False,
+) -> LLMReply:
+    """Синхронная обёртка над `chat`.
+
+    Адаптер должен быть свежим на вызов (`adapter_from_config(cfg)`): `AsyncOpenAI`
+    привязан к циклу первого вызова, а здесь каждый вызов идёт в новом цикле.
+    Внутри работающего цикла корутина исполняется в рабочем потоке с копией contextvars.
+    """
+
+    def coro() -> Coroutine[Any, Any, LLMReply]:
+        return chat(
+            adapter,
+            ctx,
+            messages,
+            model=model,
+            max_tokens=max_tokens,
+            tools=tools,
+            temperature=temperature,
+            reasoning=reasoning,
+            json=json,
+        )
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro())
+    ctx_vars = contextvars.copy_context()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        # корутину создаёт рабочий поток, иначе она привяжется к чужому циклу
+        return pool.submit(lambda: ctx_vars.run(lambda: asyncio.run(coro()))).result()
