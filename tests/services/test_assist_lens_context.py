@@ -26,6 +26,7 @@ from cod_doc.services import (
 )
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service import store
+from cod_doc.services.assist_service.errors import AssistPrivacyError
 from cod_doc.services.assist_service.lens_context import ContextBudget, ContextItem
 from cod_doc.services.assist_service.lenses import TargetRef, resolve_target
 
@@ -263,3 +264,40 @@ def test_document_packet_includes_selection_and_drift(
         lambda *_a, **_k: SimpleNamespace(status=projection_service.DriftStatus.IN_SYNC),
     )
     assert "Дрейф" not in _by_ref(_packet(s, pid, target))["document:d/one"].body
+
+
+@pytest.mark.parametrize(
+    ("key", "reason"), [("d/secret", "llm-ignore"), ("d/restricted", "restricted")]
+)
+def test_closed_target_document_raises_privacy_error(
+    seeded: tuple[Session, int], key: str, reason: str
+) -> None:
+    s, pid = seeded
+    target = TargetRef("document", key, selection="кусок", anchor="intro")
+    with pytest.raises(AssistPrivacyError) as exc:
+        _packet(s, pid, target)
+    assert (exc.value.ref, exc.value.reason) == (f"document:{key}", reason)
+
+
+@pytest.mark.parametrize("key", ["d/secret", "d/restricted"])
+def test_module_spec_of_closed_document_is_not_embedded(
+    seeded: tuple[Session, int], key: str
+) -> None:
+    from sqlalchemy import select, update
+
+    from cod_doc.infra.models import DocumentModel, ModuleModel
+
+    s, pid = seeded
+    spec = s.scalars(select(DocumentModel).where(DocumentModel.doc_key == key)).one()
+    s.add(
+        ModuleModel(
+            project_id=pid, module_id="M-1", name="Mod", status="active", spec_doc_id=spec.row_id
+        )
+    )
+    s.flush()
+    chips = [{"ref": "module:M-1", "source": "attached", "by": AUTHOR}]
+    assert "Вводный текст" not in _by_ref(_q(s, pid, chips))["module:M-1"].body
+    ok = s.scalars(select(DocumentModel).where(DocumentModel.doc_key == "d/one")).one()
+    s.execute(update(ModuleModel).values(spec_doc_id=ok.row_id))
+    s.expire_all()
+    assert "Вводный текст" in _by_ref(_q(s, pid, chips))["module:M-1"].body

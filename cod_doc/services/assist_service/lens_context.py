@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import AssistSessionStatus, EntityKind
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
-from cod_doc.infra.models import AssistSessionModel, DocumentModel
+from cod_doc.infra.models import AssistSessionModel, DocumentModel, ModuleModel
 from cod_doc.services import (
     context_service,
     entity_ref,
@@ -26,6 +26,7 @@ from cod_doc.services import (
 )
 
 from . import store
+from .errors import AssistPrivacyError
 from .gaps import is_drifted
 
 if TYPE_CHECKING:
@@ -44,7 +45,12 @@ __all__ = [
     "PacketResult",
     "build",
     "chips_for_storage",
+    "doc_refusal",
+    "gated_context_get",
+    "heads",
+    "related_cands",
     "render",
+    "render_data",
 ]
 
 PER_ITEM_TOKENS: Final = 600
@@ -61,6 +67,7 @@ _REVISIONED: Final = _READABLE | {"section", "scenario"}
 _ID_KEYS: Final = (("task_id", "task"), ("story_id", "story"), ("doc_key", "document"))
 
 Source = Literal["target", "lens", "attached"]
+Refusal = Literal["llm-ignore", "restricted", "not-found"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +117,7 @@ def _inline(value: object) -> str:
     return str(value)
 
 
-def _render_data(data: Mapping[str, Any]) -> str:
+def render_data(data: Mapping[str, Any]) -> str:
     """``target_summary`` + ``core`` ответа ``context_get`` в компактный текст."""
     lines: list[str] = []
     for key, value in {**data["target_summary"], **data["core"]}.items():
@@ -132,6 +139,18 @@ def _doc_row(session: Session, project_id: int, doc_key: str) -> DocumentModel |
     ).one_or_none()
 
 
+def doc_refusal(
+    session: Session, project_id: int, doc_key: str, policy: llm_privacy.PrivacyPolicy
+) -> Refusal | None:
+    """Причина, по которой документ нельзя читать: llm-ignore, restricted, not-found."""
+    if llm_privacy.is_ignored(policy, f"document:{doc_key}"):
+        return "llm-ignore"
+    doc = _doc_row(session, project_id, doc_key)
+    if doc is None:
+        return "not-found"
+    return "restricted" if doc.sensitivity == "restricted" else None
+
+
 def _refusal(
     session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
 ) -> str | None:
@@ -142,15 +161,43 @@ def _refusal(
         return "llm-ignore"
     kind, _, key = cand.ref.partition(":")
     if kind in _DOC_KINDS:
-        doc = _doc_row(session, project_id, key.split("#", 1)[0])
-        if doc is None:
-            return "not-found"
-        if doc.sensitivity == "restricted":
-            return "restricted"
+        return doc_refusal(session, project_id, key.split("#", 1)[0], policy)
     return None
 
 
-def _read(session: Session, project_id: int, cand: _Cand) -> str | None:
+def gated_context_get(
+    session: Session,
+    project_id: int,
+    kind: str,
+    key: str,
+    *,
+    depth: str,
+    token_budget: int,
+    policy: llm_privacy.PrivacyPolicy,
+) -> dict[str, Any]:
+    """``context_get`` без тел закрытых документов, которые он вкладывает сам.
+
+    Единственное встроенное тело документа в выдаче — ``core.spec_sections`` у ``module``
+    (выдержки ``module.spec_doc_id``). У task/plan/story/question/adr документы идут
+    только метаданными (ключ, заголовок, путь) в ``related``.
+    """
+    data = context_service.context_get(
+        session, project_id, kind, key, depth=depth, token_budget=token_budget
+    )
+    if kind == "module" and "spec_sections" in data["core"]:
+        spec = session.scalar(
+            select(DocumentModel.doc_key)
+            .join(ModuleModel, ModuleModel.spec_doc_id == DocumentModel.row_id)
+            .where(ModuleModel.project_id == project_id, ModuleModel.module_id == key)
+        )
+        if spec is not None and doc_refusal(session, project_id, spec, policy) is not None:
+            del data["core"]["spec_sections"]
+    return data
+
+
+def _read(
+    session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
+) -> str | None:
     """Тело кандидата; ``None`` — источника нет."""
     if cand.body is not None:
         return cand.body
@@ -158,16 +205,17 @@ def _read(session: Session, project_id: int, cand: _Cand) -> str | None:
     text = cand.title or cand.ref
     if kind in _READABLE:
         try:
-            data = context_service.context_get(
-                session, project_id, kind, key, depth="L1", token_budget=PER_ITEM_TOKENS
-            )
+            data = gated_context_get(
+                session, project_id, kind, key,
+                depth="L1", token_budget=PER_ITEM_TOKENS, policy=policy,
+            )  # fmt: skip
         except ValueError:
             return None
-        text = _render_data(data)
+        text = render_data(data)
     return f"связь: {cand.why}\n{text}" if cand.why else text
 
 
-def _related_cands(data: Mapping[str, Any]) -> list[_Cand]:
+def related_cands(data: Mapping[str, Any]) -> list[_Cand]:
     out: list[_Cand] = []
     for entries in data["related"].values():
         for e in entries:
@@ -228,10 +276,21 @@ def _target_items(
     budget: ContextBudget,
 ) -> tuple[list[ContextItem], int, dict[str, Any]]:
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
-    data = context_service.context_get(
-        session, project_id, info.kind, info.ref, depth="L1", token_budget=budget.tokens
+    target_ref = info.graph_ref or f"{info.kind}:{info.ref}"
+    closed: Refusal | None = (
+        doc_refusal(session, project_id, info.ref, policy)
+        if info.kind == "document"
+        else "llm-ignore"
+        if llm_privacy.is_ignored(policy, target_ref)
+        else None
     )
-    body = _render_data(data)
+    if closed == "llm-ignore" or closed == "restricted":
+        raise AssistPrivacyError(target_ref, closed)  # выделение — часть того же документа
+    data = gated_context_get(
+        session, project_id, info.kind, info.ref,
+        depth="L1", token_budget=budget.tokens, policy=policy,
+    )  # fmt: skip
+    body = render_data(data)
     pieces: list[tuple[str, str, str]] = []
     if lens.name == "document":
         doc = _doc_row(session, project_id, info.ref)
@@ -260,7 +319,7 @@ def _target_items(
     return items, masked, data
 
 
-def _heads(session: Session, project_id: int, refs: Sequence[str]) -> dict[str, str | None]:
+def heads(session: Session, project_id: int, refs: Sequence[str]) -> dict[str, str | None]:
     """Головные ревизии пакета: один запрос на вид ссылки."""
     parsed: dict[str, EntityRef] = {}
     for r in refs:
@@ -310,7 +369,7 @@ def build(
         for c in chips
         if c.get("source") == "attached" and not c.get("excluded")
     ]
-    cands += _related_cands(data)
+    cands += related_cands(data)
     if lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")
     elif (thread := _thread_cand(session, project_id, info)) is not None:
@@ -332,7 +391,7 @@ def build(
         if room < MIN_ITEM_TOKENS:
             truncated = True
             continue
-        if (body := _read(session, project_id, cand)) is None:
+        if (body := _read(session, project_id, cand, policy)) is None:
             refused.append((cand.ref, "not-found"))
             continue
         m = llm_privacy.mask(policy, body)
@@ -347,9 +406,9 @@ def build(
             ContextItem(cand.ref, cand.source, cand.by, title=cand.title, tokens=tokens, body=text)
         )
 
-    heads = _heads(session, project_id, [i.ref for i in kept])
+    head_of = heads(session, project_id, [i.ref for i in kept])
     return PacketResult(
-        items=(*items, *(replace(i, revision=heads.get(i.ref)) for i in kept)),
+        items=(*items, *(replace(i, revision=head_of.get(i.ref)) for i in kept)),
         refused=tuple(refused),
         truncated=truncated,
         masked=masked,
