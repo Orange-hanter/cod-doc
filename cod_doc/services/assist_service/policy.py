@@ -34,6 +34,7 @@ __all__ = [
     "Caller",
     "Limits",
     "Unset",
+    "allowed_ops",
     "authorize",
     "caller_for_read",
     "caller_from_request",
@@ -211,7 +212,8 @@ def _rule_holds(
     return False
 
 
-def _ops(lens: _LensLike | None, mode: AssistMode | None, role: str) -> tuple[str, ...]:
+def allowed_ops(lens: _LensLike | None, mode: AssistMode | None, role: str) -> tuple[str, ...]:
+    """Операции хода: ``Lens.ops[mode]``, у слабой роли — только ответ на вопрос."""
     if lens is None or mode is not AssistMode.GENERATE:
         return ()
     ops = tuple(lens.ops[mode.value])
@@ -257,7 +259,7 @@ def authorize(
         request_identity.check_assist_turn(
             lens=lens.name, mode=mode.value, question_owner=question_owner
         )
-    return Allowed(level, _ops(lens, mode, role), role)
+    return Allowed(level, allowed_ops(lens, mode, role), role)
 
 
 def _limit(name: str, value: int | None) -> int | None:

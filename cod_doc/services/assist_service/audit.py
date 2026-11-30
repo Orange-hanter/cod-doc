@@ -102,6 +102,7 @@ def emit_turn(
     *,
     project_slug: str,
     read: Sequence[dict[str, Any]] = (),
+    proposals: Sequence[str] = (),
     remarks: int = 0,
     unconfirmed: int = 0,
     masked: int = 0,
@@ -123,7 +124,7 @@ def emit_turn(
             "read": list(read),
             "returned": {
                 "stopped": turn.stopped,
-                "proposals": [],
+                "proposals": list(proposals),
                 "remarks": remarks,
                 "unconfirmed": unconfirmed,
             },

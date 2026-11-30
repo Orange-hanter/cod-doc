@@ -124,7 +124,7 @@ _MODELS: Final[dict[str, type[_Strict]]] = {
 _ADAPTER: Final[TypeAdapter[AnyAction]] = TypeAdapter(Action)
 
 ErrorCode = Literal[
-    "no_json", "ambiguous", "schema", "not_allowed", "unknown_tool", "op_not_allowed"
+    "no_json", "ambiguous", "schema", "not_allowed", "unknown_tool", "op_not_allowed", "proposal"
 ]
 
 

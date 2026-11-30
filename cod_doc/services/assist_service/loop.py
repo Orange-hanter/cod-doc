@@ -4,7 +4,8 @@
 вызов основной модели с ``ask|answer``. Каждое обращение к БД — своя короткая транзакция в
 рабочем потоке (``asyncio.to_thread``): во время вызова LLM транзакция не открыта, цикл
 событий общего демона не блокируется. Модуль ничего не меняет в предметах: пишет только
-строки ``assist_*`` через ``store`` и одно событие ``assist.turn`` через ``audit``.
+строки ``assist_*`` через ``store``, одно событие ``assist.turn`` через ``audit`` и запросы
+approval через ``proposals`` (режим ``generate``, основной ярус: ``ask|propose|answer``).
 """
 
 from __future__ import annotations
@@ -33,7 +34,17 @@ from cod_doc.services import event_bus, llm_gateway, llm_privacy, llm_spend
 # По имени: гейт test_llm_single_gateway считает любой `.chat(…)` прямым вызовом адаптера.
 from cod_doc.services.llm_gateway import chat as gateway_chat
 
-from . import audit, citations, lens_context, prompts, protocol, read_tools, store
+from . import (
+    audit,
+    citations,
+    lens_context,
+    policy,
+    prompts,
+    proposals,
+    protocol,
+    read_tools,
+    store,
+)
 from .errors import AssistError
 from .lenses import TargetRef, resolve_target
 
@@ -47,6 +58,7 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
+    from .lenses import TargetInfo
     from .policy import Limits
 
 __all__ = ["LoopDeps", "Outcome", "TurnState", "build_messages", "run"]
@@ -59,6 +71,8 @@ MAX_READ_IN_EVENT: Final = 50
 MAX_ERROR_DETAIL: Final = 500
 _SKIPPED: Final = f"Пропущено: не больше {protocol.MAX_READ_CALLS} вызовов за шаг."
 _NO_PROPOSE: Final = "Предложения сейчас недоступны: ответь текстом, что и где стоит изменить."
+_OPS: Final = "Операции этого хода: {}."
+_REJECTED: Final = "Предложения не приняты. {}. Исправь их и верни действие целиком."
 _LLM_FAILED: Final = "Модель не ответила: ошибка вызова LLM."
 _INTERNAL: Final = "Внутренняя ошибка ассистента."
 # Закрывающий тег обёртки в любом написании: `</SOURCE >`, `< / source`.
@@ -88,6 +102,10 @@ class TurnState:
     transport: dict[str, protocol.TransportState]  # по ярусу: 'lite' | 'main'
     registry: citations.EvidenceRegistry = field(default_factory=citations.EvidenceRegistry)
     tools: tuple[str, ...] = ()
+    #: Операции, которые модель вправе предложить; пусто вне generate.
+    ops: tuple[str, ...] = ()
+    target: TargetInfo | None = None
+    proposed: tuple[proposals.ProposalOutcome, ...] = ()
     system: str = ""
     messages: list[dict[str, Any]] = field(default_factory=list)  # без системного
     steps: int = 0
@@ -115,9 +133,6 @@ class LoopDeps:
     limits: Limits
     #: ``llm_spend.recorder``: своя транзакция с коммитом, зовётся в рабочем потоке.
     record_spend: Callable[[llm_spend.Usage], None]
-    # shortcut: действие propose в наборы не входит, пока обработчика нет;
-    # ASI-038…040 передаёт его и добавляет propose в набор основного яруса.
-    propose: Callable[..., tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,9 +358,11 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     state.masked += packet.masked
     state.refused += sum(1 for _, why in packet.refused if why != "not-found")
     state.tools = lens.read_tools
+    state.target = info
+    state.ops = policy.allowed_ops(lens, state.mode, state.requester_role)
     state.system = prompts.system_prompt(mode=state.mode, lens_prompt=lens.prompt)
-    if state.mode is AssistMode.GENERATE and deps.propose is None:
-        state.system += "\n\n" + _NO_PROPOSE
+    if state.mode is AssistMode.GENERATE:
+        state.system += "\n\n" + (_OPS.format(", ".join(state.ops)) if state.ops else _NO_PROPOSE)
     state.messages = build_messages(
         packet=packet,
         gaps=lens.gaps(s, deps.project_id, info),
@@ -426,6 +443,33 @@ def _feedback(message: ChatMessage, texts: Sequence[str], fill: str) -> list[dic
     ]
 
 
+# --- предложения -------------------------------------------------------------------------
+
+
+def _propose(
+    s: Session, state: TurnState, deps: LoopDeps, action: protocol.Propose, *, final: bool
+) -> tuple[proposals.ProposalOutcome, ...]:
+    """Записать предложения действия; отказ при неизрасходованной починке откатывает шаг целиком."""
+    turn, row = _live(s, state)
+    if turn.cancel_requested:  # отмена пришла во время вызова LLM: его результат отброшен
+        raise _Stop(_CANCELLED)
+    assert state.target is not None  # выставлен в _prepare
+    drafts = [
+        proposals.ProposalDraft(
+            p.op, dict(p.args), p.rationale, citations.validate_ids(state.registry, p.basis)
+        )
+        for p in action.proposals
+    ]
+    out = proposals.propose(
+        s, deps.project_id, row=row, turn=turn, target=state.target, allowed_ops=state.ops,
+        drafts=drafts, cfg=deps.cfg.assist, now=deps.now(),
+    )  # fmt: skip
+    rejected = [f"{o.op}: {o.detail}" for o in out if o.outcome == "rejected"]
+    if rejected and not final:
+        raise protocol.ActionParseError("proposal", _REJECTED.format("; ".join(rejected)))
+    return tuple(out)
+
+
 # --- вызов модели ------------------------------------------------------------------------
 
 
@@ -464,6 +508,14 @@ async def _call(
                 if use_tools
                 else protocol.parse_json_reply(reply.message.content or "", allowed)
             )
+            if isinstance(out.action, protocol.Propose):
+                state.proposed = await _tx(
+                    deps,
+                    functools.partial(
+                        _propose, state=state, deps=deps, action=out.action,
+                        final=tier.failures > 0,
+                    ),
+                )  # fmt: skip
         except protocol.ActionParseError as err:
             state.invalid_actions += 1
             tier.failures += 1
@@ -482,10 +534,12 @@ async def _call(
 async def _drive(state: TurnState, deps: LoopDeps) -> _End:
     await _tx(deps, functools.partial(_prepare, state=state, deps=deps))
     cfg = deps.cfg
-    tools = frozenset(state.tools)
+    tools, ops = frozenset(state.tools), frozenset(state.ops)
 
     def allowed(*actions: str) -> protocol.Allowed:
-        return protocol.Allowed(frozenset(actions), tools, frozenset(), state.mode)
+        return protocol.Allowed(frozenset(actions), tools, ops, state.mode)
+
+    last = ("propose", "answer") if ops else ("answer",)
 
     main = _Tier("main", state.model, min(cfg.max_tokens, MAIN_MAX_TOKENS), None)
     single = state.lite_model == state.model  # lite не задан: ярус чтения сам отвечает
@@ -494,7 +548,7 @@ async def _drive(state: TurnState, deps: LoopDeps) -> _End:
         if single
         else _Tier("lite", state.lite_model, min(cfg.max_tokens, LITE_MAX_TOKENS), "off")
     )
-    reading = allowed("read", "ask", "answer") if single else allowed("read", "ask", "ready")
+    reading = allowed("read", "ask", *last) if single else allowed("read", "ask", "ready")
     capped = True
     while state.steps < cfg.assist.max_steps:
         got = await _call(state, deps, lite, reading)
@@ -519,7 +573,7 @@ async def _drive(state: TurnState, deps: LoopDeps) -> _End:
                 "summary": f"шаг {state.steps}",
             },
         )
-    got = await _call(state, deps, main, allowed("answer") if capped else allowed("ask", "answer"))
+    got = await _call(state, deps, main, allowed(*last) if capped else allowed("ask", *last))
     if got is None:
         return _End(
             AssistStopped.ERROR, code="protocol", retryable=True,
@@ -533,6 +587,8 @@ def _final(action: protocol.AnyAction, stopped: AssistStopped) -> _End:
         return _End(AssistStopped.CLARIFY, action)
     if isinstance(action, protocol.Answer):
         return _End(stopped, action)
+    if isinstance(action, protocol.Propose):  # предложения уже записаны шагом (_propose)
+        return _End(stopped, protocol.Answer(action="answer", blocks=action.answer))
     raise AssertionError(f"действие {action.action} вне набора яруса")  # pragma: no cover
 
 
@@ -604,6 +660,7 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[in
         turn,
         project_slug=state.project_slug,
         read=[{"ref": ref, "revision": rev} for ref, rev in list(read)[:MAX_READ_IN_EVENT]],
+        proposals=list(dict.fromkeys(o.approval_id for o in state.proposed if o.approval_id)),
         remarks=remarks,
         unconfirmed=unconfirmed,
         masked=state.masked,
