@@ -12,7 +12,7 @@ llama-cpp-python, etc.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -21,6 +21,7 @@ from cod_doc.agent.adapters.base import (
     ChatResponse,
     ChatUsage,
     FunctionCall,
+    Reasoning,
     ToolCall,
 )
 from cod_doc.agent.retry import with_retry
@@ -63,17 +64,30 @@ class OpenAICompatAdapter:
         model: str,
         max_tokens: int,
         temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+        response_format: Literal["json"] | None = None,
     ) -> ChatResponse:
         """Call the OpenAI-compatible chat endpoint and normalise the response."""
         kwargs: dict[str, Any] = dict(
             model=model,
             messages=messages,
-            tools=tools,
-            tool_choice="auto",
             max_tokens=max_tokens,
         )
+        # OpenAI отклоняет `tools: []` — для вызова без тулов ключи опускаем.
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
         if temperature is not None:
             kwargs["temperature"] = temperature
+        # У reasoning-модели `max_tokens` — общий бюджет вывода: рассуждения
+        # тратят его до первого токена ответа (см. services/ai_text.call_lite).
+        # Ключ нестандартный; незнакомые поля тела совместимые серверы игнорируют.
+        if reasoning == "off":
+            kwargs["extra_body"] = {"reasoning": {"enabled": False}}
+        elif reasoning == "minimal":
+            kwargs["extra_body"] = {"reasoning": {"effort": "minimal"}}
+        if response_format == "json":
+            kwargs["response_format"] = {"type": "json_object"}
 
         raw = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
         return _from_openai(raw)

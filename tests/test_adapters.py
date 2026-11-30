@@ -372,3 +372,107 @@ class TestOrchestratorAdapterDI:
             adapter = get_adapter_from_config(mock_config)
 
         assert adapter.name == "mock"
+
+
+# --------------------------------------------------------------------------- #
+# ASI-004: reasoning / response_format / вызов без тулов                        #
+# --------------------------------------------------------------------------- #
+
+
+def _openai_adapter_with_fake_client():  # type: ignore[no-untyped-def]
+    from types import SimpleNamespace
+
+    from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
+
+    captured: dict[str, object] = {}
+
+    async def create(**kwargs):  # type: ignore[no-untyped-def]
+        captured.clear()
+        captured.update(kwargs)
+        msg = SimpleNamespace(content="ok", tool_calls=None, role="assistant")
+        ch = SimpleNamespace(message=msg, finish_reason="stop", index=0)
+        return SimpleNamespace(choices=[ch], usage=None, model="m")
+
+    adapter = OpenAICompatAdapter(api_key="k", base_url="http://localhost:1")
+    adapter._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return adapter, captured
+
+
+def test_openai_compat_omits_tools_when_empty() -> None:
+    adapter, captured = _openai_adapter_with_fake_client()
+    run(adapter.chat([], [], model="m", max_tokens=10))
+    assert "tools" not in captured
+    assert "tool_choice" not in captured
+    run(adapter.chat([], [{"type": "function"}], model="m", max_tokens=10))
+    assert captured["tools"] == [{"type": "function"}]
+    assert captured["tool_choice"] == "auto"
+
+
+def test_openai_compat_reasoning_off_and_minimal() -> None:
+    adapter, captured = _openai_adapter_with_fake_client()
+    run(adapter.chat([], [], model="m", max_tokens=10, reasoning="off"))
+    assert captured["extra_body"] == {"reasoning": {"enabled": False}}
+    run(adapter.chat([], [], model="m", max_tokens=10, reasoning="minimal"))
+    assert captured["extra_body"] == {"reasoning": {"effort": "minimal"}}
+    run(adapter.chat([], [], model="m", max_tokens=10, reasoning=None))
+    assert "extra_body" not in captured
+
+
+def test_openai_compat_response_format_json() -> None:
+    adapter, captured = _openai_adapter_with_fake_client()
+    run(adapter.chat([], [], model="m", max_tokens=10, response_format="json"))
+    assert captured["response_format"] == {"type": "json_object"}
+    run(adapter.chat([], [], model="m", max_tokens=10, response_format=None))
+    assert "response_format" not in captured
+
+
+def test_mock_adapter_records_reasoning() -> None:
+    adapter = MockAdapter()
+    run(adapter.chat([], [], model="m", max_tokens=10, reasoning="off", response_format="json"))
+    assert adapter.calls[-1]["reasoning"] == "off"
+    assert adapter.calls[-1]["response_format"] == "json"
+
+
+def test_anthropic_adapter_accepts_reasoning_kwarg() -> None:
+    from types import SimpleNamespace
+
+    pytest.importorskip("anthropic")
+    from cod_doc.agent.adapters.anthropic import AnthropicAdapter
+
+    captured: dict[str, object] = {}
+
+    async def create(**kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="hi")],
+            stop_reason="end_turn",
+            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+            model="m",
+        )
+
+    adapter = AnthropicAdapter(api_key="k")
+    adapter._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    run(adapter.chat([], [], model="m", max_tokens=10, reasoning="off", response_format="json"))
+    assert "reasoning" not in captured
+    assert "response_format" not in captured
+    assert "extra_body" not in captured
+
+
+def test_bad_request_keeps_status_and_text() -> None:
+    import httpx
+    from openai import APIStatusError
+
+    from cod_doc.agent.retry import LLMError, with_retry
+
+    req = httpx.Request("POST", "http://x/v1/chat/completions")
+    resp = httpx.Response(400, request=req)
+
+    async def boom() -> None:
+        raise APIStatusError("Reasoning is mandatory for this model", response=resp, body=None)
+
+    with pytest.raises(LLMError) as ei:
+        run(with_retry(boom))
+    assert ei.value.status_code == 400
+    assert "Reasoning is mandatory" in str(ei.value)
