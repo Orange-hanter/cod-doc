@@ -16,6 +16,7 @@ from sqlalchemy import select
 from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
+    EntityKind,
     Priority,
     QuestionLinkKind,
     QuestionRelation,
@@ -28,11 +29,14 @@ from cod_doc.services import (
     approval_service,
     doc_service,
     doc_tree_service,
+    finding_service,
     question_service,
     revision_service,
+    story_service,
     task_service,
 )
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
+from cod_doc.services.finding_service import FindingSeed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -314,6 +318,81 @@ def _seed_task_add_dependency(session: Session, pid: int) -> Args:
     return {"task_id": "PLN-002", "blocker_task_id": "PLN-001", "note": "нужен API первой"}
 
 
+def _finding(session: Session, pid: int) -> str:
+    finding_service.ingest_findings(
+        session,
+        project_id=pid,
+        source_run_id="run-1",
+        seeds=[
+            FindingSeed(
+                fingerprint="fp1",
+                source="routine",
+                source_ref="doc_node_health",
+                title="gap",
+                severity="minor",
+            )
+        ],
+    )
+    session.flush()
+    return str(finding_service.list_findings(session, pid)[0]["finding_uid"])
+
+
+def _task_revision(session: Session, pid: int) -> tuple[str, str]:
+    plan_id, section_id = _plan(session, pid)
+    created = task_service.create(
+        session,
+        project_id=pid,
+        plan_id=plan_id,
+        section_id=section_id,
+        title="Задача",
+        type=TaskType.FEATURE,
+        priority=Priority.MEDIUM,
+        author="human:t",
+    )
+    assert created.row_id is not None
+    head = revision_service.head_for_entity(
+        session, EntityKind.TASK, created.row_id, project_id=pid
+    )
+    assert head is not None
+    return head, created.task_id
+
+
+def _seed_story_add_criterion(session: Session, pid: int) -> Args:
+    story_service.create(
+        session,
+        project_id=pid,
+        story_id="US-001",
+        persona="user",
+        narrative="хочу войти",
+        priority=Priority.MEDIUM,
+        author="human:t",
+    )
+    return {"story_id": "US-001", "criterion": "Вход занимает секунду"}
+
+
+def _seed_scenario_create(session: Session, pid: int) -> Args:
+    return {
+        "title": "Вход по паролю",
+        "kind": "happy_path",
+        "preconditions": "Пользователь существует",
+        "steps": ["Открыть форму", "Ввести пароль"],
+        "expected": "Вход выполнен",
+        "group_key": "login",
+    }
+
+
+def _seed_finding_dismiss(session: Session, pid: int) -> Args:
+    return {"finding_uid": _finding(session, pid), "reason": "шум, не работа"}
+
+
+def _seed_revision_annotate(session: Session, pid: int) -> Args:
+    return {
+        "revision_id": _task_revision(session, pid)[0],
+        "summary": "Создана задача",
+        "questions": ["Зачем она нужна?"],
+    }
+
+
 CONTRACT_CASES: dict[str, Case] = {
     "link_retarget": Case(
         op="link_retarget",
@@ -450,6 +529,38 @@ CONTRACT_CASES: dict[str, Case] = {
         ),
         owner_event="task.dependency_added",
         bad_args={"task_id": "PLN-998", "blocker_task_id": "PLN-997", "note": "n"},
+    ),
+    "story_add_criterion": Case(
+        op="story_add_criterion",
+        seed=_seed_story_add_criterion,
+        disturb=lambda s, pid, a: story_service.add_criterion(
+            s, project_id=pid, story_id=a["story_id"], criterion="чужой", author="human:other"
+        ),
+        owner_event="story.criterion_added",
+        bad_args={"story_id": "US-999", "criterion": "x"},
+    ),
+    "scenario_create": Case(
+        op="scenario_create",
+        seed=_seed_scenario_create,
+        disturb=None,
+        owner_event="scenario.created",
+        bad_args={"title": "T", "kind": "happy_path", "preconditions": "p", "expected": "e"},
+    ),
+    "finding_dismiss": Case(
+        op="finding_dismiss",
+        seed=_seed_finding_dismiss,
+        disturb=lambda s, pid, a: finding_service.dismiss_finding(
+            s, project_id=pid, finding_uid=a["finding_uid"], author="human:other"
+        ),
+        owner_event="finding.dismissed",
+        bad_args={"finding_uid": "нет", "reason": "x"},
+    ),
+    "revision_annotate": Case(
+        op="revision_annotate",
+        seed=_seed_revision_annotate,
+        disturb=None,
+        owner_event="revision.annotated",
+        bad_args={"revision_id": "нет", "summary": "x"},
     ),
 }
 
