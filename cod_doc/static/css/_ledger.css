@@ -66,6 +66,7 @@
   text-decoration: none;
 }
 .l-btn:hover { text-decoration: none; filter: brightness(1.05); }
+.l-btn:disabled, .l-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; filter: none; }
 .l-btn-primary { background: var(--ink); color: var(--on-ink); }
 .l-btn-secondary { background: var(--bg); color: var(--fg); border-color: var(--border-strong); }
 .l-btn-signal { background: var(--signal); color: var(--on-signal); }
