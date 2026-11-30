@@ -250,6 +250,18 @@ async def test_llm_failure_stops_with_error_and_keeps_spend(
     assert (spent.calls, spent.tokens_in, spent.tokens_out) == (1, 100, 20)
 
 
+async def test_background_spend_goes_to_member_not_author(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    agent = Caller("agent:alice/bot", "writer", frozenset({"alice"}), "member:u1")
+    await _turn(factory, pid, _script(READ_Q2, raise_status(500)), caller=agent)
+    assert _row(factory).spend_actor == "member:u1"
+    with transactional(factory) as s:
+        by_member = llm_spend.usage(s, pid, bucket="assist", actor="member:u1")
+        by_author = llm_spend.usage(s, pid, bucket="assist", actor="agent:alice/bot")
+    assert (by_member.calls, by_author.calls) == (1, 0)
+
+
 async def test_secret_from_fixture_never_reaches_adapter(
     factory: sessionmaker[Session], pid: int
 ) -> None:

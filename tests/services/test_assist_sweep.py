@@ -48,7 +48,7 @@ def _session(
 
 def _turn(s: Session, row: AssistSessionModel, status: str, stopped: str | None) -> AssistTurnModel:
     t = store.create_turn(
-        s, row, mode="discuss", requested_by="human:alice", requester_role="writer",
+        s, row, mode="discuss", requested_by="human:alice", spend_actor="human:alice", requester_role="writer",
         protocol="json", model="m", lite_model="m", now=NOW,
     )  # fmt: skip
     t.status, t.stopped = status, stopped

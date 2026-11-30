@@ -71,6 +71,7 @@ def _turn(s: Session, sess: AssistSessionModel) -> AssistTurnModel:
         sess,
         mode="discuss",
         requested_by="human:a",
+        spend_actor="human:a",
         requester_role="writer",
         protocol="tools",
         model=None,

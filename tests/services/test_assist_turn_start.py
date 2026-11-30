@@ -24,7 +24,7 @@ from cod_doc.infra.models import (
     AssistTurnModel,
     ProjectModel,
 )
-from cod_doc.services import doc_service, llm_spend, question_service
+from cod_doc.services import doc_service, llm_spend, question_service, request_identity
 from cod_doc.services import llm_gateway as gw
 from cod_doc.services.assist_service import (
     AssistAccessError,
@@ -37,6 +37,7 @@ from cod_doc.services.assist_service import (
     TargetRef,
     TurnTicket,
     cancel,
+    policy,
     store,
     turn_start,
 )
@@ -214,6 +215,32 @@ def test_budget_exhausted_before_turn(s: Session, pid: int) -> None:
         _start(s, pid, caller=BOB)
     assert ei.value.scope == "project"
     assert _count(s, AssistTurnModel) == _count(s, AssistSessionModel) == 0
+
+
+def test_member_budget_is_shared_by_authors_of_one_token(s: Session, pid: int) -> None:
+    human = Caller("human:alice", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
+    agent = Caller("agent:alice/bot", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
+    llm_spend.record(
+        s, pid, bucket="assist", actor="member:u1", tokens_in=100_000, tokens_out=0, now=NOW
+    )
+    for caller in (human, agent):
+        with pytest.raises(AssistBudgetError) as ei:
+            _start(s, pid, caller=caller)
+        assert ei.value.scope == "member"
+
+
+def test_bound_caller_member_is_token_owner_not_author() -> None:
+    ident = request_identity.Identity(
+        "uid-1", "alice", "human", "t", {"alice": "human", "alice/bot": "agent"},
+        {"p-uid": "writer"},
+    )  # fmt: skip
+    with request_identity.bind(ident):
+        request_identity.enter_project("p-uid", "p")
+        a = policy.caller_from_request("human:alice")
+        b = policy.caller_from_request("agent:alice/bot")
+    assert a.member == b.member == "member:uid-1"
+    assert a.author != b.author
+    assert LOCAL.spend_actor == "human:op"
 
 
 def test_target_under_llm_ignore(s: Session, pid: int) -> None:

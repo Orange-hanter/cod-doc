@@ -77,6 +77,13 @@ class Caller:
     author: str  # 'human:dakh' | 'agent:claude'
     role: str | None  # None — локальный вызов без привязки (оператор узла)
     handles: frozenset[str]  # handle владельца токена и его агентов; пусто у локального
+    #: Ключ суточной квоты участника: у привязанного запроса — владелец токена (все его
+    #: ``author`` делят один счёт), у локального вызова — ``author``.
+    member: str | None = None
+
+    @property
+    def spend_actor(self) -> str:
+        return self.member or self.author
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +187,8 @@ def _bound_caller(author: str) -> Caller:
         # локальный оператор. Роль local — только для вызова вовсе без привязки.
         raise AssistAccessError("project-role")
     handles = frozenset(identity.authors) if identity is not None else frozenset()
-    return Caller(author, role, handles)
+    member = f"member:{identity.actor_uid}" if identity is not None else None
+    return Caller(author, role, handles, member)
 
 
 def _rule_holds(

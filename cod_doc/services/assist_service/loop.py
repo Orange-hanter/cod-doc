@@ -81,6 +81,7 @@ class TurnState:
     project_slug: str
     mode: AssistMode
     requested_by: str
+    spend_actor: str
     requester_role: str
     model: str
     lite_model: str
@@ -207,7 +208,7 @@ def _checkpoint(s: Session, state: TurnState, deps: LoopDeps) -> tuple[_End | No
     reserve = deps.cfg.assist.budget.reserve
     turn_left = deps.limits.tokens_per_turn - state.tokens_in - state.tokens_out
     day = llm_spend.check(
-        s, deps.project_id, bucket="assist", actor=state.requested_by,
+        s, deps.project_id, bucket="assist", actor=state.spend_actor,
         project_day=deps.limits.tokens_per_day, member_day=deps.limits.tokens_per_member_day,
         now=now,
     )  # fmt: skip

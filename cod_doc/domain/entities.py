@@ -936,6 +936,7 @@ class AssistTurn:
     mode: AssistMode
     status: AssistTurnStatus
     requested_by: str
+    spend_actor: str
     requester_role: str
     protocol: str
     created_at: datetime

@@ -119,6 +119,8 @@ class AssistTurnModel(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     stopped: Mapped[str | None] = mapped_column(String(16))
     requested_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: Ключ суточной квоты участника в ``llm_spend`` (не автор: у токена их несколько).
+    spend_actor: Mapped[str] = mapped_column(String(128), nullable=False)
     requester_role: Mapped[str] = mapped_column(String(16), nullable=False)
     protocol: Mapped[str] = mapped_column(String(8), nullable=False)
     model: Mapped[str | None] = mapped_column(String(128))

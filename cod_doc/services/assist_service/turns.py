@@ -263,7 +263,7 @@ def turn_start(
     check_privacy(session, project_id, info, cfg)
     limits = _limits(session, project_id, cfg, allowed.requester_role)
     left = llm_spend.check(
-        session, project_id, bucket="assist", actor=caller.author,
+        session, project_id, bucket="assist", actor=caller.spend_actor,
         project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
     )  # fmt: skip
     if (scope := left.scope_below(cfg.assist.budget.reserve)) is not None:
@@ -301,7 +301,7 @@ def turn_start(
         "tools" if model_catalog.supports_tool_calls(cfg.model) and not forced_json else "json"
     )
     turn = store.create_turn(
-        session, row, mode=mode.value, requested_by=caller.author,
+        session, row, mode=mode.value, requested_by=caller.author, spend_actor=caller.spend_actor,
         requester_role=allowed.requester_role, protocol=protocol, model=cfg.model,
         lite_model=llm_gateway.lite_model(cfg), now=now,
     )  # fmt: skip
@@ -474,6 +474,7 @@ def _claim(
         project_slug=slug,
         mode=AssistMode(turn.mode),
         requested_by=turn.requested_by,
+        spend_actor=turn.spend_actor,
         requester_role=turn.requester_role,
         model=model,
         lite_model=lite,
@@ -488,7 +489,7 @@ def _claim(
         session_factory, project_id, adapter, cfg, privacy, gateway, now,
         limits=_limits(session, project_id, cfg, turn.requester_role),
         record_spend=llm_spend.recorder(
-            session_factory, project_id, bucket="assist", actor=turn.requested_by
+            session_factory, project_id, bucket="assist", actor=turn.spend_actor
         ),
     )  # fmt: skip
 
@@ -499,7 +500,7 @@ def _result(
     turn, row = _owned(session, project_id, turn_id)
     limits = _limits(session, project_id, cfg, turn.requester_role)
     left = llm_spend.check(
-        session, project_id, bucket="assist", actor=turn.requested_by,
+        session, project_id, bucket="assist", actor=turn.spend_actor,
         project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
     )  # fmt: skip
     return TurnResult(

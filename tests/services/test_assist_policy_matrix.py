@@ -354,7 +354,7 @@ def test_policy_set_off_requests_cancel_of_active_turns(
             title="t", context=[], now=NOW,
         )  # fmt: skip
         turn = store.create_turn(
-            s, sess, mode="discuss", requested_by="human:a", requester_role="writer",
+            s, sess, mode="discuss", requested_by="human:a", spend_actor="human:a", requester_role="writer",
             protocol="tools", model=None, lite_model=None, now=NOW,
         )  # fmt: skip
         assert turn.cancel_requested is False

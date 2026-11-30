@@ -112,6 +112,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(16), nullable=False),
         sa.Column("stopped", sa.String(16), nullable=True),
         sa.Column("requested_by", sa.String(128), nullable=False),
+        sa.Column("spend_actor", sa.String(128), nullable=False),
         sa.Column("requester_role", sa.String(16), nullable=False),
         sa.Column("protocol", sa.String(8), nullable=False),
         sa.Column("model", sa.String(128), nullable=True),

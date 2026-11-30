@@ -68,8 +68,8 @@ def _session(conn: sqlite3.Connection, pid: int, sid: str, kind: str, ref: str, 
 def _turn(conn: sqlite3.Connection, sess: int, no: int, status: str) -> int:
     cur = conn.execute(
         "INSERT INTO assist_turn (session_id, turn_no, mode, status, requested_by, "
-        "requester_role, protocol, created_at) VALUES (?,?,?,?,?,?,?,?)",
-        (sess, no, "discuss", status, "human:a", "writer", "tools", _NOW),
+        "spend_actor, requester_role, protocol, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (sess, no, "discuss", status, "human:a", "human:a", "writer", "tools", _NOW),
     )
     assert cur.lastrowid is not None
     return cur.lastrowid

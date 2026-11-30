@@ -351,7 +351,7 @@ async def summarize(
             policy.authorize(
                 s, project_id, caller=caller, action="close", turn_requested_by=row.author, cfg=cfg
             )
-            who = caller.author
+            who = caller.spend_actor
             limits = policy.effective_limits(
                 policy.policy_get(s, project_id, cfg=cfg), cfg, weak_role=False
             )
