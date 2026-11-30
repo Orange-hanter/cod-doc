@@ -99,7 +99,7 @@ def test_upgrade_downgrade_upgrade(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path / 'm.db'}"
     run_alembic("upgrade", "head", db_url=url)
     assert {"relation", "relation_type"} <= _inspect(url)[0]
-    run_alembic("downgrade", "-1", db_url=url)
+    run_alembic("downgrade", "0057_responder_role", db_url=url)
     assert not {"relation", "relation_type"} & _inspect(url)[0]
     run_alembic("upgrade", "head", db_url=url)
     _, idx = _inspect(url)
