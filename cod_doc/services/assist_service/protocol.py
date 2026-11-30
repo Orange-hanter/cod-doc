@@ -20,10 +20,16 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from cod_doc.domain.entities import AssistMode
+from cod_doc.services import model_catalog
+from cod_doc.services.assist_service import read_tools
 from cod_doc.services.assist_service.citations import extract_cites
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pydantic_core import ErrorDetails
+
+    from cod_doc.agent.adapters.base import ChatMessage, LLMAdapter, ToolCall
 
 MAX_READ_CALLS: Final = 4
 MIN_OPTIONS: Final = 2
@@ -34,6 +40,7 @@ MAX_OPTION_CHARS: Final = 120
 MAX_RATIONALE_CHARS: Final = 600
 MAX_REPAIR_CHARS: Final = 600
 MAX_REPAIR_ERRORS: Final = 3
+TOOLS_FAILURES_TO_JSON: Final = 2
 _EXIT_DRIFT: Final = 1
 
 SKILL_PATH: Final = Path(__file__).resolve().parents[2] / "skills" / "assist" / "SKILL.md"
@@ -314,6 +321,112 @@ def action_json_schema(allowed: Allowed | None = None) -> dict[str, Any]:
         schema["oneOf"] = [v for v in schema["oneOf"] if v["$ref"] in keep]
         schema.pop("discriminator", None)
     return schema
+
+
+# --- транспорт tools (ASI-021) -----------------------------------------------
+
+Transport = Literal["tools", "json"]
+# служебные функции: имя функции -> действие (имя функции заменяет поле action)
+_SERVICE_FN: Final = {"ask_user": "ask", "propose": "propose", "answer": "answer", "ready": "ready"}
+_TRANSPORT_CODES: Final = frozenset({"schema", "unknown_tool", "ambiguous"})
+_SERVICE_DESC: Final = {
+    "ask_user": "Уточнение пользователю: один вопрос и 2–4 варианта ответа.",
+    "propose": "Предложения изменений с обоснованием и ответ человеку.",
+    "answer": "Ответ блоками {text, cites}.",
+    "ready": "Читать больше не нужно.",
+}
+
+
+def select_transport(
+    model: str, adapter: LLMAdapter, *, forced: Transport | None = None
+) -> Transport:
+    if forced is not None:
+        return forced
+    if not adapter.capabilities.tool_use:
+        return "json"
+    return "tools" if model_catalog.supports_tool_calls(model) else "json"
+
+
+@dataclass(slots=True)
+class TransportState:
+    """Две неудачи tools за сессию — json до конца сессии; успех счётчик не сбрасывает."""
+
+    protocol: Transport
+    failures: int = 0
+
+    def record_failure(self) -> None:
+        self.failures += 1
+        if self.failures >= TOOLS_FAILURES_TO_JSON:
+            self.protocol = "json"
+
+
+def function_defs(allowed: Allowed) -> list[dict[str, Any]]:
+    defs = read_tools.function_defs(allowed.tools) if "read" in allowed.actions else []
+    for fn, action in _SERVICE_FN.items():
+        if action not in allowed.actions:
+            continue
+        params = _MODELS[action].model_json_schema()
+        params["properties"].pop("action", None)
+        params["required"] = [r for r in params.get("required", []) if r != "action"]
+        params.pop("title", None)
+        defs.append(
+            {
+                "type": "function",
+                "name": fn,
+                "description": _SERVICE_DESC[fn],
+                "parameters": params,
+            }
+        )
+    return defs
+
+
+def _load_args(call: ToolCall) -> dict[str, Any]:
+    name = call.function.name
+    try:
+        args = json.loads(call.function.arguments.strip() or "{}")
+    except ValueError:
+        args = None
+    if not isinstance(args, dict):
+        raise ActionParseError("schema", f"Аргументы функции {name} должны быть JSON-объектом.")
+    return args
+
+
+def _parse_calls(calls: Sequence[ToolCall], allowed: Allowed) -> ParseOutcome:
+    service = [c for c in calls if c.function.name in _SERVICE_FN]
+    if service:
+        if len(calls) > 1:
+            raise ActionParseError(
+                "ambiguous", "В ответе несколько вызовов. Вызови ровно одну функцию-действие."
+            )
+        c = service[0]
+        data = {**_load_args(c), "action": _SERVICE_FN[c.function.name]}
+        return check(validate_action(data), allowed)
+    read = [ReadCall(tool=c.function.name, args=_load_args(c)) for c in calls]
+    dropped: tuple[str, ...] = ()
+    if len(read) > MAX_READ_CALLS:
+        dropped = (f"read: {len(read) - MAX_READ_CALLS} вызовов сверх {MAX_READ_CALLS}",)
+    out = check(Read(action="read", calls=read[:MAX_READ_CALLS]), allowed)
+    return ParseOutcome(out.action, out.fallback_text, dropped + out.dropped)
+
+
+def parse_tool_reply(message: ChatMessage, allowed: Allowed) -> ParseOutcome:
+    try:
+        if message.tool_calls:
+            return _parse_calls(message.tool_calls, allowed)
+        return parse_json_reply(message.content or "", allowed)
+    except ActionParseError as e:
+        e.transport_failure = e.code in _TRANSPORT_CODES
+        raise
+
+
+def tool_result_messages(
+    message: ChatMessage, results: Sequence[tuple[str, str]]
+) -> list[dict[str, Any]]:
+    """Сообщение ассистента с tool_calls и по одному role=tool на вызов."""
+    return [
+        message.model_dump(),
+        *({"role": "tool", "tool_call_id": cid, "content": text} for cid, text in results),
+    ]
 
 
 # --- CLI ---------------------------------------------------------------------
