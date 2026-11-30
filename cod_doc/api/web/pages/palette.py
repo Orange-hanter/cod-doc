@@ -21,6 +21,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from cod_doc.api.deps import get_config, try_open_project_db
+from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.navigation import hit_url, project_tabs
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
@@ -65,6 +66,10 @@ def _tab_group(slug: str, q: str) -> dict[str, Any] | None:
         for key, label, href in project_tabs(slug)
         if _matches(needle, label, key)
     ]
+    if assist_ui(slug).enabled and _matches(needle, "Ассистент", "assistant"):
+        items.append(
+            {"href": f"/p/{slug}/assist/new", "title": "Ассистент", "ref": "", "snippet": ""}
+        )
     return {"label": "Go to", "items": items} if items else None
 
 

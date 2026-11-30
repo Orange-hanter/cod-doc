@@ -36,9 +36,11 @@
   </div>
   {% include "_frag/assist_live.html" %}
   {%- if composer != "off" %}
+  {%- if target.selection %}<blockquote class="l-assist-quote">{{ target.selection }}</blockquote>{% endif %}
   {{ ui.composer("/p/" ~ slug ~ "/assist/turn", "Спросите о предмете…", modes, "discuss",
        disabled_reason=composer_reason,
-       hidden_fields={"kind": target.kind, "ref": target.ref, "sid": sid, "anchor": target.anchor or ""},
+       hidden_fields={"kind": target.kind, "ref": target.ref, "sid": sid, "anchor": target.anchor or "",
+                      "selection": target.selection or ""},
        attrs={"hx-post": "/p/" ~ slug ~ "/assist/turn", "hx-target": "#assist-live",
               "hx-swap": "outerHTML", "hx-include": "#assist-live-after",
               "hx-on::after-request": "if (event.detail.successful) this.querySelector('textarea').value = ''"}) }}

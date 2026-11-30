@@ -4,7 +4,7 @@
 {% extends "base.html" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}{{ sid or "Ассистент" }} · {{ slug }} — COD-DOC{% endblock %}
-{% block head_extra %}{% if active %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block head_extra %}{% if active %}<noscript><meta http-equiv="refresh" content="3"></noscript>{% endif %}{% endblock %}
 {% block content %}
 <nav class="crumbs">
   <a href="/">Projects</a> /

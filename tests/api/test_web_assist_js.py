@@ -1,0 +1,105 @@
+"""ASI-053 (RFC 37 §16.3): контракт `cod_doc_assist.js`, пункт палитры, выделение и
+приложенное до первого хода. Поведение в браузере — пункт `ui-verify` карточки."""
+
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from cod_doc.api.server import app
+from cod_doc.api.web import assist_ui as aui
+from cod_doc.config import Config
+from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType
+from cod_doc.infra.models import AssistSessionModel
+from cod_doc.services import doc_service
+from cod_doc.services.assist_service import policy
+from tests._ask_cli import ANSWER, READ, READY
+from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
+from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
+from tests.api.test_web_assist import _gate, _wait_idle
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+JS = (Path(__file__).resolve().parents[2] / "cod_doc" / "static" / "cod_doc_assist.js").read_text(
+    encoding="utf-8"
+)
+HX = {"HX-Request": "true"}
+
+
+@pytest.fixture
+def client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
+    def corpus(s: Any, pid: int) -> None:
+        doc_service.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Guide", author="human:a",
+        )  # fmt: skip
+
+    with_db(corpus)
+    with TestClient(app, follow_redirects=False) as c:
+        yield c
+
+
+def test_script_declares_contract() -> None:
+    assert "ev.code === 'KeyJ'" in JS
+    assert "assistKind" in JS  # data-assist-kind через dataset
+    assert "data-anchor" in JS
+    assert "/assist/panel" in JS
+    assert "codDocAssistOpen" in JS
+    assert "sessionStorage" in JS
+    assert "eval(" not in JS
+    # HTML из данных страницы не собирается: innerHTML не присваивается вовсе
+    assert not re.search(r"innerHTML\s*[+]?=", JS)
+
+
+def test_palette_offers_assistant_entry(client: TestClient) -> None:
+    r = client.get("/palette", params={"project": "demo", "q": ""})
+    assert r.status_code == 200, r.text
+    assert 'href="/p/demo/assist/new"' in r.text
+    assert "Ассистент" in r.text
+
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=AssistAccessLevel.OFF, cfg=Config.load()
+        )
+    )
+    aui.assist_ui_invalidate("demo")
+    r = client.get("/palette", params={"project": "demo", "q": ""})
+    assert r.status_code == 200, r.text
+    assert "/p/demo/assist/new" not in r.text
+
+
+def test_panel_carries_selection_escaped(client: TestClient) -> None:
+    hostile = '<img src=x onerror=alert(1)>"' + "я" * 3000
+    params = {"kind": "document", "ref": "guide", "anchor": "intro", "selection": hostile}
+    r = client.get("/p/demo/assist/panel", params=params, headers=HX)
+    assert r.status_code == 200, r.text
+    assert "<img src=x" not in r.text
+    assert "&lt;img src=x onerror=alert(1)&gt;&#34;" in r.text
+    assert 'name="anchor" value="intro"' in r.text
+    assert "guide#intro" in r.text  # чип предмета — секция
+    quoted = re.search(r'name="selection" value="([^"]*)"', r.text)
+    assert quoted is not None
+    assert len(quoted.group(1).replace("&lt;", "<").replace("&gt;", ">")) < 2100  # обрезано
+
+
+def test_first_turn_attaches_context(client: TestClient) -> None:
+    release = threading.Event()
+    adapter = ScriptedAdapter([_gate(release, READ), json_action(READY), json_action(ANSWER)])
+    with scripted_registered(adapter):
+        data = {
+            "kind": "question", "ref": "Q-001", "mode": "discuss", "text": "что решено?",
+            "context": "document:guide",
+        }  # fmt: skip
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        release.set()
+        _wait_idle()
+    chips = with_db(lambda s, _pid: s.scalars(select(AssistSessionModel.context_json)).one())
+    assert "document:guide" in [c["ref"] for c in chips]

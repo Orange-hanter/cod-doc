@@ -1,4 +1,220 @@
-/* ASI-052: заготовка; поведение панели — ASI-053. */
+/**
+ * ASI-053 (RFC 37 §16.3, §22.3): панель ассистента в `#assist-dock`.
+ *
+ * - Cmd/Ctrl+J с любой страницы проекта, в том числе из поля ввода, и клик по
+ *   `#assist-open` открывают/закрывают панель; без скрипта кнопка — ссылка на
+ *   `/assist/new` (ASI-052). Хоткей сверяется по `ev.code`: в русской раскладке
+ *   `key` — «о». Открытая палитра закрывается; при открытой шторке peek молчим
+ *   (док вне <dialog> инертен; вариант в шторке — ASI-067).
+ * - Текущий объект — по разметке, от частного к общему: выделение в секции
+ *   документа (`[data-anchor]`) → строка в фокусе с `data-assist-kind` →
+ *   `main.content[data-assist-kind]` → линза project с `data-assist-screen`.
+ *   Сервер разрешает объект заново и права клиенту не доверяет.
+ * - Esc в панели закрывает её и возвращает фокус; Cmd/Ctrl+Enter в композере
+ *   отправляет. Открытость панели живёт в sessionStorage вкладки.
+ *
+ * HTML из данных страницы не собирается: панель — фрагмент сервера через
+ * htmx, текст выделения уходит параметром запроса и в DOM попадает только
+ * как `textContent`/`value`.
+ */
 (function () {
   'use strict';
+
+  const dock = document.getElementById('assist-dock');
+  const slug = document.body.dataset.project;
+  if (!dock || !slug || !window.htmx) return;
+
+  const KEY = 'codDocAssistOpen';
+  const SELECTION_MAX = 2000; // = SELECTION_MAX_CHARS сервиса
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const button = document.getElementById('assist-open');
+  let opener = null;
+  let focusOnOpen = false;
+
+  if (!isMac) {
+    const kbd = button && button.querySelector('.cmdk-kbd');
+    if (kbd) kbd.textContent = 'Ctrl J';
+  }
+
+  function remember(on) {
+    try {
+      if (on) sessionStorage.setItem(KEY, '1');
+      else sessionStorage.removeItem(KEY);
+    } catch (e) { /* sessionStorage может быть запрещён — панель просто не вспомнится */ }
+  }
+
+  function remembered() {
+    try { return sessionStorage.getItem(KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function peekOpen() {
+    const peek = document.getElementById('peek');
+    return !!(peek && peek.open);
+  }
+
+  function isOpen() {
+    return !!dock.querySelector('#assist-panel');
+  }
+
+  // Страница сессии (ASI-050) сама несёт панель: второй экземпляр в доке
+  // задвоил бы id (#assist-live, #assist-chips).
+  function pagePanel() {
+    const panel = document.getElementById('assist-panel');
+    return panel && !dock.contains(panel) ? panel : null;
+  }
+
+  function currentTarget(withSelection) {
+    const main = document.querySelector('main.content');
+    const page = main ? main.dataset : {};
+    if (withSelection && page.assistKind === 'document') {
+      const sel = window.getSelection();
+      const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
+      const node = sel && sel.anchorNode;
+      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      const section = el && el.closest('[data-anchor]');
+      // Линзы section ещё нет (ASI-065): выделение едет предметом-документом с якорем.
+      if (text && section && main.contains(section)) {
+        return {
+          kind: 'document', ref: page.assistRef, anchor: section.getAttribute('data-anchor'),
+          selection: text.slice(0, SELECTION_MAX),
+        };
+      }
+    }
+    const active = document.activeElement;
+    const row = active && active.closest ? active.closest('[data-assist-kind]') : null;
+    if (row && row !== main) return { kind: row.dataset.assistKind, ref: row.dataset.assistRef || '' };
+    if (page.assistKind) return { kind: page.assistKind, ref: page.assistRef || '' };
+    return { kind: 'project', ref: '', screen: page.assistScreen || '' };
+  }
+
+  function open(target, focus) {
+    opener = document.activeElement;
+    focusOnOpen = focus;
+    const params = new URLSearchParams();
+    ['kind', 'ref', 'screen', 'anchor', 'selection'].forEach((k) => {
+      if (target[k]) params.set(k, target[k]);
+    });
+    window.htmx.ajax('GET', '/p/' + encodeURIComponent(slug) + '/assist/panel?' + params, {
+      source: dock, target: dock, swap: 'innerHTML',
+    });
+  }
+
+  function close() {
+    dock.replaceChildren();
+    remember(false);
+    if (opener && document.contains(opener)) opener.focus();
+    opener = null;
+  }
+
+  function focusComposer(root) {
+    const box = root.querySelector('form.l-composer textarea:not([disabled])');
+    if (box) box.focus();
+  }
+
+  function toggle() {
+    const palette = document.getElementById('cmdk');
+    const paletteOpen = !!(palette && palette.open);
+    if (paletteOpen) palette.close();
+    const page = pagePanel();
+    const target = currentTarget(true);
+    if (page) focusComposer(page);
+    // Свежее выделение при открытой панели — переоткрыть на секцию, а не закрыть.
+    else if (!isOpen() || target.selection) open(target, true);
+    else if (paletteOpen) focusComposer(dock);
+    else close();
+  }
+
+  function isAssistKey(ev) {
+    const j = ev.code === 'KeyJ' || (ev.key || '').toLowerCase() === 'j';
+    return j && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey;
+  }
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.defaultPrevented || peekOpen()) return;
+    if (isAssistKey(ev)) {
+      ev.preventDefault(); // Ctrl+J иначе открывает загрузки браузера
+      toggle();
+      return;
+    }
+    const t = ev.target;
+    if (ev.key === 'Escape' && isOpen() && dock.contains(t) && !document.querySelector('dialog[open]')) {
+      ev.preventDefault();
+      close();
+      return;
+    }
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && t.matches && t.matches('form.l-composer textarea')) {
+      ev.preventDefault();
+      t.form.requestSubmit();
+    }
+  });
+
+  document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (!t.closest) return;
+    // Клик с модификатором — новая вкладка, как у обычной ссылки.
+    if (button && t.closest('#assist-open') && !pagePanel()
+        && !(ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0)) {
+      ev.preventDefault();
+      toggle();
+      return;
+    }
+    if (t.closest('[data-side-panel-close]') && dock.contains(t)) {
+      close();
+      return;
+    }
+    // «Приложить» до первого хода (без сессии у кнопки нет hx-post): ref уходит
+    // скрытым полем с первой репликой, чип — превью.
+    const item = t.closest('.l-assist-attach-item[data-ref]');
+    if (item && !item.hasAttribute('hx-post')) attachBeforeTurn(item.getAttribute('data-ref'));
+  });
+
+  function attachBeforeTurn(ref) {
+    const panel = pagePanel() || dock.querySelector('#assist-panel');
+    const form = panel && panel.querySelector('form.l-composer');
+    if (!form) return;
+    const taken = Array.prototype.some.call(form.querySelectorAll('input[name="context"]'), (i) => i.value === ref);
+    if (taken) return;
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'context';
+    input.value = ref;
+    form.append(input);
+    const chips = panel.querySelector('#assist-chips');
+    if (chips) {
+      const chip = document.createElement('span');
+      chip.className = 'l-chip l-chip-neutral';
+      const label = document.createElement('span');
+      label.className = 'l-chip-text';
+      label.textContent = ref;
+      chip.append(label);
+      chips.append(chip);
+    }
+  }
+
+  // Режим хода не переключается, пока ход идёт (у #assist-live есть опрос).
+  function syncMode() {
+    document.querySelectorAll('form.l-composer').forEach((form) => {
+      const fs = form.querySelector('fieldset');
+      const box = form.querySelector('textarea');
+      const live = document.getElementById('assist-live');
+      if (fs && box) fs.disabled = box.disabled || !!(live && live.hasAttribute('hx-trigger'));
+    });
+  }
+
+  document.body.addEventListener('htmx:afterSwap', (ev) => {
+    if (ev.detail.target === dock && isOpen()) {
+      remember(true);
+      // Автооткрытие при загрузке страницы фокус не забирает: страница листается клавишами.
+      if (focusOnOpen) focusComposer(dock);
+    }
+  });
+  document.body.addEventListener('htmx:afterSettle', syncMode);
+  // Панель не открылась (нет линзы для объекта, ассистент выключен) — не
+  // пытаемся снова на каждой следующей странице.
+  document.body.addEventListener('htmx:afterRequest', (ev) => {
+    if (ev.detail.target === dock && !ev.detail.successful) remember(false);
+  });
+
+  syncMode();
+  if (remembered() && !pagePanel() && !peekOpen()) open(currentTarget(false), false);
 })();

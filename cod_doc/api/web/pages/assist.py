@@ -192,7 +192,8 @@ def _panel_context(
     ctx = _feed_context(slug, view, 0, steps=steps)
     return ctx | {
         "target": target,
-        "target_label": info.ref or info.title,
+        # выделение в секции документа (ASI-053): чип — `doc_key#anchor`
+        "target_label": (info.ref or info.title) + (f"#{target.anchor}" if target.anchor else ""),
         "target_href": _ref_href(slug, info.graph_ref or ""),
         "lens": lens.name,
         "rights": "draft" if draft else "read-only",
@@ -362,10 +363,11 @@ def assist_panel(
     ref: str = "",
     screen: str = "",
     anchor: str = "",
+    selection: str = "",
     steps: bool = False,
 ) -> Response:
     session, pid = db
-    target = _target(kind, ref, screen, anchor)
+    target = _target(kind, ref, screen, anchor, selection)
     try:
         with identity_scope(request, slug):
             ctx = _panel_context(session, pid, slug, target, get_config(), steps=steps)
@@ -443,6 +445,7 @@ async def assist_turn(
     anchor: Annotated[str, Form()] = "",
     option: Annotated[str, Form()] = "",
     after: Annotated[int, Form()] = 0,
+    context: Annotated[list[str] | None, Form()] = None,
 ) -> Response:
     """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5)."""
     factory = session_factory_for_slug(slug)
@@ -473,6 +476,11 @@ async def assist_turn(
                         reply_to=int(reply_to) if reply_to else None,
                         option=int(option) if option else None, cfg=cfg,
                     )  # fmt: skip
+                    if context and ticket.created_session:  # «приложить» до первого хода (ASI-053)
+                        assist_service.context_set(
+                            s, pid, ticket.session_id, cfg=cfg, add=context,
+                            caller=policy.caller_from_request(web_author(request)),
+                        )  # fmt: skip
                 s.commit()
             except _EXPECTED as exc:
                 s.rollback()
