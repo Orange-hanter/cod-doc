@@ -467,7 +467,13 @@ def resolve(
 
         payload = m.payload_json or {}
         op = curator_ops.require(str(payload.get("op", "")))
-        applied = op.apply(session, project_id, dict(payload.get("args") or {}), resolved_by)
+        applied = op.apply(
+            session,
+            project_id,
+            dict(payload.get("args") or {}),
+            resolved_by,
+            curator_ops.ApplyContext(approval_id=m.approval_id, proposed_by=m.requested_by),
+        )
 
     domain = _to_domain(m, session)
 

@@ -1,0 +1,307 @@
+"""ASI-032 (RFC 37 §14.3, §22.2): контракт операций реестра CURATOR_OPS.
+
+Каждая операция обязана иметь кейс: новая запись реестра без кейса роняет
+``test_every_registered_op_has_a_case``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from sqlalchemy import select
+
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    QuestionLinkKind,
+    QuestionRelation,
+)
+from cod_doc.infra.db import make_session_factory, transactional
+from cod_doc.infra.models import ActivityEventModel, ProjectModel
+from cod_doc.services import (
+    approval_service,
+    doc_service,
+    doc_tree_service,
+    question_service,
+    revision_service,
+)
+from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sqlalchemy.engine import Engine
+    from sqlalchemy.orm import Session
+
+Args = dict[str, Any]
+_BODY = "См. [гайд](old.md).\n"
+
+
+@dataclass(frozen=True)
+class Case:
+    op: str
+    seed: Callable[[Session, int], Args]  # создаёт предмет, возвращает валидные args
+    # правка «человеком» после предложения; None у head_kind="none"
+    disturb: Callable[[Session, int, Args], None] | None
+    owner_event: str  # kind события сервиса-владельца
+    bad_args: Args  # preview обязан бросить CuratorOpError
+
+
+def _project(session: Session) -> int:
+    now = datetime.now(UTC)
+    project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
+    project.created = now
+    project.updated = now
+    session.add(project)
+    session.flush()
+    return project.row_id
+
+
+def _doc(session: Session, pid: int) -> int:
+    doc = doc_service.create(
+        session,
+        project_id=pid,
+        doc_key="guide",
+        type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE,
+        title="Guide",
+        owner="human:test",
+        author="human:test",
+    )
+    assert doc.row_id is not None
+    for position, anchor in enumerate(("setup", "usage")):
+        doc_service.add_section(
+            session,
+            project_id=pid,
+            document_id=doc.row_id,
+            anchor=anchor,
+            heading=anchor.title(),
+            level=2,
+            position=position,
+            body=_BODY,
+            author="human:test",
+        )
+    return doc.row_id
+
+
+def _patch(session: Session, pid: int, anchor: str, body: str) -> None:
+    doc = doc_service.get(session, pid, "guide")
+    assert doc is not None and doc.row_id is not None
+    doc_service.patch_section(
+        session,
+        project_id=pid,
+        document_id=doc.row_id,
+        anchor=anchor,
+        new_body=body,
+        author="human:other",
+    )
+
+
+def _seed_link_retarget(session: Session, pid: int) -> Args:
+    _doc(session, pid)
+    return {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "new.md"}
+
+
+def _nodes(session: Session, pid: int) -> list[str]:
+    return [n.node_key for n in doc_tree_service.list_nodes(session, pid) if not n.is_inbox]
+
+
+def _seed_doc_set_node(session: Session, pid: int) -> Args:
+    _doc(session, pid)
+    doc_tree_service.init_tree(session, project_id=pid, author="system:init")
+    return {"doc_key": "guide", "node_key": _nodes(session, pid)[0]}
+
+
+def _disturb_doc_set_node(session: Session, pid: int, args: Args) -> None:
+    doc_tree_service.assign(
+        session,
+        project_id=pid,
+        doc_key=args["doc_key"],
+        node_key=_nodes(session, pid)[1],
+        author="human:other",
+    )
+
+
+def _link(session: Session, pid: int, question_id: str, ref: str) -> None:
+    question_service.link(
+        session,
+        project_id=pid,
+        question_id=question_id,
+        to_kind=QuestionLinkKind.CODE,
+        to_ref=ref,
+        relation=QuestionRelation.ABOUT,
+        author="human:other",
+    )
+
+
+def _seed_question_link_retarget(session: Session, pid: int) -> Args:
+    question = question_service.create(
+        session, project_id=pid, title="Где код?", question="Куда переехал?", author="human:t"
+    )
+    _link(session, pid, question.question_id, "old/a.py")
+    return {
+        "question_id": question.question_id,
+        "to_kind": "code",
+        "relation": "about",
+        "old": "old/a.py",
+        "new": "new/a.py",
+    }
+
+
+CONTRACT_CASES: dict[str, Case] = {
+    "link_retarget": Case(
+        op="link_retarget",
+        seed=_seed_link_retarget,
+        disturb=lambda s, pid, a: _patch(s, pid, a["anchor"], _BODY + "Правка человека.\n"),
+        owner_event="doc.section_updated",
+        bad_args={"doc_key": "guide", "anchor": "нет", "old": "old.md", "new": "new.md"},
+    ),
+    "doc_set_node": Case(
+        op="doc_set_node",
+        seed=_seed_doc_set_node,
+        disturb=_disturb_doc_set_node,
+        owner_event="doc.node_changed",
+        bad_args={"doc_key": "нет", "node_key": "x"},
+    ),
+    "question_link_retarget": Case(
+        op="question_link_retarget",
+        seed=_seed_question_link_retarget,
+        disturb=lambda s, pid, a: _link(s, pid, a["question_id"], "other/b.py"),
+        owner_event="question.linked",
+        bad_args={
+            "question_id": "Q-999",
+            "to_kind": "code",
+            "relation": "about",
+            "old": "old/a.py",
+            "new": "new/a.py",
+        },
+    ),
+}
+
+_CASES = pytest.mark.parametrize("case", CONTRACT_CASES.values(), ids=list(CONTRACT_CASES))
+
+
+def _propose(session: Session, pid: int, case: Case, args: Args, **kwargs: Any) -> str:
+    op = CURATOR_OPS[case.op]
+    result = approval_service.request_doc_patch(
+        session,
+        pid,
+        op=case.op,
+        args=args,
+        diff=op.preview(session, pid, args),
+        rationale="контракт",
+        base_revision_id=op.head(session, pid, args),
+        **kwargs,
+    )
+    assert result.approval is not None
+    return result.approval.approval_id
+
+
+def test_every_registered_op_has_a_case() -> None:
+    assert set(CURATOR_OPS) == set(CONTRACT_CASES)
+    assert all(name == case.op for name, case in CONTRACT_CASES.items())
+
+
+def test_every_op_declares_head_kind_and_preview() -> None:
+    for name, op in CURATOR_OPS.items():
+        assert op.head_kind in {"revision", "token", "none"}, name
+        assert callable(op.preview), name
+        assert isinstance(op.subject_keys, tuple), name
+
+
+@_CASES
+def test_preview_is_a_nonempty_diff_and_writes_nothing(
+    engine_with_schema: Engine, case: Case
+) -> None:
+    op = CURATOR_OPS[case.op]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        assert set(op.subject_keys) <= set(args)
+        head = op.head(session, pid, args)
+
+        assert op.preview(session, pid, args).strip()
+
+        assert op.head(session, pid, args) == head
+        with pytest.raises(CuratorOpError):
+            op.preview(session, pid, case.bad_args)
+
+
+@_CASES
+def test_approval_applies_as_the_approver_and_moves_the_head(
+    engine_with_schema: Engine, case: Case
+) -> None:
+    op = CURATOR_OPS[case.op]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        before = op.head(session, pid, args)
+        approval_id = _propose(session, pid, case, args)
+
+        result = approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
+
+        assert result["approval"]["status"] == "approved"
+        session.flush()  # autoflush=False: иначе запрос не увидит событие последней мутации
+        events = session.execute(
+            select(ActivityEventModel).where(
+                ActivityEventModel.kind == case.owner_event,
+                ActivityEventModel.actor_id == "human:dakh",
+            )
+        ).scalars()
+        assert list(events), f"нет события {case.owner_event} от одобрившего"
+        after = op.head(session, pid, args)
+        if op.head_kind == "none":
+            assert before is None and after is None
+        else:
+            assert after is not None and after != before
+        if op.head_kind == "revision":
+            assert after is not None
+            revision = revision_service.get(session, after, project_id=pid)
+            assert revision is not None and approval_id[:8] in (revision.reason or "")
+
+
+@_CASES
+def test_a_stale_base_expires_the_approval(engine_with_schema: Engine, case: Case) -> None:
+    if CURATOR_OPS[case.op].head_kind == "none":
+        assert case.disturb is None
+        return
+    assert case.disturb is not None
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        approval_id = _propose(session, pid, case, args)
+        case.disturb(session, pid, args)
+
+        result = approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
+
+        assert result["approval"]["status"] == "expired"
+        assert result["applied"] is None
+        assert result["approval"]["decision_comment"].startswith("stale_base")
+
+
+def test_apply_reason_names_approval_and_proposer(engine_with_schema: Engine) -> None:
+    case = CONTRACT_CASES["link_retarget"]
+    op = CURATOR_OPS[case.op]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        approval_id = _propose(session, pid, case, args, requested_by="agent:assist")
+
+        approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
+
+        head = op.head(session, pid, args)
+        assert head is not None
+        revision = revision_service.get(session, head, project_id=pid)
+        assert revision is not None and revision.reason is not None
+        assert approval_id[:8] in revision.reason
+        assert "agent:assist" in revision.reason
+        assert "curator" not in revision.reason
