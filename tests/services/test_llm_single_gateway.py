@@ -107,8 +107,10 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         if _is_direct_call(node):
-            # вложенная функция считается вместе с внешней
-            self.units.add(self._stack[min(1, len(self._stack) - 1)])
+            # Единица — ближайшая объемлющая функция: два вызова во вложенных функциях
+            # одной внешней — две единицы, иначе второй прошёл бы мимо храповика.
+            # Цепочка `OpenAI(...)` → `.create(...)` в одной функции — одна единица.
+            self.units.add(self._stack[-1])
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:

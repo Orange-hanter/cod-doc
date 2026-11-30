@@ -171,3 +171,28 @@ async def test_empty_choices_is_call_error() -> None:
         await gw.chat(Empty([]), _ctx(spent.append), _MSG, model="m", max_tokens=10)
     assert ei.value.code == "empty"
     assert spent == [Usage(1, 3, 0)]
+
+
+async def test_json_on_adapter_without_json_mode_is_refused() -> None:
+    """Ревью #322: адаптер без JSON-режима не получает молча json=True."""
+    from cod_doc.agent.adapters.base import AdapterCapabilities
+
+    ad = sa.ScriptedAdapter([sa.text("ok")], capabilities=AdapterCapabilities(json_mode=False))
+    with pytest.raises(gw.LLMCallError) as ei:
+        await gw.chat(ad, _ctx(), _MSG, model="m", max_tokens=10, json=True)
+    assert ei.value.code == "unsupported"
+    assert ad.calls == []
+
+
+async def test_adapter_own_timeout_is_not_reported_as_gateway_deadline() -> None:
+    """Ревью #322: TimeoutError из адаптера — не «не ответила за N с»."""
+
+    class Slow(sa.ScriptedAdapter):
+        async def chat(self, *_a: object, **_k: object) -> ChatResponse:
+            raise TimeoutError("read timeout")
+
+    with pytest.raises(gw.LLMCallError) as ei:
+        await gw.chat(Slow([]), _ctx(timeout_s=90.0), _MSG, model="m", max_tokens=10)
+    assert ei.value.code == "timeout"
+    assert "таймаут соединения" in str(ei.value)
+    assert "90" not in str(ei.value)

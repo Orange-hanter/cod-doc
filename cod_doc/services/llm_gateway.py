@@ -53,7 +53,7 @@ class LLMCallError(LLMGatewayError):
         self,
         message: str,
         *,
-        code: Literal["timeout", "bad_request", "auth", "upstream", "empty"],
+        code: Literal["timeout", "bad_request", "auth", "upstream", "empty", "unsupported"],
         retryable: bool,
         status_code: int | None = None,
     ) -> None:
@@ -122,6 +122,28 @@ def _accepts(adapter: LLMAdapter, name: str) -> bool:
     return names is None or name in names
 
 
+class _AdapterTimeoutError(Exception):
+    """TimeoutError, поднятый самим адаптером, а не дедлайном ``asyncio.wait_for``."""
+
+
+async def _call_adapter(
+    adapter: LLMAdapter,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    *,
+    model: str,
+    max_tokens: int,
+    temperature: float | None,
+    opt: dict[str, Any],
+) -> ChatResponse:
+    try:
+        return await adapter.chat(
+            messages, tools, model=model, max_tokens=max_tokens, temperature=temperature, **opt
+        )
+    except TimeoutError as exc:
+        raise _AdapterTimeoutError from exc
+
+
 async def chat(
     adapter: LLMAdapter,
     ctx: GatewayContext,
@@ -136,6 +158,14 @@ async def chat(
 ) -> LLMReply:
     from cod_doc.agent.retry import LLMError
 
+    if json and not getattr(adapter.capabilities, "json_mode", False):
+        # Адаптер без JSON-режима молча вернул бы свободный текст, и вызывающий упал бы
+        # на разборе далеко отсюда; отказ здесь честнее (JSON-протокол — в промпте).
+        raise LLMCallError(
+            f"адаптер {adapter.name!r} не поддерживает JSON-режим ответа",
+            code="unsupported",
+            retryable=False,
+        )
     guarded, masked = llm_privacy.guard_messages(ctx.policy, messages)
     with _MANDATORY_LOCK:
         effective = "minimal" if reasoning == "off" and model in _REASONING_MANDATORY else reasoning
@@ -150,17 +180,26 @@ async def chat(
             opt["response_format"] = "json"
         try:
             response: ChatResponse = await asyncio.wait_for(
-                adapter.chat(
+                _call_adapter(
+                    adapter,
                     guarded,
                     [dict(t) for t in tools or ()],
                     model=model,
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    **opt,
+                    opt=opt,
                 ),
                 ctx.timeout_s,
             )
             break
+        except _AdapterTimeoutError as exc:
+            # Таймаут внутри адаптера (сеть, клиент SDK), не наш дедлайн: другой текст,
+            # чтобы диагностика не указывала на ctx.timeout_s.
+            raise LLMCallError(
+                f"адаптер {adapter.name!r}: таймаут соединения с LLM ({exc.__cause__})",
+                code="timeout",
+                retryable=True,
+            ) from exc
         except TimeoutError as exc:
             if timeouts_left <= 0:
                 raise LLMCallError(
