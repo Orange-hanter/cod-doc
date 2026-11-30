@@ -97,6 +97,24 @@ def test_list_and_show_carry_the_proposal(factory: sessionmaker) -> None:
     assert "old.md переехал" in shown
 
 
+def test_list_requested_by_option(factory: sessionmaker) -> None:
+    curator_id = _propose(factory)
+    with transactional(factory) as session:
+        pid = _pid(session)
+        args = {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "x.md"}
+        assist = approval_service.request_doc_patch(
+            session, pid, op="link_retarget", args=args, diff="-a\n+x\n", rationale="r",
+            requested_by="agent:assist",
+        ).approval  # fmt: skip
+        assert assist is not None
+
+    listed = json.loads(_run("list", "--requested-by", "agent:assist", "--json").output)
+    assert [i["approval_id"] for i in listed["items"]] == [assist.approval_id]
+    assert listed["total"] == 1
+    curator = json.loads(_run("list", "--requested-by", "agent:curator", "--json").output)
+    assert [i["approval_id"] for i in curator["items"]] == [curator_id]
+
+
 def test_approve_from_the_cli_applies_the_patch(factory: sessionmaker) -> None:
     approval_id = _propose(factory)
 

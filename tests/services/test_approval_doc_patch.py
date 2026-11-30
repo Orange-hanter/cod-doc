@@ -329,3 +329,32 @@ def test_count_pending(engine_with_schema: Engine) -> None:
         assert approval_service.count_pending(session, pid, ids[:2]) == 1
         assert approval_service.count_pending(session, pid, []) == 0
         assert approval_service.count_pending(session, pid + 1, ids) == 0
+
+
+def test_mcp_approval_list_requested_by(
+    engine_with_schema: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from mcp.server.fastmcp import FastMCP
+
+    from cod_doc.mcp.tools import approval_tools
+
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        pid = _project(session)
+        _propose(session, pid)
+        approval_service.request_doc_patch(
+            session, pid, op="link_retarget", args={**_ARGS, "new": "c.md"}, diff="-a\n+c\n",
+            rationale="r", requested_by="agent:assist",
+        )  # fmt: skip
+    monkeypatch.setattr(approval_tools, "session_factory", lambda project: (factory, None))
+    monkeypatch.setattr(approval_tools, "require_project_id", lambda session, project: pid)
+    mcp = FastMCP("test")
+    approval_tools.register(mcp)
+    tool = mcp._tool_manager._tools["approval_list"].fn
+
+    page = json.loads(json.dumps(tool(project="p", requested_by="agent:assist")))
+    assert page["total"] == 1
+    assert [i["requested_by"] for i in page["items"]] == ["agent:assist"]
+    assert tool(project="p")["total"] == 2

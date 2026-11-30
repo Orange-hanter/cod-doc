@@ -1150,6 +1150,7 @@ _cod-doc() {
     '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
     '(--status)--status=:status:(pending approved denied cancelled expired all)' \
     '(--type)--type=[Тип, например doc_patch]:approval-type' \
+    '(--requested-by)--requested-by=[Источник, например agent;assist или agent;curator]:requested-by' \
     '(--limit)--limit=:limit' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0

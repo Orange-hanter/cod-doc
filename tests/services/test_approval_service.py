@@ -161,6 +161,21 @@ def test_list_filters_by_status_and_type(engine_with_schema) -> None:  # type: i
         assert risky["total"] == 1
 
 
+def test_list_filters_by_requested_by(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session)
+        for by in ("agent:assist", "agent:curator", "agent:assist"):
+            approvals.request(session, proj_id, approval_type="plan_review", requested_by=by)
+
+    with transactional(factory) as session:
+        page = approvals.list_approvals(session, proj_id, requested_by="agent:assist", limit=1)
+        assert page["total"] == 2
+        assert [i["requested_by"] for i in page["items"]] == ["agent:assist"]
+        assert approvals.list_approvals(session, proj_id, requested_by="agent:nope")["total"] == 0
+        assert approvals.list_approvals(session, proj_id)["total"] == 3
+
+
 def test_resolve_approve_sets_status_and_returns_wake_hint(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

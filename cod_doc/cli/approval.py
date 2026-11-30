@@ -61,6 +61,9 @@ def approval() -> None:
     show_default=True,
 )
 @click.option("--type", "approval_type", default=None, help="Тип, например doc_patch")
+@click.option(
+    "--requested-by", default=None, help="Источник, например agent:assist или agent:curator"
+)
 @click.option("--limit", default=50, show_default=True, type=int)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
@@ -69,6 +72,7 @@ def approval_list(
     project: str,
     status: str,
     approval_type: str | None,
+    requested_by: str | None,
     limit: int,
     as_json: bool,
 ) -> None:
@@ -84,6 +88,7 @@ def approval_list(
                 _project_id(session, project),
                 status=None if status == "all" else status,
                 approval_type=approval_type,
+                requested_by=requested_by,
                 limit=limit,
             )
     finally:
