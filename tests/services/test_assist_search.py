@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from sqlalchemy import select, text
 
 import tests.services.test_assist_turn_start as base
+from cod_doc.config import Config
 from cod_doc.domain.entities import AssistAccessLevel as L
 from cod_doc.infra.models import AssistSessionModel
 from cod_doc.services import search_service
@@ -103,3 +105,20 @@ def test_node_ceiling_off_hides_summaries_despite_read_row(s: Session, pid: int)
     assert search_service.reindex_all(s, pid, assist_level=level)["assist"] == 0
     assert _index_rows(s, pid) == []
     assert search_service.reindex_all(s, pid)["assist"] == 1  # без параметра — только строка
+
+
+@pytest.mark.parametrize(("ceiling", "indexed"), [("off", 0), ("draft", 1)])
+def test_ensure_index_respects_node_ceiling(
+    s: Session, pid: int, ceiling: str, indexed: int
+) -> None:
+    """Ленивая перестройка пустого индекса видит потолок узла, а не только строку проекта."""
+    _closed(s, pid)
+    s.execute(text("DELETE FROM db_search_idx WHERE project_id = :p"), {"p": pid})
+    node = Config()
+    node.assist.max_access_level = ceiling  # type: ignore[assignment]
+    node.save()
+
+    meta = search_service.ensure_index(s, pid)
+
+    assert (meta["reindexed"], meta["by_kind"]["assist"]) == (True, indexed)
+    assert len(_index_rows(s, pid)) == indexed

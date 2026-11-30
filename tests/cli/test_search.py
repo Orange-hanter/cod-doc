@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from click.testing import CliRunner
 from sqlalchemy import text
 
 from cod_doc.cli import main
 from cod_doc.config import Config
 from cod_doc.infra.db import db_for_entry, transactional
+from tests._assist_mcp import closed_assist_session
+from tests._scope import only_project_id
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -81,3 +84,31 @@ def test_search_reindex_flag_missing_index_table_exits_clean(
     assert result.exit_code == 1
     assert "db_search_idx" in result.output
     assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(("ceiling", "indexed"), [("off", 0), ("draft", 1)])
+def test_search_reindex_respects_assist_node_ceiling(
+    tmp_path: Path, isolated_cod_doc_home: Path, ceiling: str, indexed: int
+) -> None:
+    """ASI-026: ``--reindex`` при потолке узла ``off`` не возвращает итоги сессий в индекс."""
+    _init_project(tmp_path)
+    cfg = Config.load()
+    cfg.assist.max_access_level = ceiling  # type: ignore[assignment]
+    cfg.save()
+    entry = cfg.get_project("p")
+    assert entry is not None
+    factory, engine = db_for_entry(entry)
+    try:
+        with transactional(factory) as session:
+            closed_assist_session(session, only_project_id(session))
+
+        result = CliRunner().invoke(main, ["search", "-p", "p", "ротация", "--reindex"])
+
+        assert result.exit_code == 0, result.output
+        with transactional(factory, commit=False) as session:
+            rows = session.execute(
+                text("SELECT count(*) FROM db_search_idx WHERE kind = 'assist'")
+            ).scalar()
+        assert rows == indexed
+    finally:
+        engine.dispose()

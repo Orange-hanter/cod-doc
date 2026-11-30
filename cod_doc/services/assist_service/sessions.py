@@ -288,7 +288,7 @@ def _close(
     summary: str | None,
     closed_by: str,
     now: datetime,
-    cfg: Config | None = None,  # None — обработчик события предмета: уровень по строке проекта
+    cfg: Config,
 ) -> None:
     """Общая запись закрытия для ``close`` и ``sweep``: итог, реплика ``summary``, событие, индекс."""
     text = (summary or "").strip()[:SUMMARY_CHARS] or _deterministic_summary(session, row)
@@ -303,7 +303,7 @@ def _close(
         session, row, closed_by=closed_by, applied=0, denied=0,
         project_slug=store.project_slug(session, row.project_id),
     )  # fmt: skip
-    level = policy.policy_get(session, row.project_id, cfg=cfg).effective_level if cfg else None
+    level = policy.policy_get(session, row.project_id, cfg=cfg).effective_level
     search_service.index_assist_session(session, row, assist_level=level)
 
 

@@ -682,7 +682,12 @@ def ensure_index(session: Session, project_id: int) -> dict[str, Any]:
     by_kind: dict[str, int] = {r.kind: int(r.n) for r in rows}
     total = sum(by_kind.values())
     if total == 0:
-        counts = reindex_all(session, project_id)
+        from cod_doc.config import Config as _Config
+
+        # Потолок узла читаем сами: services.assist_service импортирует этот модуль, не
+        # наоборот. ``off`` — эффективный уровень при любой строке; иначе решает строка.
+        node_off = _Config.load().assist.max_access_level == "off"
+        counts = reindex_all(session, project_id, assist_level="off" if node_off else None)
         by_kind = {k: counts[k] for k in _INDEXED_KINDS}
         return {"total": counts["total"], "by_kind": by_kind, "reindexed": True}
     return {"total": total, "by_kind": by_kind, "reindexed": False}

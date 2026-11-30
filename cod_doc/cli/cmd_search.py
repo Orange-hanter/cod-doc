@@ -57,6 +57,7 @@ def search(
     from cod_doc.cli._common import require_project_id
     from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services import search_service
+    from cod_doc.services.assist_service import policy as assist_policy
 
     cfg: Config = ctx.obj["config"]
     entry = cfg.get_project(project)
@@ -83,7 +84,8 @@ def search(
         try:
             if reindex:
                 for pid in (project_id, *extra.values()):
-                    counts = search_service.reindex_all(session, pid)
+                    level = assist_policy.policy_get(session, pid, cfg=cfg).effective_level
+                    counts = search_service.reindex_all(session, pid, assist_level=level)
                     console.print(f"📚 reindexed: {counts}")
             result = search_service.search(
                 session,

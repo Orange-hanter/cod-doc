@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
 
+from cod_doc.config import Config
 from cod_doc.domain.entities import AssistSessionStatus, AssistTargetKind
 from cod_doc.infra.models import AssistSessionModel, DocumentModel
 from cod_doc.services import doc_events, entity_events, search_service
@@ -48,7 +49,7 @@ def _move(session: Session, row: AssistSessionModel, new_ref: str, now: datetime
     if row.status == AssistSessionStatus.OPEN.value:
         other = store.open_session_for(session, row.project_id, row.target_kind, new_ref)
         if other is not None and other.row_id != row.row_id:
-            _close(session, row, summary=None, closed_by="system", now=now)
+            _close(session, row, summary=None, closed_by="system", now=now, cfg=Config.load())
     row.target_ref = new_ref
     session.flush()  # индекс уникальности проверяется сразу, а не на коммите издателя
 
