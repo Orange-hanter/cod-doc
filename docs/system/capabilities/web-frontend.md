@@ -89,7 +89,6 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/docs/suggest` | AI-подбор title/doc_key/type/preamble по описанию | `ai_text.suggest_doc_meta` | ✅ | COD-078 |
 | `POST /p/{slug}/docs-accept` | Продвижение документа в статус ACTIVE (или др.) | `doc_service.update_status` | ✅ | COD-052 |
 | `GET /p/{slug}/docs/{doc_key:path}` | Просмотр документа: preamble + sections + links + comments + suggestions | `doc_service.get/render_body/get_sections` + `link_service` + `comment_service` | ✅ | WEB-003 |
-| `POST /p/{slug}/docs/{doc_key:path}/expand` | AI-генерация секций для пустого/разреженного документа | `ai_text.expand_doc_sections` + `doc_service.add_section` | ✅ | COD-078 |
 | **Документы — импорт**  | | | |
 | `GET /p/{slug}/docs/import` | Bulk import UI: форма + манифест | `import_service` (форма) | ✅ | PCA-401 |
 | `POST /p/{slug}/docs/import` | Загрузка одного markdown-файла → Document + Sections | `import_service.import_markdown` | ✅ | WEB-081 |
@@ -175,7 +174,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/assist/{sid}` | Страница сессии: постоянная ссылка, цель хита поиска вида `assist`; пока ход активен — `<meta http-equiv="refresh" content="3">`; закрытая — итог, без композера | `assist_service.get` + `gaps` | ✅ | ASI-050 |
 | `GET /p/{slug}/assist/panel` | Фрагмент панели ассистента для предмета (`kind`, `ref`): права, чипы, карточка пробелов, лента открытой сессии, композер; сессию не создаёт | `assist_service.gaps` + `list_sessions` + `get` | ✅ | ASI-049 |
 | `GET /p/{slug}/assist/gaps` | Счётчик пробелов предмета для кнопки вызова | `assist_service.gaps` | ✅ | ASI-049 |
-| `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State` | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State`; `action` — быстрое действие линзы (реплика и режим из реестра, `intent` дописывается): «Развернуть документ» на странице документа без секций — ход `generate` с предложениями `section_add`, прямой записи нет | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049, ASI-062 |
 | `GET /p/{slug}/assist/{sid}/messages` | Реплики после `after` (OOB в ленту) и `#assist-live`; опрос — пока ход активен | `assist_service.get` | ✅ | ASI-049 |
 | `POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel` | Отмена хода (флаг `cancel_requested`) → обновлённый `#assist-live` | `assist_service.cancel` | ✅ | ASI-049 |
 | `POST /p/{slug}/assist/{sid}/context` | Чипы контекста: `add`/`remove` (повторяемые, ref RFC 39) → фрагмент `#assist-chips`; пока идёт ход — набор не меняется, 200 + `X-Assist-State: busy`; writer+ | `assist_service.context_set` | ✅ | ASI-051 |

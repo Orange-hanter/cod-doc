@@ -36,6 +36,13 @@ def test_registry_invariants() -> None:
         assert like.turn_access in {"writer", "question"}
 
 
+def test_document_lens_expand_action() -> None:
+    """ASI-062: «Развернуть документ» — generate с операцией section_add."""
+    by_name = {a.name: a for a in LENSES["document"].actions}
+    assert by_name["expand"].mode.value == "generate"
+    assert by_name["expand"].op == "section_add"
+
+
 def test_pending_ops_only_shrink() -> None:
     assert len(PENDING_OPS) <= PENDING_MAX
     stale = [op for op in PENDING_OPS if op in CURATOR_OPS]

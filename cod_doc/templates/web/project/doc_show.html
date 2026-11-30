@@ -170,35 +170,6 @@
   const slug = {{ project.name | tojson }};
   const docKey = {{ doc.doc_key | tojson }};
 
-  // ── AI expand ─────────────────────────────────────────────────────────
-  async function runExpand(intentInputId) {
-    intentInputId = intentInputId || 'expand-intent';
-    const statusId = intentInputId === 'expand-intent' ? 'expand-status' : 'expand-status-more';
-    const intent = (document.getElementById(intentInputId) || {}).value || '';
-    const btn = event.target.closest('button');
-
-    btn.classList.add('is-loading');
-    document.getElementById(statusId).textContent = 'Generating sections…';
-
-    try {
-      const fd = new FormData();
-      fd.append('intent', intent);
-      const r = await fetch(`/p/${slug}/docs/${docKey}/expand`, { method: 'POST', body: fd });
-      const data = await r.json();
-      if (!r.ok || data.error) {
-        document.getElementById(statusId).textContent = data.error || 'Error';
-        return;
-      }
-      document.getElementById(statusId).textContent = `Created ${data.created} section(s). Reloading…`;
-      setTimeout(() => location.reload(), 1000);
-    } catch (e) {
-      document.getElementById(statusId).textContent = 'Error: ' + e.message;
-    } finally {
-      btn.classList.remove('is-loading');
-    }
-  }
-  window.runExpand = runExpand;
-
   // ── Suggestions ────────────────────────────────────────────────────────
   const suggStatus = document.getElementById('sugg-status');
 

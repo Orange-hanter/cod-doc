@@ -94,7 +94,7 @@
     ['kind', 'ref', 'screen', 'anchor', 'selection'].forEach((k) => {
       if (target[k]) params.set(k, target[k]);
     });
-    window.htmx.ajax('GET', '/p/' + encodeURIComponent(slug) + '/assist/panel?' + params, {
+    return window.htmx.ajax('GET', '/p/' + encodeURIComponent(slug) + '/assist/panel?' + params, {
       source: dock, target: dock, swap: 'innerHTML',
     });
   }
@@ -167,6 +167,30 @@
     const item = t.closest('.l-assist-attach-item[data-ref]');
     if (item && !item.hasAttribute('hx-post')) attachBeforeTurn(item.getAttribute('data-ref'));
   });
+
+  // ASI-062: ход кнопкой на странице предмета (`form[data-assist-open]`) отвечает в
+  // `#assist-live` панели — панель сначала открывается на предмете формы, затем форма
+  // уходит через htmx. Панель не открылась — обычный POST (303 на страницу сессии).
+  function panelOn(kind, ref) {
+    const panel = pagePanel() || dock.querySelector('#assist-panel');
+    const composer = panel && panel.querySelector('form.l-composer');
+    return !!(composer && panel.querySelector('#assist-live')
+      && composer.elements.kind.value === kind && composer.elements.ref.value === ref);
+  }
+
+  document.addEventListener('submit', (ev) => {
+    const form = ev.target;
+    if (!form.matches || !form.matches('form[data-assist-open]')) return;
+    const kind = form.elements.kind.value;
+    const ref = form.elements.ref.value;
+    if (panelOn(kind, ref)) return; // htmx формы отправит ход в #assist-live этой панели
+    ev.preventDefault();
+    ev.stopPropagation(); // фаза перехвата: до htmx формы событие не дойдёт
+    const fallback = () => form.submit();
+    open({ kind: kind, ref: ref }, false).then(
+      () => (panelOn(kind, ref) ? form.requestSubmit() : fallback()), fallback,
+    );
+  }, true);
 
   function attachBeforeTurn(ref) {
     const panel = pagePanel() || dock.querySelector('#assist-panel');

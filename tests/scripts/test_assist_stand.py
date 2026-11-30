@@ -20,6 +20,7 @@ import pytest
 
 from cod_doc.config import Config
 from cod_doc.services.assist_service import protocol
+from cod_doc.services.curator_ops import CURATOR_OPS
 from tests._scripted_adapter import ScriptedAdapter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -61,6 +62,12 @@ def test_init_seeds_project(tmp_path: Path) -> None:
         "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
         " WHERE d.doc_key = 'guide'",
     ) == [(2,)]
+    assert _rows(
+        db,
+        "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
+        " WHERE d.doc_key = 'empty-doc'",
+    ) == [(0,)]
+    assert _rows(db, "SELECT count(*) FROM document WHERE doc_key = 'empty-doc'") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM task WHERE coalesce(acceptance, '') = ''") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan_section") == [(1,)]
@@ -161,7 +168,9 @@ async def test_scripted_adapter_from_config_reads_scenario(
     assert again.choices[0].message.content == "первый"
 
 
-@pytest.mark.parametrize("name", ["answer", "clarify", "propose", "adr_draft", "slow", "error"])
+@pytest.mark.parametrize(
+    "name", ["answer", "clarify", "propose", "adr_draft", "slow", "error", "expand"]
+)
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     path = SCENARIOS / f"{name}.json"
     data = json.loads(path.read_text())
@@ -170,5 +179,7 @@ def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatc
     for step in steps:
         if "json" in step:
             protocol.validate_action(step["json"])
+            for prop in step["json"].get("proposals", ()):  # аргументы — по params операции
+                CURATOR_OPS[prop["op"]].params.check(prop["args"])
     monkeypatch.setenv("COD_DOC_ASSIST_SCRIPT", str(path))
     assert ScriptedAdapter.from_config(Config()).remaining == len(steps)

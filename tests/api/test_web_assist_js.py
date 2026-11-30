@@ -52,6 +52,7 @@ def test_script_declares_contract() -> None:
     assert "/assist/panel" in JS
     assert "codDocAssistOpen" in JS
     assert "sessionStorage" in JS
+    assert "form[data-assist-open]" in JS  # кнопка хода на странице предмета (ASI-062)
     assert "eval(" not in JS
     # HTML из данных страницы не собирается: innerHTML не присваивается вовсе
     assert not re.search(r"innerHTML\s*[+]?=", JS)

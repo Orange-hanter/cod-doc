@@ -1,6 +1,6 @@
 {# Document card — shared by the doc page and the peek sheet (WUI-002).
 
-   `peek` set: read-only. No accept/raw controls, no AI expand, no section
+   `peek` set: read-only. No accept/raw controls, no assist expand, no section
    edit or comment buttons, no page ids. Comments, suggestions and the page
    script stay in doc_show.html: their JS binds to fixed ids once per page,
    and the sheet injects this markup into a live page.
@@ -78,41 +78,31 @@
     </div>
     {% endif %}
 
-    {# AI expand block — page only: its JS lives in doc_show.html. #}
-    {% if peek %}
-    {% elif not has_sections and doc.preamble %}
-    <div class="ds-ai-expand" id="ai-expand-block">
-      <div class="ds-ai-expand-header">
-        <span class="ds-ai-expand-icon">✨</span>
-        <div>
-          {{ ui.label("Expand with AI") }}
-          <div class="muted-tiny">Generate sections from the preamble</div>
-        </div>
-      </div>
-      <input type="text" id="expand-intent"
-             class="ds-expand-input"
-             placeholder="Focus (optional, e.g. «add code examples»)">
-      <button type="button" class="l-btn l-btn-primary l-btn-sm l-btn-block" id="btn-expand"
-              onclick="runExpand()">
-        <span class="btn-label">✨ Generate sections</span>
-        <span class="btn-loading" hidden>Generating…</span>
-      </button>
-      <div id="expand-status" class="muted-tiny"></div>
-    </div>
-    {% elif has_sections %}
-    <div class="ds-ai-expand-mini">
-      <button type="button" class="l-btn l-btn-ghost l-btn-sm" id="btn-expand-more"
-              onclick="document.getElementById('ai-expand-full').hidden=false; this.hidden=true;">
-        ✨ AI: add more sections
-      </button>
-      <div id="ai-expand-full" hidden class="ds-ai-expand-full">
-        {{ ui.label("Expand with AI") }}
-        <input type="text" id="expand-intent-more" class="ds-expand-input"
-               placeholder="What to add?">
-        <button type="button" class="l-btn l-btn-primary l-btn-sm l-btn-block" onclick="runExpand('expand-intent-more')">✨ Generate</button>
-        <div id="expand-status-more" class="muted-tiny"></div>
-      </div>
-    </div>
+    {#- ASI-062 (RFC 37 §16.6): «Развернуть документ» — ход ассистента generate; секции
+        приходят предложениями в панель, пишет их только применение. Только на странице:
+        у шторки нет дока ассистента. -#}
+    {% if assist_expand %}
+    {% set _act = assist_expand.action %}
+    <section class="ds-ai-expand" id="assist-expand" aria-label="{{ _act.label }}">
+      {{ ui.label(_act.label) }}
+      {% if assist_expand.need %}
+      <p class="muted-tiny">Генерация требует уровня ассистента {{ assist_expand.need }} —
+        <a href="/p/{{ project.name }}/settings/assist">настройки ассистента</a>.</p>
+      {% else %}
+      {% set _why = assist_expand.reason or (assist_expand.budget and "Лимит " ~ assist_expand.budget[0] ~ " исчерпан, сброс в " ~ (assist_expand.budget[1] | short_datetime) ~ " UTC") %}
+      <form method="post" action="/p/{{ project.name }}/assist/turn" class="ds-ai-expand-form" data-assist-open
+            hx-post="/p/{{ project.name }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML"
+            hx-include="#assist-live-after">
+        {%- for k, v in {"kind": "document", "ref": doc.doc_key, "mode": _act.mode.value, "action": _act.name}.items() %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {%- endfor %}
+        <input type="text" name="intent" class="ds-expand-input" aria-label="Намерение"
+               placeholder="Что должно быть в документе (необязательно)"{% if _why %} disabled{% endif %}>
+        {{ ui.button(_act.label, "primary", size="sm", type="submit", block=True, attrs={"disabled": ""} if _why else {}) }}
+        {% if _why %}<p class="muted-tiny">{{ _why }}</p>{% endif %}
+      </form>
+      {% endif %}
+    </section>
     {% endif %}
   </aside>
 

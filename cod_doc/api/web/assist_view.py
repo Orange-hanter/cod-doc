@@ -7,25 +7,31 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
 from cod_doc.api.deps import get_config
 from cod_doc.api.web import relations
+from cod_doc.api.web._author import AUTHOR
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.markdown import render_markdown
-from cod_doc.domain.entities import AssistMessageKind
-from cod_doc.services import approval_service, assist_service
-from cod_doc.services.assist_service import AssistError, TargetRef, policy
+from cod_doc.domain.entities import AssistAccessLevel, AssistMessageKind
+from cod_doc.services import approval_service, assist_service, llm_gateway
+from cod_doc.services.assist_service import AssistAccessError, AssistError, TargetRef, policy
+from cod_doc.services.assist_service.lenses import resolve_target
+from cod_doc.services.assist_service.turns import budget_left, question_owner
 from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
     from starlette.requests import Request
 
+    from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage
 
 _STUB_KINDS: Final = frozenset({"proposal", "remark"})
@@ -42,6 +48,8 @@ THREAD_KINDS: Final = frozenset(
 THREAD_SESSIONS: Final = 20
 THREAD_LIMIT: Final = 30
 SESSIONS_LIMIT: Final = 5
+LLM_OFF: Final = "LLM не настроен на узле"
+_SCOPE_LABEL: Final = {"project": "проекта", "member": "участника"}
 #: Разделы ADR в теле черновика (поля ``adr_create``, ASI-036).
 _ADR_FIELDS: Final = (
     ("context", "Контекст"),
@@ -183,3 +191,52 @@ def subject_sessions(
             )
     except AssistError, AccessDeniedError:
         return []
+
+
+def budget_out(session: Session, pid: int, cfg: Config) -> tuple[str, datetime] | None:
+    """Исчерпан суточный лимит хода — ``(область, время сброса)``; та же проверка, что у хода.
+
+    Без привязки автор хода — всегда веб-автор; с привязкой квоту ведёт member.
+    """
+    left = budget_left(
+        session, pid, caller=replace(policy.caller_for_read(), author=AUTHOR), cfg=cfg
+    )
+    scope = left.scope_below(cfg.assist.budget.reserve)
+    return None if scope is None else (_SCOPE_LABEL[scope], left.resets_at)
+
+
+def page_action(
+    request: Request, session: Session, pid: int, slug: str, kind: str, ref: str, name: str
+) -> dict[str, Any] | None:
+    """Быстрое действие линзы кнопкой на странице предмета (ASI-062, §16.6).
+
+    ``None`` — блока нет: ассистент off, роль не пускает или действия нет. Уровень ниже
+    нужного — ``need`` (пояснение со ссылкой на настройки); LLM или лимит — ``reason``
+    (кнопка выключена), как композер панели (ASI-060).
+    """
+    if not assist_ui(slug).enabled:
+        return None
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            lens, info = resolve_target(session, pid, TargetRef(kind, ref))
+            action = next((a for a in lens.actions if a.name == name), None)
+            if action is None:
+                return None
+            try:
+                ops = policy.authorize(
+                    session, pid, caller=policy.caller_for_read(), action="turn", lens=lens,
+                    mode=action.mode, question_owner=question_owner(session, pid, lens.name, info),
+                    cfg=cfg,
+                ).ops  # fmt: skip
+            except AssistAccessError as exc:
+                if exc.required not in {lvl.value for lvl in AssistAccessLevel}:
+                    return None  # роль, а не уровень
+                return {"action": action, "need": exc.required, "reason": None, "budget": None}
+            if action.op is not None and action.op not in ops:
+                return None
+            reason = None if llm_gateway.is_available(cfg) else LLM_OFF
+            budget = None if reason else budget_out(session, pid, cfg)
+    except AssistError, AccessDeniedError:
+        return None
+    return {"action": action, "need": None, "reason": reason, "budget": budget}

@@ -21,11 +21,22 @@ from cod_doc.api import deps
 from cod_doc.api.server import app
 from cod_doc.api.web.pages.assist import GAPS_DEFAULT_TEXT
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistAccessLevel, AssistMode
+from cod_doc.domain.entities import AssistAccessLevel, AssistMode, DocumentStatus, DocumentType
 from cod_doc.infra.db import transactional
-from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
+from cod_doc.infra.models import (
+    ApprovalModel,
+    AssistMessageModel,
+    AssistSessionModel,
+    AssistTurnModel,
+)
 from cod_doc.services import access_service as acc
-from cod_doc.services import assist_service, llm_spend, oidc_service, question_service
+from cod_doc.services import (
+    assist_service,
+    doc_service,
+    llm_spend,
+    oidc_service,
+    question_service,
+)
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBudgetError,
@@ -458,6 +469,66 @@ def test_panel_budget_exhausted_shows_reset_time(client: TestClient) -> None:
     assert apply in html
     button = html.split(apply, 1)[1].split("</button>", 1)[0]
     assert "disabled" not in button  # уже созданное предложение применить можно
+
+
+def _section_add(heading: str) -> dict[str, Any]:
+    return {
+        "op": "section_add",
+        "args": {"doc_key": "empty-doc", "heading": heading, "body": f"Тело раздела {heading}."},
+        "rationale": "Документу не хватает раздела",
+        "basis": ["E1"],
+    }
+
+
+def test_expand_action_creates_section_add_proposals(client: TestClient) -> None:
+    """ASI-062: «Развернуть документ» — ход generate; секции пишет только применение."""
+
+    def corpus(s: Any, pid: int) -> None:
+        doc_service.create(
+            s, project_id=pid, doc_key="empty-doc", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Empty", author="human:a", preamble="О чём он.",
+        )  # fmt: skip
+
+    def sections() -> int:
+        return len(
+            with_db(
+                lambda s, pid: doc_service.get_sections(
+                    s, doc_service.get(s, pid, "empty-doc").row_id, project_id=pid
+                )
+            )
+        )
+
+    with_db(corpus)
+    _set_level(AssistAccessLevel.DRAFT)
+    propose = {
+        "action": "propose",
+        "proposals": [_section_add("Назначение"), _section_add("Устройство")],
+        "answer": [{"text": "Предлагаю два раздела [E1].", "cites": ["E1"]}],
+    }
+    data = {"kind": "document", "ref": "empty-doc", "mode": "generate", "action": "expand",
+            "intent": "про экспорт"}  # fmt: skip
+    with scripted_registered(script(READY, propose)):
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        _wait_idle()
+    expand = next(a for a in LENSES["document"].actions if a.name == "expand")
+    text = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel.body).where(AssistMessageModel.role == "user")
+        ).one()
+    )
+    assert text == f"{expand.text}\nНамерение: про экспорт"
+    ops = with_db(lambda s, _pid: [a.payload_json["op"] for a in s.scalars(select(ApprovalModel))])
+    assert ops == ["section_add", "section_add"]
+    assert sections() == 0
+
+
+def test_unknown_quick_action_is_400(client: TestClient) -> None:
+    with scripted_registered(script(READ, READY, ANSWER)):
+        r = _post_turn(client, action="nope")
+        _wait_idle()
+    assert r.status_code == 400, r.text
+    assert _count(AssistTurnModel) == 0
 
 
 def test_level_change_to_off_cancels_active_turn_ui(client: TestClient) -> None:

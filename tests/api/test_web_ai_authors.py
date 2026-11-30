@@ -3,12 +3,12 @@
 До правки «Развернуть документ» и «Применить комментарии» писали автором
 ``ai:expand`` / ``ai:apply-comments``. Префикса ``ai`` нет в
 ``actor_kind_for_author``, поэтому запись падала в ветку legacy-формы и в
-журнале выглядела правкой человека.
+журнале выглядела правкой человека. «Развернуть документ» больше не пишет сам
+(ASI-062: ход ассистента, ``tests/api/test_web_docs.py::test_expand_route_is_gone``).
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -25,7 +25,6 @@ from tests.api.test_web_comments import comments_client as _comments_client  # n
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
     from fastapi.testclient import TestClient
 
     from cod_doc.config import ProjectEntry
@@ -49,28 +48,6 @@ def _revision_authors(db_path: Path) -> set[str]:
         authors = set(s.execute(select(RevisionModel.author)).scalars())
     e.dispose()
     return authors
-
-
-def test_expand_writes_agent_author(
-    _comments_client: tuple[TestClient, ProjectEntry, Path],  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client, entry, db_path = _comments_client
-    drafts = [
-        SimpleNamespace(heading="Назначение", body="Тело раздела назначения."),
-        SimpleNamespace(heading="Устройство", body="Тело раздела устройства."),
-    ]
-    monkeypatch.setattr("cod_doc.services.ai_text.expand_doc_sections", lambda *_a, **_k: drafts)
-
-    r = client.post(f"/p/{entry.name}/docs/guides/intro/expand", data={"intent": ""})
-    assert r.status_code == 200
-    assert r.json()["created"] == len(drafts)
-
-    added = [ev for ev in _events(db_path, "doc.section_added") if ev[0] != "human:test"]
-    assert added == [("agent:expand", "agent")] * len(drafts)
-    authors = _revision_authors(db_path)
-    assert "agent:expand" in authors
-    assert not any(a.startswith("ai:") for a in authors)
 
 
 def test_apply_comments_writes_agent_author(

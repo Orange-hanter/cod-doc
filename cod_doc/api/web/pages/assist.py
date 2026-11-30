@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
-from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import urlencode
 
@@ -38,10 +37,16 @@ from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
-from cod_doc.api.web._author import AUTHOR, web_author
+from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import assist_ui
-from cod_doc.api.web.assist_view import evidence_index, message_view, ref_href
+from cod_doc.api.web.assist_view import (
+    LLM_OFF,
+    budget_out,
+    evidence_index,
+    message_view,
+    ref_href,
+)
 from cod_doc.api.web.errors import ValidationWebError, WebError
 from cod_doc.api.web.pages.palette import search_groups
 from cod_doc.api.web.pages.proposals import ProposalOutcome, resolve_proposal
@@ -69,7 +74,7 @@ from cod_doc.services.assist_service import (
     policy,
 )
 from cod_doc.services.assist_service.lenses import LENSES, Lens, QuickAction, resolve_target
-from cod_doc.services.assist_service.turns import budget_left, check_ref, question_owner
+from cod_doc.services.assist_service.turns import check_ref, question_owner
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
@@ -112,8 +117,6 @@ router = APIRouter(route_class=_EnabledRoute)
 
 _MODES = (("discuss", "Обсудить"), ("generate", "Сгенерировать"), ("check", "Проверить"))
 _HIDDEN_KINDS = frozenset({"evidence"})
-_LLM_OFF = "LLM не настроен на узле"
-_SCOPE_LABEL: Final = {"project": "проекта", "member": "участника"}
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
 LIST_LIMIT: Final = 50
 # shortcut: счётчики фильтров считаются по 1000 последних сессий; точный счёт — отдельным
@@ -271,15 +274,10 @@ def _panel_context(
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
         composer = "disabled"
-    reason = _LLM_OFF if composer == "disabled" else None
-    budget = None
-    if composer == "on":
-        # Без привязки автор хода — всегда веб-автор; с привязкой квоту ведёт member.
-        left = budget_left(
-            session, pid, caller=replace(policy.caller_for_read(), author=AUTHOR), cfg=cfg
-        )
-        if (scope := left.scope_below(cfg.assist.budget.reserve)) is not None:
-            composer, budget = "disabled", (_SCOPE_LABEL[scope], left.resets_at)
+    reason = LLM_OFF if composer == "disabled" else None
+    budget = budget_out(session, pid, cfg) if composer == "on" else None
+    if budget is not None:
+        composer = "disabled"
     owner = question_owner(session, pid, lens.name, info)
     ops = {m: _turn_ops(session, pid, lens, owner, m, cfg) for m in AssistMode}
     gaps_mode = "generate" if ops[AssistMode.GENERATE] else "discuss"
@@ -319,6 +317,14 @@ def _panel_context(
         "gaps_mode": gaps_mode if ops[AssistMode(gaps_mode)] is not None else None,
         "gaps_text": GAPS_DEFAULT_TEXT,
     }
+
+
+def _quick_action(kind: str, name: str) -> QuickAction:
+    lens = LENSES.get(kind)
+    found = next((a for a in lens.actions if a.name == name), None) if lens else None
+    if found is None:
+        raise ValidationWebError(f"нет быстрого действия {name!r} у линзы {kind!r}")
+    return found
 
 
 def _session_target(s: AssistSession) -> TargetRef:
@@ -547,11 +553,21 @@ async def assist_turn(
     option: Annotated[str, Form()] = "",
     after: Annotated[int, Form()] = 0,
     context: Annotated[list[str] | None, Form()] = None,
+    action: Annotated[str, Form()] = "",
+    intent: Annotated[str, Form()] = "",
 ) -> Response:
-    """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5)."""
+    """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5).
+
+    ``action`` — быстрое действие линзы предмета (кнопка на странице, ASI-062): реплика и
+    режим берутся из реестра, ``intent`` дописывается к реплике.
+    """
     factory = session_factory_for_slug(slug)
     cfg = get_config()
     target = _target(kind, ref, anchor=anchor, selection=selection)
+    if action:
+        quick = _quick_action(kind, action)
+        mode = quick.mode.value
+        text = quick.text + (f"\nНамерение: {intent.strip()}" if intent.strip() else "")
     new_page = f"/p/{slug}/assist/new?{urlencode({'kind': kind, 'ref': ref})}"
 
     def start() -> tuple[Response, int, assist_service.TurnTicket | None]:

@@ -149,6 +149,12 @@ def _seed(stand: Path) -> None:
                     s, project_id=pid, document_id=doc.row_id, anchor=anchor, heading=heading,
                     level=2, position=position, body=body, author=AUTHOR,
                 )  # fmt: skip
+            # ASI-062: документ без секций — кнопка «Развернуть документ», сценарий expand
+            doc_service.create(
+                s, project_id=pid, doc_key="empty-doc", type=DocumentType.GUIDE,
+                status=DocumentStatus.DRAFT, title="Экспорт: инструкция", author=AUTHOR,
+                owner="stand", preamble="Как выгрузить отчёт и что в нём будет.",
+            )  # fmt: skip
             plan = plan_service.create_plan(
                 s, project_id=pid, scope="stand", principle=None, author=AUTHOR
             )
