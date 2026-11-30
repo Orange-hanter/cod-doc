@@ -104,6 +104,13 @@ def test_panel_renders_gaps_without_creating_session(client: TestClient) -> None
     assert _count(AssistSessionModel) == 0
 
 
+def test_panel_without_lens_is_stub_with_sessions_link(client: TestClient) -> None:
+    r = client.get("/p/demo/assist/panel", params={"kind": "project", "screen": "tasks_list"})
+    assert r.status_code == 200, r.text
+    assert 'href="/p/demo/assist"' in r.text
+    assert client.get("/p/demo/assist/panel", params={"kind": "nope"}).status_code == 404
+
+
 def test_cite_href_is_internal_only() -> None:
     from cod_doc.api.web.pages.assist import _ref_href
 

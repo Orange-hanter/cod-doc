@@ -56,7 +56,7 @@ from cod_doc.services.assist_service import (
     background,
     policy,
 )
-from cod_doc.services.assist_service.lenses import resolve_target
+from cod_doc.services.assist_service.lenses import LENSES, resolve_target
 from cod_doc.services.assist_service.turns import check_ref
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
@@ -367,6 +367,8 @@ def assist_panel(
     steps: bool = False,
 ) -> Response:
     session, pid = db
+    if kind == "project" and "project" not in LENSES:  # линза проекта — раздел F
+        return _fragment(request, "_frag/assist_panel_stub.html", {"slug": slug})
     target = _target(kind, ref, screen, anchor, selection)
     try:
         with identity_scope(request, slug):

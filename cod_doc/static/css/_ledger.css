@@ -42,7 +42,7 @@
 /* Телефон: 32-px квадрат, как у поиска; шапке на 390px не хватало места и без
    кнопки (ADO-186), поэтому меню узла сжимается и прокручивается само. */
 @media (max-width: 480px) {
-  .l-assist-open { width: 32px; padding: 0; justify-content: center; }
+  .l-assist-open { box-sizing: border-box; width: 32px; min-width: 32px; padding: 0; justify-content: center; }
   .l-assist-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .topbar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 }
