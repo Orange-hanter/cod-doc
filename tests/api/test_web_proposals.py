@@ -14,7 +14,13 @@ from cod_doc.domain.entities import DocumentStatus, DocumentType
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import approval_service, curator_ops, doc_service, question_service
+from cod_doc.services import (
+    approval_service,
+    curator_ops,
+    doc_service,
+    question_service,
+    revision_service,
+)
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -194,3 +200,25 @@ def test_an_unknown_proposal_is_404(stand) -> None:  # type: ignore[no-untyped-d
     r = client.post(f"/p/{SLUG}/proposals/nope/approve")
 
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize(("handle", "author"), [("dakh", "human:dakh"), ("", "human:web")])
+def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> None:  # type: ignore[no-untyped-def]
+    """ASI-039: ревизия применённой правки — от владельца OIDC-сессии, а не от общего автора."""
+    client, factory = stand
+    approval_id = _propose(factory)
+
+    async def as_session(scope: Any, receive: Any, send: Any) -> None:
+        # То же, что делает web_session-гейт после входа через OIDC.
+        scope.setdefault("state", {})["web_handle"] = handle
+        await client.app(scope, receive, send)
+
+    r = TestClient(as_session).post(f"/p/{SLUG}/proposals/{approval_id}/approve")
+
+    assert r.status_code == 200, r.text
+    with transactional(factory, commit=False) as session:
+        pid = _pid(session)
+        head = curator_ops.CURATOR_OPS["link_retarget"].head(session, pid, _ARGS)
+        assert head is not None
+        revision = revision_service.get(session, head, project_id=pid)
+    assert revision is not None and revision.author == author

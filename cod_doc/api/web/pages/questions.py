@@ -36,6 +36,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web._author import web_author
 from cod_doc.api.web.markdown import autolink_adr_refs, render_markdown
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import (
@@ -65,20 +66,6 @@ if TYPE_CHECKING:
     from cod_doc.domain.entities import OpenQuestion
 
 router = APIRouter()
-
-#: Автор веб-записи без OIDC-сессии (локальный ``cod-doc serve``).
-AUTHOR = "human:web"
-
-
-def _author(request: Request) -> str:
-    """Автор записи: владелец OIDC-сессии (``human:<handle>``), иначе ``human:web``.
-
-    Ответы участников с ролью responder должны быть подписаны ими, а не
-    общим веб-автором: иначе в журнале не видно, кто ответил.
-    """
-    handle = getattr(request.state, "web_handle", "")
-    return f"human:{handle}" if handle else AUTHOR
-
 
 STATUS_OPTIONS = [s.value for s in QuestionStatus]
 STATUS_FILTERS = [*STATUS_OPTIONS, "all"]
@@ -344,7 +331,7 @@ def question_new_submit(
             priority=Priority(priority),
             owner=(owner or "").strip() or None,
             options=[(line.strip(), None) for line in (options or "").splitlines() if line.strip()],
-            author=_author(request),
+            author=web_author(request),
         )
         session.commit()
     except _SERVICE_ERRORS as exc:
@@ -436,7 +423,7 @@ def question_edit(
             context=context.strip(),
             priority=Priority(priority),
             owner=owner.strip(),
-            author=_author(request),
+            author=web_author(request),
         ),
     )
 
@@ -463,7 +450,7 @@ def question_resolve(
             resolution=resolution.strip() or None,
             by_adr=by_adr.strip() or None,
             chosen_option=int(chosen_option) if chosen_option.strip() else None,
-            author=_author(request),
+            author=web_author(request),
         ),
     )
 
@@ -486,7 +473,7 @@ def question_drop(
             project_id=project_id,
             question_id=qid,
             resolution=resolution.strip(),
-            author=_author(request),
+            author=web_author(request),
         ),
     )
 
@@ -504,7 +491,7 @@ def question_reopen(
         slug,
         qid,
         lambda: question_service.reopen(
-            session, project_id=project_id, question_id=qid, author=_author(request)
+            session, project_id=project_id, question_id=qid, author=web_author(request)
         ),
     )
 
@@ -520,7 +507,7 @@ def question_delete(
     session, project_id = db
     try:
         question_service.delete(
-            session, project_id=project_id, question_id=qid, author=_author(request)
+            session, project_id=project_id, question_id=qid, author=web_author(request)
         )
         session.commit()
     except QuestionNotFoundError as exc:
@@ -552,7 +539,7 @@ def question_option_add(
             question_id=qid,
             title=title.strip(),
             body=body.strip() or None,
-            author=_author(request),
+            author=web_author(request),
         ),
         anchor="options",
     )
@@ -581,7 +568,7 @@ def question_option_change(
                 project_id=project_id,
                 question_id=qid,
                 position=position,
-                author=_author(request),
+                author=web_author(request),
             ),
             anchor="options",
         )
@@ -596,7 +583,7 @@ def question_option_change(
             position=position,
             title=title.strip() or None,
             body=body.strip(),
-            author=_author(request),
+            author=web_author(request),
         ),
         anchor="options",
     )
@@ -631,7 +618,7 @@ def question_link(
             to_ref=ref,
             relation=rel,
             note=note.strip() or None,
-            author=_author(request),
+            author=web_author(request),
         )
         question_service.verify_links(session, project_id=project_id, question_id=qid)
 
@@ -643,7 +630,7 @@ def question_link(
             to_kind=kind,
             to_ref=ref,
             relation=rel,
-            author=_author(request),
+            author=web_author(request),
         )
 
     return _mutate(session, slug, qid, detach if op == "detach" else attach, anchor="links")

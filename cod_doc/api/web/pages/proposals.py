@@ -7,8 +7,8 @@ Routes:
   в той же транзакции (ACU-009) либо approval истекает как устаревший.
 - ``POST /p/{slug}/proposals/{approval_id}/deny``    — отклонить с причиной.
 
-Пишет только ``approval_service.resolve`` от ``human:web``; ORM здесь не
-трогается (RFC 26 §5.1). Ошибки и исход «устарело» возвращаются на страницу
+Пишет только ``approval_service.resolve`` от владельца OIDC-сессии
+(``web_author``; без сессии — ``human:web``); ORM здесь не трогается (RFC 26 §5.1). Ошибки и исход «устарело» возвращаются на страницу
 через ``?error=`` / ``?notice=``, а не голым 400.
 """
 
@@ -22,13 +22,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web._author import web_author
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import QuestionStatus
 from cod_doc.services import approval_service, curator_ops, curator_service, question_service
 
 router = APIRouter()
 
-AUTHOR = "human:web"
 _PENDING_LIMIT = 200
 
 
@@ -101,6 +101,7 @@ def proposals_list(
 
 
 def _resolve(
+    request: Request,
     session: Session,
     project_id: int,
     slug: str,
@@ -115,7 +116,7 @@ def _resolve(
             project_id,
             approval_id,
             decision=decision,
-            resolved_by=AUTHOR,
+            resolved_by=web_author(request),
             comment=comment,
         )
         session.commit()
@@ -136,16 +137,20 @@ def _resolve(
 
 @router.post("/p/{slug}/proposals/{approval_id}/approve")
 def proposal_approve(
+    request: Request,
     slug: str,
     approval_id: str,
     db: Annotated[tuple[Session, int], Depends(get_project_db)],
 ) -> RedirectResponse:
     session, project_id = db
-    return _resolve(session, project_id, slug, approval_id, decision="approve", comment=None)
+    return _resolve(
+        request, session, project_id, slug, approval_id, decision="approve", comment=None
+    )
 
 
 @router.post("/p/{slug}/proposals/{approval_id}/deny")
 def proposal_deny(
+    request: Request,
     slug: str,
     approval_id: str,
     db: Annotated[tuple[Session, int], Depends(get_project_db)],
@@ -153,5 +158,11 @@ def proposal_deny(
 ) -> RedirectResponse:
     session, project_id = db
     return _resolve(
-        session, project_id, slug, approval_id, decision="deny", comment=reason.strip() or None
+        request,
+        session,
+        project_id,
+        slug,
+        approval_id,
+        decision="deny",
+        comment=reason.strip() or None,
     )

@@ -14,7 +14,10 @@
 ответ на вопрос. По имени тула право ещё не дано — объектная проверка в
 ``question_service`` (``request_identity.check_question_answer``): reader
 отвечает только на вопрос, адресованный ему (``owner``), роль ``responder`` —
-на любой вопрос проекта.
+на любой вопрос проекта. ``approval_resolve`` здесь ради того же ответа,
+пришедшего предложением ассистента: ``approval_service.resolve`` пускает
+слабую роль только к ``doc_patch`` с операцией ответа и той же проверкой по
+вопросу (ASI-038), любое другое одобрение отклоняет до записи.
 
 ``ASSIST_TURN_TOOLS`` — второе такое исключение: ход ассистента страницы (RFC 37 §17).
 Имя тула право не даёт — его решает объектная проверка в ``assist_service``
@@ -116,9 +119,12 @@ READER_TOOLS: Final = frozenset(
 )
 
 #: Письменные тулы, доступные слабым ролям поверх чтения: ответ на вопрос.
-#: Право решает не имя тула, а объектная проверка в ``question_service``
-#: (``resolve`` / ``add_option``), поэтому тулов здесь ровно два.
-QUESTION_ANSWER_TOOLS: Final = frozenset({"question_resolve", "question_option_add"})
+#: Право решает не имя тула, а объектная проверка: в ``question_service``
+#: (``resolve`` / ``add_option``) и, для ответа-предложения, в
+#: ``approval_service.resolve`` — она же отклоняет все прочие операции.
+QUESTION_ANSWER_TOOLS: Final = frozenset(
+    {"question_resolve", "question_option_add", "approval_resolve"}
+)
 
 #: Тулы хода ассистента, доступные слабым ролям поверх чтения. ``assist_turn`` зовёт LLM —
 #: побочный эффект до ``emit``, поэтому он здесь только вместе с объектной проверкой и квотой

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import getpass
 import json as _json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -173,6 +174,7 @@ def _resolve(
     decision: str,
     by: str,
     comment: str | None,
+    edited_args: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from cod_doc.infra.db import transactional
     from cod_doc.services import approval_service, curator_ops
@@ -187,6 +189,7 @@ def _resolve(
                 decision=decision,
                 resolved_by=by,
                 comment=comment,
+                edited_args=edited_args,
             )
     except (LookupError, ValueError, curator_ops.CuratorOpError) as exc:
         raise click.ClickException(str(exc)) from exc
@@ -200,6 +203,12 @@ def _resolve(
 @click.option("--project", "-p", required=True, help="Слаг проекта")
 @click.option("--by", default=_DEFAULT_BY, show_default=True, help="Кто одобряет")
 @click.option("--comment", default=None)
+@click.option(
+    "--args-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="JSON-объект аргументов операции: применить их вместо предложенных",
+)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def approval_approve(
@@ -208,11 +217,30 @@ def approval_approve(
     project: str,
     by: str,
     comment: str | None,
+    args_file: Path | None,
     as_json: bool,
 ) -> None:
-    """Одобрить. У doc_patch правка применяется сразу — или approval истекает."""
+    """Одобрить. У doc_patch правка применяется сразу — или approval истекает.
+
+    Поправить предложение: `show <id> --json`, сохранить и исправить
+    `payload.args`, затем `approve <id> --args-file <файл>`.
+    """
+    edited_args: dict[str, Any] | None = None
+    if args_file is not None:
+        try:
+            edited_args = _json.loads(args_file.read_text(encoding="utf-8"))
+        except ValueError as exc:  # JSONDecodeError и не-UTF-8
+            raise click.ClickException(f"--args-file {args_file}: не JSON — {exc}") from exc
+        if not isinstance(edited_args, dict):
+            raise click.ClickException(f"--args-file {args_file}: нужен JSON-объект аргументов")
     result = _resolve(
-        ctx, project=project, approval_id=approval_id, decision="approve", by=by, comment=comment
+        ctx,
+        project=project,
+        approval_id=approval_id,
+        decision="approve",
+        by=by,
+        comment=comment,
+        edited_args=edited_args,
     )
     if as_json:
         _emit(result)

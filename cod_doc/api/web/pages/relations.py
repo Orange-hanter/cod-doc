@@ -18,7 +18,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project_db
-from cod_doc.api.web.pages.questions import _author
+from cod_doc.api.web._author import web_author
 from cod_doc.services import relation_service
 
 router = APIRouter()
@@ -46,7 +46,7 @@ def relation_add(
             from_ref=from_ref.strip(),
             type=type.strip(),
             to_ref=to_ref.strip(),
-            author=_author(request),
+            author=web_author(request),
             note=note.strip() or None,
         )
         session.commit()

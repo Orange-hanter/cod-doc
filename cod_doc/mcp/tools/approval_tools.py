@@ -163,28 +163,38 @@ def register(mcp: FastMCP) -> None:
         decision: str,
         resolved_by: str,
         comment: str | None = None,
+        edited_args: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Resolve an approval (approve or deny).
 
         decision: 'approve' | 'deny'
         resolved_by: operator identifier.
+        edited_args: approve a ``doc_patch`` with corrected op arguments instead
+            of the proposed ones (ASI-038). They must keep the subject of the
+            patch and pass the op's own validation; the proposed args stay in
+            ``payload.args``, the applied ones land in ``payload.applied_args``.
 
-        Returns: {'approval': {...}, 'wake_hint': {...} | null, 'applied': {...} | null}
+        Returns: {'approval': {...}, 'wake_hint': {...} | null, 'applied': {...} | null,
+        'revision_id': str | null}
 
         ``wake_hint`` — if non-null, pass its fields to ``run_agent_once`` to
         resume the requesting agent: wake_reason='approval_resolved',
         task_id=wake_hint.task_id.
 
-        ACU-009: approving a ``doc_patch`` executes its op (closed registry
-        ``CURATOR_OPS``: link_retarget, doc_set_node, question_link_retarget)
-        in the same transaction, authored by ``resolved_by``; ``applied``
-        carries the result. If the target changed since the proposal
+        ACU-009: approving a ``doc_patch`` executes its op — one from the
+        closed registry ``CURATOR_OPS`` (``services/curator_ops``), named in
+        ``payload.op`` — in the same transaction, authored by ``resolved_by``;
+        ``applied`` carries the result. If the target changed since the proposal
         (``base_revision_id`` ≠ current head) the approval becomes
         ``expired`` and nothing is written. A failing op rolls the approval
         back to ``pending``.
+
+        Roles below writer may resolve only ``question_answer`` /
+        ``question_option_add`` proposals on a question they may answer
+        themselves; the check lives in ``approval_service.resolve``.
         """
         from cod_doc.infra.db import transactional
-        from cod_doc.services import activity_service, approval_service
+        from cod_doc.services import approval_service
 
         sf, _ = session_factory(project)
         try:
@@ -197,17 +207,7 @@ def register(mcp: FastMCP) -> None:
                     decision=decision,
                     resolved_by=resolved_by,
                     comment=comment,
-                )
-                activity_service.emit(
-                    session,
-                    project_id,
-                    "approval.resolved",
-                    actor_kind=actor_kind_for_author(resolved_by),
-                    actor_id=resolved_by,
-                    scope_kind="approval",
-                    scope_id=approval_id,
-                    payload={"decision": decision, "comment": comment},
-                    summary=f"Approval {decision}d by {resolved_by}",
+                    edited_args=edited_args,
                 )
         except LookupError as exc:
             raise ValueError(str(exc)) from exc
