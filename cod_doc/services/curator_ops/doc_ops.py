@@ -251,10 +251,11 @@ def _section_add_plan(
 def _section_add_preview(session: Session, project_id: int, args: Args) -> str:
     # Сам add_section здесь звать нельзя: его SAVEPOINT на pysqlite внешним
     # rollback не откатывается (STO-022).
-    _, anchor, _, _, _ = _section_add_plan(session, project_id, args)
-    return doc_service.section_create_diff(
+    _, anchor, heading, level, _ = _section_add_plan(session, project_id, args)
+    diff = doc_service.section_create_diff(
         str(args["body"]), doc_key=str(args["doc_key"]), anchor=anchor
     )
+    return f"+ заголовок (уровень {level}): {heading}\n{diff}"
 
 
 def _section_add_apply(

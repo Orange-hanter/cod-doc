@@ -100,7 +100,9 @@ def _question_link_retarget_preview(session: Session, project_id: int, args: Arg
     old = str(args["old"])
     if not any((e.to_kind, e.to_ref, e.relation) == (kind, old, relation) for e in links):
         raise CuratorOpError(f"у {args['question_id']} нет ссылки {kind.value}:{old}")
-    return f"-{kind.value}:{old}\n+{kind.value}:{args['new']}\n"
+    return (
+        f"-{kind.value}:{old} ({relation.value})\n+{kind.value}:{args['new']} ({relation.value})\n"
+    )
 
 
 def _question_link_retarget_apply(
@@ -189,8 +191,15 @@ def _no_head(session: Session, project_id: int, args: Args) -> str | None:
 def _question_create_preview(session: Session, project_id: int, args: Args) -> str:
     plan = _create_plan(args)
     _about(args)
-    lines = [f"+ вопрос: {plan['title']}", f"+ {plan['question']}"]
-    lines += [f"+ вариант {i}: {t}" for i, (t, _) in enumerate(plan["options"], start=1)]
+    lines = [
+        f"+ вопрос: {plan['title']}",
+        f"+ {plan['question']}",
+        f"+ priority: {plan['priority'].value}",
+    ]
+    # owner даёт читателю право отвечать (check_question_answer): человек должен его видеть.
+    lines += [f"+ {k}: {plan[k]}" for k in ("context", "owner") if plan[k]]
+    for i, (title, body) in enumerate(plan["options"], start=1):
+        lines.append(f"+ вариант {i}: {title}" + (f" — {body}" if body else ""))
     lines += [f"+ about: {ref}" for ref in args.get("about", [])]
     return "\n".join(lines) + "\n"
 

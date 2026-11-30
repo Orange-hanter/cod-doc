@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, ProjectModel
 from cod_doc.services import (
+    adr_service,
     approval_service,
     doc_service,
     doc_tree_service,
@@ -31,7 +32,7 @@ from cod_doc.services import (
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
@@ -215,6 +216,31 @@ def _seed_question_answer(session: Session, pid: int) -> Args:
     return {"question_id": _question(session, pid, options=True), "chosen_option": 1}
 
 
+def _adr(session: Session, pid: int) -> str:
+    return adr_service.create(
+        session, project_id=pid, title="Решение", context="ctx", author="human:t"
+    ).adr_id
+
+
+def _seed_adr_update(session: Session, pid: int) -> Args:
+    return {"adr_id": _adr(session, pid), "decision": "Берём A."}
+
+
+def _disturb_adr(session: Session, pid: int, args: Args) -> None:
+    adr_service.update(
+        session, project_id=pid, adr_id=args["adr_id"], context="правка", author="human:other"
+    )
+
+
+def _seed_relate(session: Session, pid: int) -> Args:
+    _doc(session, pid)
+    return {
+        "from_ref": f"question:{_question(session, pid)}",
+        "type": "about",
+        "to_ref": "document:guide",
+    }
+
+
 CONTRACT_CASES: dict[str, Case] = {
     "link_retarget": Case(
         op="link_retarget",
@@ -262,7 +288,10 @@ CONTRACT_CASES: dict[str, Case] = {
         seed=lambda s, pid: {
             "title": "Куда?",
             "question": "Куда класть?",
-            "options": [{"title": "A"}],
+            "context": "Контекст вопроса",
+            "owner": "human:reader",
+            "priority": "high",
+            "options": [{"title": "A", "body": "Тело варианта"}],
             "about": ["document:guide"],
         },
         disturb=None,
@@ -296,6 +325,27 @@ CONTRACT_CASES: dict[str, Case] = {
         disturb=_touch_question,
         owner_event="question.resolved",
         bad_args={"question_id": "Q-999", "resolution": "x"},
+    ),
+    "adr_create": Case(
+        op="adr_create",
+        seed=lambda s, pid: {"title": "Решение", "decision": "Берём A."},
+        disturb=None,
+        owner_event="adr.created",
+        bad_args={"title": "", "decision": "x"},
+    ),
+    "adr_update": Case(
+        op="adr_update",
+        seed=_seed_adr_update,
+        disturb=_disturb_adr,
+        owner_event="adr.updated",
+        bad_args={"adr_id": "ADR-999", "decision": "x"},
+    ),
+    "relate": Case(
+        op="relate",
+        seed=_seed_relate,
+        disturb=None,
+        owner_event="relation.added",
+        bad_args={"from_ref": "question:Q-999", "type": "about", "to_ref": "document:guide"},
     ),
 }
 
@@ -442,3 +492,33 @@ def test_missing_required_args_raise_curator_op_error_not_key_error(
                     pass
                 except KeyError as exc:  # pragma: no cover - это и ловим
                     pytest.fail(f"{name}: KeyError {exc}")
+
+
+def _leaves(value: Any) -> Iterator[str]:
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _leaves(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _leaves(v)
+    elif value is not None:
+        yield str(value).strip()
+
+
+#: Аргументы, которые apply пишет, а preview намеренно не показывает: op -> {ключ: почему}.
+PREVIEW_EXCLUSIONS: dict[str, dict[str, str]] = {}
+
+
+@_CASES
+def test_preview_shows_every_value_apply_writes(engine_with_schema: Engine, case: Case) -> None:
+    op = CURATOR_OPS[case.op]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        diff = op.preview(session, pid, args)
+        excluded = PREVIEW_EXCLUSIONS.get(case.op, {})
+        for key, value in args.items():
+            if key in op.subject_keys or key in excluded:
+                continue
+            for leaf in _leaves(value):
+                assert leaf in diff, f"{case.op}: {key}={leaf!r} не виден в preview"
