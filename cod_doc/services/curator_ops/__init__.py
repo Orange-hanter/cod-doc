@@ -11,7 +11,7 @@ Approval ``doc_patch`` несёт операцию и её аргументы, �
 
 from __future__ import annotations
 
-from . import adr_ops, doc_ops, graph_ops, question_ops
+from . import adr_ops, doc_ops, graph_ops, question_ops, task_ops
 from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, HeadKind
 from .doc_ops import retarget_links
 
@@ -27,7 +27,7 @@ __all__ = [
 ]
 
 CURATOR_OPS: dict[str, CuratorOp] = {}
-for _module in (doc_ops, question_ops, adr_ops, graph_ops):
+for _module in (doc_ops, question_ops, adr_ops, graph_ops, task_ops):
     if _taken := CURATOR_OPS.keys() & _module.OPS.keys():
         raise RuntimeError(f"{_module.__name__}: операции уже в реестре: {sorted(_taken)}")
     CURATOR_OPS.update(_module.OPS)

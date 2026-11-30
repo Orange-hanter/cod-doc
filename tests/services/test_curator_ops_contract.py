@@ -16,11 +16,13 @@ from sqlalchemy import select
 from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
+    Priority,
     QuestionLinkKind,
     QuestionRelation,
+    TaskType,
 )
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import ActivityEventModel, ProjectModel
+from cod_doc.infra.models import ActivityEventModel, PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import (
     adr_service,
     approval_service,
@@ -28,6 +30,7 @@ from cod_doc.services import (
     doc_tree_service,
     question_service,
     revision_service,
+    task_service,
 )
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
 
@@ -241,6 +244,76 @@ def _seed_relate(session: Session, pid: int) -> Args:
     }
 
 
+def _plan(session: Session, pid: int) -> tuple[int, int]:
+    now = datetime.now(UTC)
+    plan = PlanModel(project_id=pid, scope="p-plan", created=now, last_updated=now)
+    session.add(plan)
+    session.flush()
+    section = PlanSectionModel(
+        plan_id=plan.row_id, letter="A", title="Core", slug="A-Core", position=0
+    )
+    session.add(section)
+    session.flush()
+    return plan.row_id, section.row_id
+
+
+def _task(session: Session, pid: int, task_id: str, title: str) -> str:
+    plan_id, section_id = _plan_ids(session, pid)
+    task_service.create(
+        session,
+        project_id=pid,
+        plan_id=plan_id,
+        section_id=section_id,
+        title=title,
+        type=TaskType.FEATURE,
+        priority=Priority.MEDIUM,
+        author="human:t",
+        task_id=task_id,
+        description="старое описание",
+        acceptance="старая приёмка",
+    )
+    return task_id
+
+
+def _plan_ids(session: Session, pid: int) -> tuple[int, int]:
+    plan = session.execute(
+        select(PlanModel).where(PlanModel.project_id == pid)
+    ).scalar_one_or_none()
+    if plan is None:
+        return _plan(session, pid)
+    section = session.execute(
+        select(PlanSectionModel).where(PlanSectionModel.plan_id == plan.row_id)
+    ).scalar_one()
+    return plan.row_id, section.row_id
+
+
+def _seed_task_create(session: Session, pid: int) -> Args:
+    _plan(session, pid)
+    return {
+        "plan_scope": "p-plan",
+        "section_letter": "A",
+        "title": "Новая задача",
+        "type": "feature",
+        "priority": "high",
+        "description": "Описание новой задачи",
+        "acceptance": "- [ ] приёмка новой задачи",
+    }
+
+
+def _seed_task_update(session: Session, pid: int) -> Args:
+    return {
+        "task_id": _task(session, pid, "PLN-001", "Первая"),
+        "description": "новое описание",
+        "acceptance": "новая приёмка",
+    }
+
+
+def _seed_task_add_dependency(session: Session, pid: int) -> Args:
+    _task(session, pid, "PLN-001", "Первая")
+    _task(session, pid, "PLN-002", "Вторая")
+    return {"task_id": "PLN-002", "blocker_task_id": "PLN-001", "note": "нужен API первой"}
+
+
 CONTRACT_CASES: dict[str, Case] = {
     "link_retarget": Case(
         op="link_retarget",
@@ -346,6 +419,37 @@ CONTRACT_CASES: dict[str, Case] = {
         disturb=None,
         owner_event="relation.added",
         bad_args={"from_ref": "question:Q-999", "type": "about", "to_ref": "document:guide"},
+    ),
+    "task_create": Case(
+        op="task_create",
+        seed=_seed_task_create,
+        disturb=None,
+        owner_event="task.created",
+        bad_args={
+            "plan_scope": "нет",
+            "section_letter": "A",
+            "title": "T",
+            "type": "feature",
+            "priority": "high",
+        },
+    ),
+    "task_update": Case(
+        op="task_update",
+        seed=_seed_task_update,
+        disturb=lambda s, pid, a: task_service.update_acceptance(
+            s, project_id=pid, task_id=a["task_id"], new_acceptance="чужая", author="human:other"
+        ),
+        owner_event="task.description_updated",
+        bad_args={"task_id": "PLN-999", "description": "x"},
+    ),
+    "task_add_dependency": Case(
+        op="task_add_dependency",
+        seed=_seed_task_add_dependency,
+        disturb=lambda s, pid, a: task_service.update_description(
+            s, project_id=pid, task_id=a["task_id"], new_description="чужое", author="human:other"
+        ),
+        owner_event="task.dependency_added",
+        bad_args={"task_id": "PLN-998", "blocker_task_id": "PLN-997", "note": "n"},
     ),
 }
 
