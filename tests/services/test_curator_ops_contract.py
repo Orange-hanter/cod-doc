@@ -105,6 +105,32 @@ def _seed_link_retarget(session: Session, pid: int) -> Args:
     return {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "new.md"}
 
 
+def _seed_section_patch(session: Session, pid: int) -> Args:
+    _doc(session, pid)
+    return {"doc_key": "guide", "anchor": "setup", "new_body": "Новое тело.\n"}
+
+
+def _seed_section_add(session: Session, pid: int) -> Args:
+    _doc(session, pid)
+    return {"doc_key": "guide", "heading": "Новая секция", "body": "Текст.\n"}
+
+
+def _add_section(session: Session, pid: int, anchor: str) -> None:
+    doc = doc_service.get(session, pid, "guide")
+    assert doc is not None and doc.row_id is not None
+    doc_service.add_section(
+        session,
+        project_id=pid,
+        document_id=doc.row_id,
+        anchor=anchor,
+        heading=anchor.title(),
+        level=2,
+        position=99,
+        body="Чужая секция.\n",
+        author="human:other",
+    )
+
+
 def _nodes(session: Session, pid: int) -> list[str]:
     return [n.node_key for n in doc_tree_service.list_nodes(session, pid) if not n.is_inbox]
 
@@ -158,6 +184,20 @@ CONTRACT_CASES: dict[str, Case] = {
         disturb=lambda s, pid, a: _patch(s, pid, a["anchor"], _BODY + "Правка человека.\n"),
         owner_event="doc.section_updated",
         bad_args={"doc_key": "guide", "anchor": "нет", "old": "old.md", "new": "new.md"},
+    ),
+    "section_patch": Case(
+        op="section_patch",
+        seed=_seed_section_patch,
+        disturb=lambda s, pid, a: _patch(s, pid, a["anchor"], _BODY + "Правка человека.\n"),
+        owner_event="doc.section_updated",
+        bad_args={"doc_key": "guide", "anchor": "нет", "new_body": "x"},
+    ),
+    "section_add": Case(
+        op="section_add",
+        seed=_seed_section_add,
+        disturb=lambda s, pid, a: _add_section(s, pid, "other"),
+        owner_event="doc.section_added",
+        bad_args={"doc_key": "нет", "heading": "H", "body": "b"},
     ),
     "doc_set_node": Case(
         op="doc_set_node",

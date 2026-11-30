@@ -23,10 +23,8 @@ PENDING_OPS: Final[dict[str, str]] = {
     "question_answer": "ASI-033",
     "adr_create": "ASI-033",
     "relate": "ASI-034",
-    "section_patch": "ASI-032",
-    "section_add": "ASI-032",
 }
-PENDING_MAX: Final = 9
+PENDING_MAX: Final = 7
 
 
 def test_registry_invariants() -> None:

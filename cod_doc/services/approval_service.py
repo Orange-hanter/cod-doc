@@ -280,10 +280,14 @@ def doc_patch_fingerprint(op: str, args: dict[str, Any]) -> str:
 
     Diff и текст обоснования модель формулирует каждый раз по-разному; сама
     правка — нет. Ключи сортируются, чтобы порядок в словаре не делал из
-    одного предложения два.
+    одного предложения два. ``comment_ids`` (ASI-063) — не правка, а список
+    учтённых ею комментариев: то же тело с другим набором — то же предложение.
     """
     canonical = json.dumps(
-        {"op": op, "args": args}, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        {"op": op, "args": {k: v for k, v in args.items() if k != "comment_ids"}},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
