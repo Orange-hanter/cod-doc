@@ -94,6 +94,19 @@ def test_embedded_project_engine_is_cached(embedded_project) -> None:
     assert get_engine_for_slug(entry.name) is get_engine_for_slug(entry.name)
 
 
+@pytest.mark.parametrize("fixture", ["embedded_project", "hub_project"])
+def test_session_factory_for_slug(fixture: str, request: pytest.FixtureRequest) -> None:
+    """ASI-047: фабрика сессий фонового хода — та же БД, что у get_project_db."""
+    entry, db_path = request.getfixturevalue(fixture)
+    factory = deps.session_factory_for_slug(entry.name)
+    with factory() as session:
+        assert session.get_bind().url.database == str(db_path)
+        assert ProjectRepository(session).get_by_slug(entry.name) is not None
+    with pytest.raises(HTTPException) as raised:
+        deps.session_factory_for_slug("ghost")
+    assert raised.value.status_code == 404
+
+
 # ── db_url задан: hub-БД, а не embedded ──────────────────────────────────────
 
 
