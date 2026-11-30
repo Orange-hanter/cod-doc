@@ -1,0 +1,41 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "read",
+        "calls": [
+          {
+            "tool": "question_get",
+            "args": {
+              "question_id": "Q-001"
+            }
+          }
+        ]
+      },
+      "delay_ms": 8000
+    },
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "answer",
+        "blocks": [
+          {
+            "text": "Вопрос открыт, предложен один вариант — CSV [E1].",
+            "cites": [
+              "E1"
+            ]
+          },
+          {
+            "text": "Решения пока нет: стоит сравнить его хотя бы с одним альтернативным форматом.",
+            "cites": []
+          }
+        ]
+      }
+    }
+  ]
+}
