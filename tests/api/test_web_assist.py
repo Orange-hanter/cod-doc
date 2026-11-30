@@ -7,6 +7,7 @@ TestClient(app)``: один цикл событий на весь тест, за
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -17,8 +18,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from cod_doc.api.server import app
+from cod_doc.api.web.pages.assist import GAPS_DEFAULT_TEXT
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistMode
+from cod_doc.domain.entities import AssistAccessLevel, AssistMode
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import access_service as acc
@@ -34,8 +36,9 @@ from cod_doc.services.assist_service import (
     background,
     policy,
 )
+from cod_doc.services.assist_service.lenses import LENSES
 from tests._ask_cli import ANSWER, READ, READY, script
-from tests._assist_mcp import assist_demo, with_db  # noqa: F401
+from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
 
 if TYPE_CHECKING:
@@ -322,3 +325,92 @@ def test_responder_turn_on_question_is_allowed(client: TestClient) -> None:
         ).one()
     )
     assert user.author == "human:alice"
+
+
+# --- ASI-056: быстрые действия линзы и «Разобрать» ------------------------------------
+
+
+def _set_level(level: AssistAccessLevel) -> None:
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=level, cfg=Config.load()
+        )
+    )
+
+
+_ACTION_FORM = re.compile(
+    r'<form class="l-assist-action"[^>]*data-action="([^"]+)"(.*?)</form>', re.S
+)
+
+
+def _action_forms(html: str) -> dict[str, str]:
+    """Формы готовых ходов панели: ``data-action`` → разметка формы."""
+    return dict(_ACTION_FORM.findall(html))
+
+
+def _panel(client: TestClient, ref: str = "Q-001") -> str:
+    r = client.get("/p/demo/assist/panel", params={"kind": "question", "ref": ref})
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+def test_panel_renders_quick_actions_for_mode(client: TestClient) -> None:
+    _set_level(AssistAccessLevel.DRAFT)
+    forms = _action_forms(_panel(client, "Q-003"))
+    for action in LENSES["question"].actions:
+        form = forms[action.name]
+        assert action.label in form
+        assert 'name="mode" value="generate"' in form
+        assert f'name="text" value="{action.text}"' in form
+        assert 'name="ref" value="Q-003"' in form
+    assert 'name="mode" value="generate"' in forms["gaps"]
+
+    _set_level(AssistAccessLevel.READ)
+    forms = _action_forms(_panel(client, "Q-003"))
+    assert set(forms) == {"gaps"}
+    assert "Разобрать" in forms["gaps"]
+    assert 'name="mode" value="discuss"' in forms["gaps"]
+    assert f'name="text" value="{GAPS_DEFAULT_TEXT}"' in forms["gaps"]
+
+
+def test_quick_action_post_starts_turn(client: TestClient) -> None:
+    _set_level(AssistAccessLevel.DRAFT)
+    form = _action_forms(_panel(client))["draft_adr"]
+    data = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form))
+    with scripted_registered(script(READ, READY, ANSWER)):
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        _wait_idle()
+    turn_mode, text = with_db(
+        lambda s, _pid: (
+            s.scalars(select(AssistTurnModel)).one().mode,
+            s.scalars(
+                select(AssistMessageModel.body).where(AssistMessageModel.role == "user")
+            ).one(),
+        )
+    )
+    assert turn_mode == "generate"
+    assert text == LENSES["question"].actions[1].text
+
+
+def test_gap_button_hidden_when_no_gaps(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        assist_service, "gaps", lambda _s, _p, t: assist_service.GapCard(t, "question", ())
+    )
+    html = _panel(client)
+    assert "gaps" not in _action_forms(html)
+    assert "Разобрать" not in html
+    assert "Пробелов нет" in html
+
+
+@pytest.mark.usefixtures("oidc")
+def test_responder_sees_only_question_answer_action(client: TestClient) -> None:
+    _set_level(AssistAccessLevel.DRAFT)
+    _login_as(client, "responder")
+    forms = _action_forms(_panel(client, "Q-002"))
+    quick = {n: f for n, f in forms.items() if n != "gaps"}
+    assert [n for n, f in quick.items() if 'name="mode" value="generate"' in f] == [
+        "propose_answer"
+    ]

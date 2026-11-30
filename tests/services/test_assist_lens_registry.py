@@ -30,6 +30,8 @@ def test_registry_invariants() -> None:
         assert set(lens.read_tools) <= set(READ_TOOL_NAMES)
         for op in lens.ops["generate"]:
             assert op in CURATOR_OPS or op in PENDING_OPS, f"{name}: {op}"
+        for a in lens.actions:  # быстрое действие видно по своей операции (ASI-056)
+            assert a.op is None or a.op in lens.ops[a.mode.value], f"{name}: {a.name}"
         like: _LensLike = lens  # структурная совместимость с policy
         assert like.turn_access in {"writer", "question"}
 

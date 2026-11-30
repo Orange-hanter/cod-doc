@@ -626,6 +626,10 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 /* ── 12 · Ассистент: панель предмета (ASI-049) ───────────────────────── */
 .l-assist-head, .l-assist-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-2); }
 .l-assist-gaps ul { margin: 6px 0 var(--space-2); padding-left: 18px; font-size: calc(12px * var(--text-scale, 1)); }
+/* Быстрые действия (ASI-056): кнопка-форма не сжимается в ряду, цель касания ≥36 px. */
+.l-assist-actions { margin-bottom: var(--space-2); }
+.l-assist-actions > .l-assist-action, .l-assist-gaps .l-assist-action { flex: none; margin: 0; }
+.l-assist-action .l-btn { height: 36px; }
 .l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
 .l-assist-live { margin: var(--space-2) 0; }
 /* Цитата выделения над композером (ASI-053): длинная прокручивается, а не толкает композер. */

@@ -66,8 +66,8 @@ from cod_doc.services.assist_service import (
     background,
     policy,
 )
-from cod_doc.services.assist_service.lenses import LENSES, resolve_target
-from cod_doc.services.assist_service.turns import check_ref
+from cod_doc.services.assist_service.lenses import LENSES, Lens, QuickAction, resolve_target
+from cod_doc.services.assist_service.turns import check_ref, question_owner
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
@@ -93,6 +93,8 @@ _ATTACH_HINT: Final = "Найдите документ, задачу, ADR, во�
 #: Вид хита FTS → вид ref RFC 39; прочие совпадают.
 _REF_KIND: Final = {"doc": "document"}
 _STATUS_LABEL: Final = {"open": "открыты", "closed": "закрыты", "abandoned": "брошены"}
+#: Реплика кнопки «Разобрать» карточки пробелов (ASI-056).
+GAPS_DEFAULT_TEXT: Final = "Закрой эти пробелы: найди недостающее в корпусе или спроси."
 
 
 def _htmx(request: Request) -> bool:
@@ -250,6 +252,28 @@ def _view(
     return assist_service.get(session, pid, sid, caller=caller, cfg=cfg, include_steps=steps)
 
 
+def _turn_ops(
+    session: Session, pid: int, lens: Lens, owner: str | None, mode: AssistMode, cfg: Config
+) -> tuple[str, ...] | None:
+    """Операции хода ``mode`` для вызывающего; ``None`` — ход в этом режиме не разрешён."""
+    try:
+        return policy.authorize(
+            session, pid, caller=policy.caller_for_read(), action="turn", lens=lens, mode=mode,
+            question_owner=owner, cfg=cfg,
+        ).ops  # fmt: skip
+    except AssistAccessError, AccessDeniedError:
+        return None
+
+
+def _action_shown(a: QuickAction, ops: tuple[str, ...] | None) -> bool:
+    """generate — если операция действия (или хоть одна у действия без ``op``) разрешена."""
+    if ops is None:
+        return False
+    if a.mode is not AssistMode.GENERATE:
+        return True
+    return a.op in ops if a.op is not None else bool(ops)
+
+
 def _panel_context(
     session: Session, pid: int, slug: str, target: TargetRef, cfg: Config, *,
     steps: bool = False, composer: str = "on", notice: str | None = None, sid: str = "",
@@ -266,6 +290,9 @@ def _panel_context(
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
         composer = "disabled"
+    owner = question_owner(session, pid, lens.name, info)
+    ops = {m: _turn_ops(session, pid, lens, owner, m, cfg) for m in AssistMode}
+    gaps_mode = "generate" if ops[AssistMode.GENERATE] else "discuss"
     ctx = _feed_context(session, pid, slug, view, 0, steps=steps)
     return ctx | {
         "target": target,
@@ -296,6 +323,10 @@ def _panel_context(
         "composer": composer,
         "composer_reason": _LLM_OFF if composer == "disabled" else None,
         "panel_notice": notice,
+        # Быстрые действия и «Разобрать» (ASI-056) — формы того же POST /assist/turn.
+        "actions": [a for a in lens.actions if _action_shown(a, ops[a.mode])],
+        "gaps_mode": gaps_mode if ops[AssistMode(gaps_mode)] is not None else None,
+        "gaps_text": GAPS_DEFAULT_TEXT,
     }
 
 

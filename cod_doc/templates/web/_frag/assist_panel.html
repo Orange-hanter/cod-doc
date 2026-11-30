@@ -3,6 +3,17 @@
     composer: on | disabled (LLM не настроен) | off (предмет закрыт от LLM).
     page — то же тело на полной странице (ASI-050), без контейнера дока. -#}
 {% import "_ui/ledger.html" as ui %}
+{#- Готовый ход (ASI-056): быстрое действие линзы или «Разобрать» — тот же POST
+    /assist/turn и те же проверки политики, что у композера. -#}
+{%- macro turn_form(label, mode, text, name) %}
+  <form class="l-assist-action" method="post" action="/p/{{ slug }}/assist/turn" data-action="{{ name }}"
+        hx-post="/p/{{ slug }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
+    {%- for k, v in {"kind": target.kind, "ref": target.ref, "sid": sid, "mode": mode, "text": text}.items() %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+    {%- endfor %}
+    {{ ui.button(label, "secondary", size="sm", type="submit") }}
+  </form>
+{%- endmacro %}
 {%- macro body() %}
   <div class="l-assist-head">
     {{ ui.tag(rights, "info" if rights == "draft" else "neutral", title="Права ассистента в проекте") }}
@@ -24,12 +35,22 @@
     {%- endif %}
   </div>
   {%- endif %}
-  {%- if gaps %}
-  <section class="l-assist-gaps">
-    {{ ui.banner("Пробелы: " ~ (gaps | length), "warn") }}
-    <ul>{% for g in gaps %}<li data-rule="{{ g.rule }}"><code>{{ g.rule }}</code> {{ g.text }}</li>{% endfor %}</ul>
-  </section>
+  {%- set ready = composer == "on" and (session_open or not sid) %}
+  {%- if ready and actions %}
+  <div class="l-filters l-filters-scroll l-assist-actions">
+    {%- for a in actions %}{{ turn_form(a.label, a.mode.value, a.text, a.name) }}{% endfor %}
+  </div>
   {%- endif %}
+  <section class="l-assist-gaps">
+    {%- if gaps %}
+    {%- call ui.banner("Пробелы: " ~ (gaps | length), "warn") %}
+      {%- if ready and gaps_mode %}{{ turn_form("Разобрать", gaps_mode, gaps_text, "gaps") }}{% endif %}
+    {%- endcall %}
+    <ul>{% for g in gaps %}<li data-rule="{{ g.rule }}"><code>{{ g.rule }}</code> {{ g.text }}</li>{% endfor %}</ul>
+    {%- else %}
+    {{ ui.banner("Пробелов нет: правила линзы ничего не нашли", "ok") }}
+    {%- endif %}
+  </section>
   {%- if panel_notice %}{{ ui.banner(panel_notice, "warn") }}{% endif %}
   <div id="assist-thread" class="l-assist-thread">
     {%- with in_panel=True %}{% include "_frag/assist_messages.html" %}{% endwith %}
