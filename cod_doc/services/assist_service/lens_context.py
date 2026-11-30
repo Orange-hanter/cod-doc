@@ -51,6 +51,7 @@ __all__ = [
     "related_cands",
     "render",
     "render_data",
+    "render_fields",
 ]
 
 PER_ITEM_TOKENS: Final = 600
@@ -119,8 +120,13 @@ def _inline(value: object) -> str:
 
 def render_data(data: Mapping[str, Any]) -> str:
     """``target_summary`` + ``core`` ответа ``context_get`` в компактный текст."""
+    return render_fields({**data["target_summary"], **data["core"]})
+
+
+def render_fields(fields: Mapping[str, Any]) -> str:
+    """Словарь полей в строки ``key: value``; списки — маркированными строками."""
     lines: list[str] = []
-    for key, value in {**data["target_summary"], **data["core"]}.items():
+    for key, value in fields.items():
         if value in (None, "", [], {}):
             continue
         if isinstance(value, list):
