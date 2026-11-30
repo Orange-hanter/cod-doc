@@ -268,7 +268,7 @@ async def comments_apply_commit(
                 document_id=doc.row_id,
                 anchor=anchor,
                 new_body=body,
-                author="ai:apply-comments",
+                author="agent:apply-comments",
                 reason=f"apply comments: {ids_raw}",
             )
             sections_updated += 1

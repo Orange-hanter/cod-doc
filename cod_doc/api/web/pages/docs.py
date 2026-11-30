@@ -1459,7 +1459,7 @@ def doc_expand(
                     level=2,
                     position=idx,
                     body=draft.body,
-                    author="ai:expand",
+                    author="agent:expand",
                     reason="ai-expand",
                 )
                 created += 1
