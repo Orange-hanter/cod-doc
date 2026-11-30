@@ -1022,6 +1022,9 @@ def register(mcp: FastMCP) -> None:
         ``limit`` applies to the merged result, and every hit carries the
         owning project's slug in ``project``.
 
+        ``scope='assist'`` limits the search to summaries of closed assistant
+        sessions (``ref`` is the ``AS-NNN`` session id); raw replies are never indexed.
+
         ``task`` entries in the result are search hits into the task index,
         not an invitation to pick up or check out a task — this tool is a
         documentation/search surface, not the agent task-flow (``agent_pick``

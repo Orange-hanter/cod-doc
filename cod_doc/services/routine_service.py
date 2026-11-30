@@ -20,6 +20,8 @@ maintenance utilities:
   ``depends_on`` на снятое решение; пишет находки в ``finding``
 - ``question_links`` — OQM-009: перепроверка ссылок открытых вопросов; штампы
   ``resolved``/``broken_reason`` читает ``curator_next``
+- ``assist_sweep``   — ASI-026 (RFC 37 §12.5): закрыть простаивающие сессии ассистента,
+  удалить просроченные, ужать служебные реплики; детерминирована, без LLM
 
 Plus the meta-check from proposal 12:
 
@@ -550,6 +552,23 @@ def _check_sync(session: Session, project_id: int, **kwargs: Any) -> dict[str, A
     return check_sync(session, project_id, **kwargs)
 
 
+def _check_assist_sweep(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+    """ASI-026: ``assist_service.sessions.sweep`` по срокам ``cfg.assist.retention``.
+
+    Уровень доступа ``off`` — проверка ничего не делает и не пишет.
+    """
+    from dataclasses import asdict
+
+    from cod_doc.config import Config
+    from cod_doc.domain.entities import AssistAccessLevel
+    from cod_doc.services.assist_service import policy, sessions
+
+    cfg = Config.load()
+    if policy.policy_get(session, project_id, cfg=cfg).effective_level is AssistAccessLevel.OFF:
+        return {"skipped": "assist disabled"}
+    return asdict(sessions.sweep(session, project_id, cfg=cfg))
+
+
 #: Проверки, которые сами ходят в сеть и пишут своими транзакциями (CLO-040):
 #: ``run_now`` фиксирует транзакцию рутины до вызова. На SQLite открытая запись
 #: рутины (строка ``routine_run``) иначе держала бы блокировку, и запись
@@ -570,6 +589,7 @@ CHECK_CATALOG: dict[str, CheckFn] = {
     "task_stale": _check_task_stale,
     "alembic_head": _check_alembic_head,
     "sync": _check_sync,
+    "assist_sweep": _check_assist_sweep,
 }
 
 

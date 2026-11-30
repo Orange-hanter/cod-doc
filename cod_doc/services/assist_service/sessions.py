@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
@@ -25,15 +25,15 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.domain.relations import ENTITY_KINDS, RefSyntaxError, parse_ref
 from cod_doc.infra.db import transactional
-from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
-from cod_doc.services import entity_ref, event_bus, llm_gateway, llm_spend
+from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
+from cod_doc.services import entity_ref, event_bus, llm_gateway, llm_spend, search_service
 
 from . import audit, policy, prompts, store
 from .errors import AssistBusyError, AssistSessionClosedError, AssistTargetError
 from .lens_context import ContextItem
 from .lenses import resolve_target
 from .privacy import policy_for
-from .turns import TITLE_CHARS, check_privacy, check_ref, question_owner
+from .turns import TITLE_CHARS, check_privacy, check_ref, question_owner, recover_interrupted
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,12 +49,14 @@ if TYPE_CHECKING:
 __all__ = [
     "MAX_ATTACHED",
     "SessionView",
+    "SweepResult",
     "close",
     "context_set",
     "get",
     "list_sessions",
     "open",
     "summarize",
+    "sweep",
 ]
 
 MAX_ATTACHED: Final = 12
@@ -291,6 +293,7 @@ def _close(
         session, row, closed_by=closed_by, applied=0, denied=0,
         project_slug=store.project_slug(session, row.project_id),
     )  # fmt: skip
+    search_service.index_assist_session(session, row)
 
 
 def close(
@@ -370,3 +373,107 @@ async def summarize(
         record = llm_spend.recorder(session_factory, project_id, bucket="assist", actor=who)
         await asyncio.to_thread(lambda: [record(u) for u in spent])
     return (reply.message.content or "").strip() or None
+
+
+@dataclass(frozen=True, slots=True)
+class SweepResult:
+    closed: int = 0
+    abandoned: int = 0
+    deleted_sessions: int = 0
+    deleted_steps: int = 0
+    trimmed_evidence: int = 0
+    interrupted: int = 0
+
+
+_FINISHED_STOPS: Final = ("answered", "clarify", "max_steps")
+
+
+def _slim_evidence(payload: object) -> list[dict[str, Any]] | None:
+    """``[{id, ref, revision}]``; ``None`` — сводить уже нечего."""
+    if not isinstance(payload, list):
+        return None
+    slim = [
+        {k: e.get(k) for k in ("id", "ref", "revision")} for e in payload if isinstance(e, dict)
+    ]
+    return None if slim == payload else slim
+
+
+def sweep(
+    session: Session, project_id: int, *, cfg: Config, now: datetime | None = None
+) -> SweepResult:
+    """Закрыть простаивающие сессии, удалить просроченные, ужать служебные реплики (§12.5).
+
+    Одна транзакция вызывающего; повторный прогон на тех же данных даёт нули.
+    Сессии удалённого предмета сюда не относятся: их удаляет ``target_handlers``.
+    """
+    now = now or datetime.now(UTC)
+    keep = cfg.assist.retention
+    interrupted = recover_interrupted(session, cfg=cfg, project_id=project_id, now=now)
+    in_project = AssistSessionModel.project_id == project_id
+
+    closed = abandoned = 0
+    idle = select(AssistSessionModel).where(
+        in_project,
+        AssistSessionModel.status == AssistSessionStatus.OPEN.value,
+        AssistSessionModel.updated_at < now - timedelta(hours=keep.idle_close_hours),
+    )
+    for row in list(session.scalars(idle)):
+        if store.active_turn(session, row) is not None:
+            continue
+        finished = session.scalars(
+            select(AssistTurnModel.row_id).where(
+                AssistTurnModel.session_id == row.row_id,
+                AssistTurnModel.status == "done",
+                AssistTurnModel.stopped.in_(_FINISHED_STOPS),
+            )
+        ).first()
+        if finished is not None:
+            _close(session, row, summary=None, closed_by="system", now=now)
+            closed += 1
+        else:
+            row.status = AssistSessionStatus.ABANDONED.value
+            row.closed_at = now
+            abandoned += 1
+
+    expired = select(AssistSessionModel).where(
+        in_project,
+        (
+            (AssistSessionModel.status == AssistSessionStatus.ABANDONED.value)
+            & (AssistSessionModel.closed_at < now - timedelta(days=keep.abandoned_days))
+        )
+        | (
+            (AssistSessionModel.status == AssistSessionStatus.CLOSED.value)
+            & (AssistSessionModel.lens == "project")
+            & (AssistSessionModel.closed_at < now - timedelta(days=keep.project_lens_days))
+        ),
+    )
+    doomed = list(session.scalars(expired))
+    for row in doomed:
+        search_service.unindex_assist_session(
+            session, project_id=project_id, session_id=row.session_id
+        )
+        store.delete_session(session, row)
+
+    old = select(AssistSessionModel.row_id).where(
+        in_project,
+        AssistSessionModel.status == AssistSessionStatus.CLOSED.value,
+        AssistSessionModel.closed_at < now - timedelta(days=keep.steps_days),
+    )
+    steps = session.execute(
+        delete(AssistMessageModel)
+        .where(AssistMessageModel.session_id.in_(old), AssistMessageModel.kind == "step")
+        .execution_options(synchronize_session=False)
+    )
+    trimmed = 0
+    for msg in session.scalars(
+        select(AssistMessageModel).where(
+            AssistMessageModel.session_id.in_(old), AssistMessageModel.kind == "evidence"
+        )
+    ):
+        if (slim := _slim_evidence(msg.payload_json)) is not None:
+            msg.payload_json = slim  # присваивание: мутацию JSON на месте SQLAlchemy не видит
+            trimmed += 1
+    session.flush()
+    return SweepResult(
+        closed, abandoned, len(doomed), getattr(steps, "rowcount", 0) or 0, trimmed, interrupted
+    )
