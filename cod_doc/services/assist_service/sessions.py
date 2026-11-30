@@ -147,9 +147,12 @@ def get(
     project_id: int,
     session_id: str,
     *,
+    caller: policy.Caller,
+    cfg: Config,
     after_seq: int = 0,
     include_steps: bool = False,
 ) -> SessionView:
+    policy.authorize(session, project_id, caller=caller, action="view", cfg=cfg)
     row = _row(session, project_id, session_id)
     kinds = [k.value for k in AssistMessageKind if include_steps or k is not AssistMessageKind.STEP]
     active = store.active_turn(session, row)
@@ -169,11 +172,14 @@ def list_sessions(
     session: Session,
     project_id: int,
     *,
+    caller: policy.Caller,
+    cfg: Config,
     target: TargetRef | None = None,
     status: str | None = None,
     author: str | None = None,
     limit: int = 20,
 ) -> list[AssistSession]:
+    policy.authorize(session, project_id, caller=caller, action="view", cfg=cfg)
     stmt = select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
     if target is not None:
         stmt = stmt.where(
@@ -325,19 +331,22 @@ async def summarize(
     project_id: int,
     session_id: str,
     *,
+    caller: policy.Caller,
     adapter: LLMAdapter,
     cfg: Config,
-    actor: str | None = None,
 ) -> str | None:
     """Итог сессии моделью ``lite``; ``None`` — бюджет исчерпан или шлюз отказал.
 
-    ``close`` тогда соберёт итог сам. ``actor`` — кого записать в расход (по умолчанию автор сессии).
+    ``close`` тогда соберёт итог сам. Расход пишется на ``caller`` (тот, кто закрывает).
     """
 
     def read() -> tuple[str, str, PrivacyPolicy] | None:
         with transactional(session_factory) as s:
             row = _row(s, project_id, session_id)
-            who = actor or row.author
+            policy.authorize(
+                s, project_id, caller=caller, action="close", turn_requested_by=row.author, cfg=cfg
+            )
+            who = caller.author
             limits = policy.effective_limits(
                 policy.policy_get(s, project_id, cfg=cfg), cfg, weak_role=False
             )

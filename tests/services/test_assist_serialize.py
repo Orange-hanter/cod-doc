@@ -38,7 +38,7 @@ def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
         s, pid, text="Привет", mode=AssistMode.DISCUSS, caller=WRITER, target=Q1, cfg=_cfg(),
         now=NOW,
     )  # fmt: skip
-    view = sessions.get(s, pid, ticket.session_id)
+    view = sessions.get(s, pid, ticket.session_id, caller=WRITER, cfg=_cfg())
     cfg = _cfg()
     left = llm_spend.check(
         s, pid, bucket="assist", actor="human:alice", project_day=10, member_day=5, now=NOW

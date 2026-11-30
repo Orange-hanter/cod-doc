@@ -13,10 +13,11 @@ from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel, AssistMessageModel, AssistTurnModel
-from cod_doc.services import adr_service, llm_gateway, llm_spend
+from cod_doc.services import adr_service, llm_gateway, llm_spend, request_identity
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBusyError,
+    AssistDisabledError,
     AssistPrivacyError,
     AssistSessionClosedError,
     AssistTargetError,
@@ -31,6 +32,7 @@ from cod_doc.services.assist_service import (
     turn_start,
 )
 from cod_doc.services.assist_service.policy import Caller
+from cod_doc.services.request_identity import Identity
 from tests._scripted_adapter import ScriptedAdapter, raise_status, text
 from tests.services.test_assist_turn_start import (
     NOW,
@@ -87,7 +89,7 @@ def test_open_checks_access_and_privacy(s: Session, pid: int) -> None:
         _open(s, pid, TargetRef("document", "secret/x"))
     with pytest.raises(AssistTargetError):
         _open(s, pid, TargetRef("question", "Q-404"))
-    assert list_sessions(s, pid) == []
+    assert list_sessions(s, pid, caller=WRITER, cfg=_cfg()) == []
 
 
 def test_first_turn_replaces_title_of_opened_session(s: Session, pid: int) -> None:
@@ -104,20 +106,22 @@ def test_get_returns_view_after_seq(s: Session, pid: int) -> None:
         store.append_message(
             s, row, turn=None, role="agent", kind=kind, author="agent:assist", body=kind, now=NOW
         )
-    assert [m.seq for m in get(s, pid, "AS-001", after_seq=3).messages] == [4, 5]  # step (2) скрыт
-    assert [m.kind.value for m in get(s, pid, "AS-001").messages] == [
+    assert [
+        m.seq for m in get(s, pid, "AS-001", caller=WRITER, cfg=_cfg(), after_seq=3).messages
+    ] == [4, 5]  # step (2) скрыт
+    assert [m.kind.value for m in get(s, pid, "AS-001", caller=WRITER, cfg=_cfg()).messages] == [
         "text", "reply", "clarify", "evidence",
     ]  # fmt: skip
-    assert len(get(s, pid, "AS-001", include_steps=True).messages) == 5
-    view = get(s, pid, "AS-001")
+    assert len(get(s, pid, "AS-001", caller=WRITER, cfg=_cfg(), include_steps=True).messages) == 5
+    view = get(s, pid, "AS-001", caller=WRITER, cfg=_cfg())
     assert view.active_turn is not None
     assert view.active_turn.status.value == "queued"
     assert [(c.ref, c.source) for c in view.context] == [("question:Q-001", "target")]
     assert view.pending_proposals == ()
     _finish(s)
-    assert get(s, pid, "AS-001").active_turn is None
+    assert get(s, pid, "AS-001", caller=WRITER, cfg=_cfg()).active_turn is None
     with pytest.raises(AssistTargetError):
-        get(s, pid, "AS-404")
+        get(s, pid, "AS-404", caller=WRITER, cfg=_cfg())
 
 
 def test_list_filters(s: Session, pid: int) -> None:
@@ -128,12 +132,21 @@ def test_list_filters(s: Session, pid: int) -> None:
     assert row is not None
     row.updated_at = NOW - timedelta(days=1)
     s.flush()
-    assert [x.session_id for x in list_sessions(s, pid)] == ["AS-002", "AS-001"]
-    assert [x.session_id for x in list_sessions(s, pid, target=Q1)] == ["AS-001"]
-    assert [x.session_id for x in list_sessions(s, pid, author="human:carol")] == ["AS-002"]
-    assert list_sessions(s, pid, status="closed") == []
-    assert [x.session_id for x in list_sessions(s, pid, limit=1)] == ["AS-002"]
-    assert list_sessions(s, pid + 1) == []  # чужой проект
+    assert [x.session_id for x in list_sessions(s, pid, caller=WRITER, cfg=_cfg())] == [
+        "AS-002",
+        "AS-001",
+    ]
+    assert [x.session_id for x in list_sessions(s, pid, caller=WRITER, cfg=_cfg(), target=Q1)] == [
+        "AS-001"
+    ]
+    assert [
+        x.session_id for x in list_sessions(s, pid, caller=WRITER, cfg=_cfg(), author="human:carol")
+    ] == ["AS-002"]
+    assert list_sessions(s, pid, caller=WRITER, cfg=_cfg(), status="closed") == []
+    assert [x.session_id for x in list_sessions(s, pid, caller=WRITER, cfg=_cfg(), limit=1)] == [
+        "AS-002"
+    ]
+    assert list_sessions(s, pid + 1, caller=WRITER, cfg=_cfg()) == []  # чужой проект
 
 
 def test_context_set_add_and_remove(s: Session, pid: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -237,14 +250,17 @@ async def test_summarize_uses_lite_model_and_falls_back(
     _seed_thread(factory, pid)
     cfg = Config(api_key="k", lite_model="lite-x")
     adapter = ScriptedAdapter([text("Итог сессии.", usage=(120, 30))])
-    assert await summarize(factory, pid, "AS-001", adapter=adapter, cfg=cfg) == "Итог сессии."
+    assert (
+        await summarize(factory, pid, "AS-001", caller=WRITER, adapter=adapter, cfg=cfg)
+        == "Итог сессии."
+    )
     assert adapter.calls[0]["model"] == "lite-x"
     assert "Что решено?" in adapter.calls[0]["messages"][-1]["content"]
     with transactional(factory) as s:
         used = llm_spend.usage(s, pid, bucket="assist", actor="human:alice")
         assert (used.calls, used.tokens_in, used.tokens_out) == (1, 120, 30)
     failing = ScriptedAdapter([raise_status(400)])
-    assert await summarize(factory, pid, "AS-001", adapter=failing, cfg=cfg) is None
+    assert await summarize(factory, pid, "AS-001", caller=WRITER, adapter=failing, cfg=cfg) is None
 
 
 async def test_summarize_none_when_budget_exhausted(
@@ -260,5 +276,57 @@ async def test_summarize_none_when_budget_exhausted(
             now=datetime.now(UTC),
         )  # fmt: skip
     adapter = ScriptedAdapter([text("не должно вызываться")])
-    assert await summarize(factory, pid, "AS-001", adapter=adapter, cfg=cfg) is None
+    assert await summarize(factory, pid, "AS-001", caller=WRITER, adapter=adapter, cfg=cfg) is None
     assert adapter.calls == []
+
+
+def _off(s: Session, pid: int) -> None:
+    store.upsert_policy(s, pid, values={"access_level": "off"}, changed_by="human:op", now=NOW)
+
+
+def test_every_entry_point_is_closed_when_assistant_is_off(s: Session, pid: int) -> None:
+    _open(s, pid)
+    _off(s, pid)
+    kw = {"caller": WRITER, "cfg": _cfg()}
+    for call in (
+        lambda: get(s, pid, "AS-001", **kw),
+        lambda: list_sessions(s, pid, **kw),
+        lambda: sessions.open(s, pid, target=Q1, **kw),
+        lambda: context_set(s, pid, "AS-001", add=["question:Q-002"], **kw),
+        lambda: close(s, pid, "AS-001", **kw),
+    ):
+        with pytest.raises(AssistDisabledError):
+            call()
+
+
+async def test_summarize_checks_access(factory: sessionmaker[Session], pid: int) -> None:
+    _seed_thread(factory, pid)
+    adapter = ScriptedAdapter([text("итог")])
+    cfg = Config(api_key="k")
+    with pytest.raises(AssistAccessError):  # reader не вправе закрывать чужую сессию
+        await summarize(factory, pid, "AS-001", caller=READER, adapter=adapter, cfg=cfg)
+    with transactional(factory) as s:
+        _off(s, pid)
+    with pytest.raises(AssistDisabledError):
+        await summarize(factory, pid, "AS-001", caller=WRITER, adapter=adapter, cfg=cfg)
+    assert adapter.calls == []
+
+
+def test_token_without_project_role_is_denied(s: Session, pid: int) -> None:
+    _open(s, pid)
+    identity = Identity(
+        actor_uid="uid-x", handle="x", kind="human", token_label="t", authors={"x": "human"},
+        roles={},
+    )  # fmt: skip
+    stray = Caller("human:x", None, frozenset({"x"}))  # токен есть, роли в проекте нет
+    with request_identity.bind(identity):
+        with pytest.raises(AssistAccessError):
+            get(s, pid, "AS-001", caller=stray, cfg=_cfg())
+        with pytest.raises(AssistAccessError):
+            list_sessions(s, pid, caller=stray, cfg=_cfg())
+
+
+def test_session_of_another_project_is_not_visible(s: Session, pid: int) -> None:
+    _open(s, pid)
+    with pytest.raises(AssistTargetError):
+        get(s, pid + 1, "AS-001", caller=WRITER, cfg=_cfg())
