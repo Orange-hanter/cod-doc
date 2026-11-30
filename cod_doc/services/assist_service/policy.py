@@ -164,8 +164,13 @@ def caller_from_request(author: str) -> Caller:
     """Вызывающий из контекста запроса; ``author`` обязан принадлежать токену (SYNC-202)."""
     request_identity.check_author(author)
     identity = request_identity.current()
+    role = request_identity.current_role()
+    if identity is not None and role is None:
+        # Есть токен, но нет роли в проекте (не вошёл / не участник): это отказ, а не
+        # локальный оператор. Роль local — только для вызова вовсе без привязки.
+        raise AssistAccessError("project-role")
     handles = frozenset(identity.authors) if identity is not None else frozenset()
-    return Caller(author, request_identity.current_role(), handles)
+    return Caller(author, role, handles)
 
 
 def _rule_holds(
@@ -219,6 +224,9 @@ def authorize(
         if lens is None or mode is None:
             raise ValueError("turn: нужны lens и mode")
         row = f"turn.{mode.value}"
+    if caller.role is None and request_identity.current() is not None:
+        # Caller без роли при живой привязке — собран мимо caller_from_request: fail-closed.
+        raise AssistAccessError("project-role")
     role = caller.role or _LOCAL
     rule = _MATRIX[(row, role)]
     if not _rule_holds(rule, caller, lens, question_owner, turn_requested_by):

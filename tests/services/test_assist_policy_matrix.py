@@ -371,6 +371,27 @@ def test_author_must_belong_to_token() -> None:
         assert (c.role, c.handles) == ("admin", frozenset({"alice"}))
 
 
+def test_bound_token_without_project_role_is_denied(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    """Ревью безопасности: токен без роли в проекте — отказ, а не локальный оператор."""
+    identity = Identity(
+        actor_uid="uid-alice",
+        handle="alice",
+        kind="human",
+        token_label="t",
+        authors={"alice": "human"},
+        roles={},
+    )
+    with request_identity.bind(identity):
+        with pytest.raises(AssistAccessError) as ei:
+            pol.caller_from_request("human:alice")
+        assert ei.value.required == "project-role"
+        # Caller, собранный мимо caller_from_request, тоже не получает роль local.
+        with transactional(factory) as s, pytest.raises(AssistAccessError):
+            pol.policy_set(s, pid, caller=_caller(None), access_level=L.OFF, cfg=_cfg())
+
+
 def test_caller_from_request_local() -> None:
     c = pol.caller_from_request("human:dakh")
     assert (c.role, c.handles) == (None, frozenset())
