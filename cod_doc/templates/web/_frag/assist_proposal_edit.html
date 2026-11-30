@@ -1,0 +1,24 @@
+{#- ASI-055: правка аргументов предложения перед применением. Поля — только
+    редактируемые (pages/assist._EDITABLE_ARGS); остальные аргументы сервер берёт из
+    approval, а не из формы. Значения — текст модели, только через автоэскейп. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- set box = "assist-prop-" ~ prop.id %}
+<div id="{{ box }}" class="l-assist-prop">
+  <form class="l-diff-card" method="post" action="{{ prop.base }}/edit"
+        hx-post="{{ prop.base }}/edit" hx-target="#{{ box }}" hx-swap="outerHTML">
+    <header class="l-diff-card-head">
+      <h3 class="l-diff-card-title">{{ prop.title }}</h3>{{ ui.tag(prop.op, "info") }}
+    </header>
+    {%- for name, value in fields %}
+    <label class="l-assist-prop-field">{{ ui.label(name) }}
+      <textarea name="{{ name }}" rows="{{ 8 if value | length > 200 else 3 }}">{{ value }}</textarea>
+    </label>
+    {%- endfor %}
+    <p class="l-diff-card-note">ревизия будет от {{ web_author(request) }}</p>
+    <div class="l-diff-card-actions">
+      <button class="l-btn l-btn-primary l-btn-sm" type="submit">Применить изменённое</button>
+      <a class="l-btn l-btn-ghost l-btn-sm" href="{{ prop.base }}" hx-get="{{ prop.base }}"
+         hx-target="#{{ box }}" hx-swap="outerHTML">Отмена</a>
+    </div>
+  </form>
+</div>

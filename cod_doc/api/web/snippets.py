@@ -22,3 +22,12 @@ def fts_snippet(raw: str | None) -> Markup:
     escaped = html.escape(raw or "", quote=False)
     # Безопасно: строка экранирована целиком строкой выше.
     return Markup(escaped.replace(_MARK_OPEN, "<mark>").replace(_MARK_CLOSE, "</mark>"))
+
+
+def diff_lines(diff: str) -> list[dict[str, str]]:
+    """Строки diff с видом для подсветки: add / del / ctx (текст экранирует шаблон)."""
+    lines: list[dict[str, str]] = []
+    for line in diff.splitlines():
+        kind = "add" if line.startswith("+") else "del" if line.startswith("-") else "ctx"
+        lines.append({"kind": kind, "text": line})
+    return lines

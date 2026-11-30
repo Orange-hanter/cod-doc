@@ -239,6 +239,22 @@
     }
   });
 
+  // ASI-055: предложение применено (заголовок HX-Trigger) — страница под панелью
+  // устарела. Точечной замены блоков нет: строка со ссылкой на перезагрузку.
+  document.body.addEventListener('assist:applied', () => {
+    const panel = dock.querySelector('#assist-panel');
+    const thread = panel && panel.querySelector('#assist-thread');
+    if (!thread || panel.querySelector('.l-assist-stale')) return;
+    const line = document.createElement('p');
+    line.className = 'l-assist-stale';
+    line.setAttribute('role', 'status');
+    const link = document.createElement('a');
+    link.href = window.location.href;
+    link.textContent = 'обновить';
+    line.append('Страница изменилась — ', link);
+    thread.before(line);
+  });
+
   document.body.addEventListener('htmx:afterSwap', (ev) => {
     if (ev.detail.target === dock && isOpen()) {
       remember(true);

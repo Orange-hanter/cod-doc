@@ -1,0 +1,39 @@
+{#- ASI-055 (RFC 37 §10, §16): карточка предложения ассистента в ленте. prop — из
+    pages/assist._proposal_card; diff, обоснование и основание — текст модели/корпуса,
+    только через автоэскейп. Формы работают и без JS: POST → 303 на страницу сессии. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- set box = "assist-prop-" ~ prop.id %}
+{%- set note = {
+    "pending": "ревизия будет от " ~ web_author(request),
+    "applied": "применил " ~ (prop.resolved_by or ""),
+    "denied": "отклонил " ~ (prop.resolved_by or "") ~ (": " ~ prop.comment if prop.comment else ""),
+    "expired": "устарело: " ~ (prop.comment or "предмет изменился после предложения"),
+}.get(prop.state) %}
+<div id="{{ box }}" class="l-assist-prop">
+  {%- if notice %}{{ ui.banner(notice, "warn") }}{% endif %}
+  {%- call ui.diff_card(prop.title, prop.diff_lines, state=prop.state, op=prop.op, rationale=prop.rationale,
+                        basis=prop.basis, dropped=prop.dropped, author_note=note) %}
+    <form method="post" action="{{ prop.base }}/apply" hx-post="{{ prop.base }}/apply"
+          hx-target="#{{ box }}" hx-swap="outerHTML">
+      <button class="l-btn l-btn-primary l-btn-sm" type="submit">Применить</button>
+    </form>
+    <form class="l-assist-prop-deny" method="post" action="{{ prop.base }}/deny" hx-post="{{ prop.base }}/deny"
+          hx-target="#{{ box }}" hx-swap="outerHTML">
+      <input type="text" name="reason" placeholder="Причина (необязательно)" aria-label="Причина отказа">
+      <button class="l-btn l-btn-secondary l-btn-sm" type="submit">Отклонить</button>
+    </form>
+    {%- if prop.editable %}
+    <a class="l-btn l-btn-ghost l-btn-sm" href="{{ prop.base }}/edit" hx-get="{{ prop.base }}/edit"
+       hx-target="#{{ box }}" hx-swap="outerHTML">Править</a>
+    {%- endif %}
+  {%- endcall %}
+  {%- if prop.state == "expired" %}
+  <form class="l-diff-card-actions" method="post" action="/p/{{ slug }}/assist/turn" hx-post="/p/{{ slug }}/assist/turn"
+        hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
+    <input type="hidden" name="sid" value="{{ prop.sid }}">
+    <input type="hidden" name="mode" value="generate">
+    <input type="hidden" name="text" value="Перегенерируй предложение {{ prop.op }}: база изменилась">
+    <button class="l-btn l-btn-secondary l-btn-sm" type="submit">Перегенерировать</button>
+  </form>
+  {%- endif %}
+</div>

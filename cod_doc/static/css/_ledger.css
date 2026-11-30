@@ -643,3 +643,10 @@ a.l-cite:hover { background: var(--info-soft-bg); }
   border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .l-assist-attach-item:hover, .l-assist-attach-item:focus-visible { background: var(--bg-soft); }
 .l-msg-stub { margin: 4px 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+/* Карточка предложения в ленте (ASI-055): дифф прокручивается внутри карточки (.l-diff). */
+.l-assist-prop { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 6px 0; }
+.l-assist-prop-deny { display: flex; flex: 1 1 220px; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.l-assist-prop-deny input { flex: 1 1 140px; min-width: 0; }
+.l-assist-prop-field { display: flex; flex-direction: column; gap: 4px; }
+.l-assist-prop-field textarea { box-sizing: border-box; width: 100%; resize: vertical; }
+.l-assist-stale { margin: 0 0 var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }

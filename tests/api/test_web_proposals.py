@@ -222,3 +222,21 @@ def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> 
         assert head is not None
         revision = revision_service.get(session, head, project_id=pid)
     assert revision is not None and revision.author == author
+
+
+@pytest.mark.parametrize(("handle", "author"), [("dakh", "human:dakh"), ("", "human:web")])
+def test_approve_uses_session_handle(stand, handle: str, author: str) -> None:  # type: ignore[no-untyped-def]
+    """ASI-055: решение подписано владельцем сессии (``resolved_by``), без неё — ``human:web``."""
+    client, factory = stand
+    approval_id = _propose(factory)
+
+    async def as_session(scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault("state", {})["web_handle"] = handle
+        await client.app(scope, receive, send)
+
+    r = TestClient(as_session).post(f"/p/{SLUG}/proposals/{approval_id}/approve")
+
+    assert r.status_code == 200, r.text
+    with transactional(factory, commit=False) as session:
+        approved = approval_service.get(session, _pid(session), approval_id)
+    assert approved is not None and approved.resolved_by == author

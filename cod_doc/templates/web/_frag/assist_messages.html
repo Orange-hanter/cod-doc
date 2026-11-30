@@ -1,11 +1,14 @@
 {#- ASI-049: реплики ленты ассистента. В панели (in_panel) — только список; ответ
     маршрутов хода, ленты и отмены — реплики OOB в конец #assist-thread и новый
     #assist-live основным телом (цель запроса — сам #assist-live, outerHTML).
-    Тело блока — очищенный render_markdown; прочее — через автоэскейп. -#}
+    Тело блока — очищенный render_markdown; прочее — через автоэскейп. Предложение —
+    карточка _frag/assist_proposal.html (ASI-055). -#}
 {% import "_ui/ledger.html" as ui %}
 {%- macro render(messages) -%}
 {%- for m in messages %}
-  {%- if m.line %}
+  {%- if m.proposal %}
+  {%- with prop=m.proposal, notice=None %}{% include "_frag/assist_proposal.html" %}{% endwith %}
+  {%- elif m.line %}
   <p class="l-msg-stub" data-kind="{{ m.kind }}" id="assist-msg-{{ m.seq }}">{{ m.line }}</p>
   {%- elif m.options %}
   {%- call ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, seq=m.seq) %}

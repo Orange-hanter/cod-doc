@@ -12,6 +12,9 @@ Routes:
 - ``POST /p/{slug}/assist/{sid}/context`` (``add``, ``remove``) — чипы контекста (ASI-051).
 - ``GET  /p/{slug}/assist/attach?q=&sid=``                    — поиск «приложить» (ASI-051).
 - ``POST /p/{slug}/assist/{sid}/close``                       — итог и закрытие → панель (ASI-051).
+- ``GET  /p/{slug}/assist/{sid}/proposals/{id}``              — карточка предложения (ASI-055).
+- ``POST /p/{slug}/assist/{sid}/proposals/{id}/apply|deny``   — решение; без HTMX — 303 на сессию.
+- ``GET|POST /p/{slug}/assist/{sid}/proposals/{id}/edit``     — правка аргументов и применение.
 
 Каждый вызов сервиса — внутри ``identity_scope``: роль, уровень и автор проверяются
 так же, как на MCP/CLI. htmx не вставляет ответы 4xx, поэтому ожидаемые состояния
@@ -38,10 +41,17 @@ from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.errors import ValidationWebError, WebError
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.pages.palette import search_groups
+from cod_doc.api.web.pages.proposals import ProposalOutcome, resolve_proposal
 from cod_doc.api.web.pages.questions import _link_href
+from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
-from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistSessionStatus
-from cod_doc.services import assist_service, llm_gateway
+from cod_doc.domain.entities import (
+    ASSIST_AUTHOR,
+    AssistAccessLevel,
+    AssistMode,
+    AssistSessionStatus,
+)
+from cod_doc.services import approval_service, assist_service, curator_ops, llm_gateway
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBudgetError,
@@ -99,7 +109,10 @@ def _ref_href(slug: str, ref: str) -> str:
 
 
 def _message_view(
-    msg: AssistMessage, slug: str, evidence: dict[str, dict[str, Any]]
+    msg: AssistMessage,
+    slug: str,
+    evidence: dict[str, dict[str, Any]],
+    cards: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии."""
     kind = msg.kind.value
@@ -111,6 +124,8 @@ def _message_view(
     }  # fmt: skip
     if kind == "step":
         view["line"] = f"прочитано: {msg.body}"
+    elif kind == "proposal" and str(payload.get("approval_id")) in cards:
+        view["proposal"] = cards[str(payload["approval_id"])]
     elif kind in _STUB_KINDS:
         view["line"] = f"{kind} {payload.get('approval_id') or msg.seq}"
     elif isinstance(payload.get("blocks"), list):
@@ -127,11 +142,73 @@ def _message_view(
     return view
 
 
+#: Поля аргументов, которые человек правит перед применением (ASI-055); предмет правки
+#: (``CuratorOp.subject_keys``) сюда не входит. Операции вне таблицы «Править» не получают.
+_EDITABLE_ARGS: Final[dict[str, tuple[str, ...]]] = {
+    "section_patch": ("new_body",),
+    "section_add": ("heading", "body"),
+    "question_update": ("context", "question", "owner"),
+    "question_option_add": ("title", "body"),
+    "question_option_update": ("title", "body"),
+    "question_answer": ("resolution",),
+    "adr_create": ("title", "context", "decision", "alternatives", "consequences"),
+    "adr_update": ("title", "context", "decision", "alternatives", "consequences"),
+    "task_create": ("title", "description", "acceptance"),
+    "task_update": ("description", "acceptance"),
+}
+#: Статус approval → состояние ``ui.diff_card``.
+_CARD_STATE: Final = {
+    "pending": "pending",
+    "approved": "applied",
+    "denied": "denied",
+    "expired": "expired",
+    "cancelled": "superseded",
+}
+
+
+def _editable(op: str, args: dict[str, Any]) -> list[tuple[str, str]]:
+    """Редактируемые поля предложения: только заданные в нём строки."""
+    return [(k, args[k]) for k in _EDITABLE_ARGS.get(op, ()) if isinstance(args.get(k), str)]
+
+
+def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
+    """Approval ``doc_patch`` ассистента → контекст ``_frag/assist_proposal.html``."""
+    p = a.payload
+    extra = p.get("extra") or {}
+    op = str(p.get("op", ""))
+    args = p.get("applied_args") or p.get("args") or {}
+    cop = curator_ops.CURATOR_OPS.get(op)
+    subject = " · ".join(str(args[k]) for k in (cop.subject_keys if cop else ()) if k in args)
+    sid = str(extra.get("session_id", ""))
+    return {
+        "id": a.approval_id,
+        "sid": sid,
+        "base": f"/p/{slug}/assist/{sid}/proposals/{a.approval_id}",
+        "op": op,
+        "title": subject or str(args.get("title") or op),
+        "diff_lines": diff_lines(str(p.get("applied_diff") or p.get("diff") or "")),
+        "state": _CARD_STATE.get(a.status, "pending"),
+        "rationale": str(p.get("rationale") or ""),
+        "basis": extra.get("basis") or (),
+        "dropped": extra.get("dropped_blocks") or (),
+        "resolved_by": a.resolved_by,
+        "comment": a.decision_comment,
+        "editable": bool(_editable(op, p.get("args") or {})),
+    }
+
+
 def _feed_context(
-    slug: str, view: SessionView | None, after: int, *, steps: bool = False
-) -> dict[str, Any]:
-    """Реплики после ``after`` и состояние ``#assist-live``."""
+    session: Session, pid: int, slug: str, view: SessionView | None, after: int, *,
+    steps: bool = False,
+) -> dict[str, Any]:  # fmt: skip
+    """Реплики после ``after`` и состояние ``#assist-live``; предложения — карточками."""
     messages = view.messages if view is not None else ()
+    cards = {
+        a.approval_id: _proposal_card(slug, a)
+        for m in messages
+        if m.seq > after and m.kind.value == "proposal" and isinstance(m.payload, dict)
+        if (a := approval_service.get(session, pid, str(m.payload.get("approval_id")))) is not None
+    }
     evidence = {
         e["id"]: {**e, "href": _ref_href(slug, e.get("ref", ""))}
         for m in messages
@@ -140,7 +217,7 @@ def _feed_context(
         if isinstance(e, dict) and "id" in e
     }
     new = [
-        _message_view(m, slug, evidence)
+        _message_view(m, slug, evidence, cards)
         for m in messages
         if m.seq > after and m.kind.value not in _HIDDEN_KINDS
     ]
@@ -189,7 +266,7 @@ def _panel_context(
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
         composer = "disabled"
-    ctx = _feed_context(slug, view, 0, steps=steps)
+    ctx = _feed_context(session, pid, slug, view, 0, steps=steps)
     return ctx | {
         "target": target,
         # выделение в секции документа (ASI-053): чип — `doc_key#anchor`
@@ -463,7 +540,8 @@ async def assist_turn(
 
             def feed() -> dict[str, Any]:
                 with identity_scope(request, slug):
-                    return _feed_context(slug, _view(s, pid, cfg, sid=sid, target=target), after)
+                    view = _view(s, pid, cfg, sid=sid, target=target)
+                    return _feed_context(s, pid, slug, view, after)
 
             def panel(**kw: Any) -> dict[str, Any]:
                 with identity_scope(request, slug):
@@ -493,7 +571,7 @@ async def assist_turn(
                 return RedirectResponse(f"/p/{slug}/assist/{ticket.session_id}", 303), pid, ticket
             with identity_scope(request, slug):
                 view = _view(s, pid, cfg, sid=ticket.session_id)
-            ctx = _feed_context(slug, view, after)
+            ctx = _feed_context(s, pid, slug, view, after)
             return _fragment(request, "_frag/assist_messages.html", ctx), pid, ticket
 
     response, pid, ticket = await anyio.to_thread.run_sync(start)
@@ -523,7 +601,7 @@ def assist_messages(
             view = _view(session, pid, get_config(), sid=sid, steps=steps)
     except _EXPECTED as exc:
         return _state_response(request, exc)
-    ctx = _feed_context(slug, view, after, steps=steps)
+    ctx = _feed_context(session, pid, slug, view, after, steps=steps)
     return _fragment(request, "_frag/assist_messages.html", ctx)
 
 
@@ -551,7 +629,9 @@ def assist_cancel(
         return _state_response(request, exc, back=f"/p/{slug}/assist/{sid}")
     if not _htmx(request):
         return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
-    return _fragment(request, "_frag/assist_messages.html", _feed_context(slug, view, after))
+    return _fragment(
+        request, "_frag/assist_messages.html", _feed_context(session, pid, slug, view, after)
+    )
 
 
 @router.post("/p/{slug}/assist/{sid}/context", response_class=HTMLResponse)
@@ -636,6 +716,148 @@ def assist_close(
     if not _htmx(request):
         return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
     return _fragment(request, "_frag/assist_panel.html", ctx)
+
+
+# --------------------------------------------------------------------------- #
+# Предложения (ASI-055): решение — approval_service.resolve под identity_scope,
+# как approval_resolve на MCP; автор ревизии — владелец веб-сессии.
+# --------------------------------------------------------------------------- #
+
+_PROPOSAL: Final = "/p/{slug}/assist/{sid}/proposals/{approval_id}"
+
+
+def _own_proposal(
+    session: Session, pid: int, sid: str, approval_id: str
+) -> approval_service.Approval:
+    """Предложение ассистента из этой сессии; чужой approval по подобранному id — 404."""
+    a = approval_service.get(session, pid, approval_id)
+    if (
+        a is None
+        or a.approval_type != approval_service.DOC_PATCH
+        or a.requested_by != ASSIST_AUTHOR
+        or (a.payload.get("extra") or {}).get("session_id") != sid
+    ):
+        raise HTTPException(404, f"Предложение не найдено: {approval_id}")
+    return a
+
+
+def _proposal_response(
+    request: Request, session: Session, pid: int, slug: str, sid: str, approval_id: str,
+    outcome: ProposalOutcome | None = None,
+) -> Response:  # fmt: skip
+    """Карточка в текущем состоянии; без HTMX — 303 на страницу сессии."""
+    error = outcome.error if outcome is not None else None
+    if not _htmx(request):
+        query = f"?{urlencode({'error': error})}" if error else ""
+        return RedirectResponse(f"/p/{slug}/assist/{sid}{query}", status_code=303)
+    a = _own_proposal(session, pid, sid, approval_id)
+    prop = _proposal_card(slug, a)
+    headers = {}
+    if outcome is not None and outcome.status == "approved":
+        # Страница под панелью устарела: панель предложит перезагрузку (cod_doc_assist.js).
+        headers["HX-Trigger"] = json.dumps({"assist:applied": {"op": prop["op"]}})
+    ctx = {"slug": slug, "sid": sid, "prop": prop, "notice": error}
+    return _fragment(request, "_frag/assist_proposal.html", ctx, **headers)
+
+
+def _decide(
+    request: Request, session: Session, pid: int, slug: str, sid: str, approval_id: str, *,
+    decision: str, comment: str | None = None, edited: dict[str, str] | None = None,
+) -> Response:  # fmt: skip
+    try:
+        with identity_scope(request, slug):
+            a = _own_proposal(session, pid, sid, approval_id)
+            edited_args: dict[str, Any] | None = None
+            if edited is not None:
+                args = dict(a.payload.get("args") or {})
+                fields = _editable(str(a.payload.get("op", "")), args)
+                edited_args = args | {k: edited[k] for k, _ in fields if k in edited}
+            outcome = resolve_proposal(
+                session, pid, approval_id, decision=decision, resolved_by=web_author(request),
+                comment=comment, edited_args=edited_args,
+            )  # fmt: skip
+    except AccessDeniedError as exc:
+        return _state_response(request, exc)
+    return _proposal_response(request, session, pid, slug, sid, approval_id, outcome)
+
+
+async def _form_fields(request: Request) -> dict[str, str]:
+    """Все текстовые поля формы; переводы строк textarea — к ``\\n``."""
+    form = await request.form()
+    return {k: v.replace("\r\n", "\n") for k, v in form.items() if isinstance(v, str)}
+
+
+@router.get(_PROPOSAL, response_class=HTMLResponse)
+def assist_proposal(
+    request: Request,
+    slug: str,
+    sid: str,
+    approval_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+) -> Response:
+    session, pid = db
+    return _proposal_response(request, session, pid, slug, sid, approval_id)
+
+
+@router.post(f"{_PROPOSAL}/apply", response_class=HTMLResponse)
+def assist_proposal_apply(
+    request: Request,
+    slug: str,
+    sid: str,
+    approval_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+) -> Response:
+    session, pid = db
+    return _decide(request, session, pid, slug, sid, approval_id, decision="approve")
+
+
+@router.post(f"{_PROPOSAL}/deny", response_class=HTMLResponse)
+def assist_proposal_deny(
+    request: Request,
+    slug: str,
+    sid: str,
+    approval_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    reason: Annotated[str, Form()] = "",
+) -> Response:
+    session, pid = db
+    return _decide(
+        request, session, pid, slug, sid, approval_id, decision="deny",
+        comment=reason.strip() or None,
+    )  # fmt: skip
+
+
+@router.get(f"{_PROPOSAL}/edit", response_class=HTMLResponse)
+def assist_proposal_edit_form(
+    request: Request,
+    slug: str,
+    sid: str,
+    approval_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+) -> Response:
+    session, pid = db
+    a = _own_proposal(session, pid, sid, approval_id)
+    fields = _editable(str(a.payload.get("op", "")), dict(a.payload.get("args") or {}))
+    if not fields:
+        raise HTTPException(404, "у операции нет редактируемых полей")
+    if a.status != approval_service.PENDING:
+        return _proposal_response(request, session, pid, slug, sid, approval_id)
+    ctx = {"slug": slug, "sid": sid, "prop": _proposal_card(slug, a), "fields": fields}
+    return _fragment(request, "_frag/assist_proposal_edit.html", ctx)
+
+
+@router.post(f"{_PROPOSAL}/edit", response_class=HTMLResponse)
+def assist_proposal_edit(
+    request: Request,
+    slug: str,
+    sid: str,
+    approval_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    form: Annotated[dict[str, str], Depends(_form_fields)],
+) -> Response:
+    """Одобрить с правлеными аргументами (``resolve(edited_args=…)``); предмет не меняется."""
+    session, pid = db
+    return _decide(request, session, pid, slug, sid, approval_id, decision="approve", edited=form)
 
 
 @router.get("/p/{slug}/assist/{sid}", response_class=HTMLResponse)
