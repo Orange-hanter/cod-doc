@@ -304,7 +304,9 @@ def policy_set(
         store.request_cancel_active(session, project_id)
         search_service.unindex_assist_project(session, project_id)
     elif was_off and not is_off:
-        search_service.reindex_assist_project(session, project_id)
+        search_service.reindex_assist_project(
+            session, project_id, assist_level=after.effective_level
+        )
     if values.get("access_level") == AssistAccessLevel.OFF.value:
         store.request_cancel_active(session, project_id)
     return after

@@ -36,6 +36,7 @@ _DEFAULT_BY = f"human:{getpass.getuser()}"
 _MODES = ("discuss", "generate", "check")
 _REV_CHARS = 8
 _EXIT_SIGINT = 130
+_EXIT_TURN_ERROR = 6  # ход завершён с stopped=error (ошибка внутри хода, не отказ до него)
 #: Код возврата по коду ошибки сервиса; прочее — 1.
 _EXIT_CODES = {
     "assist_busy": 2,
@@ -239,7 +240,7 @@ def _cancel_active(
     session_id: str | None,
     target: str | None,
 ) -> bool:
-    """Ctrl+C: поднять ``cancel_requested`` активному ходу; ``True`` — ход найден."""
+    """Ctrl+C: закрыть активный ход ``cancelled`` (исполнитель мёртв); ``True`` — ход найден."""
     from cod_doc.infra.db import transactional
     from cod_doc.services import assist_service
     from cod_doc.services.assist_service import TargetRef
@@ -256,7 +257,7 @@ def _cancel_active(
         active = assist_service.get(s, project_id, session_id, caller=caller, cfg=cfg).active_turn
         if active is None:
             return False
-        return assist_service.cancel(
+        return assist_service.abort(
             s, project_id, session_id, active.turn_no, caller=caller, cfg=cfg
         )
 
@@ -284,7 +285,12 @@ def ask_turn(
     by: str | None,
     as_json: bool,
 ) -> None:
-    """Ход: ``ask turn <kind>:<ref> "текст"`` или ``ask turn --session AS-012 "текст"``."""
+    """Ход: ``ask turn <kind>:<ref> "текст"`` или ``ask turn --session AS-012 "текст"``.
+
+    Коды возврата: 0 — ход завершён; 1 — прочая ошибка; 2 — занято (идёт чужой ход);
+    3 — бюджет; 4 — нет доступа или ассистент выключен; 5 — LLM недоступна;
+    6 — ход завершился ошибкой (stopped=error); 130 — Ctrl+C (ход закрыт как отменённый).
+    """
     from cod_doc.services import assist_service, llm_gateway
     from cod_doc.services.assist_service import AssistMode, TargetRef, serialize
 
@@ -317,8 +323,8 @@ def ask_turn(
                 )
             )
         except KeyboardInterrupt:
-            # shortcut: ход брошен посреди работы, флаг увидит только heartbeat-восстановление
-            # (recover_interrupted, ~heartbeat_stale_s); аккуратная отмена через сигнал — позже.
+            # asyncio-задача хода уничтожена: закрыть ход самим, иначе он блокирует сессию
+            # до recover_interrupted.
             _cancel_active(factory, project_id, cfg, caller, session_id, target_arg)
             click.echo("ход отменён", err=True)
             raise click.exceptions.Exit(_EXIT_SIGINT) from None
@@ -328,6 +334,8 @@ def ask_turn(
         _emit(serialize.turn_result_to_dict(result))
     else:
         _render_result(result)
+    if result.stopped is not None and result.stopped.value == "error":
+        raise click.exceptions.Exit(_EXIT_TURN_ERROR)
 
 
 @ask.command("open")

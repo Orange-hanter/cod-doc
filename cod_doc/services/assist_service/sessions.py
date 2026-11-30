@@ -288,6 +288,7 @@ def _close(
     summary: str | None,
     closed_by: str,
     now: datetime,
+    cfg: Config | None = None,  # None — обработчик события предмета: уровень по строке проекта
 ) -> None:
     """Общая запись закрытия для ``close`` и ``sweep``: итог, реплика ``summary``, событие, индекс."""
     text = (summary or "").strip()[:SUMMARY_CHARS] or _deterministic_summary(session, row)
@@ -302,7 +303,8 @@ def _close(
         session, row, closed_by=closed_by, applied=0, denied=0,
         project_slug=store.project_slug(session, row.project_id),
     )  # fmt: skip
-    search_service.index_assist_session(session, row)
+    level = policy.policy_get(session, row.project_id, cfg=cfg).effective_level if cfg else None
+    search_service.index_assist_session(session, row, assist_level=level)
 
 
 def close(
@@ -325,7 +327,7 @@ def close(
     active = store.active_turn(session, row)
     if active is not None:
         raise AssistBusyError(active.turn_no, active.requested_by)
-    _close(session, row, summary=summary, closed_by=caller.author, now=now)
+    _close(session, row, summary=summary, closed_by=caller.author, now=now, cfg=cfg)
     return store.to_session(row)
 
 
@@ -440,7 +442,7 @@ def sweep(
             )
         ).first()
         if finished is not None:
-            _close(session, row, summary=None, closed_by="system", now=now)
+            _close(session, row, summary=None, closed_by="system", now=now, cfg=cfg)
             closed += 1
         else:
             row.status = AssistSessionStatus.ABANDONED.value

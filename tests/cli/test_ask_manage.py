@@ -11,9 +11,9 @@ from sqlalchemy import select
 
 from cod_doc.config import Config
 from cod_doc.infra.db import db_for_entry, transactional
-from cod_doc.infra.models import ActivityEventModel, AssistPolicyModel
+from cod_doc.infra.models import ActivityEventModel, AssistPolicyModel, AssistTurnModel
 from tests._ask_cli import ANSWER, ASK, READY, ask, script
-from tests._scripted_adapter import ScriptedAdapter, text
+from tests._scripted_adapter import ScriptedAdapter, raise_status, text
 
 if TYPE_CHECKING:
     import pytest
@@ -134,3 +134,47 @@ def test_repl_ctrl_c_cancels_and_continues(demo: None, monkeypatch: pytest.Monke
     res = ask("turn", "question:Q-001", "-p", "demo", input="вопрос\n/quit\n")
     assert res.exit_code == 0, res.output
     assert "ход отменён" in res.output
+
+
+def test_ctrl_c_finishes_turn_so_next_turn_works(
+    demo: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cod_doc.services import assist_service
+
+    start = assist_service.turn_start
+
+    async def interrupted(factory: Any, project_id: int, **kw: Any) -> None:
+        with transactional(factory) as s:  # ход поставлен, исполнитель умирает
+            start(
+                s, project_id, text=kw["text"], mode=kw["mode"], caller=kw["caller"],
+                target=kw["target"], cfg=kw["cfg"],
+            )  # fmt: skip
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr("cod_doc.services.assist_service.turn", interrupted)
+        res = ask("turn", "question:Q-001", "x", "-p", "demo")
+    assert res.exit_code == 130, res.output
+
+    entry = Config.load().get_project("demo")
+    assert entry is not None
+    factory, engine = db_for_entry(entry)
+    with transactional(factory, commit=False) as s:
+        turn = s.scalars(select(AssistTurnModel)).one()
+        assert (turn.status, turn.stopped) == ("done", "cancelled")
+        events = [e.kind for e in s.scalars(select(ActivityEventModel))]
+    engine.dispose()
+    assert "assist.turn" in events
+
+    again = ask("turn", "--session", "AS-001", "ещё", "-p", "demo", adapter=script(READY, ANSWER))
+    assert again.exit_code == 0, again.output
+    assert "Решено [E1]." in again.output
+
+
+def test_stopped_error_exits_nonzero_and_json_keeps_result(demo: None) -> None:
+    res = ask(
+        "turn", "question:Q-001", "x", "-p", "demo", "--json",
+        adapter=ScriptedAdapter([raise_status(500)]),
+    )  # fmt: skip
+    assert res.exit_code == 6, res.output
+    assert json.loads(res.stdout)["stopped"] == "error"

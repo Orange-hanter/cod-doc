@@ -88,3 +88,18 @@ def test_off_level_skips_indexing_and_reindex_all(s: Session, pid: int) -> None:
     assert _index_rows(s, pid) == []
     assert search_service.reindex_all(s, pid)["assist"] == 0
     assert _index_rows(s, pid) == []
+
+
+def test_node_ceiling_off_hides_summaries_despite_read_row(s: Session, pid: int) -> None:
+    _closed(s, pid)
+    assert _index_rows(s, pid) == [("assist", "AS-001")]
+    ceiling = _cfg()
+    ceiling.assist.max_access_level = "off"  # строка проекта read, потолок узла off
+    level = policy.policy_get(s, pid, cfg=ceiling).effective_level
+    assert level is L.OFF
+    row = s.scalars(select(AssistSessionModel)).one()
+    search_service.index_assist_session(s, row, assist_level=level)
+    assert _index_rows(s, pid) == []
+    assert search_service.reindex_all(s, pid, assist_level=level)["assist"] == 0
+    assert _index_rows(s, pid) == []
+    assert search_service.reindex_all(s, pid)["assist"] == 1  # без параметра — только строка

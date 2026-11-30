@@ -38,6 +38,7 @@ from .sessions import SessionView, close, context_set, get, list_sessions, summa
 from .turns import (
     TurnResult,
     TurnTicket,
+    abort,
     cancel,
     recover_interrupted,
     turn,
@@ -87,6 +88,7 @@ __all__ = [
     "TargetRef",
     "TurnResult",
     "TurnTicket",
+    "abort",
     "cancel",
     "close",
     "context_set",

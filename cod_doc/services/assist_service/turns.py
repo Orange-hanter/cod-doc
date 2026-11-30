@@ -93,22 +93,37 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)  # SQLite — наивное
 
 
-def _interrupt(
-    session: Session, s: AssistSessionModel, turn: AssistTurnModel, now: datetime
+def _finish(
+    session: Session,
+    s: AssistSessionModel,
+    turn: AssistTurnModel,
+    now: datetime,
+    stopped: AssistStopped,
+    body: str,
+    *,
+    retryable: bool,
 ) -> None:
-    """Зависший ход → ``done/interrupted``: реплика ``error`` и событие ``assist.turn``."""
+    """Закрыть ход без исполнителя: ``done/<stopped>``, реплика ``error`` и событие ``assist.turn``."""
     turn.status = AssistTurnStatus.DONE.value
-    turn.stopped = AssistStopped.INTERRUPTED.value
+    turn.stopped = stopped.value
     turn.finished_at = now
     store.append_message(
-        session, s, turn=turn, role="agent", kind="error", author=ASSIST_AUTHOR,
-        body="Ход прерван: исполнитель перестал отвечать.",
-        payload={"code": "interrupted", "retryable": True}, now=now,
+        session, s, turn=turn, role="agent", kind="error", author=ASSIST_AUTHOR, body=body,
+        payload={"code": stopped.value, "retryable": retryable}, now=now,
     )  # fmt: skip
     slug = session.scalars(
         select(ProjectModel.slug).where(ProjectModel.row_id == s.project_id)
     ).one()
     audit.emit_turn(session, s, turn, project_slug=slug)  # иначе у хода нет записи аудита
+
+
+def _interrupt(
+    session: Session, s: AssistSessionModel, turn: AssistTurnModel, now: datetime
+) -> None:
+    _finish(
+        session, s, turn, now, AssistStopped.INTERRUPTED,
+        "Ход прерван: исполнитель перестал отвечать.", retryable=True,
+    )  # fmt: skip
 
 
 def _stale(turn: AssistTurnModel, cfg: Config, now: datetime) -> bool:
@@ -351,6 +366,39 @@ def cancel(
             body="Ход отменён.", payload={"code": "cancelled", "retryable": False}, now=now,
         )  # fmt: skip
     session.flush()
+    return True
+
+
+def abort(
+    session: Session,
+    project_id: int,
+    session_id: str,
+    turn_no: int,
+    *,
+    caller: policy.Caller,
+    cfg: Config,
+    now: datetime | None = None,
+) -> bool:
+    """Закрыть ход ``done/cancelled`` сразу, когда исполнитель заведомо мёртв (Ctrl+C в CLI).
+
+    В отличие от ``cancel`` не ждёт флага: иначе ход висит ``running`` до
+    ``recover_interrupted`` и блокирует новые ходы сессии. ``False`` — ход уже завершён.
+    """
+    now = now or datetime.now(UTC)
+    if not cancel(session, project_id, session_id, turn_no, caller=caller, cfg=cfg, now=now):
+        return False
+    row = store.session_by_id(session, project_id, session_id)
+    if row is not None:
+        turn = session.scalars(
+            select(AssistTurnModel).where(
+                AssistTurnModel.session_id == row.row_id, AssistTurnModel.turn_no == turn_no
+            )
+        ).one()
+        if turn.status != AssistTurnStatus.DONE.value:  # cancel мог закрыть ход без исполнителя
+            _finish(
+                session, row, turn, now, AssistStopped.CANCELLED, "Ход отменён.", retryable=False
+            )
+            session.flush()
     return True
 
 

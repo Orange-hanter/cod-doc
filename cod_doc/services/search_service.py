@@ -479,22 +479,33 @@ def index_question(session: Session, question: OpenQuestionModel) -> None:
     )
 
 
-def _assist_off(session: Session, project_id: int) -> bool:
-    # Строка политики читается напрямую: services.assist_service импортирует этот модуль, не наоборот.
-    # shortcut: потолок узла (cfg.assist.max_access_level) здесь не виден; только строка проекта.
+def _assist_off(session: Session, project_id: int, level: str | None) -> bool:
+    # ``level`` — эффективный уровень (строка проекта + потолок узла) от вызывающего:
+    # services.assist_service импортирует этот модуль, не наоборот. Без него видна только
+    # строка проекта, которую читаем напрямую (потолок узла — shortcut: у вызывающих без cfg).
+    if level is not None:
+        return level == "off"
     row = session.get(AssistPolicyModel, project_id)
     return row is not None and row.access_level == "off"
 
 
-def _assist_is_indexable(session: Session, row: AssistSessionModel) -> bool:
+def _assist_is_indexable(
+    session: Session, row: AssistSessionModel, level: str | None = None
+) -> bool:
     # Только итог закрытой сессии: открытая сессия и реплики — не документация (RFC 37 §12.5);
     # при уровне ``off`` ассистента для проекта нет вовсе (§10), итоги тоже.
-    return row.status == "closed" and bool(row.summary) and not _assist_off(session, row.project_id)
+    return (
+        row.status == "closed"
+        and bool(row.summary)
+        and not _assist_off(session, row.project_id, level)
+    )
 
 
-def index_assist_session(session: Session, row: AssistSessionModel) -> None:
+def index_assist_session(
+    session: Session, row: AssistSessionModel, *, assist_level: str | None = None
+) -> None:
     """Refresh the FTS row for one assistant session; indexed only once closed with a summary."""
-    if not _assist_is_indexable(session, row):
+    if not _assist_is_indexable(session, row, assist_level):
         unindex_assist_session(session, project_id=row.project_id, session_id=row.session_id)
         return
     _upsert_best_effort(
@@ -520,15 +531,19 @@ def unindex_assist_project(session: Session, project_id: int) -> None:
     )
 
 
-def reindex_assist_project(session: Session, project_id: int) -> None:
+def reindex_assist_project(
+    session: Session, project_id: int, *, assist_level: str | None = None
+) -> None:
     """Вернуть в индекс итоги закрытых сессий проекта (уровень ассистента вышел из ``off``)."""
     for row in session.execute(
         select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
     ).scalars():
-        index_assist_session(session, row)
+        index_assist_session(session, row, assist_level=assist_level)
 
 
-def reindex_all(session: Session, project_id: int) -> dict[str, int]:
+def reindex_all(
+    session: Session, project_id: int, *, assist_level: str | None = None
+) -> dict[str, int]:
     """Drop project rows from index, then rebuild from canonical tables.
 
     Raises ``SearchIndexMissing`` if ``db_search_idx`` doesn't exist yet
@@ -539,6 +554,9 @@ def reindex_all(session: Session, project_id: int) -> dict[str, int]:
     Row payloads come from the same ``_*_payload`` builders the incremental
     write-path hooks use (CUR-012), so a rebuild produces byte-identical
     rows to the ones those hooks wrote.
+
+    ``assist_level`` — effective assistant level (project row + node ceiling); ``off`` keeps
+    assistant summaries out of the index. ``None`` — judge by the project row alone.
     """
     _wipe(session, project_id)
 
@@ -620,7 +638,7 @@ def reindex_all(session: Session, project_id: int) -> dict[str, int]:
     for a_row in session.execute(
         select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
     ).scalars():
-        if not _assist_is_indexable(session, a_row):
+        if not _assist_is_indexable(session, a_row, assist_level):
             continue
         _insert(
             session,
