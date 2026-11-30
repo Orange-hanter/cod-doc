@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 def test_assist_settings_defaults() -> None:
     a = cfgmod.Config().assist
     assert (a.max_steps, a.max_clarify, a.history_turns, a.read_tokens) == (8, 1, 6, 4000)
-    assert (a.max_pending, a.max_access_level) == (10, "draft")
+    assert (a.max_pending, a.max_access_level, a.proposal_ttl_hours) == (10, "draft", 48)
     assert (a.call_timeout_s, a.turn_deadline_s, a.heartbeat_stale_s) == (90, 300, 120)
     b = a.budget
     assert (b.tokens_per_turn, b.tokens_per_day) == (60_000, 400_000)

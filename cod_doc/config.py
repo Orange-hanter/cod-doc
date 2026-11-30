@@ -202,6 +202,7 @@ class AssistSettings(BaseModel):
     history_turns: int = 6
     read_tokens: int = 4_000
     max_pending: int = 10
+    proposal_ttl_hours: int = 48  # срок жизни предложения ассистента (RFC 37 §22, PQ-8)
     call_timeout_s: float = 90.0
     turn_deadline_s: float = 300.0
     heartbeat_stale_s: float = 120.0
