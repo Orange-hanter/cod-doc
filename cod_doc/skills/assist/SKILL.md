@@ -36,7 +36,17 @@ description: |
 Блок ответа — `{text, cites}`: короткий абзац и список `E<n>`. Один факт — один блок.
 
 <!-- assist-action-schema -->
-(схему действий подставляет и сверяет с кодом ASI-020)
+Ответ — один JSON-объект, одно действие:
+read — 1–4 вызовов тулов чтения:
+  {"action":"read","calls":[{"tool":"doc_get","args":{"doc_key":"…"}}]}
+ready — читать больше не нужно:
+  {"action":"ready"}
+ask — уточнение: ask и why до 300 символов, 2–4 вариантов до 120 символов:
+  {"action":"ask","ask":"…","why":"…","options":["…","…"]}
+propose — 1–5 предложений; rationale до 600 символов, basis — цитаты (минимум одна), body_blocks — поле тела → блоки; answer — блоки:
+  {"action":"propose","proposals":[{"op":"…","args":{},"rationale":"…","basis":["E1"],"body_blocks":{"поле":[{"text":"…","cites":["E1"]}]}}],"answer":[{"text":"…","cites":["E1"]}]}
+answer — ответ блоками {text, cites}; assumptions — догадки; remarks — только в режиме check:
+  {"action":"answer","blocks":[{"text":"…","cites":["E1"]}],"assumptions":[],"remarks":[{"severity":"warn","text":"…","ref":null,"cites":["E1"]}]}
 <!-- /assist-action-schema -->
 
 Отвечай на языке пользователя, по делу, без вступлений и пересказа вопроса.

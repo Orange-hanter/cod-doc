@@ -1,0 +1,347 @@
+"""Протокол действий ассистента (RFC 37 §13.4, ASI-020).
+
+Каждый ответ модели — одно действие одной схемы: read, ready, ask, propose, answer.
+Модели pydantic служат и валидатором, и источником JSON-схемы. Проверка цитат здесь
+не делается: это ``citations.validate_blocks`` (здесь форма и права, там evidence).
+
+    python -m cod_doc.services.assist_service.protocol --check|--write
+сверяет и переписывает блок схемы в skills/assist/SKILL.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from cod_doc.domain.entities import AssistMode
+from cod_doc.services.assist_service.citations import extract_cites
+
+if TYPE_CHECKING:
+    from pydantic_core import ErrorDetails
+
+MAX_READ_CALLS: Final = 4
+MIN_OPTIONS: Final = 2
+MAX_OPTIONS: Final = 4
+MAX_PROPOSALS: Final = 5
+MAX_ASK_CHARS: Final = 300
+MAX_OPTION_CHARS: Final = 120
+MAX_RATIONALE_CHARS: Final = 600
+MAX_REPAIR_CHARS: Final = 600
+MAX_REPAIR_ERRORS: Final = 3
+_EXIT_DRIFT: Final = 1
+
+SKILL_PATH: Final = Path(__file__).resolve().parents[2] / "skills" / "assist" / "SKILL.md"
+_START: Final = "<!-- assist-action-schema -->"
+_END: Final = "<!-- /assist-action-schema -->"
+
+_CiteId = Annotated[str, Field(pattern=r"^E[0-9]+$")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ReadCall(_Strict):
+    tool: str
+    args: dict[str, Any]
+
+
+class BlockIn(_Strict):
+    text: str = Field(min_length=1)
+    cites: list[_CiteId] = []
+
+
+class Read(_Strict):
+    action: Literal["read"]
+    calls: list[ReadCall] = Field(min_length=1, max_length=MAX_READ_CALLS)
+
+
+class Ready(_Strict):
+    action: Literal["ready"]
+
+
+class Ask(_Strict):
+    action: Literal["ask"]
+    ask: str = Field(max_length=MAX_ASK_CHARS)
+    why: str = Field(max_length=MAX_ASK_CHARS)
+    options: list[Annotated[str, Field(max_length=MAX_OPTION_CHARS)]] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS
+    )
+
+
+class ProposalIn(_Strict):
+    op: str
+    args: dict[str, Any]
+    rationale: str = Field(max_length=MAX_RATIONALE_CHARS)
+    basis: list[_CiteId] = Field(min_length=1)
+    # поле тела операции -> блоки; в ADR четыре текстовых поля
+    body_blocks: dict[str, list[BlockIn]] | None = None
+
+
+class Propose(_Strict):
+    action: Literal["propose"]
+    proposals: list[ProposalIn] = Field(min_length=1, max_length=MAX_PROPOSALS)
+    answer: list[BlockIn] = Field(min_length=1)
+
+
+class RemarkIn(_Strict):
+    severity: Literal["info", "warn", "error"]
+    text: str
+    ref: str | None = None
+    cites: list[_CiteId]
+
+
+class Answer(_Strict):
+    action: Literal["answer"]
+    blocks: list[BlockIn] = Field(min_length=1)
+    assumptions: list[str] = []
+    remarks: list[RemarkIn] = []
+
+
+Action = Annotated[Read | Ready | Ask | Propose | Answer, Field(discriminator="action")]
+AnyAction = Read | Ready | Ask | Propose | Answer
+ACTION_NAMES: Final = ("read", "ready", "ask", "propose", "answer")
+_MODELS: Final[dict[str, type[_Strict]]] = {
+    "read": Read,
+    "ready": Ready,
+    "ask": Ask,
+    "propose": Propose,
+    "answer": Answer,
+}
+_ADAPTER: Final[TypeAdapter[AnyAction]] = TypeAdapter(Action)
+
+ErrorCode = Literal[
+    "no_json", "ambiguous", "schema", "not_allowed", "unknown_tool", "op_not_allowed"
+]
+
+
+class ActionParseError(Exception):
+    def __init__(self, code: ErrorCode, repair_text: str, *, transport_failure: bool = False):
+        super().__init__(f"{code}: {repair_text}")
+        self.code = code
+        self.repair_text = repair_text[:MAX_REPAIR_CHARS]
+        self.transport_failure = transport_failure
+
+
+@dataclass(frozen=True, slots=True)
+class ParseOutcome:
+    action: AnyAction
+    fallback_text: bool = False  # ответ был текстом без действия
+    dropped: tuple[str, ...] = ()  # что отброшено без ошибки
+
+
+@dataclass(frozen=True, slots=True)
+class Allowed:
+    actions: frozenset[str]
+    tools: frozenset[str]  # Lens.read_tools
+    ops: frozenset[str]  # policy.Allowed.ops; пусто в discuss/check
+    mode: AssistMode
+
+
+# --- разбор ------------------------------------------------------------------
+
+
+def _scan_objects(text: str) -> list[Any]:
+    """JSON-объекты верхнего уровня из текста: сбалансированные скобки с учётом строк."""
+    found: list[Any] = []
+    i = 0
+    while (i := text.find("{", i)) != -1:
+        depth, j, in_str, esc = 0, i, False, False
+        end = -1
+        for j in range(i, len(text)):
+            ch = text[j]
+            if in_str:
+                in_str, esc = (ch != '"' or esc), (ch == "\\" and not esc)
+            elif ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        if end == -1:
+            break
+        try:
+            obj = json.loads(text[i : end + 1])
+        except ValueError:
+            i += 1
+            continue
+        if isinstance(obj, dict):
+            found.append(obj)
+        i = end + 1
+    return found
+
+
+def _ru_error(err: ErrorDetails) -> str:
+    kind = err["type"]
+    ctx = err.get("ctx") or {}
+    path = ".".join(str(x) for x in err["loc"]) or "ответ"
+    if kind == "too_short":
+        what = f"слишком мало элементов или символов (минимум {ctx.get('min_length')})"
+    elif kind == "too_long":
+        what = f"слишком много элементов или символов (максимум {ctx.get('max_length')})"
+    elif kind == "string_pattern_mismatch":
+        what = "идентификатор должен иметь вид E<число>"
+    elif kind in ("literal_error", "union_tag_invalid"):
+        path = path if kind == "literal_error" else "action"
+        what = f"недопустимое значение; допустимо: {', '.join(ACTION_NAMES)}"
+    elif kind == "union_tag_not_found":
+        path, what = "action", "нет обязательного поля"
+    else:
+        what = {
+            "missing": "нет обязательного поля",
+            "extra_forbidden": "лишнее поле",
+        }.get(kind, f"неверное значение ({err['msg']})")
+    return f"{path}: {what}"
+
+
+def _schema_error(exc: ValidationError) -> ActionParseError:
+    lines = [_ru_error(e) for e in exc.errors()[:MAX_REPAIR_ERRORS]]
+    text = "Действие не принято по схеме. " + "; ".join(lines) + ". Верни одно действие по схеме."
+    return ActionParseError("schema", text)
+
+
+def validate_action(data: object) -> AnyAction:
+    try:
+        return _ADAPTER.validate_python(data)
+    except ValidationError as exc:
+        raise _schema_error(exc) from None
+
+
+def parse_json_reply(content: str, allowed: Allowed) -> ParseOutcome:
+    objs = _scan_objects(content)
+    with_action = [o for o in objs if "action" in o]
+    cands = with_action or objs
+    if len(cands) > 1:
+        raise ActionParseError(
+            "ambiguous", "В ответе несколько JSON-объектов. Верни ровно одно действие."
+        )
+    if not cands:
+        if content.strip() and "answer" in allowed.actions:
+            block = BlockIn(text=content, cites=list(extract_cites(content)))
+            return ParseOutcome(Answer(action="answer", blocks=[block]), fallback_text=True)
+        raise ActionParseError("no_json", "В ответе нет JSON-объекта действия. Верни его по схеме.")
+    return check(validate_action(cands[0]), allowed)
+
+
+def check(action: AnyAction, allowed: Allowed) -> ParseOutcome:
+    """Права: действие, тулы чтения, операции; remarks только в check."""
+    if action.action not in allowed.actions:
+        raise ActionParseError(
+            "not_allowed",
+            f"Действие {action.action!r} сейчас недоступно; разрешены: "
+            f"{', '.join(sorted(allowed.actions))}.",
+        )
+    if isinstance(action, Read):
+        for c in action.calls:
+            if c.tool not in allowed.tools:
+                raise ActionParseError(
+                    "unknown_tool",
+                    f"Тул {c.tool!r} недоступен; доступны: {', '.join(sorted(allowed.tools))}.",
+                )
+    if isinstance(action, Propose):
+        for pr in action.proposals:
+            if pr.op not in allowed.ops:
+                raise ActionParseError(
+                    "op_not_allowed",
+                    f"Операция {pr.op!r} недоступна; допустимы: "
+                    f"{', '.join(sorted(allowed.ops)) or 'нет'}.",
+                )
+    if isinstance(action, Answer) and action.remarks and allowed.mode != AssistMode.CHECK:
+        n = len(action.remarks)
+        dropped = (f"remarks: {n} отброшено вне режима check",)
+        return ParseOutcome(action.model_copy(update={"remarks": []}), dropped=dropped)
+    return ParseOutcome(action)
+
+
+def repair_message(error: ActionParseError) -> dict[str, str]:
+    return {"role": "user", "content": error.repair_text}
+
+
+# --- схема -------------------------------------------------------------------
+
+_SCHEMA_LINES: Final = {
+    "read": (
+        f"read — 1–{MAX_READ_CALLS} вызовов тулов чтения:\n"
+        '  {"action":"read","calls":[{"tool":"doc_get","args":{"doc_key":"…"}}]}'
+    ),
+    "ready": 'ready — читать больше не нужно:\n  {"action":"ready"}',
+    "ask": (
+        f"ask — уточнение: ask и why до {MAX_ASK_CHARS} символов, "
+        f"{MIN_OPTIONS}–{MAX_OPTIONS} вариантов до {MAX_OPTION_CHARS} символов:\n"
+        '  {"action":"ask","ask":"…","why":"…","options":["…","…"]}'
+    ),
+    "propose": (
+        f"propose — 1–{MAX_PROPOSALS} предложений; rationale до {MAX_RATIONALE_CHARS} символов, "
+        "basis — цитаты (минимум одна), body_blocks — поле тела → блоки; answer — блоки:\n"
+        '  {"action":"propose","proposals":[{"op":"…","args":{},"rationale":"…",'
+        '"basis":["E1"],"body_blocks":{"поле":[{"text":"…","cites":["E1"]}]}}],'
+        '"answer":[{"text":"…","cites":["E1"]}]}'
+    ),
+    "answer": (
+        "answer — ответ блоками {text, cites}; assumptions — догадки; "
+        "remarks — только в режиме check:\n"
+        '  {"action":"answer","blocks":[{"text":"…","cites":["E1"]}],"assumptions":[],'
+        '"remarks":[{"severity":"warn","text":"…","ref":null,"cites":["E1"]}]}'
+    ),
+}
+
+
+def prompt_schema(allowed: Allowed) -> str:
+    """Схема только разрешённых на шаге действий — в системный промпт транспорта json."""
+    lines = [_SCHEMA_LINES[n] for n in ACTION_NAMES if n in allowed.actions]
+    return "Ответ — один JSON-объект, одно действие:\n" + "\n".join(lines)
+
+
+def schema_text() -> str:
+    """Текст блока в SKILL.md: все пять действий."""
+    every = Allowed(frozenset(ACTION_NAMES), frozenset(), frozenset(), AssistMode.GENERATE)
+    return prompt_schema(every)
+
+
+def action_json_schema(allowed: Allowed | None = None) -> dict[str, Any]:
+    schema: dict[str, Any] = _ADAPTER.json_schema()
+    if allowed is not None:
+        keep = {f"#/$defs/{_MODELS[n].__name__}" for n in allowed.actions}
+        schema["oneOf"] = [v for v in schema["oneOf"] if v["$ref"] in keep]
+        schema.pop("discriminator", None)
+    return schema
+
+
+# --- CLI ---------------------------------------------------------------------
+
+
+def _rewrite(text: str) -> str:
+    head, rest = text.split(_START, 1)
+    tail = rest.split(_END, 1)[1]
+    return f"{head}{_START}\n{schema_text()}\n{_END}{tail}"
+
+
+def run(argv: list[str] | None = None, path: Path = SKILL_PATH) -> int:
+    parser = argparse.ArgumentParser(prog="python -m cod_doc.services.assist_service.protocol")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="exit 1, если блок разошёлся")
+    mode.add_argument("--write", action="store_true", help="переписать блок схемы")
+    args = parser.parse_args(argv)
+    original = path.read_text(encoding="utf-8")
+    fixed = _rewrite(original)
+    if fixed == original:
+        return 0
+    if args.write:
+        path.write_text(fixed, encoding="utf-8")
+        print(path)
+        return 0
+    print(f"{path}: схема разошлась с кодом — python -m {parser.prog} --write", file=sys.stderr)
+    return _EXIT_DRIFT
+
+
+if __name__ == "__main__":
+    sys.exit(run())
