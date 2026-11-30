@@ -70,7 +70,7 @@ MAX_READ_IN_EVENT: Final = 50
 MAX_ERROR_DETAIL: Final = 500
 _SKIPPED: Final = f"Пропущено: не больше {protocol.MAX_READ_CALLS} вызовов за шаг."
 _NO_PROPOSE: Final = "Предложения сейчас недоступны: ответь текстом, что и где стоит изменить."
-_OPS: Final = "Операции этого хода: {}."
+_OPS: Final = "Операции этого хода (args; в [скобках] — необязательные):\n"
 _REJECTED: Final = "Предложения не приняты. {}. Исправь их и верни действие целиком."
 _LLM_FAILED: Final = "Модель не ответила: ошибка вызова LLM."
 _INTERNAL: Final = "Внутренняя ошибка ассистента."
@@ -365,7 +365,8 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     state.ops = policy.allowed_ops(lens, state.mode, state.requester_role)
     state.system = prompts.system_prompt(mode=state.mode, lens_prompt=lens.prompt)
     if state.mode is AssistMode.GENERATE:
-        state.system += "\n\n" + (_OPS.format(", ".join(state.ops)) if state.ops else _NO_PROPOSE)
+        ops = _OPS + "\n".join(map(proposals.op_line, state.ops))
+        state.system += "\n\n" + (ops if state.ops else _NO_PROPOSE)
     state.messages = build_messages(
         packet=packet,
         gaps=lens.gaps(s, deps.project_id, info),

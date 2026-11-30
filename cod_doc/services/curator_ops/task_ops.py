@@ -18,7 +18,7 @@ from cod_doc.domain.entities import EntityKind, Priority, TaskType
 from cod_doc.infra.models import DependencyModel
 from cod_doc.services import plan_service, revision_service, story_service, task_service
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys, field_diff
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, field_diff
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -27,7 +27,8 @@ if TYPE_CHECKING:
 
 #: Стандарт заголовка задачи: короткая строка, не абзац.
 MAX_TITLE_CHARS = 80
-_TEXT_FIELDS = ("description", "acceptance")
+_TEXTS = {"description": "описание задачи", "acceptance": "критерии приёмки"}
+_TEXT_FIELDS = tuple(_TEXTS)
 _SERVICE_ERRORS = (
     plan_service.PlanNotFoundError,
     task_service.TaskNotFoundError,
@@ -68,11 +69,6 @@ def _no_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _create_plan(session: Session, project_id: int, args: Args) -> dict[str, Any]:
-    check_keys(
-        args,
-        required=("plan_scope", "section_letter", "title", "type", "priority"),
-        optional=("description", "acceptance", "affects_files", "blocked_by", "story_id"),
-    )
     title = args["title"]
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE_CHARS:
         raise CuratorOpError(f"title — непустая строка до {MAX_TITLE_CHARS} символов")
@@ -164,7 +160,6 @@ def _task_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _update_changes(session: Session, project_id: int, args: Args) -> tuple[Task, dict[str, str]]:
-    check_keys(args, required=("task_id",), optional=_TEXT_FIELDS)
     found = _task(session, project_id, args["task_id"])
     changes: dict[str, str] = {}
     for field in _TEXT_FIELDS:
@@ -223,7 +218,6 @@ def _task_update_apply(
 
 
 def _dependency_pair(session: Session, project_id: int, args: Args) -> tuple[Task, Task, str]:
-    check_keys(args, required=("task_id", "blocker_task_id", "note"))
     note = args["note"]
     if not isinstance(note, str) or not note.strip():
         raise CuratorOpError("note обязателен: ребро несёт мотивацию")
@@ -282,12 +276,28 @@ OPS: dict[str, CuratorOp] = {
         apply=_task_create_apply,
         preview=_task_create_preview,
         head_kind="none",
+        params=Params(
+            {
+                "plan_scope": "scope плана",
+                "section_letter": "буква секции плана",
+                "title": "заголовок задачи",
+                "type": " | ".join(t.value for t in TaskType),
+                "priority": " | ".join(p.value for p in Priority),
+            },
+            {
+                **_TEXTS,
+                "affects_files": "затрагиваемые файлы: список строк",
+                "blocked_by": "id блокирующих задач: список",
+                "story_id": "id истории",
+            },
+        ),
     ),
     "task_update": CuratorOp(
         head=_task_head,
         apply=_task_update_apply,
         preview=_task_update_preview,
         head_kind="revision",
+        params=Params({"task_id": "id задачи"}, _TEXTS),
         subject_keys=("task_id",),
     ),
     "task_add_dependency": CuratorOp(
@@ -295,6 +305,14 @@ OPS: dict[str, CuratorOp] = {
         apply=_dependency_apply,
         preview=_dependency_preview,
         head_kind="revision",
+        params=Params(
+            {
+                "task_id": "id зависимой задачи",
+                "blocker_task_id": "id блокирующей задачи",
+                "note": "почему зависит",
+            },
+            {},
+        ),
         subject_keys=("task_id", "blocker_task_id"),
     ),
 }

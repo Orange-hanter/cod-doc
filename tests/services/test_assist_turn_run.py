@@ -444,6 +444,21 @@ async def test_generate_offers_propose_and_repairs_rejected_proposal(
     assert "нужен resolution" in adapter.calls[2]["messages"][-1]["content"]
 
 
+async def test_generate_prompt_names_arguments_of_each_op(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    with transactional(factory) as s:
+        s.add(AssistPolicyModel(project_id=pid, access_level="draft", changed_by="x"))
+    adapter = _script(READY, ANSWER)
+    await _turn(factory, pid, adapter, mode=AssistMode.GENERATE)
+    system = adapter.calls[0]["messages"][0]["content"]
+    # замер: ни одного предложения за 16 ходов — модель не знала имён аргументов
+    assert "- question_option_add(question_id, title, [body]) — question_id: id вопроса;" in system
+    # текст ответа идёт только блоками: в args его не предлагаем
+    assert "- question_answer(question_id, [chosen_option], [by_adr]) — " in system
+    assert "только в body_blocks: resolution" in system
+
+
 TOOL_MAIN, TOOL_LITE = "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-4.5"
 
 

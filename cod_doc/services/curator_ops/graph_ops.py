@@ -18,7 +18,7 @@ from cod_doc.services import (
 )
 from cod_doc.services.relation_service.edges import _prepare
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -36,7 +36,6 @@ def _note(args: Args) -> str | None:
 
 
 def _check(session: Session, project_id: int, args: Args) -> None:
-    check_keys(args, required=("from_ref", "type", "to_ref"), optional=("note",))
     try:
         # shortcut: публичной проверки без записи нет, _prepare ничего не пишет;
         # заменить, когда relation_service её выставит.
@@ -96,7 +95,6 @@ def _finding_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _dismissal(session: Session, project_id: int, args: Args) -> tuple[str, str]:
-    check_keys(args, required=("finding_uid", "reason"))
     reason = args["reason"]
     if not isinstance(reason, str) or not reason.strip():
         raise CuratorOpError("reason обязателен: решение должно быть объяснимо в журнале")
@@ -165,7 +163,6 @@ def _scope(session: Session, project_id: int, kind: EntityKind, row_id: int) -> 
 
 
 def _annotation(session: Session, project_id: int, args: Args) -> tuple[dict[str, Any], str, str]:
-    check_keys(args, required=("revision_id", "summary"), optional=("questions",))
     summary, questions = args["summary"], args.get("questions", [])
     if not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_SUMMARY_CHARS:
         raise CuratorOpError(f"summary — непустая строка до {MAX_SUMMARY_CHARS} символов")
@@ -217,12 +214,21 @@ OPS: dict[str, CuratorOp] = {
         apply=_relate_apply,
         preview=_relate_preview,
         head_kind="none",
+        params=Params(
+            {
+                "from_ref": "откуда, kind:key (adr:ADR-001)",
+                "type": "тип связи из словаря проекта",
+                "to_ref": "куда, kind:key",
+            },
+            {"note": "пояснение к связи"},
+        ),
     ),
     "finding_dismiss": CuratorOp(
         head=_finding_head,
         apply=_finding_apply,
         preview=_finding_preview,
         head_kind="token",
+        params=Params({"finding_uid": "uid находки", "reason": "почему отклонить"}, {}),
         subject_keys=("finding_uid",),
     ),
     # Ревизия неизменяема, головы нет; повтор гасится отпечатком (pending -> duplicate).
@@ -231,5 +237,9 @@ OPS: dict[str, CuratorOp] = {
         apply=_annotate_apply,
         preview=_annotate_preview,
         head_kind="none",
+        params=Params(
+            {"revision_id": "id ревизии", "summary": "что и зачем изменено"},
+            {"questions": "открытые вопросы к правке: список строк"},
+        ),
     ),
 }
