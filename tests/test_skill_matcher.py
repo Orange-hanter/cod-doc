@@ -178,3 +178,8 @@ def test_compose_system_prompt_appends_triggered_bodies_without_frontmatter() ->
 def test_compose_system_prompt_no_triggers_returns_base_only() -> None:
     prompt = compose_system_prompt("BASE", [])
     assert prompt == "BASE"
+
+
+def test_internal_skill_never_matches() -> None:
+    task = Task(title="assist lens question", description="assist modes discuss")
+    assert not any("assist" in p.parts for p in select_skills(task))

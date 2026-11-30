@@ -224,3 +224,12 @@ def test_agent_tool_is_registered_callable(tool_name: str) -> None:
     assert callable(tool.fn)
     # No NotImplementedError in docstring — implementation is live.
     assert "Pending implementation" not in (tool.description or "")
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_assist_skill_absent_from_capabilities(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COD_DOC_ACTIVE_PROFILE", profile)
+    capabilities = live_mcp._tool_manager._tools["agent_capabilities"].fn
+    assert "assist" not in {s["name"] for s in capabilities()["skills"]}

@@ -10,13 +10,9 @@ Read-only — skills are package-shipped markdown, not runtime state.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from cod_doc.core.skills import SKILLS_ROOT, iter_skill_records
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
+from cod_doc.core.skills import get_skill_record, iter_skill_records
 
 #: Меню скиллов (``agent_capabilities``, карточка ``curator_next``) — строка
 #: на скилл: узнать имя, не больше. Правила живут в телах.
@@ -109,12 +105,5 @@ def get_skill_body(name: str) -> str | None:
     Used by the standards-browser page to render the full skill content
     after the user expands its summary card.
     """
-    skill_md: Path = SKILLS_ROOT / name / "SKILL.md"
-    if not skill_md.is_file():
-        return None
-    text = skill_md.read_text(encoding="utf-8")
-    if text.startswith("---\n"):
-        end = text.find("\n---\n", 4)
-        if end != -1:
-            text = text[end + 5 :].lstrip()
-    return text
+    rec = get_skill_record(name)
+    return rec["body"] if rec else None
