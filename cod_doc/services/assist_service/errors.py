@@ -58,8 +58,8 @@ class AssistTargetError(AssistError):
 
     code: ClassVar[str] = "assist_target"
 
-    def __init__(self, kind: str, ref: str) -> None:
-        super().__init__(f"предмет не найден: {kind}:{ref}")
+    def __init__(self, kind: str, ref: str, hint: str = "") -> None:
+        super().__init__(f"предмет не найден: {kind}:{ref}" + (f" ({hint})" if hint else ""))
         self.kind = kind
         self.ref = ref
 

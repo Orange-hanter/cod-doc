@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
     AssistAccessLevel,
@@ -30,6 +32,20 @@ from .errors import (
     AssistSessionClosedError,
     AssistTargetError,
 )
+from .lenses import GapCard, TargetRef, resolve_target
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+
+def gaps(session: Session, project_id: int, target: TargetRef) -> GapCard:
+    """Карточка пробелов предмета: правила без LLM и записей (RFC 37 §3.4, §13.3).
+
+    Доступ проверяет поверхность, знающая вызывающего (``policy.authorize(action="gaps")``).
+    """
+    lens, info = resolve_target(session, project_id, target)
+    return GapCard(target=target, lens=lens.name, gaps=tuple(lens.gaps(session, project_id, info)))
+
 
 __all__ = [
     "ASSIST_AUTHOR",
@@ -55,4 +71,7 @@ __all__ = [
     "AssistTargetKind",
     "AssistTurn",
     "AssistTurnStatus",
+    "GapCard",
+    "TargetRef",
+    "gaps",
 ]
