@@ -14,6 +14,7 @@ from . import (
     activity,
     adr,
     assist,
+    assist_settings,
     auth,
     code_refs,
     comments,
@@ -79,6 +80,8 @@ router.include_router(proposals.router)
 router.include_router(adr.router)
 # ASI-049 (RFC 37 §16): панель ассистента — до docs.router с его жадным catch-all.
 router.include_router(assist.router)
+# ASI-059: уровень и лимиты ассистента — вне /assist/…, чтобы при off включить обратно.
+router.include_router(assist_settings.router)
 # OBI-002 metrics dashboard
 router.include_router(metrics.router)
 # OBI-011 commit↔task links

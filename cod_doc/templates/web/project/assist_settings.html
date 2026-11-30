@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
+{% block title %}Ассистент · {{ project.name }} — COD-DOC{% endblock %}
+{% block content %}
+<nav class="crumbs">
+  <a href="/">Projects</a> /
+  <a href="/p/{{ project.name }}">{{ project.name }}</a> /
+  <span>Ассистент</span>
+</nav>
+
+{% with slug=project.name, active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Ассистент проекта", eyebrow="настройки", lead="Уровень доступа и лимиты токенов. Менять может admin проекта.") }}
+
+{% if error %}{{ ui.banner(error, "signal") }}{% endif %}
+{% if notice %}{{ ui.banner(notice, "info") }}{% endif %}
+
+<dl class="l-assist-levels">
+  <dt>Уровень проекта</dt><dd data-level-project="{{ level }}">{{ level }}</dd>
+  <dt>Потолок узла</dt><dd data-level-node="{{ node_level }}">{{ node_level }}</dd>
+  <dt>Действует</dt>
+  <dd data-level-effective="{{ effective }}">{{ effective }}
+    {%- if effective != level %} <span class="muted">— ограничен потолком узла (<code>assist.max_access_level</code> в config.yaml)</span>{% endif %}</dd>
+  <dt>LLM</dt><dd>{{ "настроен" if llm_ready else "не настроен на узле: ходы недоступны" }}</dd>
+</dl>
+
+{% if web_role(request, project.name) == "admin" %}
+<form method="post" action="/p/{{ project.name }}/settings/assist" class="settings-form">
+  {{ ui.segmented("access_level", levels, level, label="Уровень доступа") }}
+  {% for name, label, value, node in fields %}
+    <label class="field">
+      <span class="label">{{ label }}</span>
+      <input name="{{ name }}" type="number" min="1" max="{{ max_tokens }}" step="1" inputmode="numeric"
+             value="{{ value if value is not none else '' }}" placeholder="{{ node }}">
+      <span class="muted-tiny">{% if value is none %}значение узла: {{ node }}{% else %}у узла: {{ node }}; пусто — вернуть его{% endif %}</span>
+    </label>
+  {% endfor %}
+  <div class="form-actions">{{ ui.button("Сохранить", kind="primary", type="submit") }}</div>
+</form>
+{% else %}
+<dl class="l-assist-levels">
+  {% for name, label, value, node in fields %}
+    <dt>{{ label }}</dt><dd>{{ value if value is not none else node }}{% if value is none %} <span class="muted">(значение узла)</span>{% endif %}</dd>
+  {% endfor %}
+</dl>
+{% endif %}
+
+{% call ui.group("Журнал изменений", count=events | length, filter=False) %}
+  {% for e in events %}
+    {% call ui.row(filter=False) %}
+      <div class="l-row-body">
+        <span class="l-row-text">
+          {%- for k, v in e.payload.get("to", {}).items() if e.payload.get("from", {}).get(k) != v -%}
+            {{ k }}: {{ e.payload.get("from", {}).get(k) if e.payload.get("from", {}).get(k) is not none else "узел" }} → {{ v if v is not none else "узел" }}{% if not loop.last %}; {% endif %}
+          {%- endfor -%}
+        </span>
+        <div class="l-row-meta"><span>{{ e.actor_id }}</span></div>
+      </div>
+      <div class="l-row-aside"><span title="{{ e.ts | ts_tooltip }}">{{ e.ts | short_datetime }}</span></div>
+    {% endcall %}
+  {% else %}
+    {{ ui.empty("Изменений пока нет.", glyph="∅") }}
+  {% endfor %}
+{% endcall %}
+{% endblock %}

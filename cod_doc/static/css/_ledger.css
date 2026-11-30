@@ -635,6 +635,11 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-sessions { margin-top: var(--space-4); }
 .l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
 .l-assist-live { margin: var(--space-2) 0; }
+/* Уровни и лимиты на странице настроек ассистента (ASI-059): подпись | значение, узко — в столбец. */
+.l-assist-levels { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--space-3); margin: 0 0 var(--space-3); }
+.l-assist-levels dt { color: var(--muted-strong); }
+.l-assist-levels dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .l-assist-levels { grid-template-columns: minmax(0, 1fr); } .l-assist-levels dd { margin-bottom: 6px; } }
 /* Цитата выделения над композером (ASI-053): длинная прокручивается, а не толкает композер. */
 .l-assist-quote { max-height: 6em; overflow-y: auto; margin: 0 0 var(--space-2); padding: 4px 10px; border-left: 3px solid var(--border-strong);
   color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); white-space: pre-wrap; overflow-wrap: anywhere; }

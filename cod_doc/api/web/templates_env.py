@@ -10,6 +10,7 @@ from urllib.parse import unquote
 from fastapi.templating import Jinja2Templates
 
 from cod_doc.api.web._author import web_author
+from cod_doc.api.web.assist_identity import web_role
 from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.dates import fmt_date, fmt_datetime, fmt_relative, fmt_tooltip
 from cod_doc.api.web.navigation import project_tab_groups, project_tabs
@@ -161,6 +162,7 @@ templates.env.globals["static_url"] = static_url
 templates.env.globals["peekable"] = peekable
 templates.env.globals["assist_ui"] = assist_ui
 templates.env.globals["web_author"] = web_author  # «ревизия будет от …» (ASI-055)
+templates.env.globals["web_role"] = web_role  # вход в настройки ассистента — admin (ASI-059)
 templates.env.globals["project_tabs"] = project_tabs
 templates.env.globals["project_tab_groups"] = project_tab_groups
 # ADO-233: Mermaid вендорен (static/vendor/mermaid.min.js, UMD 11.17.2) —
