@@ -82,6 +82,34 @@ def test_is_ignored_gitignore_semantics() -> None:
     assert lp.is_ignored(policy, "../x.py")
 
 
+def test_is_ignored_normalizes_before_matching() -> None:
+    """Другое написание того же пути или вида не обходит правило."""
+    policy = lp.load_policy(None, extra_ignore=["src/secrets/**", "doc:adr/ADR-007*"])
+    for ref in (
+        "code:src//secrets/a.py",
+        "code:./src/./secrets/a.py",
+        "code:lib/../src/secrets/a.py",
+        "src\\secrets\\a.py",
+        "Code:src/secrets/a.py",
+        "CODE:src/secrets/a.py",
+        "DOC:adr/ADR-007-keys",
+        "doc:adr//ADR-007-keys",
+    ):
+        assert lp.is_ignored(policy, ref), ref
+    assert lp.is_ignored(policy, "code:src/../../etc/passwd")
+    assert lp.is_ignored(policy, "doc:../outside")
+
+
+def test_assignment_mask_is_linear_on_long_identifier() -> None:
+    """Длинный идентификатор без `=` не даёт квадратичного перебора (ReDoS)."""
+    import time
+
+    text = "TOKEN" + "a" * 50_000 + " no assignment here"
+    start = time.perf_counter()
+    lp.mask(lp.load_policy(None), text)
+    assert time.perf_counter() - start < 1.0
+
+
 def test_load_policy_without_root_or_file(tmp_path: Path) -> None:
     for root in (None, tmp_path, Path("/nonexistent/x")):
         policy = lp.load_policy(root)

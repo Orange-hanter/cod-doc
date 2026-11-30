@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,7 +66,9 @@ _BUILTIN_BEFORE: Final[tuple[tuple[str, str, int], ...]] = (
 _BUILTIN_AFTER: Final[tuple[tuple[str, str, int], ...]] = (
     (
         "assignment",
-        r"\b[\w.-]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY)[\w.-]*\s*[:=]\s*"
+        # Квантификаторы ограничены: `[\w.-]*` по обе стороны слова-ключа давали
+        # квадратичный перебор на длинном идентификаторе без совпадения (ReDoS).
+        r"\b[\w.-]{0,64}(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY)[\w.-]{0,64}\s{0,8}[:=]\s{0,8}"
         rf"(?P<q>[\"'])?(?P<secret>(?(q)[^\"'\n]{{{_MIN_SECRET_LEN},}}"
         rf"|[^\s,;\"']{{{_MIN_SECRET_LEN},}}))",
         re.IGNORECASE,
@@ -163,21 +166,39 @@ def load_policy(
     return _build(path, mtime_ns, size, tuple(extra_ignore), tuple(extra_mask))
 
 
+def _normalize_path(raw: str) -> str | None:
+    """Путь от корня проекта в канонической форме; ``None`` — путь выходит за корень.
+
+    Без нормализации `src//secrets/x`, `src/./secrets/x` и `a/../src/secrets/x` не
+    совпадали бы с правилом `src/secrets/**`, хотя указывают на тот же файл.
+    """
+    path = raw.replace("\\", "/").strip()
+    if not path or path.startswith("/"):
+        return None if path.startswith("/") else path
+    norm = posixpath.normpath(path)
+    if norm == ".." or norm.startswith("../"):
+        return None
+    return "" if norm == "." else norm
+
+
 def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
     """True, если источник закрыт для LLM. Последнее совпавшее правило побеждает."""
     ref = ref.strip()
     m = _KIND_RE.match(ref)
-    kind = m.group(1) if m else ""
+    # Вид сравнивается без учёта регистра: `Code:`/`DOC:` иначе проходили мимо правил.
+    kind = m.group(1).lower() if m else ""
     if kind in ("doc", "document"):
-        target = _DOC_PREFIX + ref[len(kind) + 1 :].split("#", 1)[0]
+        key = _normalize_path(ref[len(kind) + 1 :].split("#", 1)[0])
+        if key is None:
+            return True  # fail-closed: ключ выходит за пределы дерева
+        target = _DOC_PREFIX + key
         is_doc = True
     elif kind == "code" or not kind:
         path = ref[len("code:") :] if kind else ref
-        path = path.split("#", 1)[0].replace("\\", "/")
-        path = path.removeprefix("./")
-        if path.startswith("/") or ".." in path.split("/"):
+        normalized = _normalize_path(path.split("#", 1)[0])
+        if normalized is None:
             return True  # fail-closed: вне корня проекта
-        target, is_doc = path, False
+        target, is_doc = normalized, False
     else:
         return False
     if is_doc:
