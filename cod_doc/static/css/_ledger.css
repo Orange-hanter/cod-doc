@@ -32,6 +32,20 @@
   color: var(--bar-muted);
 }
 [data-palette="ledger"] .topbar .cmdk-kbd { border-color: var(--bar-line); color: var(--bar-muted); background: transparent; }
+/* ASI-052: вход «Ассистент» — по образцу .cmdk-open. */
+.l-assist-open { display: inline-flex; align-items: center; gap: var(--space-2); height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-alt); color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); white-space: nowrap; }
+.l-assist-open:hover { color: var(--fg); border-color: var(--border-strong); text-decoration: none; }
+[data-palette="ledger"] .topbar .l-assist-open { background: var(--bar-field); border-color: var(--bar-field); color: var(--bar-muted); }
+@media (max-width: 720px) { .l-assist-open .cmdk-kbd { display: none; } }
+/* Телефон: 32-px квадрат, как у поиска; шапке на 390px не хватало места и без
+   кнопки (ADO-186), поэтому меню узла сжимается и прокручивается само. */
+@media (max-width: 480px) {
+  .l-assist-open { width: 32px; padding: 0; justify-content: center; }
+  .l-assist-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .topbar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+}
 [data-palette="ledger"] .topbar .palette-toggle,
 [data-palette="ledger"] .topbar .theme-toggle { color: var(--bar-muted); border-color: var(--bar-line); background: transparent; }
 

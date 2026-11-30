@@ -142,6 +142,12 @@
   {% block head_extra %}{% endblock %}
 </head>
 {% set _slug = (project.name if project is defined and project else None) or (request.path_params.slug if request is defined else None) %}
+{#- ASI-052: ассистент — кнопка, док и скрипт только в проекте с уровнем не off;
+    текущий объект страницы — `assist_target` обработчика (RFC 37 §16.3, §22.3). #}
+{% set _assist = assist_ui(_slug) if _slug else None %}
+{% set _at = assist_target if assist_target is defined else None %}
+{% set _route = request.scope.get("route") if request is defined else None %}
+{% set _screen = (_at.screen if _at and _at.screen) or (_route.name if _route else "") %}
 <body{% if _slug %} data-project="{{ _slug }}"{% endif %}>
   <header class="topbar">
     <a class="brand" href="/">COD-DOC</a>
@@ -163,6 +169,11 @@
             aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl/⌘ K)">
       <span aria-hidden="true">⌕</span><span class="cmdk-open-label">Search</span><kbd class="cmdk-kbd">⌘K</kbd>
     </button>
+    {% if _assist and _assist.enabled %}
+      <a class="l-assist-open" id="assist-open" aria-keyshortcuts="Control+J Meta+J" title="Ассистент (Ctrl/⌘ J)"
+         href="/p/{{ _slug }}/assist/new{% if _at and _at.kind %}?kind={{ _at.kind | urlencode }}&amp;ref={{ _at.ref | urlencode }}{% elif _screen %}?screen={{ _screen | urlencode }}{% endif %}">
+        <span aria-hidden="true">✦</span><span class="l-assist-open-label">Ассистент</span><kbd class="cmdk-kbd">⌘J</kbd></a>
+    {% endif %}
     {% if _slug %}
       <span id="cod-ws-dot" class="cod-ws-dot cod-ws-disconnected"
             role="status" aria-live="polite"
@@ -194,9 +205,14 @@
       {%- endwith -%}
     {%- endif -%}
   </div>
-  <main class="content">
+  <main class="content"{% if _assist and _assist.enabled %}{% if _at and _at.kind %} data-assist-kind="{{ _at.kind }}" data-assist-ref="{{ _at.ref }}"{% endif %} data-assist-screen="{{ _screen }}"{% endif %}>
     {% block content %}{% endblock %}
   </main>
+  {% if _assist and _assist.enabled %}
+  <div id="assist-dock" data-level="{{ _assist.level }}"></div>
+  {#- defer-скрипты исполняются в порядке документа: палитра и шторка из <head> уже готовы. #}
+  <script defer src="{{ static_url('cod_doc_assist.js') }}"></script>
+  {% endif %}
   {% include "_frag/peek_shell.html" %}
   {% include "_frag/palette_shell.html" %}
 </body>

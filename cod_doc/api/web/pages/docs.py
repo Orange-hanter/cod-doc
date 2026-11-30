@@ -16,6 +16,7 @@ from cod_doc.api.deps import (
     get_project_db,
     try_open_project_db,
 )
+from cod_doc.api.web.assist_ui import assist_target
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.errors import ValidationWebError, set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown
@@ -1407,6 +1408,8 @@ def doc_show(
             "doc_level_comments": comments.doc_level,
             "open_comment_count": comments.open_count,
             "comment_total": comments.total,
+            # шторка (peek_doc.html) base.html не расширяет — переменную не читает
+            "assist_target": assist_target("document", doc.doc_key, title=doc.title),
         },
     )
 
