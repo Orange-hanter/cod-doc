@@ -11,8 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import html
 import json
+import logging
+import re
 import socket
+import traceback
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -25,7 +29,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
-from cod_doc.services import event_bus, llm_gateway
+from cod_doc.services import event_bus, llm_gateway, llm_privacy
 
 # По имени: гейт test_llm_single_gateway считает любой `.chat(…)` прямым вызовом адаптера.
 from cod_doc.services.llm_gateway import chat as gateway_chat
@@ -54,6 +58,11 @@ MAX_READ_IN_EVENT: Final = 50
 MAX_ERROR_DETAIL: Final = 500
 _SKIPPED: Final = f"Пропущено: не больше {protocol.MAX_READ_CALLS} вызовов за шаг."
 _NO_PROPOSE: Final = "Предложения сейчас недоступны: ответь текстом, что и где стоит изменить."
+_LLM_FAILED: Final = "Модель не ответила: ошибка вызова LLM."
+_INTERNAL: Final = "Внутренняя ошибка ассистента."
+# Закрывающий тег обёртки в любом написании: `</SOURCE >`, `< / source`.
+_CLOSING: Final = re.compile(r"<\s*/\s*source", re.IGNORECASE)
+logger = logging.getLogger(__name__)
 _HISTORY_KINDS: Final = (
     AssistMessageKind.TEXT.value,
     AssistMessageKind.REPLY.value,
@@ -118,6 +127,8 @@ class _End:
     code: str | None = None
     detail: str | None = None
     retryable: bool = False
+    #: Текст исключения после маски: только в ``error_detail``, в реплику не попадает.
+    private: str | None = None
 
 
 @dataclass(slots=True)
@@ -302,14 +313,14 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
 
 def _source(res: read_tools.ReadResult, ids: Sequence[str]) -> str:
     """Результат тула в явных границах: текст источника — данные, а не инструкции."""
-    head = (
-        f'<source tool="{res.tool}" ref="{" ".join(r.ref for r in res.refs)}" id="{" ".join(ids)}"'
-    )
-    if res.refused:
-        return f'{head} refused="{res.refused}"/>'
-    if res.error:
-        return f'{head} error="{res.error}"/>'
-    return f"{head}>\n{res.text.replace('</source', '<\\/source')}\n</source>"
+    # Значения атрибутов и текст приходят из корпуса: не должны закрыть или разорвать обёртку.
+    attrs = {"tool": res.tool, "ref": " ".join(r.ref for r in res.refs), "id": " ".join(ids)}
+    if res.refused or res.error:
+        attrs["refused" if res.refused else "error"] = res.refused or res.error or ""
+    head = "<source " + " ".join(f'{k}="{html.escape(v)}"' for k, v in attrs.items())
+    if res.refused or res.error:
+        return head + "/>"
+    return f"{head}>\n{_CLOSING.sub(r'<\\/source', res.text)}\n</source>"
 
 
 def _step(
@@ -524,7 +535,7 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> int:
     turn.finished_at = now
     if end.stopped is AssistStopped.ERROR:
         turn.error_code = end.code
-        turn.error_detail = (end.detail or "")[:MAX_ERROR_DETAIL]
+        turn.error_detail = (end.private or end.detail or "")[:MAX_ERROR_DETAIL]
     if any(t.failures >= protocol.TOOLS_FAILURES_TO_JSON for t in state.transport.values()):
         turn.protocol = "json"  # turn_start следующего хода сессии прочтёт и останется на json
     row.tokens_in += state.tokens_in
@@ -562,6 +573,28 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> int:
     return store.messages(s, row)[-1].seq
 
 
+def _failed(
+    state: TurnState,
+    deps: LoopDeps,
+    code: str,
+    detail: str,
+    exc: Exception,
+    *,
+    retryable: bool = False,
+) -> _End:
+    """Итог по исключению: пользователю код и общая фраза, текст исключения — в лог под маской."""
+    private = llm_privacy.mask(deps.policy, f"{type(exc).__name__}: {exc}").text
+    # Не exc_info: трассировка напечатала бы текст исключения мимо маски.
+    logger.error(
+        "ход %s сессии %s: %s\n%s",
+        state.turn_no,
+        state.session_id,
+        private,
+        "".join(traceback.format_tb(exc.__traceback__)),
+    )
+    return _End(AssistStopped.ERROR, code=code, detail=detail, retryable=retryable, private=private)
+
+
 async def run(state: TurnState, deps: LoopDeps) -> Outcome:
     """Исполнить ход, уже переведённый в ``running``; итог записан в БД."""
     head = {"session_id": state.session_id, "turn_no": state.turn_no}
@@ -584,12 +617,12 @@ async def run(state: TurnState, deps: LoopDeps) -> Outcome:
                 detail=f"Ход не уложился в {deps.cfg.assist.turn_deadline_s:g} с.",
             )  # fmt: skip
         except llm_gateway.LLMCallError as exc:
-            end = _End(AssistStopped.ERROR, code=exc.code, detail=str(exc), retryable=exc.retryable)
+            end = _failed(state, deps, exc.code, _LLM_FAILED, exc, retryable=exc.retryable)
         except AssistError as exc:  # предмет удалён или закрыт приватностью после turn_start
             end = _End(AssistStopped.ERROR, code="target", detail=str(exc))
         except Exception as exc:
             # Иначе ход остался бы running и держал сессию до heartbeat_stale_s.
-            end = _End(AssistStopped.ERROR, code="internal", detail=f"{type(exc).__name__}: {exc}")
+            end = _failed(state, deps, "internal", _INTERNAL, exc)
         seq = await _tx(deps, functools.partial(_finish, state=state, deps=deps, end=end))
     except _Aborted:
         return Outcome(None, aborted=True)
