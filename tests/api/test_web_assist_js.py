@@ -27,9 +27,8 @@ from tests.api.test_web_assist import _gate, _wait_idle
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-JS = (Path(__file__).resolve().parents[2] / "cod_doc" / "static" / "cod_doc_assist.js").read_text(
-    encoding="utf-8"
-)
+JS_DIR = Path(__file__).resolve().parents[2] / "cod_doc" / "static"
+JS = (JS_DIR / "cod_doc_assist.js").read_text(encoding="utf-8")
 HX = {"HX-Request": "true"}
 
 
@@ -103,3 +102,12 @@ def test_first_turn_attaches_context(client: TestClient) -> None:
         _wait_idle()
     chips = with_db(lambda s, _pid: s.scalars(select(AssistSessionModel.context_json)).one())
     assert "document:guide" in [c["ref"] for c in chips]
+
+
+def test_ws_bridge_declares_assist_branch() -> None:
+    ws = (JS_DIR / "cod_doc_ws.js").read_text(encoding="utf-8")
+    assert "window.codDocWs" in ws
+    assert "startsWith('assist.')" in ws
+    assert "htmx.trigger(document.body, 'assist:refresh'" in ws
+    assert "'assist:refresh'" in JS  # панель слушает то же событие
+    assert not re.search(r"innerHTML\s*[+]?=", ws)

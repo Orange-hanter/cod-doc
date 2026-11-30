@@ -201,6 +201,44 @@
     });
   }
 
+  // ASI-054: события assist.* шины (cod_doc_ws.js). `#assist-live` идущего хода
+  // перезапрашивается сам (hx-trigger `assist:refresh from:body`); здесь — то, чего он
+  // не видит: ход другого участника, сессию, открытую на предмете панели, смену чипов.
+  document.body.addEventListener('assist:refresh', (ev) => {
+    const msg = ev.detail || {};
+    const panel = pagePanel() || dock.querySelector('#assist-panel');
+    const form = panel && panel.querySelector('form.l-composer');
+    const live = panel && panel.querySelector('#assist-live');
+    if (!form || !live || !msg.session_id) return;
+    const sid = form.elements.sid ? form.elements.sid.value : '';
+    // Панель в доке перезагружается целиком; начатую реплику не затираем.
+    const reloadable = dock.contains(panel) && !form.elements.text.value.trim();
+    const reload = () => {
+      focusOnOpen = false;
+      const params = new URLSearchParams();
+      ['kind', 'ref', 'anchor', 'selection'].forEach((k) => {
+        if (form.elements[k] && form.elements[k].value) params.set(k, form.elements[k].value);
+      });
+      window.htmx.ajax('GET', '/p/' + encodeURIComponent(slug) + '/assist/panel?' + params, {
+        source: dock, target: dock, swap: 'innerHTML',
+      });
+    };
+    if (!sid) {
+      // Сессии у панели нет: её мог открыть другой участник на этом же предмете.
+      if (reloadable && msg.kind === 'assist.turn_started') reload();
+      return;
+    }
+    if (sid !== msg.session_id) return;
+    if (msg.kind === 'assist.turn_started' && !live.hasAttribute('hx-get')) {
+      const after = document.getElementById('assist-live-after');
+      const url = '/p/' + encodeURIComponent(slug) + '/assist/' + encodeURIComponent(sid)
+        + '/messages?after=' + encodeURIComponent(after ? after.value : '0');
+      window.htmx.ajax('GET', url, { source: live, target: live, swap: 'outerHTML' });
+    } else if (msg.kind === 'assist.context_changed' && reloadable) {
+      reload();
+    }
+  });
+
   document.body.addEventListener('htmx:afterSwap', (ev) => {
     if (ev.detail.target === dock && isOpen()) {
       remember(true);
