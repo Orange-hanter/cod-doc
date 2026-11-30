@@ -129,7 +129,7 @@ def bind(identity: Identity) -> Iterator[Identity]:
 def suspended() -> Iterator[None]:
     """Снять привязку на время блока: запись делает сервер, а не владелец токена.
 
-    Три места, все — запись, которую делает не вызывающий:
+    Четыре места, все — запись, которую делает не вызывающий:
 
     - служебный журнал хранилища доступа (``access_service``): право на само
       действие — роль admin — проверено до блока, а ``check_write`` спрашивал
@@ -139,7 +139,13 @@ def suspended() -> Iterator[None]:
       (``curator_next``, ``ctx_drift_gate``, ``link_verify``);
     - прогон рутины (``routine_service.run_now``): её события пишутся от
       ``routine:<name>``, а не от владельца токена; право запустить —
-      роль writer+ — проверено до блока (:func:`check_write_role`).
+      роль writer+ — проверено до блока (:func:`check_write_role`);
+    - события ассистента страницы (``assist_service.audit``): пишутся от
+      ``agent:assist``, который не принадлежит ни одному токену; право на
+      сам ход проверено до блока (``assist_service.policy``). Применение
+      предложений под блоком не выполняется никогда.
+
+    Список закрыт AST-гейтом ``tests/services/test_suspended_call_sites.py``.
     """
     token = _BINDING.set(None)
     try:
