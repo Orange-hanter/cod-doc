@@ -3,7 +3,7 @@
 Public API:
 - context_get(session, project_id, target_kind, target_id, depth, token_budget, master_content)
 
-Target kinds: document | task | plan | module
+Target kinds: document | task | plan | module | question | adr | story
 Depth levels:  L0 (metadata only)
                L1 (L0 + body + direct relations)
                L2 (L1 + dependency chains + cross-document links)   — COD-042
@@ -35,11 +35,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import QuestionLinkKind, TaskStatus, equivalent_task_statuses
+from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     ADRModel,
@@ -53,11 +54,12 @@ from cod_doc.infra.models import (
     ProjectModel,
     SectionModel,
     StoryLinkModel,
+    StorySectionModel,
     TaskDocumentModel,
     TaskModel,
     UserStoryModel,
 )
-from cod_doc.services import question_service
+from cod_doc.services import adr_service, question_service, relation_service
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -87,6 +89,23 @@ _MAX_CHAIN_DEPTH_TASKS = 5
 _MAX_CROSS_DOC_LINKS = 5
 _MAX_SEMANTIC_HITS = 5
 _VALID_DEPTHS = ("L0", "L1", "L2", "L3")
+_ADR_FIELD_CHARS = 1500
+_MAX_RELATIONS = 12
+_TARGET_KINDS = ("document", "task", "plan", "module", "question", "adr", "story")
+#: Цели без собственного L2-материала: L2/L3 для них честно деградирует до L1.
+_NO_L2_KINDS = frozenset({"question", "adr", "story"})
+_RELATED_SLOT: Final = {
+    RefKind.DOCUMENT: "documents",
+    RefKind.SECTION: "documents",
+    RefKind.TASK: "tasks",
+    RefKind.STORY: "stories",
+    RefKind.ADR: "adrs",
+    RefKind.QUESTION: "questions",
+    RefKind.SCENARIO: "scenarios",
+    RefKind.CODE: "code",
+    RefKind.URL: "code",
+}
+_NEW_SLOTS = ("adrs", "questions", "scenarios", "code")
 
 
 def _excerpt(text: str, max_chars: int) -> str:
@@ -709,6 +728,146 @@ def _build_module_context(
 
 
 # ---------------------------------------------------------------------------
+# Assemblers: question | adr | story (RFC 37 §11.2) — связи из relation_service
+# ---------------------------------------------------------------------------
+
+
+def _relations_into(
+    packet: _Packet, session: Session, project_id: int, ref: str, budget: _Budget
+) -> None:
+    """Прямые связи сущности по слотам ``related`` (только чтение графа RFC 39)."""
+    try:
+        views = relation_service.relations(
+            session, project_id=project_id, ref=ref, direction="both"
+        )
+    except relation_service.RelationError:
+        return
+    slots: dict[str, list[dict[str, Any]]] = {}
+    for view in views:
+        if view.other is None:  # коммит: не сущность
+            continue
+        slot = _RELATED_SLOT.get(view.other.kind)
+        if slot is None:
+            continue
+        entries = slots.setdefault(slot, [])
+        if len(entries) < _MAX_RELATIONS:
+            entries.append(
+                {
+                    "ref": view.other_ref,
+                    "title": view.other_title,
+                    "why": view.label,
+                    "resolved": view.resolved,
+                }
+            )
+    for slot, entries in slots.items():
+        packet.related[slot] = _affordable(entries, budget)
+
+
+def _start_new_packet(budget: _Budget, summary: dict[str, Any], query: str) -> _Packet:
+    packet = _Packet.start(budget, summary, query)
+    for slot in _NEW_SLOTS:
+        packet.related[slot] = []
+    return packet
+
+
+def _build_question_context(
+    session: Session, project_id: int, qid: str, depth: str, budget: _Budget
+) -> _Packet:
+    q = question_service.get(session, project_id, qid)
+    if q is None or q.row_id is None:
+        raise ValueError(f"Question not found: {qid!r}")
+    packet = _start_new_packet(
+        budget,
+        {
+            "question_id": q.question_id,
+            "title": q.title,
+            "status": q.status.value,
+            "owner": q.owner,
+        },
+        q.title,
+    )
+    if depth == "L0":
+        return packet
+    for key, text in (("question", q.question), ("context", q.context)):
+        if text and (taken := budget.take(text)) is not None:
+            packet.core[key] = taken
+    packet.core["options"] = _affordable(
+        [
+            {"label": o.title, "body": o.body or "", "chosen": o.chosen}
+            for o in question_service.list_options(session, q.row_id)
+        ],
+        budget,
+    )
+    if q.resolution and (taken := budget.take(q.resolution)) is not None:
+        packet.core["answer"] = taken
+    _relations_into(packet, session, project_id, f"question:{q.question_id}", budget)
+    return packet
+
+
+def _build_adr_context(
+    session: Session, project_id: int, adr_id: str, depth: str, budget: _Budget
+) -> _Packet:
+    adr = adr_service.get(session, project_id, adr_id)
+    if adr is None:
+        raise ValueError(f"ADR not found: {adr_id!r}")
+    packet = _start_new_packet(
+        budget,
+        {
+            "adr_id": adr.adr_id,
+            "title": adr.title,
+            "status": adr.status,
+            "decided_at": adr.decided_at.isoformat() if adr.decided_at else None,
+            "topic": adr_service.topic_name(session, adr),
+        },
+        adr.title,
+    )
+    if depth == "L0":
+        return packet
+    for key in ("context", "decision", "alternatives", "consequences"):
+        text = getattr(adr, key)
+        if text and (taken := budget.take(text, _ADR_FIELD_CHARS)) is not None:
+            packet.core[key] = taken
+    _relations_into(packet, session, project_id, f"adr:{adr.adr_id}", budget)
+    return packet
+
+
+def _build_story_context(
+    session: Session, project_id: int, story_id: str, depth: str, budget: _Budget
+) -> _Packet:
+    story = session.execute(
+        select(UserStoryModel).where(
+            UserStoryModel.project_id == project_id, UserStoryModel.story_id == story_id
+        )
+    ).scalar_one_or_none()
+    if story is None:
+        raise ValueError(f"Story not found: {story_id!r}")
+    section = (
+        session.get(StorySectionModel, story.section_id) if story.section_id is not None else None
+    )
+    packet = _start_new_packet(
+        budget,
+        {
+            "story_id": story.story_id,
+            "persona": story.persona,
+            "status": story.status,
+            "priority": story.priority,
+            "section": section.key if section else None,
+        },
+        story.narrative[:120],
+    )
+    if depth == "L0":
+        return packet
+    if (taken := budget.take(story.narrative)) is not None:
+        packet.core["narrative"] = taken
+    packet.core["criteria"] = _affordable(
+        [{"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance],
+        budget,
+    )
+    _relations_into(packet, session, project_id, f"story:{story.story_id}", budget)
+    return packet
+
+
+# ---------------------------------------------------------------------------
 # L2 enrichment — dependency chains + cross-doc links
 # ---------------------------------------------------------------------------
 
@@ -865,8 +1024,17 @@ def _assemble(
             raise ValueError(f"Module not found: {target_id!r}")
         return _build_module_context(session, project_id, module, base_depth, budget)
 
+    if target_kind == "question":
+        return _build_question_context(session, project_id, target_id, base_depth, budget)
+
+    if target_kind == "adr":
+        return _build_adr_context(session, project_id, target_id, base_depth, budget)
+
+    if target_kind == "story":
+        return _build_story_context(session, project_id, target_id, base_depth, budget)
+
     raise ValueError(
-        f"Unknown target_kind {target_kind!r}. Expected one of: document, task, plan, module"
+        f"Unknown target_kind {target_kind!r}. Expected one of: {', '.join(_TARGET_KINDS)}"
     )
 
 
@@ -947,8 +1115,10 @@ def context_get(
     ----------
     session:        Active SQLAlchemy session (read-only queries).
     project_id:     DB row_id of the owning project.
-    target_kind:    One of ``document``, ``task``, ``plan``, ``module``.
-    target_id:      doc_key / task_id / plan scope / module_id.
+    target_kind:    One of ``document``, ``task``, ``plan``, ``module``, ``question``,
+                    ``adr``, ``story``.
+    target_id:      doc_key / task_id / plan scope / module_id / question_id / adr_id /
+                    story_id. Для question/adr/story L2/L3 деградирует до L1.
     depth:          ``L0`` (metadata) | ``L1`` (body + direct relations) |
                     ``L2`` (L1 + dependency chains + cross-document links) |
                     ``L3`` (L2 + semantic search hits when embeddings are configured).
@@ -988,12 +1158,17 @@ def context_get(
     packet = _assemble(session, project_id, target_kind, target_id, depth, budget)
     if depth != "L0":
         packet.hints["open_questions"] = _affordable(
-            _open_questions(session, project_id, target_kind, target_id), budget
+            [
+                e
+                for e in _open_questions(session, project_id, target_kind, target_id)
+                if not (target_kind == "question" and e["question_id"] == target_id)
+            ],
+            budget,
         )
 
     # L2: цепочки и кросс-ссылки идут в пакет только целиком. Не влезли —
     # пакет честно деградирует до L1, вместо тихого перебора бюджета.
-    effective_depth = depth
+    effective_depth = "L1" if target_kind in _NO_L2_KINDS and depth in {"L2", "L3"} else depth
     if packet.l2_entries is not None:
         if budget.afford(_entries_cost(packet.l2_entries)):
             packet.related[packet.l2_slot] = packet.l2_entries

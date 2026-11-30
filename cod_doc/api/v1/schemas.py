@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 # ── Findings ingest ───────────────────────────────────────────────────────────
 
-ContextTargetKind = Literal["document", "task", "plan", "module"]
+ContextTargetKind = Literal["document", "task", "plan", "module", "question", "adr", "story"]
 ContextDepth = Literal["L0", "L1", "L2", "L3"]
 SearchScope = Literal["task", "doc", "story", "adr", "finding", "question"]
 
