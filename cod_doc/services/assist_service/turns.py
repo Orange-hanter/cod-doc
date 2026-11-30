@@ -190,15 +190,30 @@ def _target_of(
     return TargetRef.parse(f"{row.target_kind}:{row.target_ref}")
 
 
-def _check_privacy(session: Session, project_id: int, info: TargetInfo, cfg: Config) -> None:
+def check_ref(session: Session, project_id: int, ref: str, cfg: Config) -> None:
+    """``AssistPrivacyError``, если источник ``kind:key`` закрыт от LLM (llm-ignore, restricted)."""
     pol = policy_for(session, project_id, cfg)
-    ref = info.graph_ref or f"{info.kind}:{info.ref}"
-    if info.kind in ("document", "section"):
-        closed = lens_context.doc_refusal(session, project_id, info.ref.split("#", 1)[0], pol)
+    kind, _, key = ref.partition(":")
+    if kind in ("document", "section"):
+        closed = lens_context.doc_refusal(session, project_id, key.split("#", 1)[0], pol)
         if closed in ("llm-ignore", "restricted"):
             raise AssistPrivacyError(ref, closed)
-    elif info.graph_ref is not None and llm_privacy.is_ignored(pol, ref):
+    elif llm_privacy.is_ignored(pol, ref):
         raise AssistPrivacyError(ref, "llm-ignore")
+
+
+def check_privacy(session: Session, project_id: int, info: TargetInfo, cfg: Config) -> None:
+    if info.graph_ref is not None:
+        check_ref(session, project_id, info.graph_ref, cfg)
+
+
+def question_owner(
+    session: Session, project_id: int, lens_name: str, info: TargetInfo
+) -> str | None:
+    if lens_name != "question":
+        return None
+    q = question_service.get(session, project_id, info.ref)
+    return q.owner if q is not None else None
 
 
 def turn_start(
@@ -223,17 +238,14 @@ def turn_start(
         raise ValueError("text: пустая реплика")
     ref = _target_of(session, project_id, session_id, target)
     lens, info = resolve_target(session, project_id, ref)
-    owner = None
-    if lens.name == "question":
-        q = question_service.get(session, project_id, info.ref)
-        owner = q.owner if q is not None else None
+    owner = question_owner(session, project_id, lens.name, info)
     allowed = policy.authorize(
         session, project_id, caller=caller, action="turn", lens=lens, mode=mode,
         question_owner=owner, cfg=cfg,
     )  # fmt: skip
     if not llm_gateway.is_available(cfg):
         raise AssistLLMUnavailableError("LLM не настроен: задайте API-ключ в /settings")
-    _check_privacy(session, project_id, info, cfg)
+    check_privacy(session, project_id, info, cfg)
     limits = _limits(session, project_id, cfg, allowed.requester_role)
     left = llm_spend.check(
         session, project_id, bucket="assist", actor=caller.author,
@@ -252,17 +264,14 @@ def turn_start(
         kind, option_text = _reply_kind(session, row, reply_to, option)
     clean = clean or (option_text or "")
     if created:
-        project_slug = session.scalars(
-            select(ProjectModel.slug).where(ProjectModel.row_id == project_id)
-        ).one()
-        audit.emit(
-            session, project_id, "assist.opened",
-            scope=audit.scope_for(row.target_kind, row.target_ref, project_scope_id=project_slug),
-            payload={
-                "session_id": row.session_id, "lens": row.lens, "target": ref.kind + ":" + row.target_ref,
-                "invoked_by": caller.author, "role": allowed.requester_role,
-            },
+        audit.emit_opened(
+            session, row, invoked_by=caller.author, role=allowed.requester_role,
+            project_slug=store.project_slug(session, project_id),
         )  # fmt: skip
+    elif not store.messages(session, row, kinds=[AssistMessageKind.TEXT.value]):
+        row.title = clean[
+            :TITLE_CHARS
+        ]  # сессия открыта без реплик (sessions.open): заголовок — первая
 
     active = store.active_turn(session, row)
     if active is not None and _stale(active, cfg, now):

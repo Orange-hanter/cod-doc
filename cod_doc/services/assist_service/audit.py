@@ -25,7 +25,15 @@ if TYPE_CHECKING:
 
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
 
-__all__ = ["EventScope", "as_assistant", "emit", "emit_turn", "scope_for"]
+__all__ = [
+    "EventScope",
+    "as_assistant",
+    "emit",
+    "emit_closed",
+    "emit_opened",
+    "emit_turn",
+    "scope_for",
+]
 
 _KIND_PREFIX: Final = "assist."
 #: Предметы, чья область события — их собственное имя (``sync_registry._PLAIN_EVENT_SCOPES``).
@@ -84,6 +92,7 @@ def emit(
             payload=payload,
             summary=summary,
         )
+    session.flush()  # сессии без autoflush: событие видно сразу
 
 
 def emit_turn(
@@ -125,4 +134,45 @@ def emit_turn(
             "node": socket.gethostname(),
         },
         summary=f"ход {turn.mode}: {turn.stopped}",
+    )
+
+
+def emit_opened(
+    session: Session, row: AssistSessionModel, *, invoked_by: str, role: str, project_slug: str
+) -> None:
+    emit(
+        session,
+        row.project_id,
+        "assist.opened",
+        scope=scope_for(row.target_kind, row.target_ref, project_scope_id=project_slug),
+        payload={
+            "session_id": row.session_id,
+            "lens": row.lens,
+            "target": f"{row.target_kind}:{row.target_ref}",
+            "invoked_by": invoked_by,
+            "role": role,
+        },
+    )
+
+
+def emit_closed(
+    session: Session,
+    row: AssistSessionModel,
+    *,
+    closed_by: str,
+    applied: int,
+    denied: int,
+    project_slug: str,
+) -> None:
+    emit(
+        session,
+        row.project_id,
+        "assist.closed",
+        scope=scope_for(row.target_kind, row.target_ref, project_scope_id=project_slug),
+        payload={
+            "session_id": row.session_id,
+            "closed_by": closed_by,
+            "applied": applied,
+            "denied": denied,
+        },
     )

@@ -20,6 +20,7 @@ from cod_doc.domain.entities import (
     AssistTurnStatus,
 )
 
+from . import sessions
 from .errors import (
     AssistAccessError,
     AssistBudgetError,
@@ -33,6 +34,7 @@ from .errors import (
     AssistTargetError,
 )
 from .lenses import GapCard, TargetRef, resolve_target
+from .sessions import SessionView, close, context_set, get, list_sessions, summarize
 from .turns import (
     TurnResult,
     TurnTicket,
@@ -81,12 +83,19 @@ __all__ = [
     "AssistTurn",
     "AssistTurnStatus",
     "GapCard",
+    "SessionView",
     "TargetRef",
     "TurnResult",
     "TurnTicket",
     "cancel",
+    "close",
+    "context_set",
     "gaps",
+    "get",
+    "list_sessions",
     "recover_interrupted",
+    "sessions",
+    "summarize",
     "turn",
     "turn_run",
     "turn_start",

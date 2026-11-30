@@ -31,6 +31,7 @@ from cod_doc.infra.models import (
     AssistPolicyModel,
     AssistSessionModel,
     AssistTurnModel,
+    ProjectModel,
 )
 from cod_doc.infra.sql_helpers import ensure_outer_transaction, is_unique_violation
 
@@ -432,3 +433,13 @@ def messages(
     if kinds is not None:
         stmt = stmt.where(AssistMessageModel.kind.in_(list(kinds)))
     return list(session.scalars(stmt.order_by(AssistMessageModel.seq)))
+
+
+def project_slug(session: Session, project_id: int) -> str:
+    return session.scalars(select(ProjectModel.slug).where(ProjectModel.row_id == project_id)).one()
+
+
+def delete_session(session: Session, row: AssistSessionModel) -> None:
+    """Удалить сессию; ходы и реплики уходят каскадом БД."""
+    session.delete(row)
+    session.flush()
