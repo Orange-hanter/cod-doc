@@ -24,6 +24,25 @@ IGNORE_FILE: Final = ".cod-doc/llm-ignore"
 
 _DOC_PREFIX: Final = "doc:"
 _KIND_RE: Final = re.compile(r"^([A-Za-z_]{2,}):")
+# Виды ссылок на сущности БД (грамматика `kind:ref` RFC 39), у которых нет файла:
+# llm-ignore их не закрывает. Любой другой вид, кроме doc/section/code, — отказ.
+_ENTITY_KINDS: Final = frozenset(
+    {
+        "task",
+        "story",
+        "criterion",
+        "adr",
+        "question",
+        "scenario",
+        "plan",
+        "plan_section",
+        "finding",
+        "module",
+        "url",
+        "revision",
+        "project",
+    }
+)
 _MIN_BEARER_LEN: Final = 16
 _MIN_SECRET_LEN: Final = 6
 _MASKED_PREFIX: Final = "[masked:"
@@ -134,15 +153,9 @@ def _compile_mask(expr: str) -> re.Pattern[str]:
 
 @functools.lru_cache(maxsize=64)
 def _build(
-    path: str, mtime_ns: int, size: int, extra_ignore: tuple[str, ...], extra_mask: tuple[str, ...]
+    content: str, extra_ignore: tuple[str, ...], extra_mask: tuple[str, ...]
 ) -> PrivacyPolicy:
-    del mtime_ns, size  # только ключ кэша
-    lines: list[str] = []
-    if path:
-        try:
-            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            lines = []
+    lines = content.splitlines()
     rules = tuple(r for r in map(_compile_rule, [*lines, *extra_ignore]) if r is not None)
     masks = [*_builtin_masks(), *(("custom", _compile_mask(e)) for e in extra_mask)]
     return PrivacyPolicy(rules, tuple(masks))
@@ -155,15 +168,17 @@ def load_policy(
     extra_mask: Sequence[str] = (),
 ) -> PrivacyPolicy:
     """Политика из `<root>/.cod-doc/llm-ignore` + `extra_*`. Нет корня/файла — без правил файла."""
-    path, mtime_ns, size = "", 0, -1
+    # Кэш ключуется содержимым файла, а не (mtime, size): перезапись тем же размером
+    # в пределах гранулярности mtime иначе оставляла бы прежние правила.
+    content = ""
     if project_root is not None:
-        p = Path(project_root) / IGNORE_FILE
         try:
-            st = p.stat()
-            path, mtime_ns, size = str(p), st.st_mtime_ns, st.st_size
+            content = (Path(project_root) / IGNORE_FILE).read_text(
+                encoding="utf-8", errors="replace"
+            )
         except OSError:
-            pass
-    return _build(path, mtime_ns, size, tuple(extra_ignore), tuple(extra_mask))
+            content = ""
+    return _build(content, tuple(extra_ignore), tuple(extra_mask))
 
 
 def _normalize_path(raw: str) -> str | None:
@@ -190,7 +205,8 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
     m = _KIND_RE.match(ref)
     # Вид сравнивается без учёта регистра: `Code:`/`DOC:` иначе проходили мимо правил.
     kind = m.group(1).lower() if m else ""
-    if kind in ("doc", "document"):
+    if kind in ("doc", "document", "section"):
+        # `section:KEY#anchor` (грамматика RFC 39) — часть документа: правила doc: к ней применяются.
         key = _normalize_path(ref[len(kind) + 1 :].split("#", 1)[0])
         if key is None:
             return True  # fail-closed: ключ выходит за пределы дерева
@@ -203,7 +219,9 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
             return True  # fail-closed: вне корня проекта
         target, is_doc = normalized, False
     else:
-        return False
+        # Сущность БД (task:, adr:, …) — не файл, правилам llm-ignore не подлежит.
+        # Незнакомый вид (опечатка `docs:`, новый вид) — fail-closed: закрыт.
+        return kind not in _ENTITY_KINDS
     if is_doc:
         target = target[len(_DOC_PREFIX) :]
     verdict = False

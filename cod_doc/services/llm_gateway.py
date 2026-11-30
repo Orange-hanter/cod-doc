@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import functools
+import inspect
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -103,6 +105,23 @@ def _call_error(exc: Exception, status: int | None, retryable: bool) -> LLMCallE
     return LLMCallError(str(exc), code=code, retryable=retryable, status_code=status)
 
 
+@functools.cache
+def _chat_params(adapter_type: type) -> frozenset[str] | None:
+    """Имена параметров ``chat`` класса адаптера; ``None`` — принимает ``**kwargs``."""
+    try:
+        params = inspect.signature(getattr(adapter_type, "chat")).parameters.values()  # noqa: B009
+    except TypeError, ValueError:
+        return None
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
+        return None
+    return frozenset(p.name for p in params)
+
+
+def _accepts(adapter: LLMAdapter, name: str) -> bool:
+    names = _chat_params(type(adapter))
+    return names is None or name in names
+
+
 async def chat(
     adapter: LLMAdapter,
     ctx: GatewayContext,
@@ -123,9 +142,11 @@ async def chat(
     timeouts_left = ctx.retry_on_timeout
     while True:
         opt: dict[str, Any] = {}
-        if effective is not None:
+        # Внешний адаптер из adapters.json мог остаться со старой сигнатурой chat():
+        # новые параметры передаются, только если он их принимает (иначе TypeError).
+        if effective is not None and _accepts(adapter, "reasoning"):
             opt["reasoning"] = effective
-        if json:
+        if json and _accepts(adapter, "response_format"):
             opt["response_format"] = "json"
         try:
             response: ChatResponse = await asyncio.wait_for(
@@ -157,11 +178,13 @@ async def chat(
                 effective = "minimal"
                 continue
             raise _call_error(exc, exc.status_code, exc.retryable) from exc
-    choice = response.choices[0]
-    msg = choice.message
     usage = response.usage
     if ctx.spend is not None:
         ctx.spend(Usage(1, usage.prompt_tokens, usage.completion_tokens))
+    if not response.choices:
+        raise LLMCallError("LLM вернула ответ без choices", code="empty", retryable=False)
+    choice = response.choices[0]
+    msg = choice.message
     if not (msg.content or "").strip() and not msg.tool_calls:
         hint = (
             " Ответ оборван по лимиту токенов: у reasoning-модели рассуждения съели бюджет,"

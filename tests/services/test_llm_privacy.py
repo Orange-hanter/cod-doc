@@ -180,3 +180,30 @@ def test_module_is_stdlib_leaf() -> None:
                 name == "cod_doc.services.sensitivity_scanner"
                 or name.split(".")[0] in sys.stdlib_module_names
             ), name
+
+
+def test_unknown_kind_is_closed_and_section_follows_doc_rules() -> None:
+    """Ревью #322: незнакомый вид — отказ; section:KEY#a подчиняется правилам doc:."""
+    policy = lp.load_policy(None, extra_ignore=["doc:adr/ADR-007*"])
+    assert lp.is_ignored(policy, "docs:adr/ADR-007-keys")  # опечатка вида
+    assert lp.is_ignored(policy, "note:secrets/x.md")
+    assert lp.is_ignored(policy, "section:adr/ADR-007-keys#rotation")
+    assert not lp.is_ignored(policy, "section:adr/ADR-008#ctx")
+    for ref in ("task:ASI-001", "question:Q-12", "adr:ADR-020", "url:https://x.y"):
+        assert not lp.is_ignored(policy, ref), ref
+
+
+def test_policy_reloads_same_size_rewrite(tmp_path: Path) -> None:
+    """Ревью #322: перезапись тем же размером не оставляет прежние правила (ключ — содержимое)."""
+    import os
+
+    f = tmp_path / lp.IGNORE_FILE
+    f.parent.mkdir()
+    f.write_text("*.key\n", encoding="utf-8")
+    st = f.stat()
+    assert lp.is_ignored(lp.load_policy(tmp_path), "a/b.key")
+    f.write_text("*.crt\n", encoding="utf-8")  # тот же размер
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))  # и тот же mtime
+    policy = lp.load_policy(tmp_path)
+    assert lp.is_ignored(policy, "a/b.crt")
+    assert not lp.is_ignored(policy, "a/b.key")

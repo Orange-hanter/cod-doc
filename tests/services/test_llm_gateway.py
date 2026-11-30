@@ -74,7 +74,7 @@ async def test_timeout_retries_once_then_fails() -> None:
     assert len(ad.calls) == 2
 
 
-async def test_spend_recorded_per_call_including_failed_retry() -> None:
+async def test_spend_recorded_only_for_answered_call() -> None:
     got: list[Usage] = []
     release = asyncio.Event()
     ad = sa.ScriptedAdapter([sa.hang(release, sa.text("x")), sa.text("ok", usage=(7, 3))])
@@ -125,3 +125,49 @@ def test_import_does_not_load_openai() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "False"
+
+
+async def test_old_signature_adapter_is_called_without_new_kwargs() -> None:
+    """Ревью #322: внешний адаптер со старой сигнатурой chat() не получает reasoning/response_format."""
+    inner = sa.ScriptedAdapter([sa.text("ok")])
+
+    class OldAdapter:
+        name = "old"
+        capabilities = inner.capabilities
+
+        async def chat(
+            self,
+            messages: list[dict[str, object]],
+            tools: list[dict[str, object]],
+            *,
+            model: str,
+            max_tokens: int,
+            temperature: float | None = None,
+        ) -> ChatResponse:
+            return await inner.chat(
+                messages, tools, model=model, max_tokens=max_tokens, temperature=temperature
+            )
+
+        def estimate_tokens(self, text: str) -> int:
+            return inner.estimate_tokens(text)
+
+        def cost_estimate(self, input_tokens: int, output_tokens: int, *, model: str) -> object:
+            return inner.cost_estimate(input_tokens, output_tokens, model=model)
+
+    reply = await gw.chat(OldAdapter(), _ctx(), _MSG, model="m", max_tokens=10, json=True)  # type: ignore[arg-type]
+    assert reply.message.content == "ok"
+
+
+async def test_empty_choices_is_call_error() -> None:
+    """Ревью #322: ответ без choices — LLMCallError(code='empty'), а не IndexError."""
+    from cod_doc.agent.adapters.base import ChatResponse, ChatUsage
+
+    class Empty(sa.ScriptedAdapter):
+        async def chat(self, *_a: object, **_k: object) -> ChatResponse:
+            return ChatResponse(choices=[], usage=ChatUsage(prompt_tokens=3, completion_tokens=0))
+
+    spent: list[Usage] = []
+    with pytest.raises(gw.LLMCallError) as ei:
+        await gw.chat(Empty([]), _ctx(spent.append), _MSG, model="m", max_tokens=10)
+    assert ei.value.code == "empty"
+    assert spent == [Usage(1, 3, 0)]

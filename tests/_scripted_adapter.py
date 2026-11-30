@@ -183,8 +183,13 @@ def hang(release: asyncio.Event, then: ChatResponse) -> Callable[[], Awaitable[C
 def scripted_registered(
     adapter: ScriptedAdapter, name: str = "scripted"
 ) -> Iterator[ScriptedAdapter]:
+    previous = registry._REGISTRY.get(name)
     registry.register_adapter(name, lambda _cfg: adapter)
     try:
         yield adapter
     finally:
-        registry._REGISTRY.pop(name, None)
+        # Вернуть то, что было под этим именем до входа, а не удалять вслепую.
+        if previous is None:
+            registry._REGISTRY.pop(name, None)
+        else:
+            registry._REGISTRY[name] = previous

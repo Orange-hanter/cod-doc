@@ -53,7 +53,7 @@ def test_two_records_same_day_sum_into_one_row(engine_with_schema: Engine, proje
         assert s.scalar(select(func.count()).select_from(LlmSpendModel)) == 1
 
 
-def test_record_is_atomic_under_concurrent_sessions(db_url: str, project_id: int) -> None:
+def test_record_accumulates_across_sequential_sessions(db_url: str, project_id: int) -> None:
     e1, e2 = make_engine(db_url), make_engine(db_url)
     try:
         s1, s2 = Session(e1), Session(e2)
