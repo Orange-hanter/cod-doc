@@ -4,16 +4,9 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
 
 import pytest
-from click.testing import CliRunner
 
-from cod_doc.cli import main
-from cod_doc.config import Config
-from cod_doc.infra.db import db_for_entry, transactional
-from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import question_service
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBudgetError,
@@ -21,55 +14,7 @@ from cod_doc.services.assist_service import (
     AssistDisabledError,
     AssistLLMUnavailableError,
 )
-from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-READY = {"action": "ready"}
-READ = {"action": "read", "calls": [{"tool": "question_get", "args": {"question_id": "Q-001"}}]}
-ANSWER = {"action": "answer", "blocks": [{"text": "Решено [E1].", "cites": ["E1"]}]}
-UNCONFIRMED = {"action": "answer", "blocks": [{"text": "Просто мнение.", "cites": []}]}
-ASK = {
-    "action": "ask",
-    "ask": "Какой вариант?",
-    "why": "От него зависит ответ",
-    "options": ["Первый", "Второй", "Третий"],
-}
-
-
-def script(*steps: dict[str, Any]) -> ScriptedAdapter:
-    return ScriptedAdapter([json_action(s) for s in steps])
-
-
-@pytest.fixture
-def demo(tmp_path: Path) -> Iterator[None]:
-    root = tmp_path / "demo"
-    root.mkdir()
-    runner = CliRunner()
-    res = runner.invoke(main, ["project", "add", str(root), "--name", "demo"])
-    assert res.exit_code == 0, res.output
-    cfg = Config.load()  # config.yaml хранит полный дамп: env COD_DOC_* его не перебьёт
-    cfg.llm_adapter, cfg.model, cfg.lite_model = "scripted", "main-m", "lite-m"
-    cfg.save()
-    entry = cfg.get_project("demo")
-    assert entry is not None
-    factory, engine = db_for_entry(entry)
-    with transactional(factory) as s:
-        project = ProjectRepository(s).get_by_slug("demo")
-        assert project is not None and project.row_id is not None
-        question_service.create(
-            s, project_id=project.row_id, title="Q-001", question="?", author="human:alice",
-            question_id="Q-001", owner="alice",
-        )  # fmt: skip
-    engine.dispose()
-    yield
-
-
-def ask(*args: str, adapter: ScriptedAdapter | None = None) -> Any:
-    with scripted_registered(adapter or script()):
-        return CliRunner().invoke(main, ["ask", *args])
+from tests._ask_cli import ANSWER, ASK, READ, READY, UNCONFIRMED, ask, script
 
 
 def test_turn_prints_answer_with_cites(demo: None) -> None:

@@ -12,6 +12,7 @@ import asyncio
 import getpass
 import json as _json
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -24,9 +25,10 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
-    from cod_doc.domain.entities import AssistMessage
-    from cod_doc.services.assist_service import TurnResult
+    from cod_doc.domain.entities import AssistMessage, AssistSession
+    from cod_doc.services.assist_service import GapCard, TurnResult
     from cod_doc.services.assist_service.policy import Caller
 
 #: Кто спрашивает по умолчанию: человек за терминалом (как ``approval``).
@@ -83,14 +85,16 @@ def _db(ctx: click.Context, project: str) -> Iterator[tuple[sessionmaker[Session
 
 
 @contextmanager
-def _read(ctx: click.Context, project: str, as_json: bool) -> Iterator[tuple[Session, int, Config]]:
-    """Короткая читающая транзакция под ``_errors``: сессия, ``project_id``, конфиг."""
+def _txn(
+    ctx: click.Context, project: str, as_json: bool, *, commit: bool = False
+) -> Iterator[tuple[Session, int, Config]]:
+    """Короткая транзакция под ``_errors``: сессия, ``project_id``, конфиг (по умолчанию читающая)."""
     from cod_doc.infra.db import transactional
 
     with (
         _errors(as_json),
         _db(ctx, project) as (factory, project_id, cfg),
-        transactional(factory, commit=False) as s,
+        transactional(factory, commit=commit) as s,
     ):
         yield s, project_id, cfg
 
@@ -285,10 +289,16 @@ def ask_turn(
     from cod_doc.services.assist_service import AssistMode, TargetRef, serialize
 
     target_arg, text = _split_args(args, session_id)
-    if not text and (reply_to is None or option is None):
+    repl = not text and reply_to is None and option is None
+    if repl and as_json:
+        raise click.UsageError("нужен текст: интерактивный режим несовместим с --json")
+    if not text and not repl and (reply_to is None or option is None):
         raise click.UsageError("нужен текст (или --reply-to и --option)")
     with _errors(as_json), _db(ctx, project) as (factory, project_id, cfg):
         caller = _caller(by)
+        if repl:
+            asyncio.run(_repl(factory, project_id, cfg, caller, target_arg, session_id, mode))
+            return
         adapter = llm_gateway.adapter_from_config(cfg)
         try:
             result = asyncio.run(
@@ -320,6 +330,150 @@ def ask_turn(
         _render_result(result)
 
 
+@ask.command("open")
+@click.argument("target")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--by", default=None, help="Автор (human:… / agent:…)")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_context
+def ask_open(ctx: click.Context, target: str, project: str, by: str | None, as_json: bool) -> None:
+    """Открыть сессию предмета без реплики (или вернуть уже открытую)."""
+    from cod_doc.services import assist_service
+    from cod_doc.services.assist_service import TargetRef
+
+    caller, ref = _caller(by), TargetRef.parse(target)
+    with _txn(ctx, project, as_json, commit=True) as (s, project_id, cfg):
+        existing = assist_service.list_sessions(
+            s, project_id, caller=caller, cfg=cfg, target=ref, status="open", limit=1
+        )
+        row = assist_service.sessions.open(s, project_id, target=ref, caller=caller, cfg=cfg)
+    if as_json:
+        _emit({"session_id": row.session_id, "created": not existing})
+    else:
+        click.echo(row.session_id + (" (уже открыта)" if existing else ""))
+
+
+@ask.command("cancel")
+@click.argument("session_id")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--turn", "turn_no", type=int, default=None, help="Номер хода; по умолчанию активный")
+@click.option("--by", default=None, help="Автор (human:… / agent:…)")
+@click.pass_context
+def ask_cancel(
+    ctx: click.Context, session_id: str, project: str, turn_no: int | None, by: str | None
+) -> None:
+    """Отменить ход сессии (без ``--turn`` — активный)."""
+    from cod_doc.services import assist_service
+
+    caller = _caller(by)
+    with _txn(ctx, project, False, commit=True) as (s, project_id, cfg):
+        if turn_no is None:
+            view = assist_service.get(s, project_id, session_id, caller=caller, cfg=cfg)
+            if view.active_turn is None:
+                raise click.ClickException("активного хода нет")
+            turn_no = view.active_turn.turn_no
+        done = assist_service.cancel(s, project_id, session_id, turn_no, caller=caller, cfg=cfg)
+    click.echo(f"ход {turn_no}: " + ("отмена запрошена" if done else "уже завершён"))
+
+
+async def _close_session(
+    factory: sessionmaker[Session],
+    project_id: int,
+    cfg: Config,
+    caller: Caller,
+    session_id: str,
+    adapter: LLMAdapter | None,
+) -> AssistSession:
+    """Итог моделью (если есть адаптер; иначе или при отказе — детерминированный) и закрытие."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import assist_service
+
+    summary = None
+    if adapter is not None:
+        summary = await assist_service.summarize(
+            factory, project_id, session_id, caller=caller, adapter=adapter, cfg=cfg
+        )
+
+    def close() -> AssistSession:
+        with transactional(factory) as s:
+            return assist_service.close(
+                s, project_id, session_id, caller=caller, cfg=cfg, summary=summary
+            )
+
+    return await asyncio.to_thread(close)
+
+
+@ask.command("close")
+@click.argument("session_id")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--no-summarize", is_flag=True, default=False, help="Итог без вызова модели")
+@click.option("--by", default=None, help="Автор (human:… / agent:…)")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_context
+def ask_close(
+    ctx: click.Context,
+    session_id: str,
+    project: str,
+    no_summarize: bool,
+    by: str | None,
+    as_json: bool,
+) -> None:
+    """Закрыть сессию: итог моделью lite или детерминированный."""
+    from cod_doc.services import llm_gateway
+    from cod_doc.services.assist_service import serialize
+
+    with _errors(as_json), _db(ctx, project) as (factory, project_id, cfg):
+        adapter = None
+        if not no_summarize:
+            try:
+                adapter = llm_gateway.adapter_from_config(cfg)
+            except llm_gateway.LLMUnavailableError:
+                click.echo("LLM не настроен: итог собран без модели", err=True)
+        row = asyncio.run(
+            _close_session(factory, project_id, cfg, _caller(by), session_id, adapter)
+        )
+    if as_json:
+        _emit(serialize.session_to_dict(row))
+    else:
+        click.echo(f"{row.session_id} закрыта: {row.summary}")
+
+
+@ask.command("context")
+@click.argument("session_id")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--add", "add", multiple=True, help="Приложить источник (kind:ref)")
+@click.option("--remove", "remove", multiple=True, help="Снять источник (kind:ref)")
+@click.option("--by", default=None, help="Автор (human:… / agent:…)")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_context
+def ask_context(
+    ctx: click.Context,
+    session_id: str,
+    project: str,
+    add: tuple[str, ...],
+    remove: tuple[str, ...],
+    by: str | None,
+    as_json: bool,
+) -> None:
+    """Чипы контекста сессии: добавить, снять, показать итоговый список."""
+    from cod_doc.services import assist_service
+    from cod_doc.services.assist_service import serialize
+
+    with _txn(ctx, project, as_json, commit=True) as (s, project_id, cfg):
+        try:
+            items = assist_service.context_set(
+                s, project_id, session_id, caller=_caller(by), cfg=cfg, add=add, remove=remove
+            )
+        except ValueError as exc:  # чипа нет / предмет снять нельзя / лимит
+            raise click.ClickException(str(exc)) from None
+        chips = [serialize.context_item_to_dict(i) for i in items]
+    if as_json:
+        _emit({"context": chips})
+        return
+    for c in chips:
+        click.echo(f"{c['ref']}  {c['source']}" + ("  (снят)" if c["excluded"] else ""))
+
+
 @ask.command("gaps")
 @click.argument("target")
 @click.option("--project", "-p", required=True, help="Слаг проекта")
@@ -331,12 +485,16 @@ def ask_gaps(ctx: click.Context, target: str, project: str, by: str | None, as_j
     from cod_doc.services import assist_service
     from cod_doc.services.assist_service import TargetRef, policy, serialize
 
-    with _read(ctx, project, as_json) as (s, project_id, cfg):
+    with _txn(ctx, project, as_json) as (s, project_id, cfg):
         policy.authorize(s, project_id, caller=_caller(by), action="gaps", cfg=cfg)
         card = assist_service.gaps(s, project_id, TargetRef.parse(target))
     if as_json:
         _emit(serialize.gap_card_to_dict(card))
-        return
+    else:
+        _print_gaps(card)
+
+
+def _print_gaps(card: GapCard) -> None:
     if not card.gaps:
         click.echo("Пробелов нет.")
     for g in card.gaps:
@@ -364,7 +522,7 @@ def ask_show(
     from cod_doc.services import assist_service
     from cod_doc.services.assist_service import serialize
 
-    with _read(ctx, project, as_json) as (s, project_id, cfg):
+    with _txn(ctx, project, as_json) as (s, project_id, cfg):
         view = assist_service.get(
             s, project_id, session_id, caller=_caller(by), cfg=cfg, after_seq=after_seq,
             include_steps=steps,
@@ -402,7 +560,7 @@ def ask_list(
     from cod_doc.services import assist_service
     from cod_doc.services.assist_service import TargetRef, serialize
 
-    with _read(ctx, project, as_json) as (s, project_id, cfg):
+    with _txn(ctx, project, as_json) as (s, project_id, cfg):
         found = assist_service.list_sessions(
             s, project_id, caller=_caller(by), cfg=cfg, limit=limit, status=status,
             target=TargetRef.parse(target) if target else None,
@@ -432,7 +590,7 @@ def ask_policy_show(ctx: click.Context, project: str, as_json: bool) -> None:
 
     from cod_doc.services.assist_service import policy, serialize
 
-    with _read(ctx, project, as_json) as (s, project_id, cfg):
+    with _txn(ctx, project, as_json) as (s, project_id, cfg):
         row = policy.policy_get(s, project_id, cfg=cfg)
         limits = asdict(policy.effective_limits(row, cfg, weak_role=False))
     data = serialize.policy_to_dict(row) | {"limits": limits}
@@ -442,3 +600,205 @@ def ask_policy_show(ctx: click.Context, project: str, as_json: bool) -> None:
     click.echo(f"уровень: {data['effective_level']} (в проекте: {data['access_level']})")
     for name, value in limits.items():
         click.echo(f"{name}: {value}")
+
+
+def _limit_option(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> int | str | None:
+    """Целое > 0 или ``default`` (сброс на значение узла); нет опции — ``None``."""
+    if value is None or value == "default":
+        return value
+    if not value.isdigit() or int(value) <= 0:
+        raise click.BadParameter(f"{value!r}: нужно положительное целое или default")
+    return int(value)
+
+
+@ask_policy.command("set")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--level", type=click.Choice(["off", "read", "draft"]), default=None)
+@click.option("--tokens-per-turn", callback=_limit_option, default=None)
+@click.option("--tokens-per-day", callback=_limit_option, default=None)
+@click.option("--tokens-per-member-day", callback=_limit_option, default=None)
+@click.option("--by", default=None, help="Автор (human:… / agent:…)")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_context
+def ask_policy_set(
+    ctx: click.Context,
+    project: str,
+    level: str | None,
+    tokens_per_turn: int | str | None,
+    tokens_per_day: int | str | None,
+    tokens_per_member_day: int | str | None,
+    by: str | None,
+    as_json: bool,
+) -> None:
+    """Сменить уровень и лимиты токенов (admin); ``default`` сбрасывает лимит на значение узла."""
+    from cod_doc.services.assist_service import AssistAccessLevel, policy, serialize
+
+    def limit(value: int | str | None) -> int | policy.Unset | None:
+        if value is None:
+            return policy.UNSET  # опции нет — не менять
+        return None if value == "default" else int(value)
+
+    with _txn(ctx, project, as_json, commit=True) as (s, project_id, cfg):
+        row = policy.policy_set(
+            s, project_id, caller=_caller(by),
+            access_level=AssistAccessLevel(level) if level else None,
+            tokens_per_turn=limit(tokens_per_turn),
+            tokens_per_day=limit(tokens_per_day),
+            tokens_per_member_day=limit(tokens_per_member_day),
+            cfg=cfg,
+        )  # fmt: skip
+        data = serialize.policy_to_dict(row)
+    if as_json:
+        _emit(data)
+    else:
+        click.echo(f"уровень: {data['effective_level']} (в проекте: {data['access_level']})")
+
+
+# --- интерактивный режим -----------------------------------------------------------------
+
+_TERMINAL = ("assist_disabled", "assist_llm_unavailable", "assist_session_closed")
+
+
+@dataclass
+class _ReplState:
+    mode: str
+    session_id: str | None
+    target: str | None
+    clarify: tuple[int, list[str]] | None = None  # (seq уточнения, варианты)
+
+
+def _remember(state: _ReplState, result: TurnResult) -> None:
+    state.session_id = result.session_id
+    clarify = next((m for m in reversed(result.messages) if m.kind.value == "clarify"), None)
+    asked = clarify is not None and result.stopped is not None and result.stopped.value == "clarify"
+    state.clarify = (
+        (clarify.seq, list(_payload(clarify).get("options", []))) if clarify and asked else None
+    )
+
+
+def _target_of(
+    factory: sessionmaker[Session],
+    project_id: int,
+    cfg: Config,
+    caller: Caller,
+    state: _ReplState,
+) -> str:
+    """Предмет REPL: аргумент команды или предмет сессии."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import assist_service
+
+    if state.target:
+        return state.target
+    if state.session_id is None:
+        raise click.UsageError("предмет неизвестен")
+    with transactional(factory, commit=False) as s:
+        head = assist_service.get(s, project_id, state.session_id, caller=caller, cfg=cfg).session
+    return f"{head.target_kind.value}:{head.target_ref}"
+
+
+async def _say(
+    line: str,
+    state: _ReplState,
+    factory: sessionmaker[Session],
+    project_id: int,
+    cfg: Config,
+    caller: Caller,
+    adapter: LLMAdapter,
+) -> None:
+    """Один ход: число из диапазона вариантов — выбор, иначе свободный текст."""
+    from cod_doc.services import assist_service
+    from cod_doc.services.assist_service import AssistMode, TargetRef
+
+    text, reply_to, option = line, None, None
+    if state.clarify is not None:
+        reply_to, options = state.clarify
+        if line.isdigit() and 1 <= int(line) <= len(options):
+            option, text = int(line), options[int(line) - 1]
+    target = TargetRef.parse(state.target) if state.target and not state.session_id else None
+    result = await assist_service.turn(
+        factory, project_id, text=text, mode=AssistMode(state.mode), caller=caller,
+        session_id=state.session_id, target=target, reply_to=reply_to, option=option,
+        adapter=adapter, cfg=cfg,
+    )  # fmt: skip
+    if not isinstance(result, assist_service.TurnResult):
+        raise click.ClickException("ход не завершён")
+    _remember(state, result)
+    _render_result(result)
+
+
+async def _command(
+    line: str,
+    state: _ReplState,
+    factory: sessionmaker[Session],
+    project_id: int,
+    cfg: Config,
+    caller: Caller,
+    adapter: LLMAdapter,
+) -> bool:
+    """Команда REPL; ``True`` — выйти."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import assist_service
+    from cod_doc.services.assist_service import TargetRef
+
+    name, _, arg = line.partition(" ")
+    if name == "/quit":
+        return True
+    if name == "/mode" and arg.strip() in _MODES:
+        state.mode = arg.strip()
+        click.echo(f"режим: {state.mode}")
+    elif name == "/gaps":
+        target = TargetRef.parse(_target_of(factory, project_id, cfg, caller, state))
+        with transactional(factory, commit=False) as s:
+            _print_gaps(assist_service.gaps(s, project_id, target))
+    elif name == "/close":
+        if state.session_id is None:
+            click.echo("сессии ещё нет")
+            return False
+        row = await _close_session(factory, project_id, cfg, caller, state.session_id, adapter)
+        click.echo(f"{row.session_id} закрыта: {row.summary}")
+        return True
+    else:
+        click.echo("команды: /mode discuss|generate|check, /gaps, /close, /quit")
+    return False
+
+
+async def _repl(
+    factory: sessionmaker[Session],
+    project_id: int,
+    cfg: Config,
+    caller: Caller,
+    target: str | None,
+    session_id: str | None,
+    mode: str,
+) -> None:
+    from cod_doc.services import llm_gateway
+    from cod_doc.services.assist_service import AssistError
+
+    adapter = llm_gateway.adapter_from_config(cfg)  # один адаптер на цикл событий REPL
+    state = _ReplState(mode, session_id, target)
+    while True:
+        try:
+            line = click.prompt("ask", prompt_suffix="> ", default="", show_default=False).strip()
+        except click.Abort:  # EOF
+            click.echo()
+            return
+        if not line:
+            continue
+        try:
+            if not line.startswith("/"):
+                await _say(line, state, factory, project_id, cfg, caller, adapter)
+            elif await _command(line, state, factory, project_id, cfg, caller, adapter):
+                return
+        except asyncio.CancelledError:  # Ctrl+C: asyncio.run отменяет главную задачу
+            _cancel_active(factory, project_id, cfg, caller, state.session_id, state.target)
+            click.echo("ход отменён")
+            task = asyncio.current_task()
+            if task is not None:
+                task.uncancel()
+        except (AssistError, llm_gateway.LLMUnavailableError) as exc:
+            code, message, exit_code = _failure(exc)
+            click.echo(f"Ошибка: {message}", err=True)
+            if code in _TERMINAL:
+                raise click.exceptions.Exit(exit_code) from None

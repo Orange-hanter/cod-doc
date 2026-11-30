@@ -1179,12 +1179,16 @@ _cod-doc() {
     (cod_doc_ask_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-ask-$words[1]:"
       case $words[1] in
-        (gaps)   _cod_doc_ask_gaps && ret=0 ;;
-        (list)   _cod_doc_ask_list && ret=0 ;;
-        (policy) _cod_doc_ask_policy && ret=0 ;;
-        (show)   _cod_doc_ask_show && ret=0 ;;
-        (turn)   _cod_doc_ask_turn && ret=0 ;;
-        (*)      _default && ret=0 ;;
+        (cancel)  _cod_doc_ask_cancel && ret=0 ;;
+        (close)   _cod_doc_ask_close && ret=0 ;;
+        (context) _cod_doc_ask_context && ret=0 ;;
+        (gaps)    _cod_doc_ask_gaps && ret=0 ;;
+        (list)    _cod_doc_ask_list && ret=0 ;;
+        (open)    _cod_doc_ask_open && ret=0 ;;
+        (policy)  _cod_doc_ask_policy && ret=0 ;;
+        (show)    _cod_doc_ask_show && ret=0 ;;
+        (turn)    _cod_doc_ask_turn && ret=0 ;;
+        (*)       _default && ret=0 ;;
       esac
       ;;
   esac
@@ -1194,13 +1198,59 @@ _cod-doc() {
 (( $+functions[_cod_doc_ask_commands] )) || _cod_doc_ask_commands() {
   local -a cmds
   cmds=(
+    'cancel:Отменить ход сессии (без ``--turn`` — активный).'
+    'close:Закрыть сессию; итог моделью lite или детерминированный.'
+    'context:Чипы контекста сессии; добавить, снять, показать итоговый список.'
     'gaps:Карточка пробелов предмета (правила, без LLM).'
     'list:Сессии проекта (свежие сверху).'
+    'open:Открыть сессию предмета без реплики (или вернуть уже открытую).'
     'policy:Политика ассистента проекта.'
     'show:Тред сессии.'
     'turn:Ход; ``ask turn <kind>;<ref> "текст"`` или ``ask turn --session AS-…'
   )
   _describe -t cod-doc-ask-commands 'cod-doc ask command' cmds
+}
+
+(( $+functions[_cod_doc_ask_cancel] )) || _cod_doc_ask_cancel() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--turn)--turn=[Номер хода; по умолчанию активный]:turn-no' \
+    '(--by)--by=[Автор (human;… / agent;…)]:by' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:session-id' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_ask_close] )) || _cod_doc_ask_close() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--no-summarize)--no-summarize[Итог без вызова модели]' \
+    '(--by)--by=[Автор (human;… / agent;…)]:by' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:session-id' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_ask_context] )) || _cod_doc_ask_context() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '*--add=[Приложить источник (kind;ref)]:add' \
+    '*--remove=[Снять источник (kind;ref)]:remove' \
+    '(--by)--by=[Автор (human;… / agent;…)]:by' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:session-id' && ret=0
+  return ret
 }
 
 (( $+functions[_cod_doc_ask_gaps] )) || _cod_doc_ask_gaps() {
@@ -1231,6 +1281,19 @@ _cod-doc() {
   return ret
 }
 
+(( $+functions[_cod_doc_ask_open] )) || _cod_doc_ask_open() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--by)--by=[Автор (human;… / agent;…)]:by' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:target' && ret=0
+  return ret
+}
+
 (( $+functions[_cod_doc_ask_policy] )) || _cod_doc_ask_policy() {
   local curcontext="$curcontext" state line ret=1
   typeset -A opt_args
@@ -1243,6 +1306,7 @@ _cod-doc() {
     (cod_doc_ask_policy_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-ask-policy-$words[1]:"
       case $words[1] in
+        (set)  _cod_doc_ask_policy_set && ret=0 ;;
         (show) _cod_doc_ask_policy_show && ret=0 ;;
         (*)    _default && ret=0 ;;
       esac
@@ -1254,9 +1318,26 @@ _cod-doc() {
 (( $+functions[_cod_doc_ask_policy_commands] )) || _cod_doc_ask_policy_commands() {
   local -a cmds
   cmds=(
+    'set:Сменить уровень и лимиты токенов (admin); ``default`` сбрасывает ли…'
     'show:Действующий уровень и лимиты токенов.'
   )
   _describe -t cod-doc-ask-policy-commands 'cod-doc ask policy command' cmds
+}
+
+(( $+functions[_cod_doc_ask_policy_set] )) || _cod_doc_ask_policy_set() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--level)--level=:level:(off read draft)' \
+    '(--tokens-per-turn)--tokens-per-turn=:tokens-per-turn' \
+    '(--tokens-per-day)--tokens-per-day=:tokens-per-day' \
+    '(--tokens-per-member-day)--tokens-per-member-day=:tokens-per-member-day' \
+    '(--by)--by=[Автор (human;… / agent;…)]:by' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
 }
 
 (( $+functions[_cod_doc_ask_policy_show] )) || _cod_doc_ask_policy_show() {
