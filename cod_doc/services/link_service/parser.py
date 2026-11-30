@@ -113,6 +113,58 @@ _CODE_EXTENSIONS: frozenset[str] = frozenset(
 )
 
 
+# Ссылка на страницу веб-UI: ``/p/<slug>/<раздел>/<ключ>[#якорь]``. Так пишут
+# MASTER и документы, выгруженные из веба; как путь к файлу она не резолвится:
+# ``_href_to_doc_key`` срезал бы ``/`` и искал документ ``p/<slug>/docs/<key>``.
+_WEB_ROUTE_RE = re.compile(r"^/p/[^/#?]+(?:/(?P<section>[^/#?]+)(?:/(?P<key>[^#?]*))?)?")
+_WEB_ROUTE_KINDS: dict[str, LinkKind] = {
+    "docs": LinkKind.MARKDOWN,
+    "adr": LinkKind.ADR,
+    "tasks": LinkKind.TASK,
+    "stories": LinkKind.STORY,
+}
+
+
+_WEB_ROUTE_LINK_RE = re.compile(r"\]\(\s*/p/")
+
+
+def is_web_route_link(raw: str) -> bool:
+    """``raw`` — markdown-ссылка на страницу веб-UI (``[x](/p/<slug>/…)``)."""
+    return _WEB_ROUTE_LINK_RE.search(raw) is not None
+
+
+def _parse_web_route(href: str, raw: str, start: int) -> ParsedLink | None:
+    """``/p/<slug>/…`` → ссылка на сущность проекта; ``None`` — не веб-роут.
+
+    Документ, ADR, задача и история резолвятся как обычные ссылки на них;
+    прочие страницы (план, роадмап, метрики) проверять нечем — это URL.
+    Слаг в пути не сверяется: ссылка ищется в проекте документа-источника.
+    """
+    m = _WEB_ROUTE_RE.match(href)
+    if m is None:
+        return None
+    kind = _WEB_ROUTE_KINDS.get(m.group("section") or "")
+    key = unquote((m.group("key") or "").strip("/"))
+    if kind is None or not key:
+        return ParsedLink(raw=raw, kind=LinkKind.URL, start=start)
+    anchor = href.partition("#")[2] or None
+    if kind is LinkKind.MARKDOWN:
+        if anchor:
+            return ParsedLink(
+                raw=raw,
+                kind=LinkKind.SECTION,
+                target_doc_key=key,
+                anchor=unquote(anchor),
+                start=start,
+            )
+        return ParsedLink(raw=raw, kind=kind, target_doc_key=key, start=start)
+    if kind is LinkKind.ADR:
+        return ParsedLink(raw=raw, kind=kind, target_adr_id=key, start=start)
+    if kind is LinkKind.TASK:
+        return ParsedLink(raw=raw, kind=kind, target_task_id=key, start=start)
+    return ParsedLink(raw=raw, kind=kind, target_story_id=key, start=start)
+
+
 def _is_code_href(href: str) -> bool:
     """OBI-020: is this href a code file (vs markdown doc / URL)?"""
     if not href:
@@ -237,6 +289,37 @@ def _classify_wiki_inner(inner: str, raw: str, start: int) -> ParsedLink:
     return ParsedLink(raw=raw, kind=LinkKind.WIKI, target_label=inner, start=start)
 
 
+def _classify_md_link(href: str, raw: str, start: int) -> ParsedLink | None:
+    """Classify one ``[text](href)``; ``None`` — not a link (placeholder, empty)."""
+    href_path = href.split("#", 1)[0].split("?", 1)[0]
+    if _is_placeholder_target(href_path):
+        return None
+    if href.startswith(("http://", "https://")):
+        return ParsedLink(raw=raw, kind=LinkKind.URL, start=start)
+    web = _parse_web_route(href, raw, start)
+    if web is not None:
+        return web
+    # OBI-020: code-ref detection BEFORE doc-key parsing — files like
+    # `src/auth.py` should not be treated as document keys.
+    if _is_code_href(href):
+        file_path, symbol = _split_code_href(href)
+        return ParsedLink(
+            raw=raw,
+            kind=LinkKind.CODE,
+            target_file_path=file_path or None,
+            target_symbol=symbol,
+            start=start,
+        )
+    doc_key, anchor = _href_to_doc_key(href)
+    if anchor:
+        return ParsedLink(
+            raw=raw, kind=LinkKind.SECTION, target_doc_key=doc_key, anchor=anchor, start=start
+        )
+    if doc_key:
+        return ParsedLink(raw=raw, kind=LinkKind.MARKDOWN, target_doc_key=doc_key, start=start)
+    return None
+
+
 def parse(body: str) -> list[ParsedLink]:
     """Extract every link form from a section body, in order of appearance.
 
@@ -257,48 +340,10 @@ def parse(body: str) -> list[ParsedLink]:
         out.append(_classify_wiki_inner(inner, m.group(0), m.start()))
 
     for m in _MD_LINK_RE.finditer(text):
-        href = m.group(2).strip()
         md_spans.append((m.start(), m.end()))
-        href_path = href.split("#", 1)[0].split("?", 1)[0]
-        if _is_placeholder_target(href_path):
-            continue
-        if href.startswith(("http://", "https://")):
-            out.append(ParsedLink(raw=m.group(0), kind=LinkKind.URL, start=m.start()))
-            continue
-        # OBI-020: code-ref detection BEFORE doc-key parsing — files like
-        # `src/auth.py` should not be treated as document keys.
-        if _is_code_href(href):
-            file_path, symbol = _split_code_href(href)
-            out.append(
-                ParsedLink(
-                    raw=m.group(0),
-                    kind=LinkKind.CODE,
-                    target_file_path=file_path or None,
-                    target_symbol=symbol,
-                    start=m.start(),
-                )
-            )
-            continue
-        doc_key, anchor = _href_to_doc_key(href)
-        if anchor:
-            out.append(
-                ParsedLink(
-                    raw=m.group(0),
-                    kind=LinkKind.SECTION,
-                    target_doc_key=doc_key,
-                    anchor=anchor,
-                    start=m.start(),
-                )
-            )
-        elif doc_key:
-            out.append(
-                ParsedLink(
-                    raw=m.group(0),
-                    kind=LinkKind.MARKDOWN,
-                    target_doc_key=doc_key,
-                    start=m.start(),
-                )
-            )
+        link = _classify_md_link(m.group(2).strip(), m.group(0), m.start())
+        if link is not None:
+            out.append(link)
 
     def _inside_md(pos: int) -> bool:
         return any(s <= pos < e for s, e in md_spans)

@@ -26,10 +26,11 @@ from cod_doc.infra.models import (
 )
 from cod_doc.infra.repositories import LinkRepository
 from cod_doc.services import activity_service, request_identity
+from cod_doc.services.markdown_parse import slugify
 
 from ._section_helpers import _link_or_raise, _project_id_for_section, _section_or_raise
 from ._types import IncomingLink, ParsedLink, VerifyReport
-from .parser import parse
+from .parser import is_web_route_link, parse
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -37,6 +38,12 @@ if TYPE_CHECKING:
 
 _MD_LABEL_RE = re.compile(r"\[([^\]]+)\]")
 _LINE_FRAGMENT_RE = re.compile(r"^L(?P<start>\d+)(?:-L?(?P<end>\d+))?$")
+# Якоря внутри тела секции: подзаголовки ``###``…, HTML ``id``/``name``
+# (``<h4 id="t-r-product">``, ``<a name="x">``) и атрибут ``{#x}``.
+_BODY_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+_BODY_HTML_ID_RE = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
+_BODY_ATTR_ID_RE = re.compile(r"\{#([^}\s]+)\}")
+_HEADING_ATTR_RE = re.compile(r"\s*\{#[^}]*\}\s*$")
 
 
 #: Автор служебных записей производной таблицы ``link``.
@@ -203,7 +210,49 @@ def _resolve_markdown(
             continue
         if target.exists():
             return True, None, None
+    if doc_key.endswith("/") and _has_docs_under(session, project_id, doc_key, source_doc_key):
+        return True, None, None
+    if _is_file_ref(doc_key) and not _has_source_checkout(root):
+        # Каталог или не-markdown файл (картинка, конфиг) проверяется только по
+        # диску; без рабочей копии исходников проверять нечем (см. ниже).
+        return True, None, None
     return False, None, reason
+
+
+def _is_file_ref(doc_key: str) -> bool:
+    """Ссылка на каталог или файл, который документом быть не может."""
+    return doc_key.endswith("/") or Path(doc_key).suffix.lower() not in ("", ".md")
+
+
+def _has_source_checkout(root: Path) -> bool:
+    """Лежит ли под корнем проекта рабочая копия исходников.
+
+    Ссылки на код, каталоги и картинки проверяются по диску. На узле, где у
+    проекта только снапшот документации (сервер Гермеса: ``projects/<slug>``
+    без ``.git``), такой файл отсутствует не потому, что ссылка битая, а
+    потому, что исходников там нет: каждая ссылка на код шла в находки. Признак
+    рабочей копии — ``.git`` (каталог или файл worktree'а).
+    """
+    return (root / ".git").exists()
+
+
+def _has_docs_under(
+    session: Session, project_id: int, dir_key: str, source_doc_key: str | None
+) -> bool:
+    """Каталог ``foo/`` — это префикс ключей документов в БД.
+
+    На узле без файлов проекции каталог по диску не найти, а документы под
+    ним — есть. ``docs/`` с корня — каталог всего корпуса: импорт срезает
+    ведущий ``docs/`` с ключа.
+    """
+    for cand in _target_candidates(dir_key, source_doc_key):
+        prefix = cand.strip("/")
+        stmt = select(DocumentModel.row_id).where(DocumentModel.project_id == project_id)
+        if prefix and prefix != "docs":
+            stmt = stmt.where(DocumentModel.doc_key.startswith(prefix + "/", autoescape=True))
+        if session.execute(stmt.limit(1)).scalar_one_or_none() is not None:
+            return True
+    return False
 
 
 def _resolve_section_anchor(
@@ -237,9 +286,43 @@ def _resolve_section_anchor(
             SectionModel.anchor == anchor,
         )
     ).scalar_one_or_none()
-    if sec is None:
+    if sec is None and anchor not in _body_anchors(session, doc_row):
         return False, matched_key, f"anchor not found: {anchor}"
     return True, matched_key, None
+
+
+def _body_anchors(session: Session, doc_row: int) -> frozenset[str]:
+    """Якоря, которые рендер даёт внутри тел секций документа.
+
+    Секция — это заголовок второго уровня; ссылаются и глубже: на подзаголовок
+    (``#1-after-the-commit``) или на HTML-id таблицы-справочника
+    (``#t-r-product``). Набор кэшируется в ``session.info`` по хэшам
+    содержимого секций: на справочнике сотни ссылок в один документ.
+    """
+    rows = session.execute(
+        select(SectionModel.row_id, SectionModel.content_hash).where(
+            SectionModel.document_id == doc_row
+        )
+    ).all()
+    cache_key = ("link_body_anchors", doc_row, tuple(sorted((r[0], r[1]) for r in rows)))
+    cache: dict[object, frozenset[str]] = session.info.setdefault("link_body_anchors", {})
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    bodies = session.execute(
+        select(SectionModel.body).where(SectionModel.document_id == doc_row)
+    ).scalars()
+    found: set[str] = set()
+    for body in bodies:
+        if not body:
+            continue
+        for heading in _BODY_HEADING_RE.findall(body):
+            found.add(slugify(_HEADING_ATTR_RE.sub("", heading)))
+        found.update(_BODY_HTML_ID_RE.findall(body))
+        found.update(_BODY_ATTR_ID_RE.findall(body))
+    result = frozenset(found)
+    cache[cache_key] = result
+    return result
 
 
 def _resolve_task(
@@ -337,8 +420,15 @@ def _resolve_code_ref(
     file_path: str | None,
     symbol: str | None,
     source_doc_key: str | None = None,
+    *,
+    lenient_without_checkout: bool = False,
 ) -> tuple[bool, str | None, str | None]:
     """OBI-020: resolve a code-ref by checking the file exists on disk.
+
+    ``lenient_without_checkout`` — ссылка из тела секции: без рабочей копии
+    исходников под корнем (``_has_source_checkout``) отсутствующий файл не
+    считается битым. Ссылки вопросов и связей (``resolve_code_ref``) остаются
+    строгими: их проверку зовут явно, и «не проверено» там — ответ хуже отказа.
 
     Returns (ok, file_path_back, reason). The parser normalizes ``./`` and
     leading ``../`` segments without retaining source context, so resolution
@@ -373,6 +463,10 @@ def _resolve_code_ref(
             matched_path = candidate_target.relative_to(root).as_posix()
             break
     if target is None:
+        if lenient_without_checkout and not _has_source_checkout(root):
+            # Исходников под корнем нет вовсе — ссылку не проверить (см.
+            # ``_has_source_checkout``); битой её не считаем.
+            return (True, file_path, None)
         return (
             False,
             file_path,
@@ -494,6 +588,15 @@ def _apply_resolution(
     Returns (is_url_skipped, is_resolved_after).
     """
     kind = LinkKind(model.kind)
+    if parsed.kind is not kind and is_web_route_link(model.raw):
+        # Строка записана до разбора веб-роутов ``/p/<slug>/…`` как markdown;
+        # вид берём из свежего разбора, иначе цель ищется не там.
+        kind = parsed.kind
+        model.kind = kind.value
+        if kind is LinkKind.URL:
+            model.resolved = True
+            model.broken_reason = None
+            return (mark_checked, True)
     if kind is LinkKind.URL:
         # No network. resolve() marks URLs as resolved=True; verify() skips.
         if not mark_checked:
@@ -542,6 +645,7 @@ def _apply_resolution(
             parsed.target_file_path,
             parsed.target_symbol,
             source_doc_key,
+            lenient_without_checkout=True,
         )
         model.to_file_path = file_path
         model.to_symbol = parsed.target_symbol

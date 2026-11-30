@@ -57,6 +57,8 @@ class FakeModel:
 def project(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[tuple[sessionmaker, Path]]:
     root = tmp_path / _PROJECT
     (root / "guides").mkdir(parents=True)
+    # Рабочая копия: без неё битая ссылка на код считается непроверяемой.
+    (root / ".git").mkdir()
     (root / "src" / "billing").mkdir(parents=True)
     (root / "src" / "billing" / "pay.py").write_text("def charge(): ...\n", encoding="utf-8")
     (root / "guides" / "install-guide.md").write_text(

@@ -108,6 +108,9 @@ def test_edge_rules_literals() -> None:
     # У закрытой зависимой задачи немое ребро ничего не держит — молчим.
     for closed in ("done", "cancelled"):
         assert gh.assess_edges([_edge(b, a, note=None, from_status=closed)], now=NOW) == []
+        # Закрытый блокер — ребро тоже не держит: ни немоты, ни кросс-плана.
+        released = _edge(b, a, note=None, to_status=closed, from_plan=1, to_plan=2)
+        assert gh.assess_edges([released], now=NOW) == []
 
     dead = _edge(b, a, to_status="done", to_completed_at=NOW - timedelta(days=31))
     assert _codes(gh.assess_edges([dead], now=NOW)) == {("edge_dead", "TA-002->TA-001:blocks")}
@@ -133,11 +136,15 @@ def test_edge_rules_literals() -> None:
     }
 
     # Одно ребро — несколько находок разных кодов.
+    holding = _edge(b, a, note=None, from_plan=1, to_plan=2)
+    assert _codes(gh.assess_edges([holding], now=NOW)) == {
+        ("edge_no_note", "TA-002->TA-001:blocks"),
+        ("edge_cross_plan", "TA-002->TA-001:blocks"),
+    }
+    # Мёртвое ребро держать уже нечего: только edge_dead.
     everything = dead._replace(note=None, to_plan_id=2)
     assert _codes(gh.assess_edges([everything], now=NOW)) == {
-        ("edge_no_note", "TA-002->TA-001:blocks"),
         ("edge_dead", "TA-002->TA-001:blocks"),
-        ("edge_cross_plan", "TA-002->TA-001:blocks"),
     }
 
     assert gh.assess_edges([_edge(b, a)], now=NOW) == []
@@ -161,8 +168,9 @@ def test_section_rules_literals() -> None:
     gap = [SectionRow("r-plan", "A", "A-Data-Core", 0), SectionRow("r-plan", "B", "B-X", 2)]
     assert _codes(gh.assess_sections(gap)) == {("section_positions", "r-plan")}
 
+    # Слаг вне конвенции — легаси, запись её уже держит: находки нет.
     legacy = [SectionRow("s-plan", "D", "Structure protocol (RFC 24)", 0)]
-    assert _codes(gh.assess_sections(legacy)) == {("section_slug", "s-plan:D")}
+    assert gh.assess_sections(legacy) == []
 
 
 # ------------------------------------------------------------------ #
@@ -258,7 +266,6 @@ def test_assess_on_db_finds_seeded_problems(session_factory) -> None:  # type: i
             ("cycle", "TA-001→TA-002→TA-003"),
             ("edge_no_note", "TA-003->TA-001:blocks"),
             ("section_positions", "alpha-plan"),
-            ("section_slug", "alpha-plan:B"),
         }
 
 
@@ -283,9 +290,9 @@ def test_dead_and_cross_plan_on_db(session_factory) -> None:  # type: ignore[no-
         row.completed_at = NOW - timedelta(days=31)
         session.flush()
 
+        # Блокер закрыт: кросс-плановое ребро уже ничего не держит.
         assert _codes(gh.assess(session, pid, now=NOW)) == {
             ("edge_dead", "TA-002->TA-001:blocks"),
-            ("edge_cross_plan", "TA-002->TA-001:blocks"),
         }
 
 
@@ -317,10 +324,10 @@ def test_sync_repeat_bumps_times_seen(session_factory) -> None:  # type: ignore[
         session.flush()
         second = _findings(session, pid)
 
-        assert len(first) == 4
-        assert len(second) == 4
-        assert [r[3] for r in first] == [1, 1, 1, 1]
-        assert [r[3] for r in second] == [2, 2, 2, 2]
+        assert len(first) == 3
+        assert len(second) == 3
+        assert [r[3] for r in first] == [1, 1, 1]
+        assert [r[3] for r in second] == [2, 2, 2]
 
 
 def test_resolved_then_reopened(session_factory) -> None:  # type: ignore[no-untyped-def]
@@ -386,7 +393,6 @@ def test_partition_is_graph_health(session_factory) -> None:  # type: ignore[no-
             "cycle": ("graph_health", "open"),
             "edge_no_note": ("graph_health", "open"),
             "section_positions": ("graph_health", "open"),
-            "section_slug": ("graph_health", "open"),
         }
 
 

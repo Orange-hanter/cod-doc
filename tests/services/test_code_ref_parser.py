@@ -210,6 +210,8 @@ def test_resolver_resolves_existing_file(engine_with_schema, tmp_path) -> None: 
 
 def test_resolver_fails_fast_on_missing_file(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
+    # Рабочая копия: без неё ссылку на код не проверить и битой не считать.
+    (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
         sec = session.get(SectionModel, sec_id)
