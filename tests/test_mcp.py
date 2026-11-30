@@ -89,6 +89,9 @@ async def test_mcp_lists_tools(mcp_project: tuple[ProjectEntry, Path]) -> None:
     assert "task_heartbeat_context" in tool_names
     # PCA-032: run-id audit trail
     assert "run_get" in tool_names
+    # ASI-030: assistant read tools
+    for name in ("assist_gaps", "assist_get", "assist_list", "assist_policy_get"):
+        assert name in tool_names
     # ADR-012 (ADO-044): run_list / run_revert / activity_for_run удалены —
     # run_id пуст на всех мутациях, кроме встроенного раннера.
     assert "run_list" not in tool_names

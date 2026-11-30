@@ -271,3 +271,16 @@ def test_doc_delete_only_on_standard_and_full() -> None:
 
     mcp_server.apply_profile("standard")
     assert "doc_delete" in _registered_names()
+
+
+ASSIST_READ_TOOLS = {"assist_gaps", "assist_get", "assist_list", "assist_policy_get"}
+
+
+def test_assist_family_per_profile() -> None:
+    """RFC 37 §17: agent sees only the four read tools; minimal none; standard/full all."""
+    family = {n for n in catalog() if n.startswith("assist_")}
+    assert family >= ASSIST_READ_TOOLS
+    assert {n for n in family if keep_tool(n, "agent")} == ASSIST_READ_TOOLS
+    assert not {n for n in family if keep_tool(n, "minimal")}
+    for profile in ("standard", "full"):
+        assert all(keep_tool(n, profile) for n in family)

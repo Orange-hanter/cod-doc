@@ -26,6 +26,7 @@ from cod_doc.mcp.tools import (
     adr_tools,
     agent_tools,
     approval_tools,
+    assist_tools,
     checkout_tools,
     context_tools,
     curator_tools,
@@ -121,6 +122,8 @@ for _module in (
     roadmap_tools,
     # RFC 33 §3.1 / FLW-003 flow_metrics_rebuild (task_metrics from the journal)
     flow_tools,
+    # RFC 37 §17 assist_* (page assistant: read tools on agent, turn/manage on standard/full)
+    assist_tools,
 ):
     _module.register(mcp)
 

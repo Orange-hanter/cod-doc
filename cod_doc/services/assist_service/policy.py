@@ -35,6 +35,7 @@ __all__ = [
     "Limits",
     "Unset",
     "authorize",
+    "caller_for_read",
     "caller_from_request",
     "effective_limits",
     "policy_get",
@@ -163,6 +164,15 @@ def effective_limits(policy: AssistPolicy, cfg: Config, *, weak_role: bool) -> L
 def caller_from_request(author: str) -> Caller:
     """Вызывающий из контекста запроса; ``author`` обязан принадлежать токену (SYNC-202)."""
     request_identity.check_author(author)
+    return _bound_caller(author)
+
+
+def caller_for_read() -> Caller:
+    """Вызывающий для чтения: автор не нужен, чтение решает только роль и уровень."""
+    return _bound_caller("system")
+
+
+def _bound_caller(author: str) -> Caller:
     identity = request_identity.current()
     role = request_identity.current_role()
     if identity is not None and role is None:
