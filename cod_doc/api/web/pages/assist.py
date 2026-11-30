@@ -27,17 +27,20 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
+from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import urlencode
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
-from cod_doc.api.web._author import web_author
+from cod_doc.api.web._author import AUTHOR, web_author
 from cod_doc.api.web.assist_identity import identity_scope
+from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.assist_view import evidence_index, message_view, ref_href
 from cod_doc.api.web.errors import ValidationWebError, WebError
 from cod_doc.api.web.pages.palette import search_groups
@@ -66,22 +69,51 @@ from cod_doc.services.assist_service import (
     policy,
 )
 from cod_doc.services.assist_service.lenses import LENSES, Lens, QuickAction, resolve_target
-from cod_doc.services.assist_service.turns import check_ref, question_owner
+from cod_doc.services.assist_service.turns import budget_left, check_ref, question_owner
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Coroutine
 
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistSession
     from cod_doc.services.assist_service import SessionView
 
-router = APIRouter()
+#: Ответ HTMX-запросу при выключенном ассистенте: htmx не вставляет 4xx, опрос
+#: ``#assist-live`` шёл бы вечно; ``HX-Reswap: none`` + OOB очищает док (cod_doc_app.js).
+_OFF_HTMX: Final = '<div id="assist-dock" hx-swap-oob="true"></div>'
+
+
+class _EnabledRoute(APIRoute):
+    """Маршрут модуля отвечает 404, пока ассистент проекта выключен (§10, ASI-060).
+
+    Класс маршрута, а не ``Depends``: зависимость не может вернуть HTML-тело с OOB.
+    Покрывает каждый маршрут роутера, включая будущие. Сервис дублирует отказ
+    (``AssistDisabledError``) — на случай смены уровня другим процессом в пределах TTL.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            # Промах кэша читает БД: в поток, не в цикл событий.
+            ui = await anyio.to_thread.run_sync(assist_ui, request.path_params["slug"])
+            if not ui.enabled:
+                if _htmx(request):
+                    return HTMLResponse(_OFF_HTMX, 404, headers={"HX-Reswap": "none"})
+                raise HTTPException(404, "ассистент выключен")
+            return await handler(request)
+
+        return guarded
+
+
+router = APIRouter(route_class=_EnabledRoute)
 
 _MODES = (("discuss", "Обсудить"), ("generate", "Сгенерировать"), ("check", "Проверить"))
 _HIDDEN_KINDS = frozenset({"evidence"})
-_LLM_OFF = "LLM не настроен: задайте API-ключ в /settings"
+_LLM_OFF = "LLM не настроен на узле"
+_SCOPE_LABEL: Final = {"project": "проекта", "member": "участника"}
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
 LIST_LIMIT: Final = 50
 # shortcut: счётчики фильтров считаются по 1000 последних сессий; точный счёт — отдельным
@@ -239,6 +271,15 @@ def _panel_context(
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
         composer = "disabled"
+    reason = _LLM_OFF if composer == "disabled" else None
+    budget = None
+    if composer == "on":
+        # Без привязки автор хода — всегда веб-автор; с привязкой квоту ведёт member.
+        left = budget_left(
+            session, pid, caller=replace(policy.caller_for_read(), author=AUTHOR), cfg=cfg
+        )
+        if (scope := left.scope_below(cfg.assist.budget.reserve)) is not None:
+            composer, budget = "disabled", (_SCOPE_LABEL[scope], left.resets_at)
     owner = question_owner(session, pid, lens.name, info)
     ops = {m: _turn_ops(session, pid, lens, owner, m, cfg) for m in AssistMode}
     gaps_mode = "generate" if ops[AssistMode.GENERATE] else "discuss"
@@ -270,7 +311,8 @@ def _panel_context(
             for v, label in _MODES
         ],
         "composer": composer,
-        "composer_reason": _LLM_OFF if composer == "disabled" else None,
+        "composer_reason": reason,
+        "budget": budget,  # (область, время сброса) — причина собирается в шаблоне
         "panel_notice": notice,
         # Быстрые действия и «Разобрать» (ASI-056) — формы того же POST /assist/turn.
         "actions": [a for a in lens.actions if _action_shown(a, ops[a.mode])],

@@ -10,13 +10,14 @@ import asyncio
 import re
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from cod_doc.api import deps
 from cod_doc.api.server import app
 from cod_doc.api.web.pages.assist import GAPS_DEFAULT_TEXT
 from cod_doc.config import Config
@@ -24,7 +25,7 @@ from cod_doc.domain.entities import AssistAccessLevel, AssistMode
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import access_service as acc
-from cod_doc.services import assist_service, oidc_service, question_service
+from cod_doc.services import assist_service, llm_spend, oidc_service, question_service
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBudgetError,
@@ -38,7 +39,7 @@ from cod_doc.services.assist_service import (
 )
 from cod_doc.services.assist_service.lenses import LENSES
 from tests._ask_cli import ANSWER, READ, READY, script
-from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
+from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
 from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
 
 if TYPE_CHECKING:
@@ -414,3 +415,60 @@ def test_responder_sees_only_question_answer_action(client: TestClient) -> None:
     assert [n for n, f in quick.items() if 'name="mode" value="generate"' in f] == [
         "propose_answer"
     ]
+
+
+# --- ASI-060: «нечем считать» — панель работает, композер выключен с причиной -----------
+
+_DISABLED_TEXTAREA = re.compile(r'<textarea class="l-composer-input"[^>]*\sdisabled')
+
+
+def test_panel_without_llm_keeps_gaps_and_thread(client: TestClient) -> None:
+    sid = open_session("question:Q-003")
+    say(sid, "user", "text", "прошлая реплика", at=datetime.now(UTC))
+    cfg = deps.get_config()
+    cfg.llm_adapter, cfg.api_key = "openai_compat", ""
+    html = _panel(client, "Q-003")
+    assert "question.no_owner" in html  # карточка пробелов
+    assert "прошлая реплика" in html  # лента
+    assert _DISABLED_TEXTAREA.search(html)
+    assert 'type="submit" disabled' in html
+    assert "LLM не настроен на узле" in html
+
+
+def test_panel_budget_exhausted_shows_reset_time(client: TestClient) -> None:
+    from tests.api.test_web_assist_proposals import _propose
+
+    aid = _propose()
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, tokens_per_day=10_000, cfg=Config.load()
+        )
+    )
+    with_db(
+        lambda s, pid: llm_spend.record(
+            s, pid, bucket="assist", actor="human:bob", tokens_in=10_000, tokens_out=0
+        )
+    )
+    html = _panel(client)
+    assert _DISABLED_TEXTAREA.search(html)
+    resets = (llm_spend.utc_day() + timedelta(days=1)).isoformat()
+    assert f"Лимит проекта исчерпан, сброс в {resets} 00:00 UTC" in html
+    assert "l-assist-action" not in html  # быстрые действия скрыты
+    apply = f'action="/p/demo/assist/AS-001/proposals/{aid}/apply"'
+    assert apply in html
+    button = html.split(apply, 1)[1].split("</button>", 1)[0]
+    assert "disabled" not in button  # уже созданное предложение применить можно
+
+
+def test_level_change_to_off_cancels_active_turn_ui(client: TestClient) -> None:
+    _queued_turn("human:web")
+    live = client.get("/p/demo/assist/AS-001/messages", params={"after": 0}, headers=HX)
+    assert live.status_code == 200 and "every 2s" in live.text  # ход активен, опрос идёт
+    r = client.post("/p/demo/settings/assist", data={"access_level": "off"})
+    assert r.status_code == 303, r.text
+    assert with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one().cancel_requested)
+    r = client.get("/p/demo/assist/AS-001/messages", params={"after": 0}, headers=HX)
+    assert r.status_code == 404
+    assert r.headers.get("HX-Reswap") == "none"
+    assert '<div id="assist-dock" hx-swap-oob="true"></div>' in r.text
+    assert "hx-trigger" not in r.text  # нового #assist-live с опросом нет

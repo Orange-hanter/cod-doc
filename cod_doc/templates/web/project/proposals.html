@@ -49,7 +49,7 @@
         {% if p.args.doc_key %}<a href="/p/{{ project.name }}/docs/{{ p.args.doc_key }}" data-peek>{{ p.args.doc_key }}</a>{% endif %}
         {% if p.args.anchor %}<span class="muted">#{{ p.args.anchor }}</span>{% endif %}
         {% if p.args.question_id %}<a href="/p/{{ project.name }}/questions/{{ p.args.question_id }}">{{ p.args.question_id }}</a>{% endif %}
-        {% if p.session_id %}<a href="/p/{{ project.name }}/assist/{{ p.session_id }}">{{ p.session_id }}</a>{% endif %}
+        {% if p.session_id and assist_ui(project.name).enabled %}<a href="/p/{{ project.name }}/assist/{{ p.session_id }}">{{ p.session_id }}</a>{% endif %}
       </p>
       {% call ui.diff_card(p.title, p.diff_lines, op=p.op, rationale=p.rationale, basis=p.basis, id="p-" ~ p.approval_id) %}
         <form method="post" action="/p/{{ project.name }}/proposals/{{ p.approval_id }}/approve">
