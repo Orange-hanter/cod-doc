@@ -486,6 +486,10 @@ async def _heartbeat(
             await asyncio.to_thread(beat)
         except OperationalError:  # database is locked: до порога ещё три периода
             logger.warning("heartbeat хода %s пропущен", turn_id, exc_info=True)
+        except Exception:
+            # Любой другой сбой тоже не должен молча остановить тикер: живой ход тогда
+            # дожил бы до порога без heartbeat и был бы признан прерванным.
+            logger.exception("heartbeat хода %s: сбой, тикер продолжает", turn_id)
 
 
 async def turn_run(

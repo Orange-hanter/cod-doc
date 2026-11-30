@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -198,6 +199,32 @@ async def test_heartbeat_advances_during_long_llm_call(
     final = _row(factory).heartbeat_at
     await asyncio.sleep(0.05)  # тикер остановлен вместе с ходом
     assert _row(factory).heartbeat_at == final
+
+
+async def test_heartbeat_survives_unexpected_error(
+    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой одной отметки (не OperationalError) не останавливает тикер."""
+    del pid
+    calls: list[int] = []
+
+    def flaky_factory() -> Session:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("transient")
+        return factory()
+
+    stamps = iter(NOW + timedelta(seconds=i) for i in range(1000))
+    ticker = asyncio.create_task(
+        turns._heartbeat(flaky_factory, 1, every_s=0.01, now=lambda: next(stamps))  # type: ignore[arg-type]
+    )
+    try:
+        await _until(lambda: len(calls) >= 3, timeout=3)
+        assert not ticker.done()
+    finally:
+        ticker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await ticker
 
 
 def test_recover_interrupted_marks_stale_turns(factory: sessionmaker[Session], pid: int) -> None:
