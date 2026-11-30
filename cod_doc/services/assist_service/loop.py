@@ -468,7 +468,14 @@ def _propose(
         return ()
     drafts = [
         proposals.ProposalDraft(
-            p.op, dict(p.args), p.rationale, citations.validate_ids(state.registry, p.basis)
+            p.op,
+            dict(p.args),
+            p.rationale,
+            citations.validate_ids(state.registry, p.basis),
+            {
+                name: citations.validate_blocks(state.registry, [b.model_dump() for b in blocks])
+                for name, blocks in (p.body_blocks or {}).items()
+            },
         )
         for p in action.proposals
     ]
@@ -635,7 +642,7 @@ def _write_result(
     blocks = citations.validate_blocks(state.registry, [b.model_dump() for b in action.blocks])
     say(
         "text",
-        citations.blocks_to_markdown(blocks),
+        citations.render_blocks(blocks),
         {
             "blocks": [{"text": b.text, "cites": list(b.cites), "confirmed": b.confirmed} for b in blocks],
             "assumptions": action.assumptions,
@@ -653,6 +660,7 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[in
         end = _CANCELLED  # отмена пришла во время последнего вызова: его ответ отброшен
     now = deps.now()
     remarks, unconfirmed = _write_result(s, row, turn, state, end, now)
+    unconfirmed += sum(len(o.dropped_blocks) for o in state.proposed)  # и не вошедшие в тело
     _counters(turn, state, now)
     turn.status = AssistTurnStatus.DONE.value
     turn.stopped = end.stopped.value

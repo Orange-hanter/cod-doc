@@ -233,6 +233,7 @@ async def test_plain_text_answer_is_unconfirmed(factory: sessionmaker[Session], 
     assert res.stopped == "answered"
     blocks = res.messages[-1].payload["blocks"]
     assert [b["confirmed"] for b in blocks] == [False]
+    assert res.messages[-1].body == "Просто текст без действия. [не подтверждено]"
     assert _events(factory)[0].payload["returned"]["unconfirmed"] == 1
 
 
@@ -296,7 +297,7 @@ async def test_prompt_order(factory: sessionmaker[Session], pid: int) -> None:
     # история — не больше history_turns реплик, шаги и evidence в неё не входят
     assert [m["content"] for m in messages[2:]] == [
         "Второй вопрос",
-        "Второй ответ.",
+        "Второй ответ. [не подтверждено]",  # история — body реплик, метка в нём (ASI-041)
         "Третий вопрос",
     ]
 

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from cod_doc.domain.entities import ASSIST_AUTHOR, AssistMessageKind
 from cod_doc.services import approval_service, curator_ops
 
-from . import audit, store
+from . import audit, citations, store
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
@@ -108,8 +108,10 @@ def _one(
     cfg: AssistSettings,
     now: datetime,
 ) -> tuple[ProposalOutcome, dict[str, Any]]:
-    def refuse(outcome: Outcome, detail: str) -> tuple[ProposalOutcome, dict[str, Any]]:
-        return ProposalOutcome(draft.op, outcome, None, detail), {}
+    def refuse(
+        outcome: Outcome, detail: str, dropped: tuple[str, ...] = ()
+    ) -> tuple[ProposalOutcome, dict[str, Any]]:
+        return ProposalOutcome(draft.op, outcome, None, detail, dropped), {}
 
     if approval_service.count_pending(session, project_id, known) >= cfg.max_pending:
         return refuse(
@@ -118,18 +120,26 @@ def _one(
     if draft.op not in allowed_ops:
         allowed = ", ".join(sorted(allowed_ops)) or "нет"
         return refuse("rejected", f"операция {draft.op!r} недоступна; допустимы: {allowed}")
-    args = _with_subject(draft.op, draft.args, target)
+    try:
+        strict = citations.assemble_strict(
+            draft.op, _with_subject(draft.op, draft.args, target), draft.body_blocks
+        )
+    except citations.StrictCiteError as exc:
+        return refuse("rejected", str(exc), exc.dropped)
+    args, dropped = strict.args, strict.dropped
     try:
         op = curator_ops.require(draft.op)
         diff = op.preview(session, project_id, args)
         base = op.head(session, project_id, args)
     except curator_ops.CuratorOpError as exc:
-        return refuse("rejected", str(exc))
+        # Отказ операции мог вызвать сам фильтр (пустой resolution, «нет изменений»).
+        lost = f"; блоки без цитаты отброшены: {' | '.join(dropped)}" if dropped else ""
+        return refuse("rejected", f"{exc}{lost}", dropped)
     extra = {
         "session_id": row.session_id,
         "turn_no": turn.turn_no,
-        "basis": list(draft.basis),
-        "dropped_blocks": [],
+        "basis": list(dict.fromkeys((*draft.basis, *strict.cites))),
+        "dropped_blocks": list(dropped),
         "proposed_by": turn.requested_by,  # чей ход; автор предложения — agent:assist
     }
     with audit.as_assistant():
@@ -150,7 +160,7 @@ def _one(
         days = approval_service.DENIAL_MEMORY_DAYS
         return refuse("suppressed", f"такое же предложение отклонено меньше {days} дней назад")
     outcome: Outcome = "created" if result.outcome == "created" else "duplicate"
-    return ProposalOutcome(draft.op, outcome, result.approval.approval_id, ""), extra
+    return ProposalOutcome(draft.op, outcome, result.approval.approval_id, "", dropped), extra
 
 
 def propose(
@@ -182,6 +192,8 @@ def propose(
         if out.approval_id is None:
             kind, body = AssistMessageKind.ERROR, f"Предложение {out.op} не создано: {out.detail}."
             payload: dict[str, Any] = {"code": out.outcome, "op": out.op, "retryable": False}
+            if out.dropped_blocks:
+                payload["dropped_blocks"] = list(out.dropped_blocks)
         else:
             known.append(out.approval_id)
             kind, body = AssistMessageKind.PROPOSAL, draft.rationale

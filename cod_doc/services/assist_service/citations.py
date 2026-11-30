@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, overload
 
 if TYPE_CHECKING:
@@ -17,19 +18,44 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CITE_RE",
+    "MAX_DROPPED_CHARS",
     "STRICT_CITE_OPS",
+    "UNCONFIRMED_MARK",
     "Block",
     "Evidence",
     "EvidenceRegistry",
-    "blocks_to_markdown",
+    "StrictBody",
+    "StrictCiteError",
+    "StrictSpec",
+    "assemble_strict",
     "extract_cites",
+    "render_blocks",
     "validate_blocks",
     "validate_ids",
 ]
 
 CITE_RE: Final = re.compile(r"\[E(\d+)\]")
-#: Операции, тело которых собирается только из подтверждённых блоков (применяет ASI-041).
-STRICT_CITE_OPS: Final = frozenset({"adr_create", "adr_update", "question_answer"})
+_MARKER: Final = re.compile(r"\s*\[E\d+\]")
+UNCONFIRMED_MARK: Final = "[не подтверждено]"
+#: Потолок текста отброшенного блока в payload; полный текст остаётся в реплике модели.
+MAX_DROPPED_CHARS: Final = 500
+
+
+@dataclass(frozen=True, slots=True)
+class StrictSpec:
+    fields: tuple[str, ...]  # текстовые поля операции, которые собирает сервер
+    required: tuple[str, ...]  # пустое после фильтра поле делает предложение невалидным
+
+
+_ADR_FIELDS: Final = ("context", "decision", "alternatives", "consequences")
+#: Операции, текст которых собирается только из подтверждённых блоков (RFC 37 §10, §22.2).
+STRICT_CITE_OPS: Final[Mapping[str, StrictSpec]] = MappingProxyType(
+    {
+        "adr_create": StrictSpec(_ADR_FIELDS, ("decision",)),
+        "adr_update": StrictSpec(_ADR_FIELDS, ()),
+        "question_answer": StrictSpec(("resolution",), ()),
+    }
+)
 _REV_SHOWN: Final = 8
 
 
@@ -153,5 +179,67 @@ def validate_blocks(
     return tuple(blocks)
 
 
-def blocks_to_markdown(blocks: Sequence[Block]) -> str:
-    return "\n\n".join(b.text for b in blocks)
+def render_blocks(blocks: Sequence[Block]) -> str:
+    """Текст реплики: блок без цитаты несёт метку, подтверждённый — недостающие маркеры цитат."""
+    parts = []
+    for b in blocks:
+        missing = "".join(f"[{c}]" for c in b.cites if f"[{c}]" not in b.text)
+        tail = missing if b.confirmed else UNCONFIRMED_MARK
+        parts.append(f"{b.text} {tail}" if tail else b.text)
+    return "\n\n".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class StrictBody:
+    args: dict[str, Any]  # исходные args + собранные поля
+    dropped: tuple[str, ...]  # тексты отброшенных блоков, в порядке появления
+    cites: tuple[str, ...]  # цитаты вошедших блоков — в основание предложения
+
+
+class StrictCiteError(ValueError):
+    """Строгое тело собрать нельзя; текст — для починки моделью."""
+
+    def __init__(self, message: str, dropped: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.dropped = dropped
+
+
+def assemble_strict(
+    op: str, args: Mapping[str, Any], body_blocks: Mapping[str, Sequence[Block]] | None
+) -> StrictBody:
+    """Собрать строгие поля ``op`` из подтверждённых блоков; у прочих операций args как есть."""
+    spec = STRICT_CITE_OPS.get(op)
+    if spec is None:
+        return StrictBody(dict(args), (), ())
+    blocks = body_blocks or {}
+    if direct := [f for f in spec.fields if f in args]:
+        raise StrictCiteError(
+            f"поле {direct[0]!r} передаётся только блоками body_blocks с цитатами, не в args"
+        )
+    if unknown := [f for f in blocks if f not in spec.fields]:
+        raise StrictCiteError(
+            f"в body_blocks нет поля {unknown[0]!r}; допустимы: {', '.join(spec.fields)}"
+        )
+    out = dict(args)
+    dropped: list[str] = []
+    cites: list[str] = []
+    for name in spec.fields:
+        kept = []
+        for b in blocks.get(name, ()):
+            text = _MARKER.sub("", b.text).strip()
+            if not text:  # пустой блок или одни маркеры: нечего ни писать, ни показывать
+                continue
+            if b.confirmed:
+                kept.append(text)
+                cites += b.cites
+            else:
+                dropped.append(b.text.strip()[:MAX_DROPPED_CHARS])
+        if kept:
+            out[name] = "\n\n".join(kept)
+    if empty := [f for f in spec.required if f not in out]:
+        lost = f"; блоки без цитаты отброшены: {' | '.join(dropped)}" if dropped else ""
+        raise StrictCiteError(
+            f"обязательное поле {empty[0]!r} пусто: нужен блок body_blocks с цитатой{lost}",
+            tuple(dropped),
+        )
+    return StrictBody(out, tuple(dropped), _dedupe(cites))
