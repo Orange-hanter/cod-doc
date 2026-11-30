@@ -115,6 +115,11 @@ def text(content: str, *, usage: tuple[int, int] = _DEFAULT_USAGE) -> ChatRespon
     return _response(ChatMessage(content=content, tool_calls=None), "stop", usage)
 
 
+def cut(*, usage: tuple[int, int] = _DEFAULT_USAGE) -> ChatResponse:
+    """Пустой ответ, оборванный по лимиту: reasoning-модель потратила бюджет на рассуждения."""
+    return _response(ChatMessage(content="", tool_calls=None), "length", usage)
+
+
 def _tc(name: str, arguments: Mapping[str, Any] | str, call_id: str | None = None) -> ToolCall:
     args = arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
     return ToolCall(

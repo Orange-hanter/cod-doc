@@ -56,11 +56,13 @@ class LLMCallError(LLMGatewayError):
         code: Literal["timeout", "bad_request", "auth", "upstream", "empty", "unsupported"],
         retryable: bool,
         status_code: int | None = None,
+        finish_reason: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.retryable = retryable
         self.status_code = status_code
+        self.finish_reason = finish_reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +241,7 @@ async def chat(
             f"LLM вернула пустой ответ (finish_reason={choice.finish_reason}).{hint}",
             code="empty",
             retryable=False,
+            finish_reason=choice.finish_reason,
         )
     return LLMReply(
         message=msg,
