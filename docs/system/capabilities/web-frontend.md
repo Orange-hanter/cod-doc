@@ -170,6 +170,9 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/proposals` | Предложения куратора: ждущие `doc_patch` с операцией, обоснованием и diff; открытые вопросы автора `agent:curator` | `approval_service.list_approvals` + `question_service.list_for_project` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/approve` | Одобрить: правка применяется в той же транзакции (ACU-009) или approval истекает как устаревший → редирект с `?notice=` | `approval_service.resolve` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/deny` | Отклонить с причиной (`decision_comment`; куратор не повторит 30 дней) | `approval_service.resolve` | ✅ | ACU-011 |
+| `GET /p/{slug}/assist` | Сессии ассистента проекта: фильтр по предмету (`kind`, `ref`) и статусу со счётчиками, группы по статусу, последние 50 | `assist_service.list_sessions` | ✅ | ASI-050 |
+| `GET /p/{slug}/assist/new` | Первая реплика без JS: тело панели предмета на полной странице; у предмета есть открытая сессия — 303 на её страницу | `assist_service.gaps` + `list_sessions` | ✅ | ASI-050 |
+| `GET /p/{slug}/assist/{sid}` | Страница сессии: постоянная ссылка, цель хита поиска вида `assist`; пока ход активен — `<meta http-equiv="refresh" content="3">`; закрытая — итог, без композера | `assist_service.get` + `gaps` | ✅ | ASI-050 |
 | `GET /p/{slug}/assist/panel` | Фрагмент панели ассистента для предмета (`kind`, `ref`): права, чипы, карточка пробелов, лента открытой сессии, композер; сессию не создаёт | `assist_service.gaps` + `list_sessions` + `get` | ✅ | ASI-049 |
 | `GET /p/{slug}/assist/gaps` | Счётчик пробелов предмета для кнопки вызова | `assist_service.gaps` | ✅ | ASI-049 |
 | `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State` | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049 |

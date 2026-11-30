@@ -1,6 +1,9 @@
 """ASI-049 (RFC 37 §16, §22.3): панель ассистента — пробелы, ход, лента, отмена.
 
 Routes:
+- ``GET  /p/{slug}/assist?kind=&ref=&status=``                — список сессий (ASI-050).
+- ``GET  /p/{slug}/assist/new?kind=&ref=&screen=``            — первая реплика без JS (ASI-050).
+- ``GET  /p/{slug}/assist/{sid}``                             — страница сессии (ASI-050).
 - ``GET  /p/{slug}/assist/panel?kind=&ref=&screen=&anchor=``  — фрагмент панели; сессию не создаёт.
 - ``GET  /p/{slug}/assist/gaps?kind=&ref=``                   — счётчик пробелов для кнопки вызова.
 - ``POST /p/{slug}/assist/turn``                              — ход; без HTMX — 303 на страницу сессии.
@@ -15,7 +18,8 @@ Routes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any
+from collections import Counter
+from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import urlencode
 
 import anyio.to_thread
@@ -30,7 +34,7 @@ from cod_doc.api.web.errors import ValidationWebError, WebError
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.pages.questions import _link_href
 from cod_doc.api.web.templates_env import templates
-from cod_doc.domain.entities import AssistAccessLevel, AssistMode
+from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistSessionStatus
 from cod_doc.services import assist_service, llm_gateway
 from cod_doc.services.assist_service import (
     AssistAccessError,
@@ -64,6 +68,11 @@ _HIDDEN_KINDS = frozenset({"evidence"})
 _STUB_KINDS = frozenset({"proposal", "remark"})
 _LLM_OFF = "LLM не настроен: задайте API-ключ в /settings"
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
+LIST_LIMIT: Final = 50
+# shortcut: счётчики фильтров считаются по 1000 последних сессий; точный счёт — отдельным
+# запросом сервиса, когда у проекта их станет больше.
+_COUNT_CAP: Final = 1000
+_STATUS_LABEL: Final = {"open": "открыты", "closed": "закрыты", "abandoned": "брошены"}
 
 
 def _htmx(request: Request) -> bool:
@@ -156,13 +165,16 @@ def _view(
 
 def _panel_context(
     session: Session, pid: int, slug: str, target: TargetRef, cfg: Config, *,
-    steps: bool = False, composer: str = "on", notice: str | None = None,
+    steps: bool = False, composer: str = "on", notice: str | None = None, sid: str = "",
 ) -> dict[str, Any]:  # fmt: skip
-    """Контекст ``_frag/assist_panel.html``; ``composer``: on | disabled | off."""
+    """Контекст ``_frag/assist_panel.html``; ``composer``: on | disabled | off.
+
+    ``sid`` — эта сессия (страница сессии), иначе открытая сессия предмета.
+    """
     policy.authorize(session, pid, caller=policy.caller_for_read(), action="gaps", cfg=cfg)
     lens, info = resolve_target(session, pid, target)
     card = assist_service.gaps(session, pid, target)
-    view = _view(session, pid, cfg, target=target, steps=steps)
+    view = _view(session, pid, cfg, sid=sid, target=target, steps=steps)
     level = policy.policy_get(session, pid, cfg=cfg).effective_level
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
@@ -250,8 +262,67 @@ def _state_response(
 
 
 # --------------------------------------------------------------------------- #
-# Маршруты: литералы `panel`/`gaps`/`turn` раньше `{sid}` (страница сессии — ASI-050).
+# Маршруты: литералы `new`/`panel`/`gaps`/`turn` раньше `{sid}`.
 # --------------------------------------------------------------------------- #
+
+
+@router.get("/p/{slug}/assist", response_class=HTMLResponse)
+def assist_list(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    kind: str = "",
+    ref: str = "",
+    status: str = "",
+) -> Response:
+    session, pid = db
+    target = TargetRef(kind, ref) if kind and ref else None
+    try:
+        with identity_scope(request, slug):
+            rows = assist_service.list_sessions(
+                session, pid, caller=policy.caller_for_read(), cfg=get_config(), target=target,
+                limit=_COUNT_CAP,
+            )  # fmt: skip
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    counts = Counter(r.status.value for r in rows)
+    shown = [r for r in rows if not status or r.status.value == status][:LIST_LIMIT]
+    groups = [
+        (_STATUS_LABEL[st.value], [r for r in shown if r.status is st])
+        for st in AssistSessionStatus
+    ]
+    filters = [("", "все", len(rows))] + [
+        (st.value, _STATUS_LABEL[st.value], counts[st.value]) for st in AssistSessionStatus
+    ]
+    ctx = {
+        "slug": slug, "kind": kind, "ref": ref, "status": status, "filters": filters,
+        "groups": [(title, g) for title, g in groups if g],
+    }  # fmt: skip
+    return templates.TemplateResponse(request, "project/assist_list.html", ctx)
+
+
+@router.get("/p/{slug}/assist/new", response_class=HTMLResponse)
+def assist_new(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    kind: str = "",
+    ref: str = "",
+    screen: str = "",
+    error: str = "",
+) -> Response:
+    """Форма первой реплики; у предмета уже есть открытая сессия — 303 на её страницу."""
+    session, pid = db
+    try:
+        with identity_scope(request, slug):
+            ctx = _panel_context(session, pid, slug, _target(kind, ref, screen), get_config())
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    if ctx["sid"]:
+        query = f"?{urlencode({'error': error})}" if error else ""
+        return RedirectResponse(f"/p/{slug}/assist/{ctx['sid']}{query}", status_code=303)
+    page = ctx | {"assist_session": None, "error": error}
+    return templates.TemplateResponse(request, "project/assist_session.html", page)
 
 
 @router.get("/p/{slug}/assist/panel", response_class=HTMLResponse)
@@ -407,3 +478,30 @@ def assist_cancel(
     if not _htmx(request):
         return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
     return _fragment(request, "_frag/assist_messages.html", _feed_context(slug, view, after))
+
+
+@router.get("/p/{slug}/assist/{sid}", response_class=HTMLResponse)
+def assist_session_page(
+    request: Request,
+    slug: str,
+    sid: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    steps: bool = False,
+    error: str = "",
+) -> Response:
+    """Постоянная ссылка на сессию; закрытая — только чтение, с итогом."""
+    session, pid = db
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            row = assist_service.get(session, pid, sid, caller=policy.caller_for_read(), cfg=cfg)
+            s = row.session
+            is_open = s.status is AssistSessionStatus.OPEN
+            ctx = _panel_context(
+                session, pid, slug, TargetRef(s.target_kind.value, s.target_ref), cfg,
+                steps=steps, composer="on" if is_open else "off", sid=sid,
+            )  # fmt: skip
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    page = ctx | {"assist_session": s, "error": error}
+    return templates.TemplateResponse(request, "project/assist_session.html", page)

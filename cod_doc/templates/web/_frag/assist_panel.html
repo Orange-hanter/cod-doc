@@ -1,8 +1,9 @@
 {#- ASI-049 (RFC 37 §16.2): содержимое #assist-dock — шапка с правами, чипы предмета
     и пакета линзы, карточка пробелов, лента, #assist-live, композер.
-    composer: on | disabled (LLM не настроен) | off (предмет закрыт от LLM). -#}
+    composer: on | disabled (LLM не настроен) | off (предмет закрыт от LLM).
+    page — то же тело на полной странице (ASI-050), без контейнера дока. -#}
 {% import "_ui/ledger.html" as ui %}
-{%- call ui.side_panel("assist-panel", "Ассистент", open=True, meta="линза " ~ lens) %}
+{%- macro body() %}
   <div class="l-assist-head">
     {{ ui.tag(rights, "info" if rights == "draft" else "neutral", title="Права ассистента в проекте") }}
   </div>
@@ -30,4 +31,9 @@
               "hx-swap": "outerHTML", "hx-include": "#assist-live-after",
               "hx-on::after-request": "if (event.detail.successful) this.querySelector('textarea').value = ''"}) }}
   {%- endif %}
-{%- endcall %}
+{%- endmacro %}
+{%- if page %}
+<section id="assist-panel">{{ body() }}</section>
+{%- else %}
+{%- call ui.side_panel("assist-panel", "Ассистент", open=True, meta="линза " ~ lens) %}{{ body() }}{% endcall %}
+{%- endif %}

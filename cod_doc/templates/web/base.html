@@ -139,6 +139,7 @@
   <script defer src="{{ static_url('cod_doc_app.js') }}"></script>
   <script defer src="{{ static_url('cod_doc_peek.js') }}"></script>
   <script defer src="{{ static_url('cod_doc_palette.js') }}"></script>
+  {% block head_extra %}{% endblock %}
 </head>
 {% set _slug = (project.name if project is defined and project else None) or (request.path_params.slug if request is defined else None) %}
 <body{% if _slug %} data-project="{{ _slug }}"{% endif %}>
