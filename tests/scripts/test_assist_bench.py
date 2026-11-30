@@ -121,7 +121,7 @@ def test_select_is_deterministic(workdir: Path) -> None:
     ign = workdir / "project" / ".cod-doc"
     ign.mkdir(parents=True)
     (ign / "llm-ignore").write_text("doc:d/02\n")
-    a, b = bench.select(workdir), bench.select(workdir)
+    a, b = bench.select(workdir, tasks=5), bench.select(workdir, tasks=5)
     assert a["items"] == b["items"]
     assert a["counts"] == {"question": 20, "document": 10, "task": 5}
     assert a["shortfall"] == {}
@@ -139,7 +139,7 @@ def test_select_records_shortfall(workdir: Path) -> None:
 
 
 def test_run_calls_cli_per_matrix_cell(workdir: Path) -> None:
-    bench.select(workdir)
+    bench.select(workdir, tasks=5)
     rec = Recorder(proposals=("ap-1",))
     assert bench.run(workdir=workdir, label="x", cod_doc=["cod-doc"], runner=rec) == 0
     turns = rec.of("ask", "turn")
@@ -161,7 +161,7 @@ def test_run_calls_cli_per_matrix_cell(workdir: Path) -> None:
 
 
 def test_run_resumes(workdir: Path) -> None:
-    bench.select(workdir)
+    bench.select(workdir, tasks=5)
     first = Recorder()
     bench.run(workdir=workdir, label="x", cod_doc=["cod-doc"], runner=first, limit=30)
     assert len(first.of("ask", "turn")) == 30
@@ -170,6 +170,15 @@ def test_run_resumes(workdir: Path) -> None:
     assert len(second.of("ask", "turn")) == 50
     cells = [json.loads(x)["cell"] for x in (workdir / "runs-x.jsonl").read_text().splitlines()]
     assert len(cells) == len(set(cells)) == 80
+
+
+def test_tasks_are_off_by_default_until_task_lens(workdir: Path) -> None:
+    # замер: линзы задачи нет (секция F), каждая ячейка задачи падала с exit 1
+    assert bench._parser().parse_args(["select", "--workdir", "w"]).tasks == 0
+    m = bench.select(workdir)
+    assert (m["counts"]["task"], m["shortfall"]) == (0, {})
+    (workdir / "runs-e.jsonl").write_text("")
+    assert "- задачи не замерялись: линзы задачи ещё нет" in bench.report(workdir, ["e"])
 
 
 def test_run_refuses_live_db(tmp_path: Path) -> None:

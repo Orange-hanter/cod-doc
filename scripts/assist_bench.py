@@ -5,8 +5,9 @@
 
 * ``prepare`` — копия БД источника (``sqlite3.backup`` из ``mode=ro``), свой
   ``COD_DOC_HOME``, поднятые лимиты токенов, маркер ``bench.json``;
-* ``select`` — воспроизводимый набор предметов (20 вопросов, 10 документов,
-  5 задач) без случайности: отсортировать и взять равноотстоящие;
+* ``select`` — воспроизводимый набор предметов (20 вопросов, 10 документов;
+  задачи — ``--tasks N``, по умолчанию 0, пока нет линзы задачи) без случайности:
+  отсортировать и взять равноотстоящие;
 * ``run`` — предмет × режим через ``cod-doc ask turn --json``, ``generate``
   одобряется (``approval approve``), строки в ``runs-<метка>.jsonl`` по мере
   выполнения; повторный запуск пропускает записанные ячейки;
@@ -248,7 +249,7 @@ def _doc_ignored(rules: list[str], key: str) -> bool:
     return verdict
 
 
-def select(workdir: Path, *, questions: int = 20, documents: int = 10, tasks: int = 5) -> dict:
+def select(workdir: Path, *, questions: int = 20, documents: int = 10, tasks: int = 0) -> dict:
     marker = json.loads((workdir / MARKER).read_text("utf-8"))
     project = marker["project"]
     con = _ro(workdir / "state.db")
@@ -641,6 +642,8 @@ def report(workdir: Path, labels: list[str], *, today: str | None = None) -> str
             f"- источник БД: {marker.get('source_db')}; ревизия alembic: {marker.get('alembic_version')}",
             f"- cod-doc: {marker.get('cod_doc_version') or 'нет данных'}",
             f"- набор: {manifest.get('counts')}; недостача: {manifest.get('shortfall') or 'нет'}"]  # fmt: skip
+    if not manifest.get("counts", {}).get("task"):
+        out.append("- задачи не замерялись: линзы задачи ещё нет (секция F плана assist-2026-11)")
     for lb in labels:
         rows = data[lb]
         out.append(
@@ -738,7 +741,9 @@ def _parser() -> argparse.ArgumentParser:
     sp = add("select", "манифест предметов")
     sp.add_argument("--questions", type=int, default=20)
     sp.add_argument("--documents", type=int, default=10)
-    sp.add_argument("--tasks", type=int, default=5)
+    # shortfall: линзы задачи нет (секция F плана assist-2026-11), ячейки задач падают exit 1;
+    # вернуть 5, когда она появится.
+    sp.add_argument("--tasks", type=int, default=0)
     sp = add("run", "прогон матрицы")
     sp.add_argument("--label", required=True)
     sp.add_argument("--model")
