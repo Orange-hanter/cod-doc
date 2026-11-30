@@ -13,7 +13,7 @@ from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel, AssistMessageModel, AssistTurnModel
-from cod_doc.services import adr_service, llm_gateway, llm_spend, request_identity
+from cod_doc.services import adr_service, llm_spend, request_identity
 from cod_doc.services.assist_service import (
     AssistAccessError,
     AssistBusyError,
@@ -221,7 +221,7 @@ def test_close_without_summary_is_deterministic(
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("LLM не зовётся")
 
-    monkeypatch.setattr(llm_gateway, "chat", boom)
+    monkeypatch.setattr(sessions, "gateway_chat", boom)
     _turn(s, pid)
     _finish(s, "clarify")
     closed = close(s, pid, "AS-001", caller=WRITER, cfg=_cfg(), now=NOW)

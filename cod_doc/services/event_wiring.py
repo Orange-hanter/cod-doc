@@ -2,7 +2,8 @@
 
 `doc_service` публикует события (`doc_events`), `link_service` на них
 реагирует; связывает их этот модуль, и только он знает обе стороны. Так же
-`EntityDeleted` (`entity_events`) → `relation_service` (RFC 39 §3.5). Его
+`EntityDeleted` (`entity_events`) → `relation_service` (RFC 39 §3.5); переименование и
+удаление предмета → `assist_service.target_handlers` (RFC 37 §11.2). Его
 зовут точки входа до первой записи документа: корневая группа CLI, модуль
 MCP-сервера, модуль web-приложения; в тестах — autouse-фикстура
 `tests/conftest.py`. Пропущенная точка входа не молчит: публикация без
@@ -15,6 +16,7 @@ CLI зовёт `install()` не на импорте, а в колбэке кор
 
 from __future__ import annotations
 
+from cod_doc.services.assist_service import target_handlers as assist_target_handlers
 from cod_doc.services.link_service import doc_event_handlers
 from cod_doc.services.relation_service import cleanup as relation_cleanup
 
@@ -23,3 +25,4 @@ def install() -> None:
     """Подписать обработчики на события документов. Идемпотентна."""
     doc_event_handlers.register()
     relation_cleanup.register()
+    assist_target_handlers.register()

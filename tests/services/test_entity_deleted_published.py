@@ -28,6 +28,8 @@ NOT_ENTITY: dict[str, str] = {
     "access_service.py::remove_member": "членство в проекте — хранилище доступа сервера, не сущность",
     "adr_service.py::unrelate": "ребро adr_relation — не вид RefKind (бэкенд, REL-017)",
     "adr_topic_service.py::delete": "полка реестра ADR — не вид RefKind, на неё рёбер нет",
+    "assist_service/sessions.py::sweep": "сессии ассистента (local-таблицы) — не вид RefKind, рёбер нет",
+    "assist_service/store.py::delete_session": "сессия ассистента (local) — не вид RefKind, рёбер нет",
     "comment_service.py::delete": "комментарий к секции — не вид RefKind, рёбер на него нет",
     "doc_tree_service.py::delete_node": "раздел дерева документации — не вид RefKind",
     "relation_service/cleanup.py::on_entity_deleted": "сам подписчик: снимает рёбра relation",

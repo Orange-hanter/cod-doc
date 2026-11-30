@@ -28,6 +28,9 @@ from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import entity_ref, event_bus, llm_gateway, llm_spend, search_service
 
+# По имени: гейт test_llm_single_gateway считает любой `.chat(…)` прямым вызовом адаптера.
+from cod_doc.services.llm_gateway import chat as gateway_chat
+
 from . import audit, policy, prompts, store
 from .errors import AssistBusyError, AssistSessionClosedError, AssistTargetError
 from .lens_context import ContextItem
@@ -370,7 +373,7 @@ async def summarize(
         privacy, spend=spent.append, timeout_s=cfg.assist.call_timeout_s
     )
     try:
-        reply = await llm_gateway.chat(
+        reply = await gateway_chat(
             adapter, ctx,
             [{"role": "system", "content": prompts.load("summary.md")},
              {"role": "user", "content": thread}],

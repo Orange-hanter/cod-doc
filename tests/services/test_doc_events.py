@@ -124,6 +124,20 @@ def test_entry_point_installs_subscribers(path: str) -> None:
     assert calls, f"{path} не зовёт event_wiring.install(): записи документов упадут"
 
 
+def test_assist_handlers_subscribed_once() -> None:
+    from cod_doc.services import entity_events, event_wiring
+    from cod_doc.services.assist_service import target_handlers as th
+
+    event_wiring.install()
+    event_wiring.install()
+    for event, handler in (
+        (doc_events.DocumentRenamed, th.on_document_renamed),
+        (doc_events.SectionAnchorChanged, th.on_section_anchor_changed),
+        (entity_events.EntityDeleted, th.on_entity_deleted),
+    ):
+        assert doc_events._HANDLERS[event].count(handler) == 1
+
+
 def test_doc_service_does_not_import_link_service() -> None:
     tree = ast.parse((REPO_ROOT / "cod_doc/services/doc_service.py").read_text(encoding="utf-8"))
     imported: list[str] = []
