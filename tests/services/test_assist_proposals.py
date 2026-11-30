@@ -169,7 +169,8 @@ async def test_generate_turn_creates_pending_doc_patch(
     assert res.stopped == "answered"
     assert '"action":"propose"' in adapter.calls[1]["messages"][0]["content"]
     system = adapter.calls[1]["messages"][0]["content"]
-    assert "Операции этого хода: question_create, section_patch, section_add." in system
+    assert "\n- question_create(" in system and "\n- section_add(" in system
+    assert "\n- section_patch(doc_key, anchor, new_body, [comment_ids]) — " in system
     with transactional(factory, commit=False) as s:
         (approval,) = _approvals(s, pid)
         payload = approval["payload"]

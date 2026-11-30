@@ -13,6 +13,10 @@
 - ``preview`` — проверка аргументов и предмета **без записи**; возвращает
   непустой diff, с которым создаётся approval.
 - ``apply`` — сама правка от имени того, кто одобрил.
+
+``params`` — allowlist аргументов с описанием каждого: его проверяет обёртка
+``preview`` и ``apply`` (``head`` читает только предмет), его же ассистент показывает
+модели (ASI-043).
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -31,23 +35,11 @@ Args = dict[str, Any]
 HeadKind = Literal["revision", "token", "none"]
 
 _ID_CHARS = 8
+_ARGS_AT = 2  # сигнатура половин: (session, project_id, args, …)
 
 
 class CuratorOpError(ValueError):
     """Предложение нельзя исполнить: незнакомая операция или нет её предмета."""
-
-
-def _guarded[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
-    """Отсутствующий обязательный аргумент — ``CuratorOpError``, а не ``KeyError``."""
-
-    @wraps(fn)
-    def wrapper(*a: P.args, **kw: P.kwargs) -> R:
-        try:
-            return fn(*a, **kw)
-        except KeyError as exc:
-            raise CuratorOpError(f"нет обязательного аргумента {exc.args[0]!r}") from None
-
-    return wrapper
 
 
 def check_keys(args: Args, *, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> None:
@@ -56,6 +48,32 @@ def check_keys(args: Args, *, required: tuple[str, ...], optional: tuple[str, ..
         raise CuratorOpError(f"нет обязательных аргументов: {missing}")
     if extra := sorted(set(args) - {*required, *optional}):
         raise CuratorOpError(f"аргументы вне допустимого набора: {extra}")
+
+
+@dataclass(frozen=True, slots=True)
+class Params:
+    """Аргументы операции: имя → короткое описание; порядок — порядок в подсказке модели."""
+
+    required: Mapping[str, str]
+    optional: Mapping[str, str]
+
+    def check(self, args: Args) -> None:
+        check_keys(args, required=tuple(self.required), optional=tuple(self.optional))
+
+
+def _guarded[**P, R](fn: Callable[P, R], params: Params | None) -> Callable[P, R]:
+    """Сначала allowlist ``params``, если задан; оставшийся ``KeyError`` — ``CuratorOpError``."""
+
+    @wraps(fn)
+    def wrapper(*a: P.args, **kw: P.kwargs) -> R:
+        if params is not None:
+            params.check(a[_ARGS_AT] if len(a) > _ARGS_AT else kw["args"])  # type: ignore[arg-type]
+        try:
+            return fn(*a, **kw)
+        except KeyError as exc:
+            raise CuratorOpError(f"нет обязательного аргумента {exc.args[0]!r}") from None
+
+    return wrapper
 
 
 def field_diff(label: str, old: str | None, new: str | None) -> str:
@@ -86,9 +104,11 @@ class CuratorOp:
     apply: Callable[[Session, int, Args, str, ApplyContext], dict[str, Any]]
     preview: Callable[[Session, int, Args], str]
     head_kind: HeadKind
+    params: Params
     #: Ключи args, задающие предмет правки; их нельзя менять при правке предложения (ASI-038).
     subject_keys: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("head", "apply", "preview"):
-            object.__setattr__(self, name, _guarded(getattr(self, name)))
+            checked = self.params if name != "head" else None
+            object.__setattr__(self, name, _guarded(getattr(self, name), checked))

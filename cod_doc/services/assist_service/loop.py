@@ -64,15 +64,13 @@ if TYPE_CHECKING:
 
 __all__ = ["LoopDeps", "Outcome", "TurnState", "build_messages", "run"]
 
-LITE_MAX_TOKENS: Final = 1024
-MAIN_MAX_TOKENS: Final = 4096
 TEMPERATURE: Final = 0.2
 PACKET_TOKENS: Final = 12_000
 MAX_READ_IN_EVENT: Final = 50
 MAX_ERROR_DETAIL: Final = 500
 _SKIPPED: Final = f"Пропущено: не больше {protocol.MAX_READ_CALLS} вызовов за шаг."
 _NO_PROPOSE: Final = "Предложения сейчас недоступны: ответь текстом, что и где стоит изменить."
-_OPS: Final = "Операции этого хода: {}."
+_OPS: Final = "Операции этого хода (args; в [скобках] — необязательные):\n"
 _REJECTED: Final = "Предложения не приняты. {}. Исправь их и верни действие целиком."
 _LLM_FAILED: Final = "Модель не ответила: ошибка вызова LLM."
 _INTERNAL: Final = "Внутренняя ошибка ассистента."
@@ -214,6 +212,10 @@ def _counters(turn: AssistTurnModel, state: TurnState, now: datetime) -> None:
     turn.heartbeat_at = now
 
 
+def _turn_left(state: TurnState, deps: LoopDeps) -> int:
+    return deps.limits.tokens_per_turn - state.tokens_in - state.tokens_out
+
+
 def _checkpoint(s: Session, state: TurnState, deps: LoopDeps) -> tuple[_End | None, int]:
     """Перед вызовом LLM: счётчики прошлого вызова, отмена, бюджет; вернуть остаток лимита хода."""
     turn, _ = _live(s, state)
@@ -222,7 +224,7 @@ def _checkpoint(s: Session, state: TurnState, deps: LoopDeps) -> tuple[_End | No
     if turn.cancel_requested:
         return _CANCELLED, 0
     reserve = deps.cfg.assist.budget.reserve
-    turn_left = deps.limits.tokens_per_turn - state.tokens_in - state.tokens_out
+    turn_left = _turn_left(state, deps)
     day = llm_spend.check(
         s, deps.project_id, bucket="assist", actor=state.spend_actor,
         project_day=deps.limits.tokens_per_day, member_day=deps.limits.tokens_per_member_day,
@@ -363,7 +365,8 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     state.ops = policy.allowed_ops(lens, state.mode, state.requester_role)
     state.system = prompts.system_prompt(mode=state.mode, lens_prompt=lens.prompt)
     if state.mode is AssistMode.GENERATE:
-        state.system += "\n\n" + (_OPS.format(", ".join(state.ops)) if state.ops else _NO_PROPOSE)
+        ops = _OPS + "\n".join(map(proposals.op_line, state.ops))
+        state.system += "\n\n" + (ops if state.ops else _NO_PROPOSE)
     state.messages = build_messages(
         packet=packet,
         gaps=lens.gaps(s, deps.project_id, info),
@@ -498,11 +501,14 @@ async def _call(
     """Вызов яруса; одна починка на ярус, вторая неудача — ``None``."""
     transport = state.transport[tier.name]
     base = len(state.messages)
+    ceiling, widened = tier.max_tokens, False
     while True:
         end, left = await _tx(deps, functools.partial(_checkpoint, state=state, deps=deps))
         if end is not None:
             raise _Stop(end)
         use_tools = transport.protocol == "tools"
+        # один ответ не выводит ход за лимит больше чем на размер промпта
+        sent = min(ceiling, left)
         try:
             reply = await gateway_chat(
                 deps.adapter,
@@ -512,12 +518,19 @@ async def _call(
                     *state.messages,
                 ],
                 model=tier.model,
-                # один ответ не выводит ход за лимит больше чем на размер промпта
-                max_tokens=min(tier.max_tokens, left),
+                max_tokens=sent,
                 tools=protocol.function_defs(allowed) if use_tools else None,
                 temperature=TEMPERATURE,
                 reasoning=tier.reasoning,
             )
+        except llm_gateway.LLMCallError as exc:
+            await _settle(state, deps)
+            # Рассуждения съели потолок: один повтор с удвоенным, если остаток хода позволяет.
+            cut = exc.code == "empty" and exc.finish_reason == "length"
+            if cut and not widened and _turn_left(state, deps) > sent:
+                ceiling, widened = 2 * sent, True
+                continue
+            raise
         finally:
             await _settle(state, deps)  # и при ошибке `empty`: вызов оплачен
         state.masked += reply.masked
@@ -560,12 +573,13 @@ async def _drive(state: TurnState, deps: LoopDeps) -> _End:
 
     last = ("propose", "answer") if ops else ("answer",)
 
-    main = _Tier("main", state.model, min(cfg.max_tokens, MAIN_MAX_TOKENS), None)
+    # "off": шлюз сам опустит до "minimal" там, где рассуждения обязательны
+    main = _Tier("main", state.model, min(cfg.max_tokens, cfg.assist.main_max_tokens), "off")
     single = state.lite_model == state.model  # lite не задан: ярус чтения сам отвечает
     lite = (
         replace(main, name="lite")
         if single
-        else _Tier("lite", state.lite_model, min(cfg.max_tokens, LITE_MAX_TOKENS), "off")
+        else _Tier("lite", state.lite_model, min(cfg.max_tokens, cfg.assist.lite_max_tokens), "off")
     )
     reading = allowed("read", "ask", *last) if single else allowed("read", "ask", "ready")
     capped = True

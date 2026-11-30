@@ -27,7 +27,7 @@ from cod_doc.services import (
     validation,
 )
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -67,7 +67,6 @@ def _story_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _criterion(session: Session, project_id: int, args: Args) -> tuple[UserStory, str, int]:
-    check_keys(args, required=("story_id", "criterion"))
     story = _story(session, project_id, args)
     text = args["criterion"]
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CRITERION_CHARS:
@@ -107,11 +106,6 @@ def _criterion_apply(
 
 
 def _scenario_plan(session: Session, project_id: int, args: Args) -> dict[str, Any]:
-    check_keys(
-        args,
-        required=("title", "kind", "preconditions", "steps", "expected"),
-        optional=("group_key", "doc_key", "section_anchor", "notes"),
-    )
     for key in ("title", "preconditions", "expected"):
         if not isinstance(args[key], str) or not args[key].strip():
             raise CuratorOpError(f"{key} — непустая строка")
@@ -200,6 +194,7 @@ OPS: dict[str, CuratorOp] = {
         apply=_criterion_apply,
         preview=_criterion_preview,
         head_kind="revision",
+        params=Params({"story_id": "id истории", "criterion": "текст критерия приёмки"}, {}),
         subject_keys=("story_id",),
     ),
     "scenario_create": CuratorOp(
@@ -207,5 +202,20 @@ OPS: dict[str, CuratorOp] = {
         apply=_scenario_apply,
         preview=_scenario_preview,
         head_kind="none",
+        params=Params(
+            {
+                "title": "название сценария",
+                "kind": " | ".join(k.value for k in ScenarioKind),
+                "preconditions": "предусловия",
+                "steps": "шаги: список строк",
+                "expected": "ожидаемый результат",
+            },
+            {
+                "group_key": "группа сценариев",
+                "doc_key": "документ-источник",
+                "section_anchor": "якорь секции источника",
+                "notes": "заметки",
+            },
+        ),
     ),
 }

@@ -26,7 +26,14 @@ from cod_doc.services.assist_service import (
     turn_start,
     turns,
 )
-from tests._scripted_adapter import ScriptedAdapter, hang, json_action, raise_status, text
+from tests._scripted_adapter import (
+    ScriptedAdapter,
+    cut,
+    hang,
+    json_action,
+    raise_status,
+    text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -328,3 +335,51 @@ async def test_empty_reply_spend_is_counted_on_turn(
     assert (row.llm_calls, row.tokens_in, row.tokens_out) == (1, 50, 5)
     with transactional(factory) as s:
         assert llm_spend.usage(s, pid, bucket="assist", actor=ALICE).tokens == 55
+
+
+# --- ASI-043: потолки ярусов под reasoning-модели ------------------------------------------
+
+
+async def test_tier_ceilings_are_config_keys_and_both_tiers_ask_reasoning_off(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    adapter = _script(READ_Q2, READY, ANSWER)
+    await _turn(factory, pid, adapter)
+    # дефолты под рассуждения: минимальные рассуждения glm/minimax ~1–3k токенов на вызов
+    assert [c["max_tokens"] for c in adapter.calls] == [4096, 4096, 8192]
+    assert [c["reasoning"] for c in adapter.calls] == ["off", "off", "off"]
+
+    adapter = _script(READY, ANSWER)
+    await _turn(factory, pid, adapter, cfg=base._cfg(lite_max_tokens=300, main_max_tokens=700))
+    assert [c["max_tokens"] for c in adapter.calls] == [300, 700]
+
+
+async def test_length_cut_empty_reply_is_retried_once_with_double_ceiling(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    cfg = base._cfg(lite_max_tokens=300, main_max_tokens=700)
+    adapter = _script(READY, cut(usage=(100, 700)), ANSWER)
+    res = await _turn(factory, pid, adapter, cfg=cfg)
+    assert res.stopped == "answered"
+    assert [c["max_tokens"] for c in adapter.calls] == [300, 700, 1400]
+    row = _row(factory)
+    assert (row.llm_calls, row.tokens_out, row.error_code) == (3, 740, None)
+    with transactional(factory) as s:
+        assert llm_spend.usage(s, pid, bucket="assist", actor=ALICE).calls == 3
+
+    # вторая обрезка того же вызова — ошибка хода, третьего вызова нет
+    adapter = _script(READY, cut(), cut())
+    res = await _turn(factory, pid, adapter, cfg=cfg)
+    assert (res.stopped, res.messages[-1].payload["code"]) == ("error", "empty")
+    assert [c["max_tokens"] for c in adapter.calls] == [300, 700, 1400]
+    assert _row(factory, 2).llm_calls == 3
+
+
+async def test_length_cut_is_not_retried_when_turn_budget_cannot_double(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    # остаток хода после обрезки 880 < 1000: удвоить нечем
+    adapter = _script(cut())
+    res = await _turn(factory, pid, adapter, cfg=_budget_cfg())
+    assert (res.stopped, res.messages[-1].payload["code"]) == ("error", "empty")
+    assert [c["max_tokens"] for c in adapter.calls] == [1000]

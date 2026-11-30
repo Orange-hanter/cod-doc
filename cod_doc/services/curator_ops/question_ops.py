@@ -16,7 +16,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.services import adr_service, question_service, revision_service
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys, field_diff
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, check_keys, field_diff
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -30,7 +30,9 @@ _SERVICE_ERRORS = (
     question_service.QuestionAlreadyExistsError,
     ValueError,  # валидаторы сервиса, в том числе ValidationError
 )
-_UPDATE_FIELDS = ("question", "context", "owner")
+_UPDATES = {"question": "текст вопроса", "context": "контекст", "owner": "владелец"}
+_UPDATE_FIELDS = tuple(_UPDATES)
+_QID = {"question_id": "id вопроса"}
 
 
 @contextmanager
@@ -158,11 +160,6 @@ def _about(args: Args) -> list[tuple[QuestionLinkKind, str]]:
 
 
 def _create_plan(args: Args) -> dict[str, Any]:
-    check_keys(
-        args,
-        required=("title", "question"),
-        optional=("context", "priority", "owner", "options", "about"),
-    )
     try:
         priority = Priority(args.get("priority", Priority.MEDIUM.value))
     except ValueError as exc:
@@ -234,7 +231,6 @@ def _question_create_apply(
 
 
 def _update_changes(question: OpenQuestion, args: Args) -> dict[str, str]:
-    check_keys(args, required=("question_id",), optional=_UPDATE_FIELDS)
     changes = {}
     for field in _UPDATE_FIELDS:
         new = _text(args, field, required=field == "question") if field in args else None
@@ -277,7 +273,6 @@ def _question_update_apply(
 
 
 def _option_add_args(session: Session, project_id: int, args: Args) -> tuple[str, str | None]:
-    check_keys(args, required=("question_id", "title"), optional=("body",))
     _open_question(session, project_id, args)
     return str(_text(args, "title", required=True)), _text(args, "body")
 
@@ -307,7 +302,6 @@ def _question_option_add_apply(
 def _option_changes(
     session: Session, project_id: int, args: Args
 ) -> tuple[QuestionOption, dict[str, str]]:
-    check_keys(args, required=("question_id", "position"), optional=("title", "body"))
     option = _option(session, _open_question(session, project_id, args), args["position"])
     changes = {}
     for field in ("title", "body"):
@@ -352,7 +346,6 @@ def _question_option_update_apply(
 
 
 def _answer(session: Session, project_id: int, args: Args) -> tuple[OpenQuestion, str | None]:
-    check_keys(args, required=("question_id",), optional=("resolution", "chosen_option", "by_adr"))
     question = _open_question(session, project_id, args)
     if question.status is not QuestionStatus.OPEN:
         raise CuratorOpError(f"{question.question_id} в статусе {question.status.value}, не open")
@@ -406,12 +399,23 @@ OPS: dict[str, CuratorOp] = {
         apply=_question_create_apply,
         preview=_question_create_preview,
         head_kind="none",
+        params=Params(
+            {"title": "заголовок", "question": "текст вопроса"},
+            {
+                "context": "контекст",
+                "priority": " | ".join(p.value for p in Priority),
+                "owner": "владелец",
+                "options": "варианты: список {title, body?}",
+                "about": "о чём вопрос: список kind:key",
+            },
+        ),
     ),
     "question_update": CuratorOp(
         head=_question_head,
         apply=_question_update_apply,
         preview=_question_update_preview,
         head_kind="revision",
+        params=Params(_QID, _UPDATES),
         subject_keys=("question_id",),
     ),
     "question_option_add": CuratorOp(
@@ -419,6 +423,7 @@ OPS: dict[str, CuratorOp] = {
         apply=_question_option_add_apply,
         preview=_question_option_add_preview,
         head_kind="revision",
+        params=Params({**_QID, "title": "название варианта"}, {"body": "описание варианта"}),
         subject_keys=("question_id",),
     ),
     "question_option_update": CuratorOp(
@@ -426,6 +431,10 @@ OPS: dict[str, CuratorOp] = {
         apply=_question_option_update_apply,
         preview=_question_option_update_preview,
         head_kind="revision",
+        params=Params(
+            {**_QID, "position": "номер варианта"},
+            {"title": "новое название", "body": "новое описание"},
+        ),
         subject_keys=("question_id", "position"),
     ),
     "question_answer": CuratorOp(
@@ -433,6 +442,14 @@ OPS: dict[str, CuratorOp] = {
         apply=_question_answer_apply,
         preview=_question_answer_preview,
         head_kind="revision",
+        params=Params(
+            _QID,
+            {
+                "resolution": "текст ответа",
+                "chosen_option": "номер выбранного варианта",
+                "by_adr": "id ADR, которым решён вопрос",
+            },
+        ),
         subject_keys=("question_id",),
     ),
     "question_link_retarget": CuratorOp(
@@ -440,6 +457,16 @@ OPS: dict[str, CuratorOp] = {
         apply=_question_link_retarget_apply,
         preview=_question_link_retarget_preview,
         head_kind="revision",
+        params=Params(
+            {
+                **_QID,
+                "to_kind": " | ".join(k.value for k in QuestionLinkKind),
+                "relation": " | ".join(r.value for r in QuestionRelation),
+                "old": "прежний ключ цели",
+                "new": "новый ключ цели",
+            },
+            {},
+        ),
         subject_keys=("question_id",),
     ),
 }

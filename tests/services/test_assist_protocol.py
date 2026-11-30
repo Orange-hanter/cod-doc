@@ -101,6 +101,10 @@ def test_allowed_actions_filter() -> None:
     assert e.value.code == "not_allowed"
     assert "ask" in e.value.repair_text
     assert "answer" in e.value.repair_text
+    assert '"ready"' not in e.value.repair_text
+    with pytest.raises(p.ActionParseError) as e:  # шаг чтения ответил сам: подсказка ready
+        p.parse_json_reply(json.dumps(VALID["answer"]), allowed(("read", "ask", "ready")))
+    assert '{"action":"ready"}' in e.value.repair_text
     bad = _with("read", calls=[{"tool": "ctx_search", "args": {}}])
     with pytest.raises(p.ActionParseError) as e:
         p.parse_json_reply(json.dumps(bad), allowed())

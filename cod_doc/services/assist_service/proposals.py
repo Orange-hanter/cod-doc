@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from .citations import Block
     from .lenses import TargetInfo
 
-__all__ = ["ProposalDraft", "ProposalOutcome", "pending_ids", "propose"]
+__all__ = ["ProposalDraft", "ProposalOutcome", "op_line", "pending_ids", "propose"]
 
 Outcome = Literal["created", "duplicate", "suppressed", "rejected", "max_pending"]
 
@@ -86,6 +86,17 @@ def _with_subject(op: str, args: Mapping[str, Any], target: TargetInfo) -> dict[
     if entry is None or entry[0] not in (None, target.kind):
         return dict(args)
     return {**entry[1](target), **args}
+
+
+def op_line(op: str) -> str:
+    """Строка операции для промпта: ``op(a, b, [c]) — a: …; c: …``; поля тела — отдельно."""
+    params = curator_ops.require(op).params
+    spec = citations.STRICT_CITE_OPS.get(op)
+    blocks = spec.fields if spec else ()
+    about = {n: d for n, d in {**params.required, **params.optional}.items() if n not in blocks}
+    names = [n if n in params.required else f"[{n}]" for n in about]
+    line = f"- {op}({', '.join(names)}) — " + "; ".join(f"{n}: {d}" for n, d in about.items())
+    return line + (f"; только в body_blocks: {', '.join(blocks)}" if blocks else "")
 
 
 def pending_ids(session: Session, row: AssistSessionModel) -> list[str]:

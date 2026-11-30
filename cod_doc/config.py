@@ -201,6 +201,10 @@ class AssistSettings(BaseModel):
     max_clarify: int = 1
     history_turns: int = 6
     read_tokens: int = 4_000
+    # Потолки ответа ярусов; режет и остаток лимита хода. С запасом под рассуждения:
+    # glm-5.3/minimax-m3.1 рассуждают и на "minimal", 1024/4096 обрывались (finish_reason=length).
+    lite_max_tokens: int = 4_096
+    main_max_tokens: int = 8_192
     max_pending: int = 10
     proposal_ttl_hours: int = 48  # срок жизни предложения ассистента (RFC 37 §22, PQ-8)
     call_timeout_s: float = 90.0

@@ -13,7 +13,7 @@ from cod_doc.infra.models import SectionModel
 from cod_doc.services import doc_service, doc_tree_service, markdown_parse, revision_service
 from cod_doc.services.doc_errors import SectionAlreadyExistsError
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -105,7 +105,6 @@ def _link_retarget_apply(
 
 
 def _patched_body(section: SectionModel, args: Args) -> str:
-    check_keys(args, required=("doc_key", "anchor", "new_body"), optional=("comment_ids",))
     new_body = args.get("new_body")
     if not isinstance(new_body, str) or not new_body.strip():
         raise CuratorOpError("new_body — непустая строка")
@@ -281,12 +280,19 @@ def _section_add_apply(
     return {"doc_key": args["doc_key"], "anchor": anchor, "position": position}
 
 
+_DOC = "doc_key документа"
+_ANCHOR = "якорь секции"
+
 OPS: dict[str, CuratorOp] = {
     "link_retarget": CuratorOp(
         head=_section_head,
         apply=_link_retarget_apply,
         preview=_link_retarget_preview,
         head_kind="revision",
+        params=Params(
+            {"doc_key": _DOC, "anchor": _ANCHOR, "old": "прежняя цель ссылки", "new": "новая цель"},
+            {},
+        ),
         subject_keys=("doc_key", "anchor"),
     ),
     "section_patch": CuratorOp(
@@ -294,6 +300,10 @@ OPS: dict[str, CuratorOp] = {
         apply=_section_patch_apply,
         preview=_section_patch_preview,
         head_kind="revision",
+        params=Params(
+            {"doc_key": _DOC, "anchor": _ANCHOR, "new_body": "новое тело секции целиком"},
+            {"comment_ids": "id учтённых комментариев (целые)"},
+        ),
         subject_keys=("doc_key", "anchor"),
     ),
     "section_add": CuratorOp(
@@ -301,6 +311,14 @@ OPS: dict[str, CuratorOp] = {
         apply=_section_add_apply,
         preview=_section_add_preview,
         head_kind="token",
+        params=Params(
+            {"doc_key": _DOC, "heading": "заголовок новой секции", "body": "тело секции"},
+            {
+                "anchor": "якорь (по умолчанию из заголовка)",
+                "level": "уровень заголовка 1–6, по умолчанию 2",
+                "after_anchor": "якорь секции, после которой вставить (по умолчанию в конец)",
+            },
+        ),
         subject_keys=("doc_key",),
     ),
     "doc_set_node": CuratorOp(
@@ -308,6 +326,7 @@ OPS: dict[str, CuratorOp] = {
         apply=_doc_set_node_apply,
         preview=_doc_set_node_preview,
         head_kind="revision",
+        params=Params({"doc_key": _DOC, "node_key": "ключ раздела дерева"}, {}),
         subject_keys=("doc_key",),
     ),
 }

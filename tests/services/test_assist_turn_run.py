@@ -22,6 +22,7 @@ from cod_doc.services import doc_service, llm_spend, question_service, request_i
 from cod_doc.services.assist_service import (
     TargetRef,
     TurnResult,
+    lenses,
     loop,
     prompts,
     protocol,
@@ -286,7 +287,8 @@ async def test_prompt_order(factory: sessionmaker[Session], pid: int) -> None:
     await _turn(factory, pid, adapter, text="Третий вопрос", cfg=cfg)
     messages = adapter.calls[0]["messages"]
     assert [m["role"] for m in messages] == ["system", "user", "user", "assistant", "user"]
-    assert messages[0]["content"].startswith(prompts.load("SKILL.md"))
+    skill_head = prompts.load("SKILL.md").partition(prompts.SCHEMA_START)[0].rstrip("\n")
+    assert messages[0]["content"].startswith(skill_head)
     context = messages[1]["content"]
     packet, gaps, index = (
         context.index("### question:Q-001"),
@@ -444,6 +446,52 @@ async def test_generate_offers_propose_and_repairs_rejected_proposal(
     assert "нужен resolution" in adapter.calls[2]["messages"][-1]["content"]
 
 
+async def test_generate_prompt_names_arguments_of_each_op(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    with transactional(factory) as s:
+        s.add(AssistPolicyModel(project_id=pid, access_level="draft", changed_by="x"))
+    adapter = _script(READY, ANSWER)
+    await _turn(factory, pid, adapter, mode=AssistMode.GENERATE)
+    system = adapter.calls[0]["messages"][0]["content"]
+    # замер: ни одного предложения за 16 ходов — модель не знала имён аргументов
+    assert "- question_option_add(question_id, title, [body]) — question_id: id вопроса;" in system
+    # текст ответа идёт только блоками: в args его не предлагаем
+    assert "- question_answer(question_id, [chosen_option], [by_adr]) — " in system
+    assert "только в body_blocks: resolution" in system
+
+
+@pytest.mark.parametrize("mode", list(AssistMode))
+async def test_every_action_example_in_prompt_is_valid_for_its_step(
+    factory: sessionmaker[Session], pid: int, mode: AssistMode
+) -> None:
+    """Модель, повторившая любой пример из промпта шага, проходит разбор с первой попытки.
+
+    Замер: валидное действие с первой попытки — 7.4 %; шагу чтения промпт показывал и
+    примеры answer/propose, которых на этом шаге нет.
+    """
+    with transactional(factory) as s:
+        s.add(AssistPolicyModel(project_id=pid, access_level="draft", changed_by="x"))
+    adapter = _script(READ_Q2, READY, ANSWER)
+    await _turn(factory, pid, adapter, mode=mode)
+    lens = lenses.LENSES["question"]
+    seen, wrong = 0, []
+    for call in adapter.calls:
+        allowed = protocol.Allowed(
+            frozenset(_actions(call)), frozenset(lens.read_tools),
+            frozenset(lens.ops[mode.value]), mode,
+        )  # fmt: skip
+        system = call["messages"][0]["content"]
+        for example in (o for o in protocol._scan_objects(system) if "action" in o):
+            seen += 1
+            try:
+                protocol.check(protocol.validate_action(example), allowed)
+            except protocol.ActionParseError as err:
+                wrong.append(f"{sorted(allowed.actions)}: {err.code} {example['action']}")
+    assert seen >= len(adapter.calls)  # у каждого шага есть хотя бы один пример
+    assert not wrong, f"невалидных примеров {len(wrong)} из {seen}: {wrong}"
+
+
 TOOL_MAIN, TOOL_LITE = "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-4.5"
 
 
@@ -464,7 +512,7 @@ async def test_tools_transport_answers_each_call_with_tool_message(
     names = [{t["function"]["name"] for t in c["tools"]} for c in adapter.calls]
     assert {"question_get", "ask_user", "ready"} <= names[0] and "answer" not in names[0]
     assert names[2] == {"ask_user", "answer"}
-    assert SCHEMA_HEAD not in adapter.calls[0]["messages"][0]["content"].split("<!-- /assist")[1]
+    assert SCHEMA_HEAD not in adapter.calls[0]["messages"][0]["content"]
     result = adapter.calls[1]["messages"][-1]
     assert (result["role"], result["tool_call_id"]) == ("tool", "c1")
     assert result["content"].startswith('<source tool="question_get" ref="question:Q-002" id="E2">')

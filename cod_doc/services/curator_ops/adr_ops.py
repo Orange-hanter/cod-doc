@@ -14,14 +14,20 @@ from cod_doc.domain.entities import EntityKind
 from cod_doc.domain.relations import RefKind, RefSyntaxError, parse_ref
 from cod_doc.services import adr_service, entity_ref, relation_service, revision_service
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, check_keys, field_diff
+from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, field_diff
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.infra.models import ADRModel
 
-_TEXT_FIELDS = ("context", "decision", "alternatives", "consequences")
+_TEXTS = {
+    "context": "контекст решения",
+    "decision": "решение",
+    "alternatives": "рассмотренные альтернативы",
+    "consequences": "последствия",
+}
+_TEXT_FIELDS = tuple(_TEXTS)
 
 
 def _text(args: Args, key: str) -> str | None:
@@ -57,7 +63,6 @@ def _no_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _create_plan(session: Session, project_id: int, args: Args) -> tuple[str, list[str]]:
-    check_keys(args, required=("title",), optional=(*_TEXT_FIELDS, "resolves"))
     title = args["title"]
     if not isinstance(title, str) or not title.strip():
         raise CuratorOpError("title — непустая строка")
@@ -141,7 +146,6 @@ def _adr_head(session: Session, project_id: int, args: Args) -> str | None:
 def _update_changes(
     session: Session, project_id: int, args: Args
 ) -> tuple[ADRModel, dict[str, str]]:
-    check_keys(args, required=("adr_id",), optional=("title", *_TEXT_FIELDS))
     row = _proposed(session, project_id, args)
     changes = {}
     for field in ("title", *_TEXT_FIELDS):
@@ -192,12 +196,17 @@ OPS: dict[str, CuratorOp] = {
         apply=_adr_create_apply,
         preview=_adr_create_preview,
         head_kind="none",
+        params=Params(
+            {"title": "заголовок ADR"},
+            {**_TEXTS, "resolves": "закрываемые вопросы: список question:Q-NNN"},
+        ),
     ),
     "adr_update": CuratorOp(
         head=_adr_head,
         apply=_adr_update_apply,
         preview=_adr_update_preview,
         head_kind="revision",
+        params=Params({"adr_id": "id ADR"}, {"title": "новый заголовок", **_TEXTS}),
         subject_keys=("adr_id",),
     ),
 }
