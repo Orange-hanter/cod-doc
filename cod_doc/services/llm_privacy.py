@@ -175,9 +175,12 @@ def _normalize_path(raw: str) -> str | None:
     path = raw.replace("\\", "/").strip()
     if not path or path.startswith("/"):
         return None if path.startswith("/") else path
-    norm = posixpath.normpath(path)
-    if norm == ".." or norm.startswith("../"):
+    # Любой сегмент `..` — отказ, а не лексическое сворачивание: если `lib` — симлинк,
+    # `lib/../x` на диске указывает не туда, куда `normpath`, и правило сверялось бы
+    # не с тем файлом, который прочтут.
+    if ".." in path.split("/"):
         return None
+    norm = posixpath.normpath(path)
     return "" if norm == "." else norm
 
 

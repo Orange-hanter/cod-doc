@@ -98,6 +98,9 @@ def test_is_ignored_normalizes_before_matching() -> None:
         assert lp.is_ignored(policy, ref), ref
     assert lp.is_ignored(policy, "code:src/../../etc/passwd")
     assert lp.is_ignored(policy, "doc:../outside")
+    # `..` внутри дерева тоже закрыт: через симлинк он указывает не туда, куда normpath
+    assert lp.is_ignored(policy, "code:lib/../src/app.py")
+    assert not lp.is_ignored(policy, "code:src/./app.py")
 
 
 def test_assignment_mask_is_linear_on_long_identifier() -> None:
