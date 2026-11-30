@@ -1,16 +1,19 @@
-"""Первая половина хода: проверки, сессия предмета, постановка (RFC 37 §13.1–§13.3, §22).
+"""Ход ассистента: постановка и исполнение (RFC 37 §13.1–§13.3, §22).
 
 ``turn_start`` синхронен, не зовёт LLM и не коммитит: поверхность коммитит транзакцию
-и только потом запускает исполнение (ASI-023). Все отказы происходят до создания хода.
+и только потом запускает исполнение. Все отказы происходят до создания хода.
+``turn_run`` забирает ход условным UPDATE и отдаёт его циклу (``loop.run``); транзакций
+вокруг вызовов LLM не держит. ``turn`` — обе половины подряд, для CLI и MCP.
 """
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
@@ -20,6 +23,7 @@ from cod_doc.domain.entities import (
     AssistStopped,
     AssistTurnStatus,
 )
+from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel, ProjectModel
 from cod_doc.services import (
     llm_gateway,
@@ -30,7 +34,7 @@ from cod_doc.services import (
     request_identity,
 )
 
-from . import audit, lens_context, policy, store
+from . import audit, lens_context, loop, policy, protocol, store
 from .errors import (
     AssistBudgetError,
     AssistLLMUnavailableError,
@@ -42,13 +46,25 @@ from .lenses import TargetRef, resolve_target
 from .privacy import policy_for
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
+    from collections.abc import Callable
 
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
+    from cod_doc.domain.entities import AssistMessage
 
     from .lenses import TargetInfo
 
-__all__ = ["MAX_USER_TEXT", "TurnTicket", "cancel", "turn_start"]
+__all__ = [
+    "MAX_USER_TEXT",
+    "TurnResult",
+    "TurnTicket",
+    "cancel",
+    "turn",
+    "turn_run",
+    "turn_start",
+]
 
 MAX_USER_TEXT: Final = 8000
 TITLE_CHARS: Final = 120
@@ -277,3 +293,168 @@ def cancel(
         )  # fmt: skip
     session.flush()
     return True
+
+
+# --- исполнение (ASI-023) ----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class TurnResult:
+    session_id: str
+    turn_no: int
+    mode: AssistMode
+    stopped: AssistStopped | None  # None — ход ещё исполняет другой вызов turn_run
+    messages: tuple[AssistMessage, ...]  # реплики этого хода, включая реплику пользователя
+    proposals: tuple[str, ...]  # в фазе B всегда пусто
+    tokens_in: int
+    tokens_out: int
+    budget_left: llm_spend.BudgetLeft
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _owned(
+    session: Session, project_id: int, turn_id: int
+) -> tuple[AssistTurnModel, AssistSessionModel]:
+    turn = session.get(AssistTurnModel, turn_id)
+    row = session.get(AssistSessionModel, turn.session_id) if turn is not None else None
+    if turn is None or row is None or row.project_id != project_id:
+        raise AssistTargetError("turn", str(turn_id))
+    return turn, row
+
+
+def _claim(
+    session: Session,
+    session_factory: sessionmaker[Session],
+    project_id: int,
+    turn_id: int,
+    adapter: LLMAdapter,
+    cfg: Config,
+    now: Callable[[], datetime],
+) -> tuple[loop.TurnState, loop.LoopDeps] | None:
+    """``queued → running`` условным UPDATE; ``None`` — ход уже исполняется или завершён."""
+    turn, row = _owned(session, project_id, turn_id)
+    moment = now()
+    claimed = session.execute(
+        update(AssistTurnModel)
+        .where(
+            AssistTurnModel.row_id == turn_id,
+            AssistTurnModel.status == AssistTurnStatus.QUEUED.value,
+        )
+        .values(status=AssistTurnStatus.RUNNING.value, started_at=moment, heartbeat_at=moment)
+        .execution_options(synchronize_session=False)
+    )
+    if not getattr(claimed, "rowcount", 0):
+        return None
+    slug = session.scalars(select(ProjectModel.slug).where(ProjectModel.row_id == project_id)).one()
+    model = turn.model or cfg.model
+    lite = turn.lite_model or llm_gateway.lite_model(cfg)
+    forced: protocol.Transport | None = "json" if turn.protocol == "json" else None
+    main_transport = protocol.TransportState(
+        protocol.select_transport(model, adapter, forced=forced)
+    )
+    lite_transport = (
+        main_transport
+        if lite == model
+        else protocol.TransportState(protocol.select_transport(lite, adapter, forced=forced))
+    )
+    state = loop.TurnState(
+        turn_id=turn_id,
+        session_id=row.session_id,
+        turn_no=turn.turn_no,
+        project_slug=slug,
+        mode=AssistMode(turn.mode),
+        requested_by=turn.requested_by,
+        requester_role=turn.requester_role,
+        model=model,
+        lite_model=lite,
+        transport={"lite": lite_transport, "main": main_transport},
+    )
+    privacy = policy_for(session, project_id, cfg)
+    spend = llm_spend.recorder(
+        session_factory, project_id, bucket="assist", actor=turn.requested_by
+    )
+    gateway = llm_gateway.GatewayContext(privacy, spend=spend, timeout_s=cfg.assist.call_timeout_s)
+    return state, loop.LoopDeps(session_factory, project_id, adapter, cfg, privacy, gateway, now)
+
+
+def _result(
+    session: Session, project_id: int, turn_id: int, cfg: Config, now: datetime
+) -> TurnResult:
+    turn, row = _owned(session, project_id, turn_id)
+    limits = policy.effective_limits(
+        policy.policy_get(session, project_id, cfg=cfg),
+        cfg,
+        weak_role=turn.requester_role in _WEAK_ROLES,
+    )
+    left = llm_spend.check(
+        session, project_id, bucket="assist", actor=turn.requested_by,
+        project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
+    )  # fmt: skip
+    return TurnResult(
+        session_id=row.session_id,
+        turn_no=turn.turn_no,
+        mode=AssistMode(turn.mode),
+        stopped=AssistStopped(turn.stopped) if turn.stopped else None,
+        messages=tuple(
+            store.to_message(m) for m in store.messages(session, row) if m.turn_id == turn.row_id
+        ),
+        proposals=(),
+        tokens_in=turn.tokens_in,
+        tokens_out=turn.tokens_out,
+        budget_left=left,
+    )
+
+
+async def turn_run(
+    session_factory: sessionmaker[Session],
+    project_id: int,
+    turn_id: int,
+    *,
+    adapter: LLMAdapter,
+    cfg: Config,
+    now: Callable[[], datetime] = _utcnow,
+) -> TurnResult:
+    """Исполнить поставленный ход; повторный вызов для того же хода отдаёт его итог без работы."""
+
+    def claim() -> tuple[loop.TurnState, loop.LoopDeps] | None:
+        with transactional(session_factory) as s:
+            return _claim(s, session_factory, project_id, turn_id, adapter, cfg, now)
+
+    def result() -> TurnResult:
+        with transactional(session_factory) as s:
+            return _result(s, project_id, turn_id, cfg, now())
+
+    claimed = await asyncio.to_thread(claim)
+    if claimed is not None:
+        await loop.run(*claimed)
+    return await asyncio.to_thread(result)
+
+
+async def turn(
+    session_factory: sessionmaker[Session],
+    project_id: int,
+    *,
+    text: str,
+    mode: AssistMode,
+    caller: policy.Caller,
+    session_id: str | None = None,
+    target: TargetRef | None = None,
+    reply_to: int | None = None,
+    option: int | None = None,
+    adapter: LLMAdapter,
+    cfg: Config,
+) -> TurnResult:
+    """``turn_start`` в своей транзакции, затем ``turn_run`` (CLI и MCP)."""
+
+    def start() -> TurnTicket:
+        with transactional(session_factory) as s:
+            return turn_start(
+                s, project_id, text=text, mode=mode, caller=caller, session_id=session_id,
+                target=target, reply_to=reply_to, option=option, cfg=cfg,
+            )  # fmt: skip
+
+    ticket = await asyncio.to_thread(start)
+    return await turn_run(session_factory, project_id, ticket.turn_id, adapter=adapter, cfg=cfg)
