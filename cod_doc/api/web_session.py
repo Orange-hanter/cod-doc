@@ -17,9 +17,11 @@
 аутентификации гейт читает роли владельца сессии и решает по пути и методу —
 проект только участнику, запись по роли, страницы узла только оператору.
 Отказ — 403-страница (websocket — close 1008) и ``auth.denied`` SYNC-202 в
-журнал хранилища. ``request_identity`` не биндится: веб-фрагменты пишут от
+журнал хранилища. ``request_identity`` гейт не биндит: веб-фрагменты пишут от
 ``human:web``, и ``check_write`` их отверг бы. Хендл кладётся в
-``scope["state"]["web_handle"]`` — шаблоны читают ``request.state.web_handle``.
+``scope["state"]["web_handle"]`` — шаблоны читают ``request.state.web_handle``;
+сама личность — в ``web_identity``: маршруты ассистента привязывают её на время
+обработки (``api/web/assist_identity.identity_scope``, ASI-046).
 """
 
 from __future__ import annotations
@@ -147,6 +149,8 @@ class SessionGate:
         # ``human:web``, и check_write отверг бы их — доступ уже решён выше.
         state = scope.setdefault("state", {})
         state["web_handle"] = identity.handle
+        # Маршруты ассистента привязывают её сами (assist_identity, ASI-046).
+        state["web_identity"] = identity
         # Индекс не оператору показывает только его проекты; ``None`` — без
         # ограничения (оператор или не индекс).
         state["web_projects"] = verdict.visible

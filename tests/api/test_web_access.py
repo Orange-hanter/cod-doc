@@ -110,6 +110,32 @@ def test_write_by_role(role: str, method: str, path: str, *, allowed: bool) -> N
     assert isinstance(verdict, web_access.Allow) is allowed
 
 
+def test_assist_post_allowed_for_responder_and_reader() -> None:
+    """ASI-046: ход, отмена и решение по предложению — не-writer; допуск по объекту — сервис."""
+    for role in ("responder", "reader"):
+        who = _who(**{"u-demo": role})
+        for path in (
+            "/p/demo/assist/turn",
+            "/p/demo/assist/AS-001/turns/1/cancel",
+            "/p/demo/assist/AS-001/proposals/AP-7/apply",
+            "/p/demo/assist/AS-001/proposals/AP-7/deny",
+        ):
+            assert _decide(who, "POST", path) == web_access.Allow(project="demo"), (role, path)
+    reader = _who(**{"u-demo": "reader"})
+    for path in (
+        "/p/demo/assist/AS-001/close",
+        "/p/demo/assist/AS-001/context",
+        "/p/demo/assist/AS-001/proposals/AP-7/edit",
+        "/p/demo/settings/assist",
+        "/p/demo/assist/turn/extra",
+    ):
+        assert isinstance(_decide(reader, "POST", path), web_access.Deny), path
+    # websocket — не исключение: запись по нему у reader остаётся закрытой
+    assert isinstance(
+        _decide(reader, "GET", "/ws/projects/demo/assist/turn", websocket=True), web_access.Deny
+    )
+
+
 def test_websocket_feed_is_read_run_is_write() -> None:
     reader = _who(**{"u-demo": "reader"})
     assert isinstance(_decide(reader, "GET", "/ws/projects/demo", websocket=True), web_access.Allow)

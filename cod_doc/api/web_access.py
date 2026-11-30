@@ -8,9 +8,10 @@ SessionGate аутентифицирует, этот модуль решает �
   ``/projects/<slug>…``) — только участнику проекта. Чтение (``GET``/``HEAD``/
   ``OPTIONS``, websocket ленты проекта) — любой роли. Запись — роли не ниже
   ``writer``; ``responder`` пишет только ответ на вопрос (``resolve`` и
-  добавление варианта), как в MCP (``access_policy``). ``reader`` в вебе не
-  пишет: адресованный ему ответ проверяется по ``owner`` вопроса в сервисе,
-  а веб-запись идёт мимо этой проверки.
+  добавление варианта), как в MCP (``access_policy``). ``reader`` в вебе
+  пишет только ход ассистента. Ход, его отмена и решение по предложению
+  (``_ASSIST_WRITE``) открыты ``reader``/``responder``: маршрут исполняется
+  под ``assist_identity.identity_scope``, и допуск по объекту решает сервис.
 - **Страница узла** (``/``, ``/settings``, ``/palette``, ``/standards``,
   legacy JSON вне ``/api``) — только оператору: ``admin`` во всех проектах
   реестра; пустой реестр или проект с непрочитанным uid — оператора нет. Настройки узла правят общий конфиг, индекс перечисляет все проекты.
@@ -30,6 +31,7 @@ from urllib.parse import parse_qsl
 
 from cod_doc.services.request_identity import (
     ROLE_ADMIN,
+    ROLE_READER,
     ROLE_RESPONDER,
     ROLE_WRITER,
     role_at_least,
@@ -51,6 +53,12 @@ _PROJECT_PATHS: Final = (
 _WS_FEED: Final = re.compile(r"^/ws/projects/[^/]+/?$")
 #: Запись, доступная ``responder``: ответ на вопрос и добавление варианта ответа.
 _ANSWER_WRITE: Final = re.compile(r"^/p/[^/]+/questions/[^/]+/(?:resolve|options)/?$")
+#: Запись ассистента, доступная не-writer (ASI-046): ход, его отмена, решение по
+#: предложению. Допуск по объекту (вопрос, владелец, операция) решает сервис под
+#: привязкой request_identity — см. api/web/assist_identity.py.
+_ASSIST_WRITE: Final = re.compile(
+    r"^/p/[^/]+/assist/(?:turn|[^/]+/turns/[0-9]+/cancel|[^/]+/proposals/[^/]+/(?:apply|deny))/?$"
+)
 _PALETTE: Final = "/palette"
 _READ_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -155,5 +163,7 @@ def _decide_project(
     if not _is_write(method, path, websocket=websocket) or role_at_least(role, ROLE_WRITER):
         return Allow(project=slug)
     if role == ROLE_RESPONDER and not websocket and _ANSWER_WRITE.match(path):
+        return Allow(project=slug)
+    if role in (ROLE_READER, ROLE_RESPONDER) and not websocket and _ASSIST_WRITE.match(path):
         return Allow(project=slug)
     return Deny(f"{identity.handle!r}: роль {role!r} не позволяет запись", project=slug)
