@@ -1,0 +1,151 @@
+"""ASI-001: llm_privacy — llm-ignore и маскировка секретов перед LLM."""
+
+from __future__ import annotations
+
+import ast
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from cod_doc.services import llm_privacy as lp
+
+_SECRETS = {
+    "pem_private_key": "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJB\n-----END RSA PRIVATE KEY-----",
+    "bearer": "Authorization: Bearer abcdefghijklmnop1234567890",
+    "openai_key": "key sk-abcdefghijklmnopqrstuvwx",
+    "github_pat": "ghp_" + "a" * 36,
+    "aws_access_key": "AKIAABCDEFGHIJKLMNOP",
+    "slack_token": "xoxb-1234567890-abcdef",
+    "jwt": "eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.SflKxwRJSMeKKF2QT4",
+    "assignment": 'db_password = "hunter2hunter2"',
+    "dsn_password": "postgres://app:s3cr3tpass@db.local/main",
+}
+# что именно не должно остаться в тексте
+_NEEDLE = {
+    "pem_private_key": "MIIBOgIBAAJB",
+    "bearer": "abcdefghijklmnop1234567890",
+    "openai_key": "abcdefghijklmnopqrstuvwx",
+    "github_pat": "a" * 36,
+    "aws_access_key": "AKIAABCDEFGHIJKLMNOP",
+    "slack_token": "1234567890-abcdef",
+    "jwt": "SflKxwRJSMeKKF2QT4",
+    "assignment": "hunter2hunter2",
+    "dsn_password": "s3cr3tpass",
+}
+
+
+@pytest.mark.parametrize("kind", list(_SECRETS))
+def test_mask_replaces_each_builtin_kind(kind: str) -> None:
+    res = lp.mask(lp.load_policy(None), _SECRETS[kind])
+    assert _NEEDLE[kind] not in res.text
+    assert f"[masked:{kind}]" in res.text
+    assert res.hits == 1
+
+
+def test_mask_is_idempotent() -> None:
+    policy = lp.load_policy(None)
+    text = "\n".join(_SECRETS.values())
+    once = lp.mask(policy, text)
+    assert once.hits >= len(_SECRETS)
+    assert lp.mask(policy, once.text).hits == 0
+
+
+def test_mask_skips_doc_placeholders() -> None:
+    text = 'password: "<your-password>"\ntoken: ${TOKEN}\nsecret: null\napi_key: {{ key }}'
+    assert lp.mask(lp.load_policy(None), text).hits == 0
+
+
+def test_is_ignored_gitignore_semantics() -> None:
+    policy = lp.load_policy(
+        None,
+        extra_ignore=[
+            "# comment",
+            "",
+            "src/secrets/**",
+            "*.pem",
+            "!src/secrets/README.md",
+            "doc:adr/ADR-007*",
+        ],
+    )
+    for ref in ("code:src/secrets/a/b.py", "src/secrets/a/b.py", "deploy/key.pem"):
+        assert lp.is_ignored(policy, ref), ref
+    assert not lp.is_ignored(policy, "src/secrets/README.md")
+    assert not lp.is_ignored(policy, "src/app.py")
+    assert lp.is_ignored(policy, "doc:adr/ADR-007-keys")
+    assert lp.is_ignored(policy, "doc:adr/ADR-007-keys#rotation")
+    assert not lp.is_ignored(policy, "doc:adr/ADR-008")
+    assert not lp.is_ignored(policy, "task:ASI-001")
+    # fail-closed: вне корня проекта
+    assert lp.is_ignored(policy, "/etc/passwd")
+    assert lp.is_ignored(policy, "../x.py")
+
+
+def test_load_policy_without_root_or_file(tmp_path: Path) -> None:
+    for root in (None, tmp_path, Path("/nonexistent/x")):
+        policy = lp.load_policy(root)
+        assert policy.ignore == ()
+        assert policy.mask
+
+
+def test_load_policy_reads_file_and_follows_changes(tmp_path: Path) -> None:
+    f = tmp_path / lp.IGNORE_FILE
+    f.parent.mkdir()
+    f.write_text("*.key\n", encoding="utf-8")
+    assert lp.is_ignored(lp.load_policy(tmp_path), "a/b.key")
+    f.write_text("*.crt\n!x.crt\n", encoding="utf-8")
+    policy = lp.load_policy(tmp_path)
+    assert not lp.is_ignored(policy, "a/b.key")
+    assert lp.is_ignored(policy, "a/b.crt")
+
+
+def test_extra_mask_invalid_regex_is_reported() -> None:
+    with pytest.raises(lp.PrivacyConfigError, match=r"ACME-\[0-9"):
+        lp.load_policy(None, extra_mask=["ACME-[0-9"])
+
+
+def test_extra_mask_custom() -> None:
+    policy = lp.load_policy(None, extra_mask=["ACME-[0-9]{6}"])
+    res = lp.mask(policy, "ref ACME-123456")
+    assert res.text == "ref [masked:custom]"
+    assert res.hits == 1
+
+
+def test_guard_messages_masks_content_and_tool_arguments() -> None:
+    policy = lp.load_policy(None)
+    gh = "ghp_" + "b" * 36
+    messages = [
+        {"role": "user", "content": f"a {gh}"},
+        {"role": "user", "content": [{"type": "text", "text": f"b {gh}"}, {"type": "image"}]},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "1", "function": {"name": "f", "arguments": json.dumps({"k": gh})}}
+            ],
+        },
+    ]
+    snapshot = json.loads(json.dumps(messages))
+    out, n = lp.guard_messages(policy, messages)
+    assert n == 3
+    assert messages == snapshot
+    assert gh not in json.dumps(out)
+    assert json.loads(out[2]["tool_calls"][0]["function"]["arguments"]) == {
+        "k": "[masked:github_pat]"
+    }
+
+
+def test_module_is_stdlib_leaf() -> None:
+    tree = ast.parse(Path(lp.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = [node.module or ""]
+        for name in names:
+            assert (
+                name == "cod_doc.services.sensitivity_scanner"
+                or name.split(".")[0] in sys.stdlib_module_names
+            ), name
