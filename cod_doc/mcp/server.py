@@ -56,6 +56,9 @@ from cod_doc.mcp.tools import (
 from cod_doc.services import event_wiring
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from starlette.applications import Starlette
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 mcp = FastMCP("COD-DOC", json_response=True)
@@ -250,11 +253,65 @@ class _ToolCapture:
         await self.app(scope, replay, send)
 
 
+def recover_assist_turns() -> int:
+    """Закрыть зависшие ходы ассистента во всех проектах реестра; вернуть их число.
+
+    Порог heartbeat общий для процессов одной БД (``recover_interrupted``): живой ход
+    веба или CLI не трогается. Сбой одного проекта не мешает старту демона.
+    """
+    from cod_doc.config import Config
+    from cod_doc.infra.db import db_for_entry, transactional
+    from cod_doc.services import assist_service
+
+    cfg = Config.load()
+    total = 0
+    for raw in cfg.projects:
+        entry = cfg.get_project(str(raw.get("name")))
+        if entry is None:
+            continue
+        factory, engine = db_for_entry(entry)
+        try:
+            with transactional(factory) as session:
+                total += assist_service.recover_interrupted(session, cfg=cfg)
+        except Exception:
+            _log.exception("assist_recover_failed", extra={"project": entry.name})
+        finally:
+            engine.dispose()
+    return total
+
+
+def with_assist_lifecycle(app: Starlette) -> Starlette:
+    """Ходы ассистента ``assist_turn(wait=False)`` живут в демоне (RFC 37 §22).
+
+    На старте — ``recover_interrupted`` (ход, оставшийся от убитого процесса, иначе блокирует
+    сессию), на остановке — ``background.shutdown`` (отменить и дождаться фоновых ходов).
+    """
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from cod_doc.services.assist_service import background
+
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(scope_app: Starlette) -> AsyncIterator[None]:
+        await asyncio.to_thread(recover_assist_turns)
+        try:
+            async with inner(scope_app):
+                yield
+        finally:
+            await background.shutdown()
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
 def gated_http_app() -> ASGIApp:
     """streamable-http приложение MCP за Bearer-гейтом (RFC 29 §3.8, CLO-036)."""
     from cod_doc.api.auth import BearerGate, is_mcp_path
 
-    return BearerGate(_ToolCapture(mcp.streamable_http_app()), protected=is_mcp_path, healthz=True)
+    inner = with_assist_lifecycle(mcp.streamable_http_app())
+    return BearerGate(_ToolCapture(inner), protected=is_mcp_path, healthz=True)
 
 
 def _require_store_off_loopback(host: str) -> None:

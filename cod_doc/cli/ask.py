@@ -354,7 +354,7 @@ def ask_open(ctx: click.Context, target: str, project: str, by: str | None, as_j
         existing = assist_service.list_sessions(
             s, project_id, caller=caller, cfg=cfg, target=ref, status="open", limit=1
         )
-        row = assist_service.sessions.open(s, project_id, target=ref, caller=caller, cfg=cfg)
+        row = assist_service.open(s, project_id, target=ref, caller=caller, cfg=cfg)
     if as_json:
         _emit({"session_id": row.session_id, "created": not existing})
     else:
@@ -641,6 +641,7 @@ def ask_policy_set(
     as_json: bool,
 ) -> None:
     """Сменить уровень и лимиты токенов (admin); ``default`` сбрасывает лимит на значение узла."""
+    from cod_doc.services import assist_service
     from cod_doc.services.assist_service import AssistAccessLevel, policy, serialize
 
     def limit(value: int | str | None) -> int | policy.Unset | None:
@@ -649,7 +650,7 @@ def ask_policy_set(
         return None if value == "default" else int(value)
 
     with _txn(ctx, project, as_json, commit=True) as (s, project_id, cfg):
-        row = policy.policy_set(
+        row = assist_service.policy_set(
             s, project_id, caller=_caller(by),
             access_level=AssistAccessLevel(level) if level else None,
             tokens_per_turn=limit(tokens_per_turn),

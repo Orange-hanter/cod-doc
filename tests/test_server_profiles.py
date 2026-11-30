@@ -284,3 +284,12 @@ def test_assist_family_per_profile() -> None:
     assert not {n for n in family if keep_tool(n, "minimal")}
     for profile in ("standard", "full"):
         assert all(keep_tool(n, profile) for n in family)
+
+
+def test_assist_turn_and_manage_tools_not_on_agent_profile() -> None:
+    from cod_doc.mcp.access_policy import ASSIST_TURN_TOOLS
+
+    spending = ASSIST_TURN_TOOLS | {"assist_close", "assist_policy_set"}
+    assert spending <= catalog()
+    assert not any(keep_tool(n, "agent") for n in spending)
+    assert all(keep_tool(n, "standard") and keep_tool(n, "full") for n in spending)

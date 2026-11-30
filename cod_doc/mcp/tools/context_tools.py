@@ -55,6 +55,7 @@ def _tool_family(name: str) -> str:
         "task_checkout",
         "task_release",
         "approval_",
+        "assist_",
         "routine_",
         "activity_",
         "revision_",

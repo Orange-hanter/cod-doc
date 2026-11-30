@@ -2017,6 +2017,13 @@ def test_write_path_writes_sync_op(world: World, name: str) -> None:
         )
 
 
+#: Сервисы, чьи таблицы класса ``local`` (RFC 37 §12.2): строк для захвата нет, случай не нужен.
+#: Журнал событий ``assist.*`` реплицируется отдельным механизмом событий, не операциями сущностей.
+LOCAL_ONLY_SERVICES: dict[str, str] = {
+    "assist_service": "assist_session/_turn/_message/_policy — local, ops захвата не пишут",
+}
+
+
 def _parity_specs() -> list[ServiceSpec]:
     specs: list[ServiceSpec] = []
     for path in sorted(
@@ -2040,7 +2047,12 @@ def test_every_parity_mutation_has_a_case() -> None:
         "plan_service",
         "adr_topic_service",
     } <= names
-    required = {f"{spec.name}.{fn}" for spec in specs for fn in discovered_mutations(spec)}
+    required = {
+        f"{spec.name}.{fn}"
+        for spec in specs
+        if spec.name not in LOCAL_ONLY_SERVICES
+        for fn in discovered_mutations(spec)
+    }
     missing = sorted(required - set(CASES))
     assert missing == [], f"мутации без случая захвата: {missing}"
 

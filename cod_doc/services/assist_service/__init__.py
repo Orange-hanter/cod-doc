@@ -34,7 +34,9 @@ from .errors import (
     AssistTargetError,
 )
 from .lenses import GapCard, TargetRef, resolve_target
+from .policy import policy_set
 from .sessions import SessionView, close, context_set, get, list_sessions, summarize
+from .sessions import open as open
 from .turns import (
     TurnResult,
     TurnTicket,
@@ -95,6 +97,8 @@ __all__ = [
     "gaps",
     "get",
     "list_sessions",
+    "open",
+    "policy_set",
     "recover_interrupted",
     "sessions",
     "summarize",

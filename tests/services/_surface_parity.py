@@ -84,6 +84,9 @@ class ServiceSpec:
     #: Ratchet: мутации, выставленные не на все поверхности. Значение —
     #: (поверхности, где функции нет; причина). Может только сокращаться.
     surface_debt: dict[str, tuple[frozenset[str], str]] = field(default_factory=dict)
+    #: Вызовы записи audit-trail сверх ``AUDIT_WRITE_CALLS``: сервис, чей пакет пишет события
+    #: через собственный модуль (``audit.emit_*`` у ассистента), а не напрямую.
+    extra_audit_calls: frozenset[str] = frozenset()
 
     @property
     def module(self) -> str:
@@ -138,16 +141,21 @@ def _module_functions(path: Path) -> dict[str, ast.FunctionDef]:
     return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
 
 
-def _writes_audit_trail(name: str, funcs: dict[str, ast.FunctionDef], seen: set[str]) -> bool:
+def _writes_audit_trail(
+    name: str,
+    funcs: dict[str, ast.FunctionDef],
+    seen: set[str],
+    audit_calls: frozenset[str] = AUDIT_WRITE_CALLS,
+) -> bool:
     """True, если функция (или её module-local хелпер) пишет revision/event."""
     if name in seen:
         return False
     seen.add(name)
     calls = _called_names(funcs[name])
-    if calls & AUDIT_WRITE_CALLS:
+    if calls & audit_calls:
         return True
     return any(
-        callee in funcs and _writes_audit_trail(callee, funcs, seen)
+        callee in funcs and _writes_audit_trail(callee, funcs, seen, audit_calls)
         for callee in calls
         if "." not in callee
     )
@@ -171,7 +179,8 @@ def discovered_mutations(spec: ServiceSpec) -> set[str]:
         found |= {
             name
             for name in funcs
-            if not name.startswith("_") and _writes_audit_trail(name, funcs, set())
+            if not name.startswith("_")
+            and _writes_audit_trail(name, funcs, set(), AUDIT_WRITE_CALLS | spec.extra_audit_calls)
         }
     return found
 
