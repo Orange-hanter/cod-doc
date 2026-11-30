@@ -1,0 +1,33 @@
+{#- ASI-049 (RFC 37 §16.2): содержимое #assist-dock — шапка с правами, чипы предмета
+    и пакета линзы, карточка пробелов, лента, #assist-live, композер.
+    composer: on | disabled (LLM не настроен) | off (предмет закрыт от LLM). -#}
+{% import "_ui/ledger.html" as ui %}
+{%- call ui.side_panel("assist-panel", "Ассистент", open=True, meta="линза " ~ lens) %}
+  <div class="l-assist-head">
+    {{ ui.tag(rights, "info" if rights == "draft" else "neutral", title="Права ассистента в проекте") }}
+  </div>
+  <div class="l-assist-chips">
+    {{ ui.chip(target_label, href=target_href or None, tone="info") }}
+    {{ ui.chip("пакет " ~ lens) }}
+    {%- for c in context if not c.excluded %}{{ ui.chip(c.title or c.ref) }}{% endfor %}
+  </div>
+  {%- if gaps %}
+  <section class="l-assist-gaps">
+    {{ ui.banner("Пробелы: " ~ (gaps | length), "warn") }}
+    <ul>{% for g in gaps %}<li data-rule="{{ g.rule }}"><code>{{ g.rule }}</code> {{ g.text }}</li>{% endfor %}</ul>
+  </section>
+  {%- endif %}
+  {%- if panel_notice %}{{ ui.banner(panel_notice, "warn") }}{% endif %}
+  <div id="assist-thread" class="l-assist-thread">
+    {%- with in_panel=True %}{% include "_frag/assist_messages.html" %}{% endwith %}
+  </div>
+  {% include "_frag/assist_live.html" %}
+  {%- if composer != "off" %}
+  {{ ui.composer("/p/" ~ slug ~ "/assist/turn", "Спросите о предмете…", modes, "discuss",
+       disabled_reason=composer_reason,
+       hidden_fields={"kind": target.kind, "ref": target.ref, "sid": sid, "anchor": target.anchor or ""},
+       attrs={"hx-post": "/p/" ~ slug ~ "/assist/turn", "hx-target": "#assist-live",
+              "hx-swap": "outerHTML", "hx-include": "#assist-live-after",
+              "hx-on::after-request": "if (event.detail.successful) this.querySelector('textarea').value = ''"}) }}
+  {%- endif %}
+{%- endcall %}

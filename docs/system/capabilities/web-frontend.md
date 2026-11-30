@@ -170,6 +170,11 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/proposals` | Предложения куратора: ждущие `doc_patch` с операцией, обоснованием и diff; открытые вопросы автора `agent:curator` | `approval_service.list_approvals` + `question_service.list_for_project` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/approve` | Одобрить: правка применяется в той же транзакции (ACU-009) или approval истекает как устаревший → редирект с `?notice=` | `approval_service.resolve` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/deny` | Отклонить с причиной (`decision_comment`; куратор не повторит 30 дней) | `approval_service.resolve` | ✅ | ACU-011 |
+| `GET /p/{slug}/assist/panel` | Фрагмент панели ассистента для предмета (`kind`, `ref`): права, чипы, карточка пробелов, лента открытой сессии, композер; сессию не создаёт | `assist_service.gaps` + `list_sessions` + `get` | ✅ | ASI-049 |
+| `GET /p/{slug}/assist/gaps` | Счётчик пробелов предмета для кнопки вызова | `assist_service.gaps` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State` | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049 |
+| `GET /p/{slug}/assist/{sid}/messages` | Реплики после `after` (OOB в ленту) и `#assist-live`; опрос — пока ход активен | `assist_service.get` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel` | Отмена хода (флаг `cancel_requested`) → обновлённый `#assist-live` | `assist_service.cancel` | ✅ | ASI-049 |
 | `GET /p/{slug}/questions` | Открытые вопросы: фильтры статус/приоритет/владелец, счётчики open/resolved/dropped и битых ссылок | `question_service.list_for_project` + `broken_links` | ✅ | OQM-004 |
 | `GET /p/{slug}/questions/new` | Форма нового вопроса: заголовок, вопрос, контекст, приоритет, владелец, варианты построчно | — | ✅ | OQM-004 |
 | `POST /p/{slug}/questions/new` | Создать вопрос → редирект на карточку; ошибка валидации → форма с `?error=` | `question_service.create` | ✅ | OQM-004 |

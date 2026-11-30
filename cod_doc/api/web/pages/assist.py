@@ -1,0 +1,409 @@
+"""ASI-049 (RFC 37 §16, §22.3): панель ассистента — пробелы, ход, лента, отмена.
+
+Routes:
+- ``GET  /p/{slug}/assist/panel?kind=&ref=&screen=&anchor=``  — фрагмент панели; сессию не создаёт.
+- ``GET  /p/{slug}/assist/gaps?kind=&ref=``                   — счётчик пробелов для кнопки вызова.
+- ``POST /p/{slug}/assist/turn``                              — ход; без HTMX — 303 на страницу сессии.
+- ``GET  /p/{slug}/assist/{sid}/messages?after=``             — новые реплики (OOB) + ``#assist-live``.
+- ``POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel``      — флаг отмены + ``#assist-live``.
+
+Каждый вызов сервиса — внутри ``identity_scope``: роль, уровень и автор проверяются
+так же, как на MCP/CLI. htmx не вставляет ответы 4xx, поэтому ожидаемые состояния
+(занято, бюджет, LLM, приватность, закрыта) уходят HTMX-запросу кодом 200 с
+заголовком ``X-Assist-State`` (§22.3).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import urlencode
+
+import anyio.to_thread
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.orm import Session
+
+from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
+from cod_doc.api.web._author import web_author
+from cod_doc.api.web.assist_identity import identity_scope
+from cod_doc.api.web.errors import ValidationWebError, WebError
+from cod_doc.api.web.markdown import render_markdown
+from cod_doc.api.web.pages.questions import _link_href
+from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.entities import AssistAccessLevel, AssistMode
+from cod_doc.services import assist_service, llm_gateway
+from cod_doc.services.assist_service import (
+    AssistAccessError,
+    AssistBudgetError,
+    AssistBusyError,
+    AssistDisabledError,
+    AssistError,
+    AssistLLMUnavailableError,
+    AssistPrivacyError,
+    AssistSessionClosedError,
+    AssistTargetError,
+    TargetRef,
+    background,
+    policy,
+)
+from cod_doc.services.assist_service.lenses import resolve_target
+from cod_doc.services.project_lookup import find_project_id
+from cod_doc.services.request_identity import AccessDeniedError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from cod_doc.config import Config
+    from cod_doc.domain.entities import AssistMessage
+    from cod_doc.services.assist_service import SessionView
+
+router = APIRouter()
+
+_MODES = (("discuss", "Обсудить"), ("generate", "Сгенерировать"), ("check", "Проверить"))
+_HIDDEN_KINDS = frozenset({"evidence"})
+_STUB_KINDS = frozenset({"proposal", "remark"})
+_LLM_OFF = "LLM не настроен: задайте API-ключ в /settings"
+_EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
+
+
+def _htmx(request: Request) -> bool:
+    return request.headers.get("HX-Request", "").lower() == "true"
+
+
+def _ref_href(slug: str, ref: str) -> str:
+    """Ссылка на объект по ref RFC 39 (``question:Q-001``); ``""`` — у объекта нет страницы."""
+    kind, _, key = ref.partition(":")
+    if kind == "question":
+        return f"/p/{slug}/questions/{key}"
+    # url: ref приходит из корпуса и может нести javascript: — ссылка только внутренняя.
+    return "" if kind == "url" else _link_href(slug, kind, key)
+
+
+def _message_view(
+    msg: AssistMessage, slug: str, evidence: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии."""
+    kind = msg.kind.value
+    payload = msg.payload if isinstance(msg.payload, dict) else {}
+    view: dict[str, Any] = {
+        "seq": msg.seq, "role": msg.role.value, "kind": kind, "author": msg.author,
+        "when": msg.created_at, "assumptions": payload.get("assumptions") or (), "blocks": [],
+        "options": list(enumerate(payload.get("options") or ())) if kind == "clarify" else None,
+    }  # fmt: skip
+    if kind == "step":
+        view["line"] = f"прочитано: {msg.body}"
+    elif kind in _STUB_KINDS:
+        view["line"] = f"{kind} {payload.get('approval_id') or msg.seq}"
+    elif isinstance(payload.get("blocks"), list):
+        view["blocks"] = [
+            {
+                "html": render_markdown(b.get("text", "")),
+                "confirmed": bool(b.get("confirmed")),
+                "cites": [evidence[c] for c in b.get("cites", []) if c in evidence],
+            }
+            for b in payload["blocks"]
+        ]
+    else:
+        view["blocks"] = [{"html": render_markdown(msg.body), "confirmed": None, "cites": []}]
+    return view
+
+
+def _feed_context(
+    slug: str, view: SessionView | None, after: int, *, steps: bool = False
+) -> dict[str, Any]:
+    """Реплики после ``after`` и состояние ``#assist-live``."""
+    messages = view.messages if view is not None else ()
+    evidence = {
+        e["id"]: {**e, "href": _ref_href(slug, e.get("ref", ""))}
+        for m in messages
+        if m.kind.value == "evidence" and isinstance(m.payload, list)
+        for e in m.payload
+        if isinstance(e, dict) and "id" in e
+    }
+    new = [
+        _message_view(m, slug, evidence)
+        for m in messages
+        if m.seq > after and m.kind.value not in _HIDDEN_KINDS
+    ]
+    return {
+        "slug": slug,
+        "sid": view.session.session_id if view is not None else "",
+        "messages": new,
+        "last_seq": max([after, *(m.seq for m in messages)]),
+        "active": view.active_turn if view is not None else None,
+        "steps": steps,
+        "notice": None,
+    }
+
+
+def _view(
+    session: Session, pid: int, cfg: Config, *, sid: str = "", target: TargetRef | None = None,
+    steps: bool = False,
+) -> SessionView | None:  # fmt: skip
+    """Сессия по ``sid`` или открытая сессия предмета; ``None`` — её нет."""
+    caller = policy.caller_for_read()
+    if not sid and target is not None:
+        _lens, info = resolve_target(session, pid, target)
+        found = assist_service.list_sessions(
+            session, pid, caller=caller, cfg=cfg, target=TargetRef(info.kind, info.ref),
+            status="open", limit=1,
+        )  # fmt: skip
+        sid = found[0].session_id if found else ""
+    if not sid:
+        return None
+    return assist_service.get(session, pid, sid, caller=caller, cfg=cfg, include_steps=steps)
+
+
+def _panel_context(
+    session: Session, pid: int, slug: str, target: TargetRef, cfg: Config, *,
+    steps: bool = False, composer: str = "on", notice: str | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """Контекст ``_frag/assist_panel.html``; ``composer``: on | disabled | off."""
+    policy.authorize(session, pid, caller=policy.caller_for_read(), action="gaps", cfg=cfg)
+    lens, info = resolve_target(session, pid, target)
+    card = assist_service.gaps(session, pid, target)
+    view = _view(session, pid, cfg, target=target, steps=steps)
+    level = policy.policy_get(session, pid, cfg=cfg).effective_level
+    draft = level is AssistAccessLevel.DRAFT
+    if composer == "on" and not llm_gateway.is_available(cfg):
+        composer = "disabled"
+    ctx = _feed_context(slug, view, 0, steps=steps)
+    return ctx | {
+        "target": target,
+        "target_label": info.ref or info.title,
+        "target_href": _ref_href(slug, info.graph_ref or ""),
+        "lens": lens.name,
+        "rights": "draft" if draft else "read-only",
+        "gaps": card.gaps,
+        "context": [c for c in view.context if c.source != "target"] if view else [],
+        "modes": [
+            (v, label, None if v != "generate" or draft else "нужен уровень draft")
+            for v, label in _MODES
+        ],
+        "composer": composer,
+        "composer_reason": _LLM_OFF if composer == "disabled" else None,
+        "panel_notice": notice,
+    }
+
+
+def _target(
+    kind: str, ref: str, screen: str = "", anchor: str = "", selection: str = ""
+) -> TargetRef:
+    return TargetRef(
+        kind, ref, screen=screen or None, anchor=anchor or None, selection=selection or None
+    )
+
+
+def _fragment(request: Request, name: str, ctx: dict[str, Any], **headers: str) -> HTMLResponse:
+    response = templates.TemplateResponse(request, name, ctx)
+    response.headers.update(headers)
+    return response
+
+
+def _state_response(
+    request: Request,
+    exc: Exception,
+    *,
+    feed: Callable[[], dict[str, Any]] | None = None,
+    panel: Callable[..., dict[str, Any]] | None = None,
+    back: str = "",
+) -> Response:
+    """Ошибка ассистента → ответ; одна таблица на все маршруты (§22.3).
+
+    404/403/400 — исключением (``WebError`` ложится алертом OOB). Ожидаемые состояния
+    HTMX-запросу — 200 с ``X-Assist-State``; ``feed``/``panel`` строят контекст
+    фрагмента, ``back`` — адрес 303 для запроса без HTMX.
+    """
+    htmx = _htmx(request)
+    if isinstance(exc, AssistDisabledError | AssistTargetError):
+        raise HTTPException(404, str(exc) or "ассистент выключен") from exc
+    if isinstance(exc, AssistAccessError | AccessDeniedError):
+        if htmx:
+            raise WebError(f"Нет доступа: {exc}", status_code=403) from exc
+        raise HTTPException(403, str(exc)) from exc
+    if isinstance(exc, AssistBusyError) and not htmx:
+        raise HTTPException(409, str(exc)) from exc
+    if isinstance(exc, ValueError):
+        raise ValidationWebError(str(exc)) from exc
+    if not htmx:
+        sep = "&" if "?" in back else "?"
+        return RedirectResponse(f"{back}{sep}{urlencode({'error': str(exc)})}", status_code=303)
+    if isinstance(exc, AssistBusyError | AssistBudgetError) and feed is not None:
+        ctx = feed()
+        if isinstance(exc, AssistBudgetError):
+            resets = exc.resets_at.strftime("%Y-%m-%d %H:%M UTC") if exc.resets_at else "—"
+            ctx["notice"] = f"Исчерпан лимит токенов ({exc.scope}); сброс: {resets}"
+        state = "busy" if isinstance(exc, AssistBusyError) else "budget"
+        return _fragment(request, "_frag/assist_messages.html", ctx, **{"X-Assist-State": state})
+    if panel is None:
+        raise WebError(str(exc), status_code=500) from exc
+    if isinstance(exc, AssistPrivacyError):
+        ctx, state = panel(composer="off", notice=f"Предмет закрыт от LLM: {exc.reason}"), "privacy"
+    elif isinstance(exc, AssistLLMUnavailableError | llm_gateway.LLMUnavailableError):
+        ctx, state = panel(composer="disabled"), "llm"
+    else:  # AssistSessionClosedError: панель предмета заново
+        ctx, state = panel(notice=str(exc)), "closed"
+    return _fragment(
+        request, "_frag/assist_panel.html", ctx,
+        **{"X-Assist-State": state, "HX-Retarget": "#assist-panel", "HX-Reswap": "outerHTML"},
+    )  # fmt: skip
+
+
+# --------------------------------------------------------------------------- #
+# Маршруты: литералы `panel`/`gaps`/`turn` раньше `{sid}` (страница сессии — ASI-050).
+# --------------------------------------------------------------------------- #
+
+
+@router.get("/p/{slug}/assist/panel", response_class=HTMLResponse)
+def assist_panel(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    kind: str = "",
+    ref: str = "",
+    screen: str = "",
+    anchor: str = "",
+    steps: bool = False,
+) -> Response:
+    session, pid = db
+    target = _target(kind, ref, screen, anchor)
+    try:
+        with identity_scope(request, slug):
+            ctx = _panel_context(session, pid, slug, target, get_config(), steps=steps)
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    return _fragment(request, "_frag/assist_panel.html", ctx)
+
+
+@router.get("/p/{slug}/assist/gaps", response_class=HTMLResponse)
+def assist_gaps(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    kind: str = "",
+    ref: str = "",
+) -> Response:
+    session, pid = db
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            policy.authorize(session, pid, caller=policy.caller_for_read(), action="gaps", cfg=cfg)
+            card = assist_service.gaps(session, pid, _target(kind, ref))
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    return _fragment(request, "_frag/assist_gaps.html", {"gaps": card.gaps})
+
+
+@router.post("/p/{slug}/assist/turn", response_class=HTMLResponse)
+async def assist_turn(
+    request: Request,
+    slug: str,
+    kind: Annotated[str, Form()] = "",
+    ref: Annotated[str, Form()] = "",
+    sid: Annotated[str, Form()] = "",
+    mode: Annotated[str, Form()] = "discuss",
+    text: Annotated[str, Form()] = "",
+    reply_to: Annotated[str, Form()] = "",
+    selection: Annotated[str, Form()] = "",
+    anchor: Annotated[str, Form()] = "",
+    option: Annotated[str, Form()] = "",
+    after: Annotated[int, Form()] = 0,
+) -> Response:
+    """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5)."""
+    factory = session_factory_for_slug(slug)
+    cfg = get_config()
+    target = _target(kind, ref, anchor=anchor, selection=selection)
+    new_page = f"/p/{slug}/assist/new?{urlencode({'kind': kind, 'ref': ref})}"
+
+    def start() -> tuple[Response, int, assist_service.TurnTicket | None]:
+        with factory() as s:
+            pid = find_project_id(s, slug)
+            if pid is None:
+                raise HTTPException(404, f"Проект не найден в БД: {slug}")
+
+            def feed() -> dict[str, Any]:
+                with identity_scope(request, slug):
+                    return _feed_context(slug, _view(s, pid, cfg, sid=sid, target=target), after)
+
+            def panel(**kw: Any) -> dict[str, Any]:
+                with identity_scope(request, slug):
+                    return _panel_context(s, pid, slug, target, cfg, **kw)
+
+            try:
+                with identity_scope(request, slug):
+                    ticket = assist_service.turn_start(
+                        s, pid, text=text, mode=AssistMode(mode),
+                        caller=policy.caller_from_request(web_author(request)),
+                        session_id=sid or None, target=None if sid else target,
+                        reply_to=int(reply_to) if reply_to else None,
+                        option=int(option) if option else None, cfg=cfg,
+                    )  # fmt: skip
+                s.commit()
+            except _EXPECTED as exc:
+                s.rollback()
+                closed = isinstance(exc, AssistSessionClosedError) or not sid
+                back = new_page if closed else f"/p/{slug}/assist/{sid}"
+                return _state_response(request, exc, feed=feed, panel=panel, back=back), pid, None
+            if not _htmx(request):
+                return RedirectResponse(f"/p/{slug}/assist/{ticket.session_id}", 303), pid, ticket
+            with identity_scope(request, slug):
+                view = _view(s, pid, cfg, sid=ticket.session_id)
+            ctx = _feed_context(slug, view, after)
+            return _fragment(request, "_frag/assist_messages.html", ctx), pid, ticket
+
+    response, pid, ticket = await anyio.to_thread.run_sync(start)
+    if ticket is not None:
+        # Вне identity_scope: фоновый ход пишет от agent:assist под suspended() (§15.5).
+        background.spawn(
+            assist_service.turn_run(
+                factory, pid, ticket.turn_id, adapter=llm_gateway.adapter_from_config(cfg), cfg=cfg
+            ),
+            name=f"assist-turn-{slug}/{ticket.session_id}/{ticket.turn_no}",
+        )
+    return response
+
+
+@router.get("/p/{slug}/assist/{sid}/messages", response_class=HTMLResponse)
+def assist_messages(
+    request: Request,
+    slug: str,
+    sid: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    after: int = 0,
+    steps: bool = False,
+) -> Response:
+    session, pid = db
+    try:
+        with identity_scope(request, slug):
+            view = _view(session, pid, get_config(), sid=sid, steps=steps)
+    except _EXPECTED as exc:
+        return _state_response(request, exc)
+    ctx = _feed_context(slug, view, after, steps=steps)
+    return _fragment(request, "_frag/assist_messages.html", ctx)
+
+
+@router.post("/p/{slug}/assist/{sid}/turns/{turn_no}/cancel", response_class=HTMLResponse)
+def assist_cancel(
+    request: Request,
+    slug: str,
+    sid: str,
+    turn_no: int,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    after: int = 0,
+) -> Response:
+    session, pid = db
+    cfg = get_config()
+    try:
+        with identity_scope(request, slug):
+            assist_service.cancel(
+                session, pid, sid, turn_no,
+                caller=policy.caller_from_request(web_author(request)), cfg=cfg,
+            )  # fmt: skip
+            session.commit()
+            view = _view(session, pid, cfg, sid=sid)
+    except _EXPECTED as exc:
+        session.rollback()
+        return _state_response(request, exc, back=f"/p/{slug}/assist/{sid}")
+    if not _htmx(request):
+        return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
+    return _fragment(request, "_frag/assist_messages.html", _feed_context(slug, view, after))

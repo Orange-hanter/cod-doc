@@ -1,0 +1,20 @@
+{#- ASI-049: состояние хода в панели. Опрос — только пока ход активен (RFC 37 §16.4);
+    до ASI-054 window.codDocWs не определён, и условие опроса истинно.
+    Скрытое поле after — для hx-include композера: ответ на ход дотягивает всё,
+    чего лента ещё не видела. -#}
+{% import "_ui/ledger.html" as ui %}
+<div id="assist-live" class="l-assist-live"{% if active and sid %}
+     hx-get="/p/{{ slug }}/assist/{{ sid }}/messages?after={{ last_seq }}{{ '&steps=1' if steps }}"
+     hx-trigger="assist:refresh from:body, every 2s [!window.codDocWs || !window.codDocWs.connected]"
+     hx-swap="outerHTML"{% endif %}>
+  <input type="hidden" id="assist-live-after" name="after" value="{{ last_seq }}">
+  {%- if notice %}{{ ui.banner(notice, "warn") }}{% endif %}
+  {%- if active and sid %}
+  <p class="l-assist-live-turn" role="status">{{ ui.dot("warn") }} идёт ход №{{ active.turn_no }} · {{ active.requested_by }}
+    {%- if active.cancel_requested %} · отмена запрошена
+    {%- else %} · {{ ui.button("Отменить", "ghost", size="sm", attrs={
+        "hx-post": "/p/" ~ slug ~ "/assist/" ~ sid ~ "/turns/" ~ active.turn_no ~ "/cancel?after=" ~ last_seq,
+        "hx-target": "#assist-live", "hx-swap": "outerHTML"}) }}
+    {%- endif %}</p>
+  {%- endif %}
+</div>

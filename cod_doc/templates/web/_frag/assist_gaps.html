@@ -1,0 +1,5 @@
+{#- ASI-049: счётчик пробелов предмета для кнопки вызова ассистента. -#}
+{% import "_ui/ledger.html" as ui %}
+<span id="assist-gaps" data-count="{{ gaps | length }}">
+  {%- if gaps %}{{ ui.tag(gaps | length, "warn", title="Пробелы предмета: " ~ (gaps | map(attribute="text") | join("; "))) }}{% endif -%}
+</span>

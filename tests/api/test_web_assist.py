@@ -1,0 +1,317 @@
+"""ASI-049: веб-панель ассистента — пробелы, ход, лента, отмена (RFC 37 §16, §22.3).
+
+Ход исполняется в фоне (``assist_service.background``), поэтому клиент — ``with
+TestClient(app)``: один цикл событий на весь тест, задача хода переживает запрос.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from cod_doc.api.server import app
+from cod_doc.config import Config
+from cod_doc.domain.entities import AssistMode
+from cod_doc.infra.db import transactional
+from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
+from cod_doc.services import access_service as acc
+from cod_doc.services import assist_service, oidc_service, question_service
+from cod_doc.services.assist_service import (
+    AssistAccessError,
+    AssistBudgetError,
+    AssistDisabledError,
+    AssistLLMUnavailableError,
+    AssistPrivacyError,
+    AssistTargetError,
+    TargetRef,
+    background,
+    policy,
+)
+from tests._ask_cli import ANSWER, READ, READY, script
+from tests._assist_mcp import assist_demo, with_db  # noqa: F401
+from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from cod_doc.agent.adapters.base import ChatResponse
+
+HX = {"HX-Request": "true"}
+ADMIN = "human:root"
+SUB = "sub-alice-1"
+
+
+@pytest.fixture
+def demo(assist_demo: None) -> None:  # noqa: F811
+    """``demo`` из ``assist_demo`` плюс Q-003 без владельца (пробел ``question.no_owner``)."""
+
+    def add(s: Any, pid: int) -> None:
+        question_service.create(
+            s, project_id=pid, title="Q-003", question="?", author="human:alice",
+            question_id="Q-003",
+        )  # fmt: skip
+
+    with_db(add)
+
+
+@pytest.fixture
+def client(demo: None) -> Iterator[TestClient]:
+    with TestClient(app, follow_redirects=False) as c:
+        yield c
+
+
+def _count(model: Any) -> int:
+    return int(with_db(lambda s, _pid: s.scalar(select(func.count()).select_from(model))))
+
+
+def _wait_idle() -> None:
+    for _ in range(500):
+        if not background.active():
+            return
+        time.sleep(0.01)
+    pytest.fail("фоновый ход не завершился")
+
+
+def _gate(release: threading.Event, then: dict[str, Any]) -> Any:
+    """Шаг сценария, ждущий ``release`` из потока теста (цикл событий — в другом потоке)."""
+    resp = json_action(then)
+
+    async def step() -> ChatResponse:
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return resp
+
+    return step
+
+
+def _post_turn(client: TestClient, *, headers: dict[str, str] | None = HX, **form: str) -> Any:
+    data = {"kind": "question", "ref": "Q-001", "mode": "discuss", "text": "что решено?"} | form
+    return client.post("/p/demo/assist/turn", data=data, headers=headers or {})
+
+
+def test_panel_renders_gaps_without_creating_session(client: TestClient) -> None:
+    r = client.get("/p/demo/assist/panel", params={"kind": "question", "ref": "Q-003"})
+    assert r.status_code == 200, r.text
+    assert "question.no_owner" in r.text
+    assert 'id="assist-live"' in r.text
+    assert _count(AssistSessionModel) == 0
+
+
+def test_cite_href_is_internal_only() -> None:
+    from cod_doc.api.web.pages.assist import _ref_href
+
+    assert _ref_href("demo", "url:javascript:alert(1)") == ""
+    assert _ref_href("demo", "question:Q-001") == "/p/demo/questions/Q-001"
+
+
+def test_gaps_counter(client: TestClient) -> None:
+    r = client.get("/p/demo/assist/gaps", params={"kind": "question", "ref": "Q-003"})
+    assert r.status_code == 200
+    assert 'id="assist-gaps"' in r.text
+
+
+def test_turn_post_creates_session_and_schedules_job(client: TestClient) -> None:
+    release = threading.Event()
+    adapter = ScriptedAdapter([_gate(release, READ), json_action(READY), json_action(ANSWER)])
+    with scripted_registered(adapter):
+        r = _post_turn(client)
+        assert r.status_code == 200, r.text
+        assert 'id="assist-live"' in r.text
+        assert "hx-trigger" in r.text and "every 2s" in r.text
+        names = {t.get_name() for t in background._TASKS}
+        assert "assist-turn-demo/AS-001/1" in names
+        s_row, turn = with_db(
+            lambda s, _pid: (
+                s.scalars(select(AssistSessionModel)).one().status,
+                s.scalars(select(AssistTurnModel)).one().status,
+            )
+        )
+        assert s_row == "open"
+        assert turn in ("queued", "running")
+        user = with_db(
+            lambda s, _pid: s.scalars(
+                select(AssistMessageModel).where(AssistMessageModel.role == "user")
+            ).one()
+        )
+        assert user.author == "human:web"
+        assert "что решено?" in r.text  # реплика пользователя OOB-вставкой в ленту
+        release.set()
+        _wait_idle()
+
+
+def test_turn_without_htmx_redirects_to_session_page(client: TestClient) -> None:
+    with scripted_registered(script(READ, READY, ANSWER)):
+        r = _post_turn(client, headers=None)
+        assert r.status_code == 303
+        assert r.headers["location"] == "/p/demo/assist/AS-001"
+        _wait_idle()
+
+
+def test_messages_after_seq_returns_only_new(client: TestClient) -> None:
+    with scripted_registered(script(READ, READY, ANSWER)):
+        _post_turn(client)
+        _wait_idle()
+    user_seq = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel.seq).where(AssistMessageModel.role == "user")
+        ).one()
+    )
+    r = client.get(f"/p/demo/assist/AS-001/messages?after={user_seq}", headers=HX)
+    assert r.status_code == 200, r.text
+    assert "что решено?" not in r.text  # реплика пользователя уже в ленте
+    assert "Решено" in r.text
+    assert '<span class="l-cite-id">E1</span>' in r.text
+    assert 'id="assist-live"' in r.text
+    assert "hx-trigger" not in r.text
+
+
+def test_second_turn_returns_busy_fragment(client: TestClient) -> None:
+    release = threading.Event()
+    adapter = ScriptedAdapter([_gate(release, READ), json_action(READY), json_action(ANSWER)])
+    with scripted_registered(adapter):
+        assert _post_turn(client).status_code == 200
+        r = _post_turn(client, text="ещё")
+        assert r.status_code == 200, r.text
+        assert r.headers["X-Assist-State"] == "busy"
+        assert "идёт ход" in r.text
+        assert _post_turn(client, headers=None, text="ещё").status_code == 409
+        release.set()
+        _wait_idle()
+
+
+def _queued_turn(author: str) -> None:
+    caller = policy.Caller(author, None, frozenset())
+    with_db(
+        lambda s, pid: assist_service.turn_start(
+            s,
+            pid,
+            text="x",
+            mode=AssistMode.DISCUSS,
+            caller=caller,
+            target=TargetRef("question", "Q-001"),
+            cfg=Config.load(),
+        )
+    )
+
+
+def test_cancel_sets_flag_and_refreshes_live(client: TestClient) -> None:
+    _queued_turn("human:web")
+    r = client.post("/p/demo/assist/AS-001/turns/1/cancel?after=1", headers=HX)
+    assert r.status_code == 200, r.text
+    assert 'id="assist-live"' in r.text
+    assert with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one().cancel_requested)
+
+
+@pytest.mark.parametrize(
+    ("exc", "status", "state", "check"),
+    [
+        (AssistDisabledError(), 404, None, None),
+        (AssistTargetError("question", "Q-404"), 404, None, None),
+        (
+            AssistBudgetError("project", datetime(2030, 1, 2, 3, 4, tzinfo=UTC)),
+            200,
+            "budget",
+            "2030-01-02 03:04",
+        ),
+        (AssistLLMUnavailableError("нет ключа"), 200, "llm", 'type="submit" disabled'),
+        (AssistPrivacyError("question:Q-001", "llm-ignore"), 200, "privacy", "llm-ignore"),
+        (AssistAccessError("writer"), 403, None, None),
+    ],
+)
+def test_errors_map_to_states(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+    status: int,
+    state: str | None,
+    check: str | None,
+) -> None:
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise exc
+
+    monkeypatch.setattr(assist_service, "turn_start", boom)
+    with scripted_registered(script()):
+        r = _post_turn(client)
+    assert r.status_code == status, r.text
+    assert r.headers.get("X-Assist-State") == state
+    if check is not None:
+        assert check in r.text
+    if state == "privacy":
+        assert "l-composer" not in r.text
+    assert _count(AssistTurnModel) == 0
+
+
+# --- под OIDC-сессией (образец — tests/api/test_web_session_gate.py) -------------------
+
+
+@pytest.fixture
+def oidc(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from cod_doc.api.web_session import _GATE_CACHE
+
+    monkeypatch.setenv("COD_DOC_OIDC_ISSUER", "https://idp.example")
+    monkeypatch.setenv("COD_DOC_OIDC_CLIENT_ID", "cid")
+    monkeypatch.setenv("COD_DOC_OIDC_CLIENT_SECRET", "sec")
+    monkeypatch.setenv("COD_DOC_OIDC_REDIRECT_URI", "https://x.example/auth/oidc/callback")
+    monkeypatch.setattr(acc, "registry_project_uids", lambda: {"demo": "p1"})
+    monkeypatch.setattr(acc, "project_uid_for_slug", lambda slug: "p1" if slug == "demo" else None)
+    acc.init_store()
+    _GATE_CACHE.clear()
+    yield
+    _GATE_CACHE.clear()
+    acc._ENGINES.clear()
+
+
+def _login_as(client: TestClient, role: str) -> None:
+    """alice — ``role`` в demo; кука сессии выдаётся напрямую, без провайдера."""
+    factory = acc.open_store()
+    assert factory is not None
+    with transactional(factory) as s:
+        acc.add_member(s, handle="alice", project_uid="p1", role=role, author=ADMIN)
+        acc.oidc_link(s, handle="alice", sub=SUB, author=ADMIN)
+    identity = oidc_service.login_with_store(factory, sub=SUB, ip="1.2.3.4")
+    assert identity is not None
+    cookie = oidc_service.issue_session_value(
+        oidc_service.session_key(factory), actor_uid=identity.actor_uid, handle=identity.handle
+    )
+    client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
+
+
+@pytest.mark.usefixtures("oidc")
+def test_cancel_foreign_turn_as_writer_is_403(client: TestClient) -> None:
+    _queued_turn("human:bob")
+    _login_as(client, "writer")
+    r = client.post("/p/demo/assist/AS-001/turns/1/cancel", headers=HX)
+    assert r.status_code == 403, r.text
+    assert not with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one().cancel_requested)
+
+
+@pytest.mark.usefixtures("oidc")
+def test_reader_turn_on_foreign_question_is_403(client: TestClient) -> None:
+    _login_as(client, "reader")
+    with scripted_registered(script()):
+        r = _post_turn(client, ref="Q-002")  # Q-002 адресован bob
+    assert r.status_code == 403, r.text
+    assert _count(AssistTurnModel) == 0
+
+
+@pytest.mark.usefixtures("oidc")
+def test_responder_turn_on_question_is_allowed(client: TestClient) -> None:
+    _login_as(client, "responder")
+    with scripted_registered(script(READ, READY, ANSWER)):
+        r = _post_turn(client, ref="Q-002")
+        assert r.status_code == 200, r.text
+        assert r.headers.get("X-Assist-State") is None
+        _wait_idle()
+    user = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel).where(AssistMessageModel.role == "user")
+        ).one()
+    )
+    assert user.author == "human:alice"

@@ -1,0 +1,29 @@
+{#- ASI-049: реплики ленты ассистента. В панели (in_panel) — только список; ответ
+    маршрутов хода, ленты и отмены — реплики OOB в конец #assist-thread и новый
+    #assist-live основным телом (цель запроса — сам #assist-live, outerHTML).
+    Тело блока — очищенный render_markdown; прочее — через автоэскейп. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- macro render(messages) -%}
+{%- for m in messages %}
+  {%- if m.line %}
+  <p class="l-msg-stub" data-kind="{{ m.kind }}" id="assist-msg-{{ m.seq }}">{{ m.line }}</p>
+  {%- elif m.options %}
+  {%- call ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, seq=m.seq) %}
+  <form method="post" action="/p/{{ slug }}/assist/turn" hx-post="/p/{{ slug }}/assist/turn"
+        hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
+    <input type="hidden" name="sid" value="{{ sid }}">
+    <input type="hidden" name="reply_to" value="{{ m.seq }}">
+    {{ ui.choice_group("option", m.options, free_name="text") }}
+  </form>
+  {%- endcall %}
+  {%- else %}
+  {{ ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, seq=m.seq, assumptions=m.assumptions) }}
+  {%- endif %}
+{%- endfor %}
+{%- endmacro -%}
+{%- if in_panel -%}
+{{ render(messages) }}
+{%- else -%}
+{%- if messages %}<div hx-swap-oob="beforeend:#assist-thread">{{ render(messages) }}</div>{% endif %}
+{% include "_frag/assist_live.html" %}
+{%- endif -%}
