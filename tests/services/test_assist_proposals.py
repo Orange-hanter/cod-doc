@@ -21,7 +21,14 @@ from cod_doc.infra.models import (
     RevisionModel,
 )
 from cod_doc.services import approval_service, doc_service, question_service, request_identity
-from cod_doc.services.assist_service import TargetRef, TurnResult, proposals, turn, turn_start
+from cod_doc.services.assist_service import (
+    TargetRef,
+    TurnResult,
+    proposals,
+    turn,
+    turn_run,
+    turn_start,
+)
 from cod_doc.services.assist_service.lenses import TargetInfo, resolve_target
 from cod_doc.services.assist_service.policy import Caller
 from cod_doc.services.curator_ops import CURATOR_OPS
@@ -194,6 +201,29 @@ async def test_generate_turn_creates_pending_doc_patch(
         "outcome": "created",
     }
     assert (card.author, card.body) == ("agent:assist", "Зачем section_patch")
+
+
+async def test_level_lowered_after_turn_start_creates_no_proposal(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    with transactional(factory) as s:
+        ticket = turn_start(
+            s, pid, text="Поправь", mode=AssistMode.GENERATE, caller=WRITER, target=DOC, cfg=_cfg()
+        )
+    with transactional(factory) as s:  # фоновый ход ещё не исполнен, а проект уже read
+        policy = s.get(AssistPolicyModel, pid)
+        assert policy is not None
+        policy.access_level = "read"
+    adapter = _script(READY, _propose(("section_patch", PATCH)))
+    res = await turn_run(factory, pid, ticket.turn_id, adapter=adapter, cfg=_cfg())
+
+    assert (res.stopped, res.proposals, adapter.remaining) == ("answered", (), 0)
+    kinds = [m.kind.value for m in res.messages]
+    assert kinds.count("proposal") == 0 and kinds[-1] == "text"
+    (error,) = [m for m in res.messages if m.kind.value == "error"]
+    assert error.payload == {"code": "access_level", "level": "read", "retryable": False}
+    with transactional(factory, commit=False) as s:
+        assert _approvals(s, pid) == []
 
 
 async def test_applied_proposal_is_authored_by_resolver(

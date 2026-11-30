@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
+    AssistAccessLevel,
     AssistMessageKind,
     AssistMode,
     AssistStopped,
@@ -454,6 +455,17 @@ def _propose(
     if turn.cancel_requested:  # отмена пришла во время вызова LLM: его результат отброшен
         raise _Stop(_CANCELLED)
     assert state.target is not None  # выставлен в _prepare
+    # Фоновый ход исполняется позже turn_start: уровень проекта (с потолком узла) мог упасть.
+    # Смена роли вызывающего за время хода не проверяется: в фоне привязки запроса нет.
+    level = policy.policy_get(s, deps.project_id, cfg=deps.cfg).effective_level
+    if level is not AssistAccessLevel.DRAFT:
+        name = level.value if level is not None else AssistAccessLevel.READ.value
+        store.append_message(
+            s, row, turn=turn, role="agent", kind="error", author=ASSIST_AUTHOR,
+            body=f"Предложения не созданы: уровень ассистента в проекте теперь {name}.",
+            payload={"code": "access_level", "level": name, "retryable": False}, now=deps.now(),
+        )  # fmt: skip
+        return ()
     drafts = [
         proposals.ProposalDraft(
             p.op, dict(p.args), p.rationale, citations.validate_ids(state.registry, p.basis)
