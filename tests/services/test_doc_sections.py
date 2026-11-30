@@ -169,3 +169,38 @@ def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:  # typ
                 body="y",
                 author="x",
             )
+
+
+def test_add_section_failure_after_savepoint_leaves_no_section(  # type: ignore[no-untyped-def]
+    engine_with_schema, monkeypatch
+) -> None:
+    """STO-022: сбой после вложенного блока откатывает и секцию (ADO-040)."""
+    from sqlalchemy import func, select
+
+    from cod_doc.infra.models import SectionModel
+    from cod_doc.services import activity_service
+
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _add_project(session)
+        doc_id = _new_doc(session, proj_id).row_id
+
+    def denied(*_a: object, **_kw: object) -> None:
+        raise PermissionError("writer role required")
+
+    monkeypatch.setattr(activity_service, "emit_for_write", denied)
+    with pytest.raises(PermissionError), transactional(factory) as session:
+        docs.add_section(
+            session,
+            project_id=proj_id,
+            document_id=doc_id,
+            anchor="orphan",
+            heading="Orphan",
+            level=2,
+            position=0,
+            body="x",
+            author="x",
+        )
+
+    with transactional(factory) as session:
+        assert session.scalar(select(func.count()).select_from(SectionModel)) == 0

@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
@@ -72,6 +72,20 @@ def register_sqlite_pragmas(engine: Engine, url: str) -> None:
     Общая точка для `make_engine` и alembic-окружения: alembic строит engine
     через `engine_from_config` и своего listener'а не получает, поэтому шёл бы
     без `busy_timeout`.
+
+    STO-022: здесь же хук, который делает SAVEPOINT вложенным. pysqlite сам
+    шлёт BEGIN только перед первой DML, а SAVEPOINT идёт без него. Без хука
+    `session.begin_nested()` до первой записи открывает транзакцию самим
+    SAVEPOINT, RELEASE её фиксирует, и откат внешней транзакции записанное уже
+    не отменяет: `doc_service.add_section` оставлял секцию без ревизии и
+    события, когда сбой случался после вложенного блока.
+
+    Полный рецепт SQLAlchemy (`isolation_level = None` + BEGIN на каждое
+    начало транзакции) не взят намеренно: он открывает транзакцию и перед
+    SELECT, после чего запись в той же сессии падает `database is locked`
+    сразу, мимо `busy_timeout`, если между чтением и записью закоммитил
+    другой писатель (SQLITE_BUSY_SNAPSHOT) — это роняет
+    `test_concurrent_ingest_no_database_is_locked` (SYM-002).
     """
     if not url.startswith("sqlite"):
         return
@@ -80,6 +94,12 @@ def register_sqlite_pragmas(engine: Engine, url: str) -> None:
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_conn: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
         apply_sqlite_pragmas(dbapi_conn, in_memory=in_memory)
+
+    @event.listens_for(engine, "savepoint")
+    def _on_savepoint(conn: Connection, _name: str | None) -> None:
+        dbapi_conn = conn.connection.dbapi_connection
+        if dbapi_conn is not None and not dbapi_conn.in_transaction:
+            conn.exec_driver_sql("BEGIN")
 
 
 def resolve_db_url(project_root: Path | None = None, override: str | None = None) -> str:
