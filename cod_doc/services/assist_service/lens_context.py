@@ -74,9 +74,10 @@ __all__ = [
     "build",
     "chips_for_storage",
     "doc_refusal",
+    "file_refs",
+    "gate_refs",
     "gated_context_get",
     "heads",
-    "path_ref",
     "related_cands",
     "render",
     "render_data",
@@ -518,14 +519,34 @@ def _plan_text(session: Session, project_id: int, info: TargetInfo) -> str:
     return "\n".join(lines)
 
 
-def path_ref(session: Session, project_id: int, path: str) -> str:
-    """Файл проекта в грамматике RFC 39: документ, если он лежит по пути, иначе ``code:``."""
+def file_refs(session: Session, project_id: int, path: str) -> tuple[str, ...]:
+    """Файл проекта в грамматике RFC 39: ``code:`` и документ, если он лежит по этому пути."""
     key = session.scalar(
         select(DocumentModel.doc_key).where(
             DocumentModel.project_id == project_id, DocumentModel.path == path
         )
     )
-    return f"document:{key}" if key else f"code:{path}"
+    return (f"code:{path}", f"document:{key}") if key else (f"code:{path}",)
+
+
+def gate_refs(info: TargetInfo) -> tuple[str, ...]:
+    """Все источники предмета для проверки приватности; закрыт любой — закрыт предмет.
+
+    Без graph_ref (пункт очереди) вид предмета вне грамматики и сам не проверяется.
+    """
+    own = info.graph_ref or ("" if info.privacy_refs else f"{info.kind}:{info.ref}")
+    return tuple(r for r in (own, *info.privacy_refs) if r)
+
+
+def _closed(
+    session: Session, project_id: int, ref: str, policy: llm_privacy.PrivacyPolicy
+) -> Literal["llm-ignore", "restricted"] | None:
+    """Источник закрыт от LLM; ``not-found`` — не отказ (битая ссылка пункта законна)."""
+    kind, _, key = ref.partition(":")
+    if kind in _DOC_KINDS:
+        why = doc_refusal(session, project_id, key.split("#", 1)[0], policy)
+        return None if why is None or why == "not-found" else why
+    return "llm-ignore" if llm_privacy.is_ignored(policy, ref) else None
 
 
 def _finding_text(session: Session, project_id: int, info: TargetInfo) -> str:
@@ -538,8 +559,11 @@ def _finding_cands(
     session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Документ, к которому относится находка; фрагмент кода — read-тулом ``code_excerpt``."""
-    ref = info.privacy_ref or ""
-    return [_Cand(ref, "lens", AGENT, None, "файл находки")] if ref.startswith("document:") else []
+    return [
+        _Cand(ref, "lens", AGENT, None, "файл находки")
+        for ref in info.privacy_refs
+        if ref.startswith("document:")
+    ]
 
 
 def _curator_item_text(session: Session, project_id: int, info: TargetInfo) -> str:
@@ -559,7 +583,7 @@ def _curator_item_cands(
 ) -> list[_Cand]:
     """Предмет пункта, дифф его последней ревизии, связанные задачи.
 
-    Приватность предмета уже проверил ``_target_items`` по ``info.privacy_ref``.
+    Приватность предмета уже проверил ``_target_items`` по ``gate_refs(info)``.
     """
     subject = curator_items.subject_of(info.ref)
     if subject is None:
@@ -632,18 +656,10 @@ def _target_items(
     budget: ContextBudget,
 ) -> tuple[list[ContextItem], int, dict[str, Any]]:
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
-    # Приватность — по источнику предмета: у находки и пункта куратора это файл или документ
-    target_ref = info.privacy_ref or info.graph_ref or f"{info.kind}:{info.ref}"
-    gate_kind, _, gate_key = target_ref.partition(":")
-    closed: Refusal | None = (
-        doc_refusal(session, project_id, gate_key.split("#", 1)[0], policy)
-        if gate_kind in _DOC_KINDS
-        else "llm-ignore"
-        if llm_privacy.is_ignored(policy, target_ref)
-        else None
-    )
-    if closed == "llm-ignore" or closed == "restricted":
-        raise AssistPrivacyError(target_ref, closed)  # выделение — часть того же документа
+    # Предмет исключить из пакета нельзя: закрыт любой его источник — отказ хода целиком
+    for ref in gate_refs(info):
+        if (closed := _closed(session, project_id, ref, policy)) is not None:
+            raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
     if (own := _TARGET_TEXT.get(info.kind)) is not None:
         data: dict[str, Any] = {"related": {}}

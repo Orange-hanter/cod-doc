@@ -218,3 +218,25 @@ def test_generate_ops_by_item_kind(
     assert lenses.ops_for(lens, info, lens.ops["generate"]) == expected
     assert lenses.ops_for(lens, info, lens.ops["discuss"]) == ()
     assert any(a.mode is AssistMode.DISCUSS for a in lens.actions)
+
+
+@pytest.mark.parametrize(
+    ("key", "ignore"),
+    [
+        ("question_link:Q-1>document:guide", "doc:guide"),  # цель ссылки закрыта, вопрос — нет
+        ("master:docs/guide.md", "docs/guide.md"),  # файл закрыт code-правилом, документ — нет
+    ],
+)
+def test_every_mentioned_ref_is_gated(s: Session, pid: int, key: str, ignore: str) -> None:
+    """Пункт упоминает два источника — закрытый любой из них закрывает пункт целиком."""
+    queue = [*QUEUE, _item("master", "docs/guide.md")]
+    target = TargetRef("curator_item", key)
+    closed = llm_privacy.load_policy(None, extra_ignore=[ignore])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(curator_service, "next", lambda *_a, **_k: {"priority": queue})
+        lens, info = lenses.resolve_target(s, pid, target)
+        with pytest.raises(AssistPrivacyError):
+            lc.build(
+                s, pid, lens, info, target, chips=(), policy=closed,
+                budget=lc.ContextBudget(2000),
+            )  # fmt: skip

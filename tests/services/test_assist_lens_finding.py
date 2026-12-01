@@ -110,3 +110,12 @@ def test_curator_next_is_called_without_links_walk(
     with pytest.raises(AssistTargetError, match="пункт очереди закрыт"):  # битых ссылок нет
         lenses.resolve_target(s, pid, TargetRef("curator_item", "link:guide"))
     assert calls == [False]
+
+
+def test_finding_code_rule_gates_document_path(s: Session, pid: int) -> None:
+    """Путь находки — документ; правило llm-ignore на сам файл тоже закрывает находку."""
+    target = TargetRef("finding", _uid(s, pid))
+    lens, info = lenses.resolve_target(s, pid, target)
+    closed = llm_privacy.load_policy(None, extra_ignore=["docs/guide.md"])
+    with pytest.raises(AssistPrivacyError):
+        lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))

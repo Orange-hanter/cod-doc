@@ -21,7 +21,14 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-__all__ = ["SUPPORTED_KINDS", "curator_item_key", "find_item", "queue", "subject_of"]
+__all__ = [
+    "SUPPORTED_KINDS",
+    "curator_item_key",
+    "find_item",
+    "mentioned_refs",
+    "queue",
+    "subject_of",
+]
 
 SUPPORTED_KINDS: Final = frozenset(
     {"drift", "link", "master", "question_link", "question_answered", "question"}
@@ -65,6 +72,14 @@ def find_item(session: Session, project_id: int, key: str) -> dict[str, str]:
         if curator_item_key(item) == key:
             return item
     raise AssistTargetError("curator_item", key, "пункт очереди закрыт")
+
+
+def mentioned_refs(key: str) -> tuple[str, ...]:
+    """Все источники пункта: предмет и, у ``question_link``, цель ссылки (после ``>``)."""
+    subject = subject_of(key)
+    kind, _, ref = key.partition(":")
+    link = ref.replace(_SPACE, " ").partition(">")[2] if kind == "question_link" else ""
+    return tuple(r for r in (subject, link) if r)
 
 
 def subject_of(key: str) -> str | None:

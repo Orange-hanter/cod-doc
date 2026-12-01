@@ -140,9 +140,9 @@ class TargetInfo:
     head_revision: str | None
     graph_ref: str | None  # ref в грамматике RFC 39; None у project/curator_item
     state: str | None = None  # состояние предмета для Lens.ops_filter (RFC 37 §22, ASI-070)
-    #: Источник, по которому судят о приватности, если это не graph_ref: файл находки,
-    #: предмет пункта очереди куратора (ASI-072).
-    privacy_ref: str | None = None
+    #: Источники предмета помимо graph_ref, каждый проверяется на приватность: файл
+    #: находки, предмет и цель ссылки пункта очереди куратора (ASI-072).
+    privacy_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,7 +361,7 @@ def _resolve_finding(session: Session, project_id: int, target: TargetRef) -> Ta
         head_revision=None,  # у находки нет ревизий
         graph_ref=f"finding:{f['finding_uid']}",
         state=f["status"],
-        privacy_ref=lens_context.path_ref(session, project_id, path) if path else None,
+        privacy_refs=lens_context.file_refs(session, project_id, path) if path else (),
     )
 
 
@@ -375,9 +375,15 @@ def _open_finding_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]
 
 def _resolve_curator_item(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
     item = curator_items.find_item(session, project_id, target.ref)
-    subject = curator_items.subject_of(target.ref)
-    if subject is not None and subject.startswith("code:"):
-        subject = lens_context.path_ref(session, project_id, subject.removeprefix("code:"))
+    refs = tuple(
+        r
+        for m in curator_items.mentioned_refs(target.ref)
+        for r in (
+            lens_context.file_refs(session, project_id, m.removeprefix("code:"))
+            if m.startswith("code:")
+            else (m,)
+        )
+    )
     return TargetInfo(
         kind="curator_item",
         ref=target.ref,
@@ -386,7 +392,7 @@ def _resolve_curator_item(session: Session, project_id: int, target: TargetRef) 
         head_revision=None,
         graph_ref=None,  # в грамматике RFC 39 пункта очереди нет
         state=item["kind"],
-        privacy_ref=subject,
+        privacy_refs=refs,
     )
 
 
