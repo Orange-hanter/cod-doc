@@ -409,6 +409,28 @@ def _item_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(op for op in ops if op in allowed)
 
 
+# --- revision ----------------------------------------------------------------------------
+
+
+def _resolve_revision(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    if ".." in target.ref:  # сервиса диффа между ревизиями нет (§14.2)
+        raise AssistTargetError(target.kind, target.ref, "диапазон ревизий не поддерживается")
+    rev = revision_service.get(session, target.ref, project_id=project_id)
+    if rev is None:
+        raise AssistTargetError(target.kind, target.ref)
+    owner = lens_context.revision_owner(session, project_id, rev)
+    key = owner.partition(":")[2] if owner else f"#{rev.entity_id}"
+    return TargetInfo(
+        kind="revision",
+        ref=rev.revision_id,
+        uid=None,  # §12.2
+        title=f"{rev.entity_kind.value} {key} · {rev.author}",
+        head_revision=rev.revision_id,  # ревизия неизменяема
+        graph_ref=None,
+        privacy_refs=lens_context.revision_refs(session, project_id, rev, owner),
+    )
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -796,6 +818,43 @@ LENSES: Final[dict[str, Lens]] = {
         ),
         prompt="lenses/curator_item.md",
         ops_filter=_item_ops,
+    ),
+    "revision": Lens(
+        name="revision",
+        target_kind=AssistTargetKind.REVISION,
+        resolve=_resolve_revision,
+        context=_packet,
+        gaps=_no_checks,
+        checks=_no_checks,
+        ops={"discuss": (), "generate": ("revision_annotate", "question_create"), "check": ()},
+        read_tools=(
+            "revision_get",
+            "revision_list",
+            "activity_list",
+            "doc_get",
+            "doc_section_get",
+            "task_get",
+            "relations",
+            "ctx_search",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "explain_changes",
+                "Объяснить изменения",
+                AssistMode.DISCUSS,
+                "Объясни, что изменилось в этой ревизии и зачем.",
+            ),
+            QuickAction(
+                "author_questions",
+                "Вопросы автору",
+                AssistMode.GENERATE,
+                "Сформулируй вопросы автору правки: одно предложение revision_annotate с кратким "
+                "summary и не больше пяти questions, каждый привязан к месту диффа.",
+                op="revision_annotate",
+            ),
+        ),
+        prompt="lenses/revision.md",
     ),
 }
 

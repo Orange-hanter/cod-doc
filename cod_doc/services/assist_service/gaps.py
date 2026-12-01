@@ -676,4 +676,5 @@ RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "adr": tuple(r.id for r in _ADR_RULES),
     "finding": (),  # правил нет: находка сама — пробел
     "curator_item": (),
+    "revision": (),
 }

@@ -201,29 +201,34 @@ DIFF_PREVIEW_CHARS = 200
 DIFF_PREVIEW_PARSE_MAX = 64 * 1024
 
 
-def diff_preview(diff: str | None, *, limit: int = DIFF_PREVIEW_CHARS) -> str:
-    """Первая строка diff для ленты ревизий, с читаемой кириллицей.
+def diff_text(diff: str | None) -> str:
+    """Весь diff с читаемой кириллицей.
 
     Сервисы пишут diff с ``ensure_ascii=False`` (ARG-010), но ревизии,
     записанные раньше, хранят ``\\u0425…`` вместо «Хранение». Такой
     JSON-объект или массив переписывается с ``ensure_ascii=False`` при
     показе; всё прочее — unified diff тела секции, JSON-скаляр, текст с
-    обратным слешем — показывается байт-в-байт.
+    обратным слешем — отдаётся байт-в-байт.
 
     Ветка переходная: новые ревизии escape-кодов не несут, а старые не
     переписываются — ревизия это история, а не данные для нормализации.
     """
     if not diff:
         return ""
-    text = diff
     if len(diff) <= DIFF_PREVIEW_PARSE_MAX and diff.lstrip()[:1] in ("{", "[") and "\\u" in diff:
         try:
             parsed = json.loads(diff)
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, (dict, list)):
-            text = json.dumps(parsed, ensure_ascii=False)
-    return text.splitlines()[0][:limit]
+            return json.dumps(parsed, ensure_ascii=False)
+    return diff
+
+
+def diff_preview(diff: str | None, *, limit: int = DIFF_PREVIEW_CHARS) -> str:
+    """Первая строка ``diff_text`` для ленты ревизий."""
+    text = diff_text(diff)
+    return text.splitlines()[0][:limit] if text else ""
 
 
 def _revision_in_project(

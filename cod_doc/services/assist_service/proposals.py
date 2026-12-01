@@ -79,6 +79,8 @@ _SUBJECT: Final[Mapping[str, tuple[str | None, Callable[[TargetInfo], dict[str, 
     # диапазон a..b: пояснение относится к его концу
     "revision_annotate": ("revision", lambda t: {"revision_id": t.ref.rpartition("..")[2]}),
 }
+#: Аргумент, который обязан совпасть с предметом сессии: модель не поясняет чужую ревизию.
+_PINNED: Final[Mapping[str, str]] = {"revision_annotate": "revision_id"}
 #: Та же операция при другом виде предмета: задача по истории (ASI-069).
 _SUBJECT_ALT: Final[Mapping[tuple[str, str], Callable[[TargetInfo], dict[str, Any]]]] = {
     ("task_create", "story"): _ref("story_id"),
@@ -138,6 +140,13 @@ def _one(
     if draft.op not in allowed_ops:
         allowed = ", ".join(sorted(allowed_ops)) or "нет"
         return refuse("rejected", f"операция {draft.op!r} недоступна; допустимы: {allowed}")
+    pin = _PINNED.get(draft.op)
+    if (
+        pin
+        and target.kind == _SUBJECT[draft.op][0]
+        and draft.args.get(pin, target.ref) != target.ref
+    ):
+        return refuse("rejected", f"{pin} — только предмет сессии: {target.ref}")
     try:
         strict = citations.assemble_strict(
             draft.op, _with_subject(draft.op, draft.args, target), draft.body_blocks

@@ -9,11 +9,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import (
     AssistSessionStatus,
@@ -21,13 +24,16 @@ from cod_doc.domain.entities import (
     QuestionLinkKind,
     canonical_task_status,
 )
-from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
+from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind, RefSyntaxError, parse_ref
 from cod_doc.infra.models import (
     AssistSessionModel,
     DocumentModel,
+    LinkModel,
     ModuleModel,
     PlanModel,
     PlanSectionModel,
+    TaskDocumentModel,
+    TaskModel,
 )
 from cod_doc.services import (
     activity_service,
@@ -56,7 +62,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Link, Task
+    from cod_doc.domain.entities import Link, Revision, Task
 
     from .lenses import Lens, TargetInfo, TargetRef
 
@@ -82,6 +88,8 @@ __all__ = [
     "render",
     "render_data",
     "render_fields",
+    "revision_owner",
+    "revision_refs",
 ]
 
 PER_ITEM_TOKENS: Final = 600
@@ -106,6 +114,23 @@ _FINDING_FIELDS: Final = (
     "severity", "kind", "status", "title", "body", "path", "line", "times_seen",
     "first_seen_at", "last_seen_at", "payload",
 )  # fmt: skip
+#: Дифф ревизии-предмета — не больше этой доли бюджета пакета (ASI-074).
+REVISION_DIFF_SHARE: Final = 0.5
+#: События по сущности между предыдущей ревизией и этой.
+REVISION_EVENTS: Final = 20
+#: Вид сущности → ``scope_kind`` её событий ``activity_event``; прочие совпадают.
+_SCOPE_KIND: Final = {"document": "doc"}
+#: Метки unified diff документа и секции: ``--- section:key#a+++ section:key#a@@``.
+_DIFF_LABEL: Final = re.compile(
+    r"(?:---|\+\+\+) ((?:document|section):[^\s@]+?)(?=\+\+\+ |@@|\s|$)"
+)
+#: Дифф длиннее не разбирается: ревизия закрыта (fail-closed), а не прочитана наполовину.
+DIFF_SCAN_MAX: Final = 1_000_000
+_JSON_DOC_KEYS: Final = frozenset({"doc_key", "to_doc_key", "from_doc_key", "source_doc_key"})
+#: ``from``/``to`` — путь при переносе или значение поля (статус): гейтятся как путь.
+_JSON_PATH_KEYS: Final = frozenset(
+    {"path", "old_path", "new_path", "from_path", "to_path", "from", "to"}
+)
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -532,10 +557,11 @@ def file_refs(session: Session, project_id: int, path: str) -> tuple[str, ...]:
 def gate_refs(info: TargetInfo) -> tuple[str, ...]:
     """Все источники предмета для проверки приватности; закрыт любой — закрыт предмет.
 
-    Без graph_ref (пункт очереди) вид предмета вне грамматики и сам не проверяется.
+    Без graph_ref (пункт очереди, ревизия) источники линза перечисляет в ``privacy_refs``.
+    Не назвала ни одного — гейтится сам предмет ``<kind>:<ref>``: пустой набор не пропускает.
     """
-    own = info.graph_ref or ("" if info.privacy_refs else f"{info.kind}:{info.ref}")
-    return tuple(r for r in (own, *info.privacy_refs) if r)
+    refs = tuple(r for r in (info.graph_ref, *info.privacy_refs) if r)
+    return refs or (f"{info.kind}:{info.ref}",)
 
 
 def _closed(
@@ -623,12 +649,188 @@ def _curator_item_cands(
     return out
 
 
+def revision_owner(session: Session, project_id: int, rev: Revision) -> str | None:
+    """Сущность ревизии в грамматике RFC 39; ``None`` — удалена или вид без ключа."""
+    try:
+        kind = RefKind(rev.entity_kind.value)
+    except ValueError:  # task_doc, link, секции истории и плана, разделы дерева
+        return None
+    hit = entity_ref.resolve_row(session, project_id, kind, rev.entity_id)
+    return f"{kind.value}:{hit.key}" if hit is not None else None
+
+
+def _json_refs(value: object) -> list[str]:
+    """Ключи документов и пути файлов в JSON-диффе на любой глубине."""
+    out: list[str] = []
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, list):
+            stack.extend(v)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                if not isinstance(x, str):
+                    stack.append(x)
+                elif x and k in _JSON_DOC_KEYS:
+                    out.append(f"document:{x}")
+                elif x and k in _JSON_PATH_KEYS:
+                    out.append(f"code:{x}")
+    return out
+
+
+def _owner_refs(session: Session, project_id: int, rev: Revision, owner: str | None) -> list[str]:
+    """Владелец ревизии: сущность с ключом, задача документа задачи, секция ссылки."""
+    if owner:
+        return [owner]
+    if rev.entity_kind is EntityKind.TASK_DOC:
+        tid = session.scalar(
+            select(TaskModel.task_id)
+            .join(TaskDocumentModel, TaskDocumentModel.task_id == TaskModel.row_id)
+            .where(TaskDocumentModel.row_id == rev.entity_id, TaskModel.project_id == project_id)
+        )
+        return [f"task:{tid}"] if tid else []
+    if rev.entity_kind is EntityKind.LINK:
+        sec = session.scalar(
+            select(LinkModel.from_section_id).where(
+                LinkModel.row_id == rev.entity_id, LinkModel.project_id == project_id
+            )
+        )
+        hit = entity_ref.resolve_row(session, project_id, RefKind.SECTION, sec) if sec else None
+        return [f"section:{hit.key}"] if hit is not None else []
+    return []
+
+
+def revision_refs(
+    session: Session, project_id: int, rev: Revision, owner: str | None
+) -> tuple[str, ...]:
+    """Источники диффа для гейта: владелец, метки unified diff, ключи и пути JSON-диффа,
+    и для каждого документа — его файл, для каждого файла — документ по нему.
+
+    Источник не установить, документ из диффа не найден (удалён) или дифф слишком велик
+    для разбора — fail-closed:
+    ``unknown_source:`` — незнакомый ``llm_privacy`` вид, он закрыт (``revision:`` открыт).
+    """
+    closed = (f"unknown_source:{rev.revision_id}",)
+    if len(rev.diff) > DIFF_SCAN_MAX:
+        return closed
+    refs = [*_owner_refs(session, project_id, rev, owner), *_DIFF_LABEL.findall(rev.diff)]
+    if rev.diff.lstrip()[:1] in ("{", "["):
+        with contextlib.suppress(ValueError):
+            refs += _json_refs(json.loads(rev.diff))
+    if not refs:
+        return closed
+    keys = {r.partition(":")[2].split("#", 1)[0] for r in refs if r.partition(":")[0] in _DOC_KINDS}
+    files = {r.removeprefix("code:") for r in refs if r.startswith("code:")}
+    rows = session.execute(
+        select(DocumentModel.doc_key, DocumentModel.path).where(
+            DocumentModel.project_id == project_id,
+            or_(DocumentModel.doc_key.in_(keys), DocumentModel.path.in_(files)),
+        )
+    ).all()
+    if keys - {key for key, _ in rows}:
+        # Документ удалён: его sensitivity и путь не восстановить — `not-found` у предмета
+        # не пропуск, а отказ (у кандидатов пакета `not-found` по-прежнему пропуск).
+        return closed
+    extra = [r for key, path in rows for r in (f"document:{key}", f"code:{path}" if path else "")]
+    return tuple(dict.fromkeys(r for r in (*refs, *extra) if r))
+
+
+def _anchors(owner: str | None, diff: str) -> list[str]:
+    """Якоря, задетые ревизией: у секции — её якорь, у JSON-диффа — поля ``anchor``."""
+    out = [owner.partition("#")[2]] if owner and owner.startswith("section:") else []
+    data = None
+    if diff.lstrip()[:1] == "{":
+        try:
+            data = json.loads(diff)
+        except ValueError:
+            data = None
+    if isinstance(data, dict):
+        parts = [data, *(p for p in (data.get("from"), data.get("to")) if isinstance(p, dict))]
+        out += [a for p in parts if isinstance(a := p.get("anchor"), str)]
+    return list(dict.fromkeys(out))
+
+
+def _revision_text(
+    session: Session, project_id: int, info: TargetInfo, budget: ContextBudget
+) -> str:
+    """Метаданные ревизии и её дифф; дифф — не больше доли бюджета, с пометкой."""
+    rev = revision_service.get(session, info.ref, project_id=project_id)
+    assert rev is not None
+    owner = revision_owner(session, project_id, rev)
+    prev = (
+        revision_service.get(session, rev.parent_revision_id, project_id=project_id)
+        if rev.parent_revision_id
+        else None
+    )
+    gone = "вид без публичного ключа" if owner is None else ""
+    if owner is None and rev.entity_kind.value in {k.value for k in RefKind}:
+        gone = "сущность удалена"
+    diff = revision_service.diff_text(rev.diff)
+    room = int(budget.tokens * REVISION_DIFF_SHARE) * _CHARS_PER_TOKEN
+    head = render_fields(
+        {
+            "сущность": owner or f"{rev.entity_kind.value} #{rev.entity_id} ({gone})",
+            "автор": rev.author,
+            "время": rev.at,
+            "причина": rev.reason,
+            "commit": rev.commit_sha,
+            "предыдущая ревизия": f"{prev.revision_id} ({prev.author}, {prev.at})"
+            if prev
+            else None,
+            "задетые якоря": ", ".join(_anchors(owner, rev.diff)),
+        }
+    )
+    cut = " (обрезано: целиком — revision_get)" if len(diff) > room else ""
+    return f"{head}\nдифф{cut}:\n{diff[:room]}"
+
+
+def _revision_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """События сущности между предыдущей ревизией и этой; входящие ссылки на документ."""
+    rev = revision_service.get(session, info.ref, project_id=project_id)
+    owner = revision_owner(session, project_id, rev) if rev is not None else None
+    if rev is None or owner is None:
+        return []
+    kind, _, key = owner.partition(":")
+    prev = (
+        revision_service.get(session, rev.parent_revision_id, project_id=project_id)
+        if rev.parent_revision_id
+        else None
+    )
+    events = activity_service.list_events(
+        session, project_id, scope_kind=_SCOPE_KIND.get(kind, kind), scope_id=key,
+        since=prev.at if prev is not None else None, until=rev.at, limit=REVISION_EVENTS,
+    )["items"]  # fmt: skip
+    out = []
+    if events:
+        lines = [f"{e['ts']} {e['actor_id']} {e['kind']}: {e['summary'] or ''}" for e in events]
+        out.append(
+            _Cand(f"activity:revision:{info.ref}", "lens", AGENT, "События между ревизиями",
+                  body="\n".join(lines))
+        )  # fmt: skip
+    if kind in _DOC_KINDS:
+        out += [
+            _Cand(f"section:{il.source_doc_key}#{il.section_anchor}", "lens", AGENT,
+                  f"{il.source_doc_title} — {il.section_heading}", "ссылается на документ")
+            for il in link_service.list_incoming_for_doc(session, project_id, key.split("#", 1)[0])
+        ]  # fmt: skip
+    return out
+
+
+def _no_budget(
+    fn: Callable[[Session, int, TargetInfo], str],
+) -> Callable[[Session, int, TargetInfo, ContextBudget], str]:
+    return lambda s, p, i, _b: fn(s, p, i)
+
+
 #: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
-_TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo], str]]] = {
-    "section": _section_text,
-    "plan": _plan_text,
-    "finding": _finding_text,
-    "curator_item": _curator_item_text,
+_TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo, ContextBudget], str]]] = {
+    "section": _no_budget(_section_text),
+    "plan": _no_budget(_plan_text),
+    "finding": _no_budget(_finding_text),
+    "curator_item": _no_budget(_curator_item_text),
+    "revision": _revision_text,
 }
 #: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
 _LENS_CANDS: Final[
@@ -641,6 +843,7 @@ _LENS_CANDS: Final[
     "adr": _adr_cands,
     "finding": _finding_cands,
     "curator_item": _curator_item_cands,
+    "revision": _revision_cands,
 }
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}
@@ -663,7 +866,7 @@ def _target_items(
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
     if (own := _TARGET_TEXT.get(info.kind)) is not None:
         data: dict[str, Any] = {"related": {}}
-        body = own(session, project_id, info)
+        body = own(session, project_id, info, budget)
     else:
         data = gated_context_get(
             session, project_id, info.kind, info.ref,
