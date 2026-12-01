@@ -387,7 +387,6 @@ def _resolve_finding(session: Session, project_id: int, target: TargetRef) -> Ta
     uid = session.scalars(
         select(FindingModel.uid).where(FindingModel.row_id == f["finding_id"])
     ).one()
-    path = f["path"]
     return TargetInfo(
         kind="finding",
         ref=f["finding_uid"],
@@ -396,7 +395,7 @@ def _resolve_finding(session: Session, project_id: int, target: TargetRef) -> Ta
         head_revision=None,  # у находки нет ревизий
         graph_ref=f"finding:{f['finding_uid']}",
         state=f["status"],
-        privacy_refs=lens_context.file_refs(session, project_id, path) if path else (),
+        privacy_refs=lens_context.finding_refs(session, project_id, f),
     )
 
 

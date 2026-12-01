@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from cod_doc.domain.entities import (
     DocumentStatus,
@@ -428,3 +428,82 @@ def test_revision_get_refuses_unresolvable_owner(
         diff="ok-diff",
     )
     assert _call(env, "revision_get", {"revision_id": rev2.revision_id}).refused is None
+
+
+# --- ASI-089: источники, названные внутри результата --------------------------------------
+
+
+def test_adr_get_hides_backlinks_from_closed_documents(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    ctx = env[0]
+    for key in ("d/one", "d/restricted"):
+        doc = doc_service.get(ctx.session, ctx.project_id, key)
+        assert doc is not None and doc.row_id is not None
+        doc_service.add_section(
+            ctx.session, project_id=ctx.project_id, document_id=doc.row_id, anchor="adr",
+            heading=f"Раздел {key}", level=2, position=1, body="Решено в ADR-001.", author=AUTHOR,
+        )  # fmt: skip
+    back = adr_service.backlinks(ctx.session, ctx.project_id, "ADR-001")["docs"]
+    assert {d["doc_key"] for d in back} == {"d/one", "d/restricted"}  # предусловие
+    res = _call(env, "adr_get", {"adr_id": "ADR-001"})
+    assert res.refused is None
+    assert "d/one" in res.text and "d/restricted" not in res.text
+    assert "Раздел d/restricted" not in res.text
+
+
+def test_revision_get_gates_documents_named_in_diff(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """Владелец открыт, но JSON-дифф называет закрытый документ — как у линзы revision."""
+    ctx = env[0]
+    one = doc_service.get(ctx.session, ctx.project_id, "d/one")
+    assert one is not None and one.row_id is not None
+    rev = revision_service.write(
+        ctx.session, project_id=ctx.project_id, entity_kind=EntityKind.DOCUMENT,
+        entity_id=one.row_id, author=AUTHOR, diff=json.dumps({"to_doc_key": "d/restricted"}),
+    )  # fmt: skip
+    res = _call(env, "revision_get", {"revision_id": rev.revision_id})
+    assert res.refused is not None and "d/restricted" not in res.text
+
+
+def _finding(ctx: rt.ReadContext, uid: str, body: str, payload: dict[str, Any] | None) -> None:
+    fm = FindingModel(
+        project_id=ctx.project_id, finding_uid=uid, source="routine", fingerprint=uid,
+        severity="warn", title="Индексы", body=body, payload=payload, status="open",
+    )  # fmt: skip
+    ctx.session.add(fm)
+    ctx.session.flush()
+    search_service.index_finding(ctx.session, fm)
+
+
+def test_finding_without_path_gates_documents_in_body_and_payload(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    ctx = env[0]
+    _finding(ctx, "f-body", "Безымянные индексы: d/restricted, d/one.", None)
+    _finding(ctx, "f-pay", "Раздел без роли.", {"scope_kind": "document", "doc_key": "d/secret"})
+    _finding(ctx, "f-open", "Безымянные индексы: d/one.", None)
+    assert _call(env, "finding_get", {"finding_uid": "f-body"}).refused is not None
+    assert _call(env, "finding_get", {"finding_uid": "f-pay"}).refused is not None
+    assert _call(env, "finding_get", {"finding_uid": "f-open"}).refused is None
+    res = _call(env, "ctx_search", {"query": "Индексы", "scope": "finding"})
+    assert "f-open" in res.text
+    assert "f-body" not in res.text and "f-pay" not in res.text
+
+
+def test_structure_context_refuses_restricted_document_path(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    assert _call(env, "structure_context", {"path": "d/restricted.md"}).refused == "restricted"
+
+
+def test_search_hides_document_deleted_from_db_but_left_in_index(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    ctx = env[0]
+    _doc(ctx.session, ctx.project_id, "d/gone")
+    assert "d/gone" in _call(env, "ctx_search", {"query": "Биллинг"}).text  # предусловие
+    ctx.session.execute(delete(DocumentModel).where(DocumentModel.doc_key == "d/gone"))
+    res = _call(env, "ctx_search", {"query": "Биллинг"})
+    assert "d/gone" not in res.text and "document:d/one" in res.text

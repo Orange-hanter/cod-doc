@@ -301,3 +301,15 @@ def test_module_spec_of_closed_document_is_not_embedded(
     s.execute(update(ModuleModel).values(spec_doc_id=ok.row_id))
     s.expire_all()
     assert "Вводный текст" in _by_ref(_q(s, pid, chips))["module:M-1"].body
+
+
+def test_ready_body_candidate_passes_llm_ignore(seeded: tuple[Session, int]) -> None:
+    """ASI-089: готовое тело не обходит llm-ignore; составные элементы гейтятся при сборке."""
+    s, pid = seeded
+    closed = lc._Cand("document:d/secret", "lens", lc.AGENT, body="тело")
+    assert lc._refusal(s, pid, closed, POLICY) == "llm-ignore"
+    task_doc = lc._Cand("task_doc:T-1/notes", "lens", lc.AGENT, body="заметки")
+    assert lc._refusal(s, pid, task_doc, POLICY) is None  # сущность БД, как задача
+    assert llm_privacy.is_ignored(POLICY, "task_doc:T-1/notes") is False
+    comment = lc._Cand("comment:1", "lens", lc.AGENT, body="текст", sources=("document:d/one",))
+    assert lc._refusal(s, pid, comment, POLICY) is None

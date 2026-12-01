@@ -85,6 +85,7 @@ __all__ = [
     "chips_for_storage",
     "doc_refusal",
     "file_refs",
+    "finding_refs",
     "gate_refs",
     "gated_context_get",
     "heads",
@@ -149,6 +150,10 @@ AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
 _DOC_KINDS: Final = frozenset({"document", "section"})
+#: Элементы пакета, собранные из уже проверенных частей (``_Cand.sources``).
+_COMPOSITE: Final = frozenset({"assist", "comment", "activity", "coverage", "curator", "search"})
+#: Путь файла в тексте находки: хотя бы один ``/`` (``docs/a.md``, ``src/x``).
+_PATH_IN_TEXT: Final = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
 #: Виды, которые знает ``context_get``; у остальных связей в пакет идёт только заголовок.
 _READABLE: Final = frozenset({"document", "task", "plan", "module", "question", "adr", "story"})
 #: Виды ссылок, у которых есть ревизии (``EntityKind`` с тем же значением).
@@ -252,8 +257,12 @@ def doc_refusal(
 def _refusal(
     session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
 ) -> str | None:
-    """Причина отказа до чтения источника; ``None`` — читать можно."""
-    if cand.body is not None:
+    """Причина отказа до чтения источника; ``None`` — читать можно.
+
+    Готовое тело гейтится, как и читаемое; кроме составных видов, которые не знает
+    ``llm_privacy``: их части проверены при сборке, а источники лежат в ``cand.sources``.
+    """
+    if cand.body is not None and cand.ref.partition(":")[0] in _COMPOSITE:
         return None
     if llm_privacy.is_ignored(policy, cand.ref):
         return "llm-ignore"
@@ -655,6 +664,54 @@ def source_closed(
     return "llm-ignore" if llm_privacy.is_ignored(policy, ref) else None
 
 
+def _named_docs(session: Session, project_id: int, text: str) -> list[str]:
+    """Документы проекта, чей ключ или путь стоит в тексте отдельным словом."""
+    rows = session.execute(
+        select(DocumentModel.doc_key, DocumentModel.path).where(
+            DocumentModel.project_id == project_id
+        )
+    ).all()
+    out = []
+    for key, path in rows:
+        names = (key, path) if path else (key,)
+        if any(re.search(rf"(?<![\w/.-]){re.escape(n)}(?![\w/-])", text) for n in names):
+            out.append(f"document:{key}")
+    return out
+
+
+def finding_refs(session: Session, project_id: int, f: Mapping[str, Any]) -> tuple[str, ...]:
+    """Источники находки для гейта: файл ``path``, документы и пути из payload, документы и
+    пути, названные в заголовке и тексте (у находок рутин ``path`` пуст, а текст их называет).
+
+    Документ из payload не найден или текст слишком велик для разбора — fail-closed.
+    """
+    payload = f.get("payload")
+    text = (
+        f"{f.get('title') or ''}\n{f.get('body') or ''}\n{json.dumps(payload, ensure_ascii=False)}"
+    )
+    closed = (f"unknown_source:finding:{f.get('finding_uid')}",)
+    if len(text) > DIFF_SCAN_MAX:
+        return closed
+    refs = [f"code:{f['path']}"] if f.get("path") else []
+    if isinstance(payload, dict) and payload.get("scope_kind") in ("doc", "document"):
+        refs.append(f"document:{str(payload.get('scope_id') or '').split('#', 1)[0]}")
+    refs += _json_refs(payload)
+    keys = {r.removeprefix("document:") for r in refs if r.startswith("document:")}
+    if keys - set(
+        session.scalars(
+            select(DocumentModel.doc_key).where(
+                DocumentModel.project_id == project_id, DocumentModel.doc_key.in_(keys)
+            )
+        )
+    ):
+        return closed
+    refs += _named_docs(session, project_id, text)
+    refs += [f"code:{p}" for p in _PATH_IN_TEXT.findall(text)]
+    files = {r.removeprefix("code:") for r in refs if r.startswith("code:")}
+    refs += [r for p in sorted(files) for r in file_refs(session, project_id, p)]
+    return tuple(dict.fromkeys(refs))
+
+
 def _finding_text(session: Session, project_id: int, info: TargetInfo) -> str:
     f = finding_service.get_finding(session, project_id, info.ref)
     assert f is not None
@@ -665,9 +722,11 @@ def _finding_cands(
     session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Документ, к которому относится находка; фрагмент кода — read-тулом ``code_excerpt``."""
+    f = finding_service.get_finding(session, project_id, info.ref)
+    path = f["path"] if f is not None else None
     return [
         _Cand(ref, "lens", AGENT, None, "файл находки")
-        for ref in info.privacy_refs
+        for ref in (file_refs(session, project_id, path) if path else ())
         if ref.startswith("document:")
     ]
 
@@ -685,7 +744,7 @@ def _curator_item_text(session: Session, project_id: int, info: TargetInfo) -> s
 
 
 def _curator_item_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Предмет пункта, дифф его последней ревизии, связанные задачи.
 
@@ -718,10 +777,14 @@ def _curator_item_cands(
         else []
     )
     for r in revs:
+        # Гейт линзы revision: дифф называет и другие источники, кроме предмета.
+        rrefs = revision_refs(session, project_id, r, subject)
+        if not _open(session, project_id, rrefs, policy):
+            continue
         text = f"{r.at} {r.author}: {r.reason or ''}\n{r.diff}"[:DIFF_CHARS]
         out.append(
             _Cand(f"revision:{r.revision_id}", "lens", AGENT, "Последняя ревизия", body=text,
-                  sources=revision_refs(session, project_id, r, subject))
+                  sources=rrefs)
         )  # fmt: skip
     # у секции задачи чаще связаны с её документом
     owners = [subject, f"document:{key.split('#', 1)[0]}"] if kind == "section" else [subject]
@@ -927,9 +990,7 @@ def _item_sources(
     if item["kind"] == "finding" and (
         f := finding_service.get_finding(session, project_id, str(item["ref"]))
     ):
-        return (
-            file_refs(session, project_id, f["path"]) if f["path"] else (f"finding:{item['ref']}",)
-        )
+        return finding_refs(session, project_id, f) or (f"finding:{item['ref']}",)
     return None
 
 
@@ -955,14 +1016,19 @@ def _master_cand(
     """Начало MASTER.md с диска (L0); закрыт, вне корня или нет файла — без выдержки."""
     refs = file_refs(session, project_id, _MASTER)
     path = (root / _MASTER).resolve()
-    if not _open(session, project_id, refs, policy) or not path.is_relative_to(root.resolve()):
+    if not path.is_relative_to(root.resolve()):
+        return None
+    # Симлинк: гейтится и файл, который прочтётся, и документ по его пути.
+    refs += file_refs(session, project_id, path.relative_to(root.resolve()).as_posix())
+    if not _open(session, project_id, refs, policy):
         return None
     try:
         with path.open(encoding="utf-8", errors="replace") as f:
             text = f.read(MASTER_TOKENS * _CHARS_PER_TOKEN)
     except OSError:
         return None
-    doc = _doc_row(session, project_id, refs[1].partition(":")[2]) if len(refs) > 1 else None
+    key = next((r.partition(":")[2] for r in refs if r.startswith("document:")), None)
+    doc = _doc_row(session, project_id, key) if key else None
     stale = doc is not None and is_drifted(session, doc)
     title = "MASTER (L0)" + (" — расходится с БД" if stale else "")
     return _Cand(f"code:{_MASTER}", "lens", AGENT, title, body=text, sources=refs)

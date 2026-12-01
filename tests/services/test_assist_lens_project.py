@@ -125,6 +125,19 @@ def test_context_packet(s: Session, pid: int, monkeypatch: pytest.MonkeyPatch) -
     assert "search:Деплой" not in items and "code:MASTER.md" in items
 
 
+def test_master_symlink_to_closed_document_is_not_read(
+    s: Session, pid: int, tmp_path: Path
+) -> None:
+    """ASI-089: MASTER.md — симлинк на файл закрытого документа: гейт по цели, не по имени."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "secret.md").write_text("ТАЙНА-MASTER\n", encoding="utf-8")
+    (tmp_path / "MASTER.md").unlink()
+    (tmp_path / "MASTER.md").symlink_to(tmp_path / "docs" / "secret.md")
+    items = _packet(s, pid)
+    assert "code:MASTER.md" not in items
+    assert not any("ТАЙНА-MASTER" in i.body for i in items.values())
+
+
 def test_curator_next_called_with_skip_links(
     s: Session, pid: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

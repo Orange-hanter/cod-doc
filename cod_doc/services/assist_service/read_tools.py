@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
 from cod_doc.domain.relations import EntityRef, RefKind
-from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel
+from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.infra.models.structure import (
     CodeContractModel,
     CodeEntityModel,
@@ -165,19 +165,39 @@ def _gate_target(ctx: ReadContext, kind: str, key: str) -> None:
 
 
 def _blocked_docs(ctx: ReadContext, keys: Collection[str]) -> set[str]:
-    """Ключи документов из списка, которые читать нельзя (ignore или restricted)."""
-    restricted = set(
-        ctx.session.scalars(
-            select(DocumentModel.doc_key).where(
-                DocumentModel.project_id == ctx.project_id,
-                DocumentModel.doc_key.in_(keys),
-                DocumentModel.sensitivity == "restricted",
-            )
+    """Ключи документов из списка, которые читать нельзя: ignore, restricted или удалён из БД
+    (остался в индексе поиска — его sensitivity не установить)."""
+    rows = ctx.session.execute(
+        select(DocumentModel.doc_key, DocumentModel.sensitivity).where(
+            DocumentModel.project_id == ctx.project_id, DocumentModel.doc_key.in_(keys)
         )
-    )
+    ).all()
+    open_ = {k for k, sens in rows if sens != "restricted"}
     return {
-        k for k in keys if k in restricted or llm_privacy.is_ignored(ctx.policy, f"document:{k}")
+        k for k in keys if k not in open_ or llm_privacy.is_ignored(ctx.policy, f"document:{k}")
     }
+
+
+def _gate_refs(ctx: ReadContext, refs: Sequence[str]) -> None:
+    """Закрыт любой источник — отказ (``lens_context.source_closed``, как у предмета хода)."""
+    for ref in refs:
+        if (
+            why := lens_context.source_closed(ctx.session, ctx.project_id, ref, ctx.policy)
+        ) is not None:
+            raise _Refused(why)
+
+
+def _finding_open(ctx: ReadContext, uid: str) -> tuple[str, ...] | None:
+    """Источники находки, если все открыты; ``None`` — нет находки или закрыт источник."""
+    f = finding_service.get_finding(ctx.session, ctx.project_id, uid)
+    if f is None:
+        return None
+    refs = lens_context.finding_refs(ctx.session, ctx.project_id, f)
+    try:
+        _gate_refs(ctx, refs)
+    except _Refused:
+        return None
+    return refs
 
 
 def _code_ignored(ctx: ReadContext, path: str) -> bool:
@@ -204,34 +224,12 @@ def _gate_path(ctx: ReadContext, path: str | None) -> None:
         _gate_doc(ctx, key)
 
 
-def _finding_paths(ctx: ReadContext, uids: Collection[str]) -> dict[str, str | None]:
-    return dict(
-        ctx.session.execute(
-            select(FindingModel.finding_uid, FindingModel.path).where(
-                FindingModel.project_id == ctx.project_id, FindingModel.finding_uid.in_(uids)
-            )
-        ).all()
-    )
-
-
 def _path_blocked(ctx: ReadContext, path: str | None) -> bool:
     try:
         _gate_path(ctx, path)
     except _Refused, LookupError:
         return True
     return False
-
-
-def _gate_revision_owner(ctx: ReadContext, kind: EntityKind, entity_id: int) -> None:
-    """Гейт по сущности-владельцу ревизии любого вида; не удалось определить — отказ."""
-    try:
-        ref_kind = RefKind(kind.value)
-        owner = entity_ref.resolve_row(ctx.session, ctx.project_id, ref_kind, entity_id)
-    except ValueError:
-        owner = None
-    if owner is None:
-        raise _Refused("llm-ignore")
-    _gate_target(ctx, owner.kind.value, owner.key)
 
 
 # --- результат ---------------------------------------------------------------------------
@@ -317,20 +315,19 @@ def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     )
     hits = [(kind, h) for kind, hs in res["by_kind"].items() for h in hs]
     blocked = _blocked_docs(ctx, [h["ref"] for kind, h in hits if kind == "doc"])
-    f_paths = _finding_paths(ctx, [h["ref"] for kind, h in hits if kind == "finding"])
     lines, refs, sources = [], [], list[str]()
     for kind, h in hits:
         ref = f"{_SEARCH_KIND_REF.get(kind, kind)}:{h['ref']}"
+        f_refs = _finding_open(ctx, str(h["ref"])) if kind == "finding" else ()
         if (
             (kind == "doc" and h["ref"] in blocked)
             or llm_privacy.is_ignored(ctx.policy, ref)
-            or (kind == "finding" and _path_blocked(ctx, f_paths.get(h["ref"])))
+            or f_refs is None
         ):
             continue
         lines.append(f"- {ref} — {h['title']}: {h['snippet']}")
         refs.append(("search", ref))
-        if kind == "finding" and (path := f_paths.get(h["ref"])):
-            sources += lens_context.file_refs(ctx.session, ctx.project_id, path)
+        sources += f_refs
     sources += [r for _, r in refs]
     return _Draft(
         "\n".join(lines) or "ничего не найдено", tuple(refs), len(hits) - len(lines), tuple(sources)
@@ -388,11 +385,20 @@ def _load_question(ctx: ReadContext, key: str) -> Mapping[str, Any]:
     return question_service.question_to_dict(ctx.session, q)
 
 
-def _load_adr(ctx: ReadContext, key: str) -> Mapping[str, Any]:
+def _adr_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
+    """ADR с обратными ссылками; ссылки из закрытых документов не называются."""
+    key = a["adr_id"]
+    _gate(ctx, f"adr:{key}")
     row = adr_service.get(ctx.session, ctx.project_id, key)
     if row is None:
         raise LookupError(key)
-    return adr_service.adr_to_dict(ctx.session, row, include_backlinks=True)
+    data = adr_service.adr_to_dict(ctx.session, row, include_backlinks=True)
+    docs = data["referenced_by"]["docs"]
+    blocked = _blocked_docs(ctx, {d["doc_key"] for d in docs})
+    shown = [d for d in docs if d["doc_key"] not in blocked]
+    data["referenced_by"]["docs"] = shown
+    sources = (f"adr:{key}", *(f"document:{d['doc_key']}" for d in shown))
+    return _Draft(render_fields(data), (("adr", f"adr:{key}"),), len(docs) - len(shown), sources)
 
 
 def _load_task(ctx: ReadContext, key: str) -> Mapping[str, Any]:
@@ -419,12 +425,18 @@ def _load_story(ctx: ReadContext, key: str) -> Mapping[str, Any]:
     }
 
 
-def _load_finding(ctx: ReadContext, key: str) -> Mapping[str, Any]:
+def _finding_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
+    """Находка; гейт — по всем её источникам: файл, payload, названные в тексте документы."""
+    key = a["finding_uid"]
+    _gate(ctx, f"finding:{key}")
     f = finding_service.get_finding(ctx.session, ctx.project_id, key)
     if f is None:
         raise LookupError(key)
-    _gate_path(ctx, f.get("path"))  # путь находки — тоже источник: файл или документ
-    return f
+    refs = lens_context.finding_refs(ctx.session, ctx.project_id, f)
+    _gate_refs(ctx, refs)
+    return _Draft(
+        render_fields(f), (("finding", f"finding:{key}"),), sources=(f"finding:{key}", *refs)
+    )
 
 
 def _relations(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -451,7 +463,10 @@ def _revision_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     r = revision_service.get(ctx.session, a["revision_id"], project_id=ctx.project_id)
     if r is None:
         raise LookupError(a["revision_id"])
-    _gate_revision_owner(ctx, r.entity_kind, r.entity_id)
+    # Гейт линзы revision: владелец, метки и ключи диффа; не установить — отказ.
+    owner = lens_context.revision_owner(ctx.session, ctx.project_id, r)
+    sources = lens_context.revision_refs(ctx.session, ctx.project_id, r, owner)
+    _gate_refs(ctx, sources)
     text = render_fields(
         {
             "revision_id": r.revision_id,
@@ -462,7 +477,7 @@ def _revision_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
             "diff": r.diff,
         }
     )
-    return _Draft(text, (("revision", f"revision:{r.revision_id}"),))
+    return _Draft(text, (("revision", f"revision:{r.revision_id}"),), sources=sources)
 
 
 def _revision_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -537,7 +552,7 @@ def _drop_ignored_graph(ctx: ReadContext, data: dict[str, Any], snapshot_id: int
         path = paths.get(ref)
         if path is None and ref.startswith(_CODE_REF_PREFIXES):
             path = ref.partition(":")[2].split("#", 1)[0]
-        return path is not None and _code_ignored(ctx, path)
+        return path is not None and _path_blocked(ctx, path)
 
     hidden = 0
     deps = [d for d in data["dependencies"] if not (closed(d["from"]) or closed(d["to"]))]
@@ -551,7 +566,7 @@ def _drop_ignored_graph(ctx: ReadContext, data: dict[str, Any], snapshot_id: int
 
 def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     path = a["path"]
-    _gate(ctx, f"code:{path}")
+    _gate_path(ctx, path)  # и llm-ignore файла, и restricted документа по этому пути
     s = ctx.session
     snap = s.scalars(
         select(CodeStructureSnapshotModel)
@@ -579,13 +594,11 @@ def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     )  # fmt: skip
     hidden = 0
     for key in ("entities", "contracts"):
-        rows = [r for r in data[key] if not llm_privacy.is_ignored(ctx.policy, f"code:{r['path']}")]
+        rows = [r for r in data[key] if not _path_blocked(ctx, r["path"])]
         hidden += len(data[key]) - len(rows)
         data[key] = rows
     hidden += _drop_ignored_graph(ctx, data, snap.row_id)
-    data["suggestedFiles"] = [
-        f for f in data["suggestedFiles"] if not llm_privacy.is_ignored(ctx.policy, f"code:{f}")
-    ]
+    data["suggestedFiles"] = [f for f in data["suggestedFiles"] if not _path_blocked(ctx, f)]
     fields = {
         k: data[k] for k in ("entities", "contracts", "dependencies", "gaps", "suggestedFiles")
     }
@@ -679,7 +692,7 @@ _TOOLS = (
           _dict_tool("question", "question_id", _load_question)),
     _tool("adr_get", "ADR с обратными ссылками.",
           {"adr_id": _s("например ADR-021")}, ("adr_id",),
-          _dict_tool("adr", "adr_id", _load_adr)),
+          _adr_get),
     _tool("task_get", "Задача плана.",
           {"task_id": _s("например ASI-001")}, ("task_id",),
           _dict_tool("task", "task_id", _load_task)),
@@ -688,7 +701,7 @@ _TOOLS = (
           _dict_tool("story", "story_id", _load_story)),
     _tool("finding_get", "Находка по uid.",
           {"finding_uid": _s("uid находки")}, ("finding_uid",),
-          _dict_tool("finding", "finding_uid", _load_finding)),
+          _finding_get),
     _tool("relations", "Все связи сущности (без тел).",
           {"ref": _s("kind:key"), "direction": _s("направление", ("out", "in", "both"))},
           ("ref",), _relations),

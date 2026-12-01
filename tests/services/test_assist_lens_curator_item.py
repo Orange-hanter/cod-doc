@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -10,7 +11,9 @@ from cod_doc.domain.entities import (
     AssistMode,
     DocumentStatus,
     DocumentType,
+    EntityKind,
     Priority,
+    Sensitivity,
     TaskType,
 )
 from cod_doc.infra.db import make_session_factory, transactional
@@ -21,6 +24,7 @@ from cod_doc.services import (
     llm_privacy,
     plan_service,
     relation_service,
+    revision_service,
     task_service,
 )
 from cod_doc.services.assist_service import TargetRef, curator_items, lenses
@@ -200,6 +204,32 @@ def test_context_packet(s: Session, pid: int, calls: list[bool]) -> None:
     closed = llm_privacy.load_policy(None, extra_ignore=["doc:guide"])
     with pytest.raises(AssistPrivacyError):
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(1000))
+
+
+def test_last_revision_diff_is_gated_like_revision_lens(
+    s: Session, pid: int, calls: list[bool]
+) -> None:
+    """ASI-089: дифф последней ревизии предмета называет закрытый документ — его нет в пакете."""
+    doc_service.create(
+        s, project_id=pid, doc_key="vault", title="Vault", type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE, author=AUTHOR, owner=AUTHOR, reindex=False,
+        path="docs/vault.md", sensitivity=Sensitivity.RESTRICTED,
+    )  # fmt: skip
+    doc = doc_service.get(s, pid, "guide")
+    assert doc is not None and doc.row_id is not None
+    (sec,) = doc_service.get_sections(s, doc.row_id, project_id=pid)
+    assert sec.row_id is not None
+    revision_service.write(
+        s, project_id=pid, entity_kind=EntityKind.SECTION, entity_id=sec.row_id, author=AUTHOR,
+        diff=json.dumps({"to_doc_key": "vault", "note": "ТАЙНА-ДИФФА"}, ensure_ascii=False),
+    )  # fmt: skip
+    target = TargetRef("curator_item", "link:guide#setup")
+    lens, info = lenses.resolve_target(s, pid, target)
+    packet = lc.build(
+        s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(50_000)
+    )
+    assert "ТАЙНА-ДИФФА" not in lc.render(packet)
+    assert "Поставь" in lc.render(packet)  # предмет пункта на месте
 
 
 @pytest.mark.parametrize(

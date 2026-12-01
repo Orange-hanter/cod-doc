@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import curator_service, doc_service, finding_service, llm_privacy
@@ -119,3 +119,28 @@ def test_finding_code_rule_gates_document_path(s: Session, pid: int) -> None:
     closed = llm_privacy.load_policy(None, extra_ignore=["docs/guide.md"])
     with pytest.raises(AssistPrivacyError):
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
+
+
+def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
+    """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
+    doc_service.create(
+        s, project_id=pid, doc_key="vault", title="Vault", type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE, author=AUTHOR, owner=AUTHOR, reindex=False,
+        path="docs/vault.md", sensitivity=Sensitivity.RESTRICTED,
+    )  # fmt: skip
+    seeds = [
+        FindingSeed(fingerprint="fp-body", source="routine", title="Индексы", severity="minor",
+                    body="Безымянные индексы: guide, vault."),
+        FindingSeed(fingerprint="fp-pay", source="routine", title="Раздел", severity="minor",
+                    body="Без роли.", payload={"scope_kind": "document", "doc_key": "vault"}),
+    ]  # fmt: skip
+    finding_service.ingest_findings(s, project_id=pid, source_run_id="r3", seeds=seeds)
+    pathless = [f for f in finding_service.list_findings(s, pid) if not f["path"]]
+    assert len(pathless) == len(seeds)
+    for f in pathless:
+        target = TargetRef("finding", str(f["finding_uid"]))
+        lens, info = lenses.resolve_target(s, pid, target)
+        with pytest.raises(AssistPrivacyError):
+            lc.build(
+                s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999)
+            )
