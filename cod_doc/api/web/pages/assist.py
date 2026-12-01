@@ -186,6 +186,8 @@ def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
         "resolved_by": a.resolved_by,
         "comment": a.decision_comment,
         "editable": bool(_editable(op, p.get("args") or {})),
+        # ASI-063: section_patch закроет учтённые комментарии при применении
+        "closes": len(args.get("comment_ids") or ()),
     }
 
 

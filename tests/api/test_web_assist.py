@@ -32,6 +32,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import access_service as acc
 from cod_doc.services import (
     assist_service,
+    comment_service,
     doc_service,
     llm_spend,
     oidc_service,
@@ -521,6 +522,58 @@ def test_expand_action_creates_section_add_proposals(client: TestClient) -> None
     ops = with_db(lambda s, _pid: [a.payload_json["op"] for a in s.scalars(select(ApprovalModel))])
     assert ops == ["section_add", "section_add"]
     assert sections() == 0
+
+
+def test_apply_comments_action_creates_section_patch(client: TestClient) -> None:
+    """ASI-063: «Применить комментарии» — предложение section_patch с comment_ids."""
+
+    def corpus(s: Any, pid: int) -> int:
+        doc = doc_service.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.ACTIVE, title="Guide", author="human:a", owner="human:a",
+        )  # fmt: skip
+        doc_service.add_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="formats", heading="Форматы",
+            level=2, position=0, body="CSV.", author="human:a",
+        )  # fmt: skip
+        return comment_service.create(
+            s, project_id=pid, document_id=doc.row_id, body="Добавить JSON", anchor="formats"
+        ).row_id
+
+    def state() -> tuple[str, list[str]]:
+        def read(s: Any, pid: int) -> tuple[str, list[str]]:
+            doc = doc_service.get(s, pid, "guide")
+            body = doc_service.get_sections(s, doc.row_id, project_id=pid)[0].body
+            return body, [
+                c.status for c in comment_service.list_for_document(s, doc.row_id, project_id=pid)
+            ]
+
+        return with_db(read)  # type: ignore[no-any-return]
+
+    cid = with_db(corpus)
+    _set_level(AssistAccessLevel.DRAFT)
+    patch = {
+        "op": "section_patch",
+        "args": {"doc_key": "guide", "anchor": "formats", "new_body": "CSV и JSON.",
+                 "comment_ids": [cid]},
+        "rationale": "Комментарий просит JSON",
+        "basis": ["E1"],
+    }  # fmt: skip
+    propose = {
+        "action": "propose",
+        "proposals": [patch],
+        "answer": [{"text": "Учёл комментарий [E1].", "cites": ["E1"]}],
+    }
+    data = {"kind": "document", "ref": "guide", "mode": "generate", "action": "apply_comments"}
+    with scripted_registered(script(READY, propose)):
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        _wait_idle()
+    payloads = with_db(lambda s, _pid: [a.payload_json for a in s.scalars(select(ApprovalModel))])
+    assert [(p["op"], p["args"].get("comment_ids")) for p in payloads] == [("section_patch", [cid])]
+    assert state() == ("CSV.", ["open"])
+    feed = client.get("/p/demo/assist/AS-001/messages", params={"after": 0}, headers=HX).text
+    assert "закроет комментарии: 1" in feed
 
 
 def test_unknown_quick_action_is_400(client: TestClient) -> None:

@@ -68,6 +68,11 @@ def test_init_seeds_project(tmp_path: Path) -> None:
         " WHERE d.doc_key = 'empty-doc'",
     ) == [(0,)]
     assert _rows(db, "SELECT count(*) FROM document WHERE doc_key = 'empty-doc'") == [(1,)]
+    assert _rows(
+        db,
+        "SELECT c.anchor, c.status FROM doc_comment c JOIN document d ON d.row_id = c.document_id"
+        " WHERE d.doc_key = 'guide'",
+    ) == [("formats", "open"), ("formats", "open")]
     assert _rows(db, "SELECT count(*) FROM task WHERE coalesce(acceptance, '') = ''") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan_section") == [(1,)]
@@ -169,7 +174,8 @@ async def test_scripted_adapter_from_config_reads_scenario(
 
 
 @pytest.mark.parametrize(
-    "name", ["answer", "clarify", "propose", "adr_draft", "slow", "error", "expand"]
+    "name",
+    ["answer", "clarify", "propose", "adr_draft", "slow", "error", "expand", "apply_comments"],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     path = SCENARIOS / f"{name}.json"

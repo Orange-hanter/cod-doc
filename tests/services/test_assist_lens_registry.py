@@ -41,6 +41,9 @@ def test_document_lens_expand_action() -> None:
     by_name = {a.name: a for a in LENSES["document"].actions}
     assert by_name["expand"].mode.value == "generate"
     assert by_name["expand"].op == "section_add"
+    # ASI-063: «Применить комментарии» — generate с операцией section_patch
+    assert by_name["apply_comments"].mode.value == "generate"
+    assert by_name["apply_comments"].op == "section_patch"
 
 
 def test_pending_ops_only_shrink() -> None:

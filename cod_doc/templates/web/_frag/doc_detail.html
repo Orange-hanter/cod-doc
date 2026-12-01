@@ -82,26 +82,10 @@
         приходят предложениями в панель, пишет их только применение. Только на странице:
         у шторки нет дока ассистента. -#}
     {% if assist_expand %}
-    {% set _act = assist_expand.action %}
-    <section class="ds-ai-expand" id="assist-expand" aria-label="{{ _act.label }}">
-      {{ ui.label(_act.label) }}
-      {% if assist_expand.need %}
-      <p class="muted-tiny">Генерация требует уровня ассистента {{ assist_expand.need }} —
-        <a href="/p/{{ project.name }}/settings/assist">настройки ассистента</a>.</p>
-      {% else %}
-      {% set _why = assist_expand.reason or (assist_expand.budget and "Лимит " ~ assist_expand.budget[0] ~ " исчерпан, сброс в " ~ (assist_expand.budget[1] | short_datetime) ~ " UTC") %}
-      <form method="post" action="/p/{{ project.name }}/assist/turn" class="ds-ai-expand-form" data-assist-open
-            hx-post="/p/{{ project.name }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML"
-            hx-include="#assist-live-after">
-        {%- for k, v in {"kind": "document", "ref": doc.doc_key, "mode": _act.mode.value, "action": _act.name}.items() %}
-        <input type="hidden" name="{{ k }}" value="{{ v }}">
-        {%- endfor %}
-        <input type="text" name="intent" class="ds-expand-input" aria-label="Намерение"
-               placeholder="Что должно быть в документе (необязательно)"{% if _why %} disabled{% endif %}>
-        {{ ui.button(_act.label, "primary", size="sm", type="submit", block=True, attrs={"disabled": ""} if _why else {}) }}
-        {% if _why %}<p class="muted-tiny">{{ _why }}</p>{% endif %}
-      </form>
-      {% endif %}
+    {% from "_frag/assist_page_action.html" import page_action %}
+    <section class="ds-ai-expand" id="assist-expand" aria-label="{{ assist_expand.action.label }}">
+      {{ ui.label(assist_expand.action.label) }}
+      {{ page_action(assist_expand, project.name, "document", doc.doc_key, placeholder="Что должно быть в документе (необязательно)") }}
     </section>
     {% endif %}
   </aside>

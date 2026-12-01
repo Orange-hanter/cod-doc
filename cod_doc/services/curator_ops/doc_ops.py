@@ -10,7 +10,13 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
 from cod_doc.infra.models import SectionModel
-from cod_doc.services import doc_service, doc_tree_service, markdown_parse, revision_service
+from cod_doc.services import (
+    comment_service,
+    doc_service,
+    doc_tree_service,
+    markdown_parse,
+    revision_service,
+)
 from cod_doc.services.doc_errors import SectionAlreadyExistsError
 
 from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
@@ -142,6 +148,15 @@ def _section_patch_apply(
         author=author,
         reason=ctx.reason("section_patch", f"{args['doc_key']}#{args['anchor']}"),
     )
+    # ASI-063: учтённые правкой комментарии закрывает применение — одинаково из веба,
+    # CLI и MCP. Чужой документ и уже закрытые пропускаются: id пришли от модели.
+    for cid in args.get("comment_ids") or ():
+        c = comment_service.get(session, cid, project_id=project_id)
+        if c is not None and c.document_id == section.document_id and c.status == "open":
+            comment_service.update_status(
+                session, project_id=project_id, comment_id=cid, new_status="applied",
+                author=author,
+            )  # fmt: skip
     return {"doc_key": args["doc_key"], "anchor": args["anchor"]}
 
 

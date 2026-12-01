@@ -282,6 +282,16 @@ LENSES: Final[dict[str, Lens]] = {
                 "преамбулу.",
                 op="section_add",
             ),
+            # Кнопка в блоке комментариев документа (ASI-063, §16.6).
+            QuickAction(
+                "apply_comments",
+                "Применить комментарии",
+                AssistMode.GENERATE,
+                "Переработай секции документа по открытым комментариям. На каждую затронутую "
+                "секцию — одно предложение section_patch; в args.comment_ids перечисли учтённые "
+                "комментарии.",
+                op="section_patch",
+            ),
             QuickAction(
                 "check_readiness",
                 "Проверить готовность",

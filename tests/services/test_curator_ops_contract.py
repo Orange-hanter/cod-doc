@@ -27,6 +27,7 @@ from cod_doc.infra.models import ActivityEventModel, PlanModel, PlanSectionModel
 from cod_doc.services import (
     adr_service,
     approval_service,
+    comment_service,
     doc_service,
     doc_tree_service,
     finding_service,
@@ -688,6 +689,65 @@ def test_apply_reason_names_approval_and_proposer(engine_with_schema: Engine) ->
         assert approval_id[:8] in revision.reason
         assert "agent:assist" in revision.reason
         assert "curator" not in revision.reason
+
+
+def _comment(session: Session, pid: int, doc_key: str, anchor: str | None = "setup") -> int:
+    doc = doc_service.get(session, pid, doc_key)
+    assert doc is not None and doc.row_id is not None
+    return comment_service.create(
+        session, project_id=pid, document_id=doc.row_id, body=f"Поправить {anchor}",
+        author="human:test", anchor=anchor,
+    ).row_id  # fmt: skip
+
+
+def _comment_status(session: Session, pid: int, cid: int) -> str:
+    c = comment_service.get(session, cid, project_id=pid)
+    assert c is not None
+    return c.status
+
+
+def test_section_patch_marks_comments_applied(engine_with_schema: Engine) -> None:
+    """ASI-063: учтённые правкой комментарии закрываются применением, не веб-маршрутом."""
+    case = CONTRACT_CASES["section_patch"]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        args = case.seed(session, pid)
+        c1, c2, untouched = (_comment(session, pid, "guide") for _ in range(3))
+        other = doc_service.create(
+            session, project_id=pid, doc_key="other", type=DocumentType.GUIDE,
+            status=DocumentStatus.ACTIVE, title="Other", owner="human:test", author="human:test",
+        )  # fmt: skip
+        foreign = _comment(session, pid, other.doc_key, anchor=None)
+        with_ids = {**args, "comment_ids": [c1, c2, foreign]}
+        assert approval_service.doc_patch_fingerprint(
+            "section_patch", with_ids
+        ) == approval_service.doc_patch_fingerprint("section_patch", args)
+        approval_id = _propose(session, pid, case, with_ids)
+        assert {_comment_status(session, pid, c) for c in (c1, c2)} == {"open"}
+
+        result = approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
+
+        assert result["approval"]["status"] == "approved"
+        assert [_comment_status(session, pid, c) for c in (c1, c2)] == ["applied", "applied"]
+        assert _comment_status(session, pid, untouched) == "open"
+        assert _comment_status(session, pid, foreign) == "open"  # чужой документ
+        session.flush()
+        actors = session.execute(
+            select(ActivityEventModel.actor_id).where(
+                ActivityEventModel.kind == "comment.status_changed"
+            )
+        ).scalars()
+        assert list(actors) == ["human:dakh", "human:dakh"]
+
+        # без comment_ids — прежнее поведение: комментарии не трогаются
+        plain = {**args, "anchor": "usage"}
+        approval_service.resolve(
+            session, pid, _propose(session, pid, case, plain), decision="approve",
+            resolved_by="human:dakh",
+        )  # fmt: skip
+        assert _comment_status(session, pid, untouched) == "open"
 
 
 def test_missing_required_args_raise_curator_op_error_not_key_error(

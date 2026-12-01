@@ -4,7 +4,7 @@
 {% import "_ui/ledger.html" as ui %}
 {%- set box = "assist-prop-" ~ prop.id %}
 {%- set note = {
-    "pending": "ревизия будет от " ~ web_author(request),
+    "pending": "ревизия будет от " ~ web_author(request) ~ (" · закроет комментарии: " ~ prop.closes if prop.closes else ""),
     "applied": "применил " ~ (prop.resolved_by or ""),
     "denied": "отклонил " ~ (prop.resolved_by or "") ~ (": " ~ prop.comment if prop.comment else ""),
     "expired": "устарело: " ~ (prop.comment or "предмет изменился после предложения"),

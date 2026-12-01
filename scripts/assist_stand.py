@@ -103,6 +103,7 @@ def _seed(stand: Path) -> None:
     from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, TaskType
     from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services import (
+        comment_service,
         doc_service,
         event_wiring,
         plan_service,
@@ -148,6 +149,13 @@ def _seed(stand: Path) -> None:
                 doc_service.add_section(
                     s, project_id=pid, document_id=doc.row_id, anchor=anchor, heading=heading,
                     level=2, position=position, body=body, author=AUTHOR,
+                )  # fmt: skip
+            # ASI-063: два открытых комментария к первой секции — «Применить комментарии»
+            for body in ("Почему JSON только в планах? Он уже нужен интеграциям.",
+                         "Напишите, кому какой формат подходит."):  # fmt: skip
+                comment_service.create(
+                    s, project_id=pid, document_id=doc.row_id, body=body, author=AUTHOR,
+                    anchor="formats",
                 )  # fmt: skip
             # ASI-062: документ без секций — кнопка «Развернуть документ», сценарий expand
             doc_service.create(

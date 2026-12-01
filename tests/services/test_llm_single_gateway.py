@@ -45,10 +45,6 @@ RATCHET: dict[str, tuple[int, str]] = {
         1,
         "_chat_json: генерация документов и задач, перевод — вместе с ASI-062…ASI-063",
     ),
-    "cod_doc/services/comment_service.py": (
-        1,
-        "_call_rewrite: «Применить комментарии», уходит в ASI-062…ASI-063",
-    ),
     "cod_doc/api/web/pages/stories.py": (
         1,
         "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, ASI-062…ASI-063",
