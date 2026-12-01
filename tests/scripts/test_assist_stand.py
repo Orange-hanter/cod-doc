@@ -61,7 +61,13 @@ def test_init_seeds_project(tmp_path: Path) -> None:
         db,
         "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
         " WHERE d.doc_key = 'guide'",
-    ) == [(2,)]
+    ) == [(3,)]
+    assert _rows(db, "SELECT status FROM document WHERE doc_key = 'guide'") == [("draft",)]
+    assert _rows(
+        db,
+        "SELECT section.anchor FROM section JOIN document d ON d.row_id = section.document_id"
+        " WHERE d.doc_key = 'guide' AND section.body = ''",
+    ) == [("examples",)]
     assert _rows(
         db,
         "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
@@ -185,6 +191,8 @@ async def test_scripted_adapter_from_config_reads_scenario(
         "expand",
         "apply_comments",
         "shorten",
+        "check_doc",
+        "fill_section",
     ],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:

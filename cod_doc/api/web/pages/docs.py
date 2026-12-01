@@ -1421,6 +1421,12 @@ def doc_show(
             else page_action(
                 request, session, project_db_id, slug, "document", doc.doc_key, "expand"
             ),
+            # ASI-080: «Проверить готовность» — ход check (поглотил сайдбар ADO-114)
+            "assist_readiness": None
+            if peek
+            else page_action(
+                request, session, project_db_id, slug, "document", doc.doc_key, "check_readiness"
+            ),
             # ASI-063: «Применить комментарии» — ход ассистента, при открытых комментариях
             "assist_apply_comments": None
             if peek or not comments.open_count

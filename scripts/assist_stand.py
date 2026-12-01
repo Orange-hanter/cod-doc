@@ -138,13 +138,16 @@ def _seed(stand: Path) -> None:
             )  # fmt: skip
             doc = doc_service.create(
                 s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
-                status=DocumentStatus.ACTIVE, title="Руководство по экспорту", author=AUTHOR, owner="stand",
+                status=DocumentStatus.DRAFT, title="Руководство по экспорту", author=AUTHOR, owner="stand",
             )  # fmt: skip
             assert doc.row_id is not None
+            # ASI-080: черновик с пустой секцией и числом без ссылки — замечания check
             sections = [
                 ("formats", "Форматы", "Поддерживается CSV. JSON — в планах."),
-                ("limits", "Ограничения", "Не больше 10 000 строк за один экспорт."),
-            ]
+                ("limits", "Ограничения",
+                 "Не больше 10 000 строк за один экспорт.\n\nВремя ответа — 200 мс."),
+                ("examples", "Примеры", ""),
+            ]  # fmt: skip
             for position, (anchor, heading, body) in enumerate(sections):
                 doc_service.add_section(
                     s, project_id=pid, document_id=doc.row_id, anchor=anchor, heading=heading,

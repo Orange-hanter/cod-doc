@@ -357,6 +357,30 @@ def _prompt_remarks(
     return out
 
 
+def _replied_remark(
+    s: Session, state: TurnState, deps: LoopDeps, thread: Sequence[Any], seq: object
+) -> str:
+    """Замечание, на которое ссылается ход (ASI-080): в историю ``remark`` не входит.
+
+    Текст идёт тем же гейтом, что замечания пакета: закрытый ``ref`` или источник —
+    только номер, без текста. У замечания правила без ``sources`` в payload (записано до
+    ASI-079) названные в тексте источники неизвестны — тоже только номер и код правила.
+    """
+    m = next((m for m in thread if m.seq == seq and m.kind == "remark"), None)
+    if m is None:
+        return ""
+    p = m.payload_json if isinstance(m.payload_json, dict) else {}
+    if p.get("rule") and not isinstance(p.get("sources"), list):
+        return f"\n\nЗамечание №{seq} (правило {p['rule']}): текст не передан, источники неизвестны"
+    remark = checks.Remark(
+        str(p.get("rule") or "model"), p.get("severity") or "info", m.body, p.get("ref"),
+        sources=tuple(p.get("sources") or ()),
+    )  # fmt: skip
+    shown = _prompt_remarks(s, state, deps, [remark])
+    text = shown[0].text if shown else "источник закрыт от LLM, текст не передан"
+    return f"\n\nЗамечание №{seq}: {text}"
+
+
 def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
     """Пакет, промпт и, в режиме check, замечания правил в ленту; вернуть seq последнего."""
     turn, row = _live(s, state)
@@ -404,7 +428,7 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
         remarks=_prompt_remarks(s, state, deps, remarks),
         index=state.registry.index_text(),
         history=_history(thread, user.seq, deps.cfg.assist.history_turns),
-        user_text=user.body,
+        user_text=user.body + _replied_remark(s, state, deps, thread, payload.get("reply_to")),
         selection=selection,
     )
     now = deps.now()
@@ -414,7 +438,7 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
         store.append_message(
             s, row, turn=turn, role="tool", kind="remark", author=ASSIST_AUTHOR, body=r.text,
             payload={"severity": r.severity, "ref": r.ref, "cites": list(r.cites or ids[:1]),
-                     "rule": r.rule},
+                     "rule": r.rule, "sources": list(r.sources)},
             now=now,
         )  # fmt: skip
     state.remarks = len(remarks)

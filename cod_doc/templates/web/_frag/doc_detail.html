@@ -88,6 +88,14 @@
       {{ page_action(assist_expand, project.name, "document", doc.doc_key, placeholder="Что должно быть в документе (необязательно)") }}
     </section>
     {% endif %}
+    {#- ASI-080: «Проверить готовность» — ход check: замечания правил в ленте панели до
+        ответа модели. Только на странице. -#}
+    {% if assist_readiness %}
+    {% from "_frag/assist_page_action.html" import page_action as readiness_action %}
+    <section class="ds-ai-expand" id="assist-readiness" aria-label="{{ assist_readiness.action.label }}">
+      {{ readiness_action(assist_readiness, project.name, "document", doc.doc_key, form_id="assist-readiness-form") }}
+    </section>
+    {% endif %}
   </aside>
 
   {# Body #}

@@ -82,6 +82,7 @@ __all__ = [
     "QuickAction",
     "TargetInfo",
     "TargetRef",
+    "has_checks",
     "lens_for",
     "ops_for",
     "resolve_target",
@@ -932,6 +933,11 @@ def lens_for(target: TargetRef) -> Lens:
             target.kind, target.ref, "нет линзы; доступны: " + ", ".join(sorted(LENSES))
         )
     return lens
+
+
+def has_checks(lens: Lens) -> bool:
+    """У линзы есть детерминированные правила режима check (ASI-078, ASI-079)."""
+    return lens.checks is not _no_remarks
 
 
 def ops_for(lens: Lens, info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:

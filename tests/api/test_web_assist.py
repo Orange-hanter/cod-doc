@@ -608,3 +608,168 @@ def test_level_change_to_off_cancels_active_turn_ui(client: TestClient) -> None:
     assert r.headers.get("HX-Reswap") == "none"
     assert '<div id="assist-dock" hx-swap-oob="true"></div>' in r.text
     assert "hx-trigger" not in r.text  # нового #assist-live с опросом нет
+
+
+# --- ASI-080: замечания check в ленте и «Сгенерировать правку» --------------------------
+
+_REMARKS = (
+    ("error", "Нарушен инвариант.", {"rule": "document.cycle", "cites": ["E1"], "sources": []}),
+    ("warn", "Секция <b>пуста</b>.", {"rule": "document.empty", "cites": [], "sources": []}),
+    ("info", "Похоже на противоречие.", {"cites": []}),  # модель, без цитаты
+)
+
+
+def _remark_session() -> tuple[str, list[int]]:
+    sid = open_session()
+    now = datetime.now(UTC)
+    for severity, text, extra in _REMARKS:
+        say(sid, "tool", "remark", text, {"severity": severity, "ref": "question:Q-001", **extra},
+            at=now)  # fmt: skip
+    seqs = with_db(
+        lambda s, _pid: list(
+            s.scalars(
+                select(AssistMessageModel.seq)
+                .where(AssistMessageModel.kind == "remark")
+                .order_by(AssistMessageModel.seq)
+            )
+        )
+    )
+    return sid, seqs
+
+
+def _remark_blocks(html: str) -> dict[int, str]:
+    return {
+        int(seq): body
+        for seq, body in re.findall(
+            r'<article class="l-remark" id="assist-msg-(\d+)"[^>]*>(.*?)</article>',
+            html,
+            re.S,
+        )
+    }
+
+
+def test_remarks_render_with_severity_and_rule(client: TestClient) -> None:
+    sid, seqs = _remark_session()
+    r = client.get(f"/p/demo/assist/{sid}/messages", headers=HX)
+    assert r.status_code == 200, r.text
+    blocks = _remark_blocks(r.text)
+    assert sorted(blocks) == seqs
+    err, warn, model = (blocks[q] for q in seqs)
+    assert "l-banner l-banner-signal" in err
+    assert "l-banner l-banner-warn" in warn
+    assert "l-banner l-banner-info" in model
+    assert "правило document.cycle" in err and "не подтверждено" not in err
+    assert "правило document.empty" in warn
+    assert "Секция &lt;b&gt;пуста&lt;/b&gt;." in warn  # текст — через автоэскейп
+    assert "правило" not in model and "не подтверждено" in model
+    assert 'href="/p/demo/questions/Q-001"' in err
+
+
+def _generate_form(block: str) -> str | None:
+    m = re.search(r"<form[^>]*>.*?</form>", block, re.S)
+    return m.group(0) if m and 'value="generate"' in m.group(0) else None
+
+
+def test_remark_has_generate_button_only_with_draft_level(client: TestClient) -> None:
+    sid, seqs = _remark_session()
+    _set_level(AssistAccessLevel.DRAFT)
+    blocks = _remark_blocks(client.get(f"/p/demo/assist/{sid}/messages", headers=HX).text)
+    for seq in seqs:
+        form = _generate_form(blocks[seq])
+        assert form is not None, blocks[seq]
+        assert f'name="reply_to" value="{seq}"' in form
+        assert f'name="sid" value="{sid}"' in form
+        assert 'hx-post="/p/demo/assist/turn"' in form
+        assert "Сгенерировать правку" in form
+
+    _set_level(AssistAccessLevel.READ)
+    blocks = _remark_blocks(client.get(f"/p/demo/assist/{sid}/messages", headers=HX).text)
+    assert all(_generate_form(b) is None for b in blocks.values())
+
+
+def _form_fields(form: str) -> dict[str, str]:
+    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', form))
+
+
+def test_generate_from_remark_carries_reference(client: TestClient) -> None:
+    sid, seqs = _remark_session()
+    _set_level(AssistAccessLevel.DRAFT)
+    blocks = _remark_blocks(client.get(f"/p/demo/assist/{sid}/messages", headers=HX).text)
+    form = _generate_form(blocks[seqs[1]])
+    assert form is not None
+    adapter = ScriptedAdapter([json_action(READY), json_action(ANSWER)])
+    with scripted_registered(adapter):
+        r = client.post("/p/demo/assist/turn", data=_form_fields(form), headers=HX)
+        assert r.status_code == 200, r.text
+        assert r.headers.get("X-Assist-State") is None
+        _wait_idle()
+    user = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel)
+            .where(AssistMessageModel.role == "user")
+            .order_by(AssistMessageModel.seq.desc())
+        ).first()
+    )
+    assert (user.kind, user.payload_json["reply_to"]) == ("text", seqs[1])
+    turn = with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one())
+    assert turn.mode == "generate"
+    sent = adapter.calls[0]["messages"][-1]["content"]
+    assert "Секция <b>пуста</b>." in sent  # текст замечания — в реплике хода
+
+
+def _guide(s: Any, pid: int) -> None:
+    doc_service.create(
+        s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+        status=DocumentStatus.DRAFT, title="Guide", author="human:a",
+    )  # fmt: skip
+
+
+def test_check_mode_option_in_composer(client: TestClient) -> None:
+    with_db(_guide)
+
+    def check_opt(kind: str, ref: str = "") -> str:
+        r = client.get("/p/demo/assist/panel", params={"kind": kind, "ref": ref}, headers=HX)
+        assert r.status_code == 200, r.text
+        m = re.search(r'<label class="l-segmented-opt"[^>]*><input[^>]*value="check"[^>]*>', r.text)
+        assert m is not None, r.text
+        return m.group(0)
+
+    opt = check_opt("document", "guide")
+    assert "disabled" not in opt
+    no_rules = check_opt("project")
+    assert "disabled" in no_rules and 'title="У линзы project нет правил проверки"' in no_rules
+
+
+@pytest.mark.usefixtures("oidc")
+def test_check_mode_disabled_for_reader(client: TestClient) -> None:
+    with_db(_guide)
+    _login_as(client, "reader")
+    r = client.get("/p/demo/assist/panel", params={"kind": "document", "ref": "guide"}, headers=HX)
+    assert r.status_code == 200, r.text
+    m = re.search(r'<label class="l-segmented-opt"[^>]*><input[^>]*value="check"[^>]*>', r.text)
+    assert m is not None
+    assert "disabled" in m.group(0) and "writer" in m.group(0)
+
+
+def test_generate_from_legacy_remark_hides_text(client: TestClient) -> None:
+    """Замечание правила без ``sources`` в payload (записано до ASI-079): источники,
+    названные в тексте, неизвестны — текст модели не уходит, только номер и код правила."""
+    sid = open_session()
+    say(sid, "tool", "remark", "Ссылаются: secret#a — тайный раздел.",
+        {"severity": "warn", "ref": "question:Q-001", "rule": "revision.referenced_anchor_changed",
+         "cites": []}, at=datetime.now(UTC))  # fmt: skip
+    _set_level(AssistAccessLevel.DRAFT)
+    adapter = ScriptedAdapter([json_action(READY), json_action(ANSWER)])
+    with scripted_registered(adapter):
+        data = {
+            "sid": sid,
+            "mode": "generate",
+            "reply_to": "1",
+            "text": "Предложи правку по замечанию №1.",
+        }
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        _wait_idle()
+    sent = "\n".join(str(m["content"]) for m in adapter.calls[0]["messages"])
+    assert "secret#a" not in sent and "тайный" not in sent
+    assert "revision.referenced_anchor_changed" in sent

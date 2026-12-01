@@ -79,6 +79,7 @@ from cod_doc.services.assist_service.lenses import (
     Lens,
     QuickAction,
     TargetInfo,
+    has_checks,
     ops_for,
     resolve_target,
 )
@@ -204,8 +205,14 @@ def _feed_context(
     session: Session, pid: int, slug: str, view: SessionView | None, after: int, *,
     steps: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
-    """Реплики после ``after`` и состояние ``#assist-live``; предложения — карточками."""
+    """Реплики после ``after`` и состояние ``#assist-live``; предложения — карточками.
+
+    Зовётся внутри ``identity_scope``: кнопку «Сгенерировать правку» решают права
+    вызывающего.
+    """
     messages = view.messages if view is not None else ()
+    remarks = any(m.seq > after and m.kind.value == "remark" for m in messages)
+    can_generate = remarks and view is not None and _can_generate(session, pid, view)
     cards = {
         a.approval_id: _proposal_card(slug, a)
         for m in messages
@@ -214,7 +221,7 @@ def _feed_context(
     }
     evidence = evidence_index(slug, messages)
     new = [
-        message_view(m, slug, evidence, cards)
+        message_view(m, slug, evidence, cards, can_generate=can_generate)
         for m in messages
         if m.seq > after and m.kind.value not in _HIDDEN_KINDS
     ]
@@ -227,6 +234,21 @@ def _feed_context(
         "steps": steps,
         "notice": None,
     }
+
+
+def _can_generate(session: Session, pid: int, view: SessionView) -> bool:
+    """Ход generate по замечанию возможен: сессия открыта, уровень draft, операции есть."""
+    if view.session.status is not AssistSessionStatus.OPEN:
+        return False
+    cfg = get_config()
+    if policy.policy_get(session, pid, cfg=cfg).effective_level is not AssistAccessLevel.DRAFT:
+        return False
+    try:
+        lens, info = resolve_target(session, pid, _session_target(view.session))
+    except AssistError:
+        return False  # предмет удалён: ход всё равно не начнётся
+    owner = question_owner(session, pid, lens.name, info)
+    return bool(_turn_ops(session, pid, lens, info, owner, AssistMode.GENERATE, cfg))
 
 
 def _view(
@@ -317,10 +339,7 @@ def _panel_context(
             if c.source != "target"
         ],
         "session_open": view is not None and view.session.status is AssistSessionStatus.OPEN,
-        "modes": [
-            (v, label, None if v != "generate" or draft else "нужен уровень draft")
-            for v, label in _MODES
-        ],
+        "modes": [(v, label, _mode_hint(v, lens, ops, draft)) for v, label in _MODES],
         "composer": composer,
         "composer_reason": reason,
         "budget": budget,  # (область, время сброса) — причина собирается в шаблоне
@@ -330,6 +349,20 @@ def _panel_context(
         "gaps_mode": gaps_mode if ops[AssistMode(gaps_mode)] is not None else None,
         "gaps_text": GAPS_DEFAULT_TEXT,
     }
+
+
+def _mode_hint(
+    mode: str, lens: Lens, ops: dict[AssistMode, tuple[str, ...] | None], draft: bool
+) -> str | None:
+    """Почему режим композера отключён; ``None`` — доступен."""
+    if mode == "generate":
+        return None if draft else "нужен уровень draft"
+    if mode == "check":
+        if not has_checks(lens):
+            return f"У линзы {lens.name} нет правил проверки"
+        if ops[AssistMode.CHECK] is None:  # §15.1: check — writer+, responder на вопросе
+            return "Проверка доступна роли writer и выше"
+    return None
 
 
 def _quick_action(kind: str, name: str) -> QuickAction:
@@ -622,7 +655,7 @@ async def assist_turn(
                 return RedirectResponse(f"/p/{slug}/assist/{ticket.session_id}", 303), pid, ticket
             with identity_scope(request, slug):
                 view = _view(s, pid, cfg, sid=ticket.session_id)
-            ctx = _feed_context(s, pid, slug, view, after)
+                ctx = _feed_context(s, pid, slug, view, after)
             return _fragment(request, "_frag/assist_messages.html", ctx), pid, ticket
 
     response, pid, ticket = await anyio.to_thread.run_sync(start)
@@ -650,9 +683,9 @@ def assist_messages(
     try:
         with identity_scope(request, slug):
             view = _view(session, pid, get_config(), sid=sid, steps=steps)
+            ctx = _feed_context(session, pid, slug, view, after, steps=steps)
     except _EXPECTED as exc:
         return _state_response(request, exc)
-    ctx = _feed_context(session, pid, slug, view, after, steps=steps)
     return _fragment(request, "_frag/assist_messages.html", ctx)
 
 
@@ -675,14 +708,13 @@ def assist_cancel(
             )  # fmt: skip
             session.commit()
             view = _view(session, pid, cfg, sid=sid)
+            ctx = _feed_context(session, pid, slug, view, after)
     except _EXPECTED as exc:
         session.rollback()
         return _state_response(request, exc, back=f"/p/{slug}/assist/{sid}")
     if not _htmx(request):
         return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
-    return _fragment(
-        request, "_frag/assist_messages.html", _feed_context(session, pid, slug, view, after)
-    )
+    return _fragment(request, "_frag/assist_messages.html", ctx)
 
 
 @router.post("/p/{slug}/assist/{sid}/context", response_class=HTMLResponse)

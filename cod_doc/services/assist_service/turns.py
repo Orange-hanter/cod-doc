@@ -75,8 +75,11 @@ QUEUED_GRACE_S: Final = 5
 #: Период тикера heartbeat; порог ``heartbeat_stale_s`` (120 с) — четыре периода.
 HEARTBEAT_EVERY_S: float = 30.0
 logger = logging.getLogger(__name__)
-#: Реплики, на которые отвечают выбором (секции E–F добавят remark и proposal).
+#: Реплики, на которые отвечают выбором.
 _REPLYABLE: Final = (AssistMessageKind.CLARIFY.value,)
+#: Реплики, на которые ссылается обычный ход: «Сгенерировать правку» по замечанию (ASI-080),
+#: «Перегенерировать» предложение (ASI-055). Реплика хода остаётся ``text``.
+_REFERABLE: Final = (AssistMessageKind.REMARK.value, AssistMessageKind.PROPOSAL.value)
 _WEAK_ROLES: Final = (request_identity.ROLE_READER, request_identity.ROLE_RESPONDER)
 
 
@@ -184,8 +187,12 @@ def _reply_kind(
     """Проверить ``reply_to``/``option``; вернуть (текст варианта или None)."""
     thread = store.messages(session, s)
     target = next((m for m in thread if m.seq == reply_to), None)
+    if target is not None and target.kind in _REFERABLE:
+        if option is not None:
+            raise ValueError(f"option={option}: у реплики {reply_to} нет вариантов")
+        return AssistMessageKind.TEXT.value, None
     if target is None or target.kind not in _REPLYABLE:
-        raise ValueError(f"reply_to={reply_to}: нет реплики clarify с таким seq")
+        raise ValueError(f"reply_to={reply_to}: нет реплики clarify, remark или proposal")
     if any(
         m.kind == AssistMessageKind.REPLY.value
         and isinstance(m.payload_json, dict)

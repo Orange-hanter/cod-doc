@@ -34,7 +34,9 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage
 
-_STUB_KINDS: Final = frozenset({"proposal", "remark"})
+_STUB_KINDS: Final = frozenset({"proposal"})
+#: Тяжесть замечания → тон баннера Ledger.
+_REMARK_TONE: Final = {"error": "signal", "warn": "warn", "info": "info"}
 #: Реплики треда предмета: без шагов чтения, evidence и ошибок (§16.6).
 THREAD_KINDS: Final = frozenset(
     {
@@ -81,8 +83,13 @@ def message_view(
     slug: str,
     evidence: dict[str, dict[str, Any]],
     cards: dict[str, dict[str, Any]],
+    *,
+    can_generate: bool = False,
 ) -> dict[str, Any]:
-    """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии."""
+    """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии.
+
+    ``can_generate`` — у замечания кнопка «Сгенерировать правку» (уровень draft и операции).
+    """
     kind = msg.kind.value
     payload = msg.payload if isinstance(msg.payload, dict) else {}
     view: dict[str, Any] = {
@@ -94,6 +101,19 @@ def message_view(
     }  # fmt: skip
     if kind == "step":
         view["line"] = f"прочитано: {msg.body}"
+    elif kind == "remark":
+        ref = str(payload.get("ref") or "")
+        severity = str(payload.get("severity") or "info")
+        view["remark"] = {
+            "tone": _REMARK_TONE.get(severity, "info"),
+            "text": msg.body,
+            "ref": ref,
+            "ref_kind": ref.partition(":")[0],
+            "href": ref_href(slug, ref) if ref else "",
+            "rule": payload.get("rule"),  # есть только у детерминированных (ASI-078)
+            "cites": [evidence[c] for c in payload.get("cites") or () if c in evidence],
+            "can_generate": can_generate,
+        }
     elif kind == "proposal" and str(payload.get("approval_id")) in cards:
         view["proposal"] = cards[str(payload["approval_id"])]
     elif kind in _STUB_KINDS:

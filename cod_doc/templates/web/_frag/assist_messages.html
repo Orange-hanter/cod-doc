@@ -6,7 +6,30 @@
 {% import "_ui/ledger.html" as ui %}
 {%- macro render(messages) -%}
 {%- for m in messages %}
-  {%- if m.proposal %}
+  {%- if m.remark %}
+  {#- ASI-080: замечание check — баннер по тяжести; правило — метка с кодом, у замечания
+      модели без цитаты — «не подтверждено». Текст — через автоэскейп, без markdown.
+      «Сгенерировать правку» — обычный ход generate через POST /assist/turn. -#}
+  {%- set r = m.remark %}
+  <article class="l-remark" id="assist-msg-{{ m.seq }}" data-kind="remark" data-seq="{{ m.seq }}">
+  {%- call ui.banner(r.text, r.tone) %}
+    <span class="l-remark-meta">
+    {%- if r.rule %}{{ ui.tag("правило " ~ r.rule, "neutral") }}{% elif not r.cites %}{{ ui.tag("не подтверждено", "warn") }}{% endif %}
+    {%- if r.href %} <a href="{{ r.href }}"{% if peekable(r.ref_kind) %} data-peek{% endif %}>{{ r.ref }}</a>{% elif r.ref %} {{ r.ref }}{% endif %}
+    {%- for c in r.cites %} {{ ui.cite_chip(c.id, c.ref, c.revision, c.href) }}{% endfor %}
+    </span>
+    {%- if r.can_generate %}
+    <form class="l-remark-action" method="post" action="/p/{{ slug }}/assist/turn" hx-post="/p/{{ slug }}/assist/turn"
+          hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
+      {%- for k, v in {"sid": sid, "mode": "generate", "reply_to": m.seq, "text": "Предложи правку по замечанию №" ~ m.seq ~ "."}.items() %}
+      <input type="hidden" name="{{ k }}" value="{{ v }}">
+      {%- endfor %}
+      {{ ui.button("Сгенерировать правку", "secondary", size="sm", type="submit") }}
+    </form>
+    {%- endif %}
+  {%- endcall %}
+  </article>
+  {%- elif m.proposal %}
   {%- with prop=m.proposal, notice=None %}{% include "_frag/assist_proposal.html" %}{% endwith %}
   {%- elif m.line %}
   <p class="l-msg-stub" data-kind="{{ m.kind }}" id="assist-msg-{{ m.seq }}">{{ m.line }}</p>

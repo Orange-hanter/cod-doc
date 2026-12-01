@@ -641,6 +641,14 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-sessions { margin-top: var(--space-4); }
 .l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
 .l-assist-live { margin: var(--space-2) 0; }
+/* Замечание check (ASI-080): текст во всю ширину с переводами строк, ниже — метка,
+   ссылка и цитаты, ещё ниже — «Сгенерировать правку». Узко — цель касания 44 px. */
+.l-remark { margin: 4px 0; }
+.l-remark .l-banner { flex-wrap: wrap; align-items: flex-start; }
+.l-remark .l-banner-text { flex-basis: 100%; white-space: pre-line; overflow-wrap: anywhere; }
+.l-remark-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.l-remark-action { margin: 0; }
+@media (max-width: 899px) { .l-remark-action .l-btn { min-height: 44px; } }
 /* Уровни и лимиты на странице настроек ассистента (ASI-059): подпись | значение, узко — в столбец. */
 .l-assist-levels { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--space-3); margin: 0 0 var(--space-3); }
 .l-assist-levels dt { color: var(--muted-strong); }
