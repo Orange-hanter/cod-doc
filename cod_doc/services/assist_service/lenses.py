@@ -1,8 +1,8 @@
 """Линзы ассистента (RFC 37 §14.1): вид предмета, правила пробелов, read-тулы и операции.
 
-В фазе B две линзы — ``question`` и ``document``. Операции только объявлены: их
-исполнение (``CURATOR_OPS``, ``propose``) приходит в секции C. Модуль не импортирует
-``curator_ops``; согласованность проверяет гейт ``test_assist_lens_registry.py``.
+Фаза B — линзы ``question`` и ``document``, раздел F — ``section`` и следующие. Модуль не
+импортирует ``curator_ops``; согласованность операций проверяет гейт
+``test_assist_lens_registry.py``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from cod_doc.services import question_service, revision_service
 
 from . import lens_context
 from .errors import AssistTargetError
-from .gaps import Gap, document_gaps, question_gaps
+from .gaps import Gap, document_gaps, find_section, question_gaps, section_gaps
 from .lens_context import ContextBudget, ContextItem, PacketResult
 
 if TYPE_CHECKING:
@@ -189,6 +189,29 @@ def _resolve_document(session: Session, project_id: int, target: TargetRef) -> T
     )
 
 
+# --- section -----------------------------------------------------------------------------
+
+
+def _resolve_section(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    # ``TargetRef.parse('section:key#a')`` отдаёт якорь отдельно, веб и MCP — в ref
+    ref = target.ref if "#" in target.ref else f"{target.ref}#{target.anchor or ''}"
+    found = find_section(session, project_id, ref)
+    if found is None:
+        raise AssistTargetError(target.kind, ref)
+    doc, sec, _ = found
+    ref = f"{doc.doc_key}#{sec.anchor}"
+    return TargetInfo(
+        kind="section",
+        ref=ref,
+        uid=sec.uid,
+        title=sec.heading,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.SECTION, sec.row_id, project_id=project_id
+        ),
+        graph_ref=f"section:{ref}",
+    )
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -300,6 +323,44 @@ LENSES: Final[dict[str, Lens]] = {
             ),
         ),
         prompt="lenses/document.md",
+    ),
+    "section": Lens(
+        name="section",
+        target_kind=AssistTargetKind.SECTION,
+        resolve=_resolve_section,
+        context=_packet,
+        gaps=lambda s, p, i: section_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={"discuss": (), "generate": ("section_patch", "question_create"), "check": ()},
+        read_tools=(
+            "doc_section_get",
+            "doc_get",
+            "relations",
+            "revision_list",
+            "revision_get",
+            "ctx_search",
+            "code_excerpt",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "explain", "Объяснить", AssistMode.DISCUSS, "Объясни эту секцию простыми словами."
+            ),
+            QuickAction(
+                "shorten",
+                "Сократить",
+                AssistMode.GENERATE,
+                "Сократи секцию без потери смысла: одно предложение section_patch с новым телом.",
+                op="section_patch",
+            ),
+            QuickAction(
+                "check_revision",
+                "Сверить с ревизией",
+                AssistMode.CHECK,
+                "Сверь секцию с предыдущей ревизией: что изменилось и не потерялось ли важное.",
+            ),
+        ),
+        prompt="lenses/section.md",
     ),
 }
 

@@ -21,6 +21,7 @@ from cod_doc.services import (
     comment_service,
     context_service,
     entity_ref,
+    link_service,
     llm_privacy,
     relation_service,
     revision_service,
@@ -28,12 +29,14 @@ from cod_doc.services import (
 
 from . import store
 from .errors import AssistPrivacyError
-from .gaps import is_drifted
+from .gaps import find_section, is_drifted
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.entities import Link
 
     from .lenses import Lens, TargetInfo, TargetRef
 
@@ -63,6 +66,10 @@ MIN_ITEM_TOKENS: Final = 80
 #: Открытые комментарии документа в пакете (ASI-063): не больше штук и токенов на все.
 COMMENTS_MAX: Final = 20
 COMMENTS_TOKENS: Final = 2000
+#: Линзы раздела F: предмет берёт не больше этой доли бюджета, кандидаты — остаток.
+TARGET_SHARE: Final = 0.6
+PREAMBLE_CHARS: Final = 600
+NEIGHBOUR_CHARS: Final = 800
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -304,6 +311,57 @@ def _comment_cands(session: Session, project_id: int, doc_key: str) -> list[_Can
     return out
 
 
+def _link_ref(link: Link) -> str | None:
+    """Цель разрешённой ссылки в грамматике RFC 39; битая и code/url — ``None``."""
+    if not link.resolved:
+        return None
+    for kind, key in (
+        ("document", link.to_doc_key),
+        ("task", link.to_task_id),
+        ("adr", link.to_adr_id),
+        ("story", link.to_story_id),
+    ):
+        if key:
+            return f"{kind}:{key}"
+    return None
+
+
+def _section_cands(session: Session, project_id: int, info: TargetInfo) -> list[_Cand]:
+    """Шапка документа, соседние секции, исходящие ссылки секции, входящие на документ."""
+    found = find_section(session, project_id, info.ref)
+    if found is None:
+        return []
+    doc, sec, i = found
+    # шапка и соседи — тот же документ, что предмет: его приватность уже проверена
+    out = [
+        _Cand(
+            f"document:{doc.doc_key}", "lens", AGENT, doc.title,
+            body=f"тип: {doc.type}\n{doc.preamble[:PREAMBLE_CHARS]}".rstrip(),
+        )
+    ]  # fmt: skip
+    near = [*doc.sections[max(i - 1, 0) : i], *doc.sections[i + 1 : i + 2]]
+    out += [
+        _Cand(f"section:{doc.doc_key}#{n.anchor}", "lens", AGENT, n.heading,
+              body=n.body[:NEIGHBOUR_CHARS])
+        for n in near
+    ]  # fmt: skip
+    for link in link_service.list_for_section(session, sec.row_id):
+        if (ref := _link_ref(link)) is not None:
+            out.append(_Cand(ref, "lens", AGENT, link.raw, "исходящая ссылка секции"))
+    out += [
+        _Cand(f"section:{il.source_doc_key}#{il.section_anchor}", "lens", AGENT,
+              f"{il.source_doc_title} — {il.section_heading}", "ссылается на документ")
+        for il in link_service.list_incoming_for_doc(session, project_id, doc.doc_key)
+    ]  # fmt: skip
+    return out
+
+
+#: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
+_LENS_CANDS: Final[dict[str, Callable[[Session, int, TargetInfo], list[_Cand]]]] = {
+    "section": _section_cands
+}
+
+
 def _target_items(
     session: Session,
     project_id: int,
@@ -316,19 +374,25 @@ def _target_items(
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
     target_ref = info.graph_ref or f"{info.kind}:{info.ref}"
     closed: Refusal | None = (
-        doc_refusal(session, project_id, info.ref, policy)
-        if info.kind == "document"
+        doc_refusal(session, project_id, info.ref.split("#", 1)[0], policy)
+        if info.kind in _DOC_KINDS
         else "llm-ignore"
         if llm_privacy.is_ignored(policy, target_ref)
         else None
     )
     if closed == "llm-ignore" or closed == "restricted":
         raise AssistPrivacyError(target_ref, closed)  # выделение — часть того же документа
-    data = gated_context_get(
-        session, project_id, info.kind, info.ref,
-        depth="L1", token_budget=budget.tokens, policy=policy,
-    )  # fmt: skip
-    body = render_data(data)
+    cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
+    if info.kind == "section":
+        found = find_section(session, project_id, info.ref)
+        data: dict[str, Any] = {"related": {}}
+        body = found[1].body if found is not None else ""
+    else:
+        data = gated_context_get(
+            session, project_id, info.kind, info.ref,
+            depth="L1", token_budget=cap, policy=policy,
+        )  # fmt: skip
+        body = render_data(data)
     pieces: list[tuple[str, str, str]] = []
     if lens.name == "document":
         doc = _doc_row(session, project_id, info.ref)
@@ -343,15 +407,16 @@ def _target_items(
     for ref, title, text in pieces:
         m = llm_privacy.mask(policy, text)
         masked += m.hits
+        text = m.text[: cap * _CHARS_PER_TOKEN]
         items.append(
             ContextItem(
                 ref,
                 "target",
                 AGENT,
                 revision=info.head_revision,
-                tokens=_tokens(m.text),
+                tokens=_tokens(text),
                 title=title,
-                body=m.text,
+                body=text,
             )
         )
     return items, masked, data
@@ -410,6 +475,8 @@ def build(
     if lens.name == "document":
         cands += _comment_cands(session, project_id, info.ref)
     cands += related_cands(data)
+    if (extra := _LENS_CANDS.get(lens.name)) is not None:
+        cands += extra(session, project_id, info)
     if lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")
     elif (thread := _thread_cand(session, project_id, info)) is not None:
@@ -418,7 +485,7 @@ def build(
     refused: list[tuple[str, str]] = []
     kept: list[ContextItem] = []
     truncated = False
-    used = 0
+    used = sum(i.tokens for i in items) if lens.name in _LENS_CANDS else 0
     seen = {i.ref for i in items}
     for cand in cands:
         if cand.ref in off or cand.ref in seen:

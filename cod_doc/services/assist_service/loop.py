@@ -338,10 +338,11 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     user = next(m for m in thread if m.turn_id == turn.row_id and m.role == "user")
     payload = user.payload_json if isinstance(user.payload_json, dict) else {}
     selection = payload.get("selection") or {}
-    target = TargetRef.parse(f"{row.target_kind}:{row.target_ref}")
-    target = replace(
-        target, selection=selection.get("text"), anchor=selection.get("anchor") or target.anchor
-    )
+    # Без parse: у section якорь предмета остаётся в ref, якорь выделения его не подменит.
+    target = TargetRef(
+        row.target_kind, row.target_ref, selection=selection.get("text"),
+        anchor=selection.get("anchor"),
+    )  # fmt: skip
     lens, info = resolve_target(s, deps.project_id, target)
     packet = lens.context(
         s, deps.project_id, info, target, row.context_json, deps.policy,

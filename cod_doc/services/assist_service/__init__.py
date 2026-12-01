@@ -58,7 +58,8 @@ def gaps(session: Session, project_id: int, target: TargetRef) -> GapCard:
     Доступ проверяет поверхность, знающая вызывающего (``policy.authorize(action="gaps")``).
     """
     lens, info = resolve_target(session, project_id, target)
-    return GapCard(target=target, lens=lens.name, gaps=tuple(lens.gaps(session, project_id, info)))
+    gaps = tuple(lens.gaps(session, project_id, info))
+    return GapCard(target=TargetRef(info.kind, info.ref), lens=lens.name, gaps=gaps)
 
 
 __all__ = [

@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import OpenQuestion, QuestionOption, QuestionStatus
-from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel
-from cod_doc.services import projection_service, question_service, relation_service
+from cod_doc.domain.entities import Link, OpenQuestion, QuestionOption, QuestionStatus
+from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel, SectionModel
+from cod_doc.services import link_service, projection_service, question_service, relation_service
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -31,15 +31,19 @@ __all__ = [
     "MIN_CONTEXT_CHARS",
     "MIN_SECTION_CHARS",
     "RULE_IDS",
+    "SECTION_MIN_CHARS",
     "STALE_DAYS",
     "Gap",
     "document_gaps",
+    "find_section",
     "is_drifted",
     "question_gaps",
+    "section_gaps",
 ]
 
 MIN_CONTEXT_CHARS: Final = 200
 MIN_SECTION_CHARS: Final = 120
+SECTION_MIN_CHARS: Final = 200  # линза section: порог тела секции-предмета
 STALE_DAYS: Final = 30
 _MIN_OPTIONS: Final = 2
 _DRIFTED: Final = frozenset(
@@ -248,7 +252,66 @@ def document_gaps(session: Session, project_id: int, doc_key: str) -> list[Gap]:
     return _apply(_DOCUMENT_RULES, _document_facts(session, project_id, doc_key))
 
 
+# --- section -----------------------------------------------------------------------------
+
+
+def find_section(
+    session: Session, project_id: int, ref: str
+) -> tuple[DocumentModel, SectionModel, int] | None:
+    """``doc_key#anchor`` → документ, секция и её индекс в ``doc.sections``; нет — ``None``."""
+    doc_key, _, anchor = ref.partition("#")
+    doc = session.scalars(
+        select(DocumentModel).where(
+            DocumentModel.project_id == project_id, DocumentModel.doc_key == doc_key
+        )
+    ).one_or_none()
+    if doc is None:
+        return None
+    i = next((i for i, s in enumerate(doc.sections) if s.anchor == anchor), None)
+    return None if i is None else (doc, doc.sections[i], i)
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionFacts:
+    body: str
+    links: list[Link]
+
+
+def _section_facts(session: Session, project_id: int, ref: str) -> _SectionFacts:
+    found = find_section(session, project_id, ref)
+    assert found is not None
+    sec = found[1]
+    return _SectionFacts(sec.body, link_service.list_for_section(session, sec.row_id))
+
+
+_SECTION_RULES: Final[tuple[_Rule[_SectionFacts], ...]] = (
+    _Rule(
+        "section.too_short",
+        "info",
+        f"Секция короче {SECTION_MIN_CHARS} символов.",
+        lambda f: _when(len(f.body.strip()) < SECTION_MIN_CHARS),
+    ),
+    _Rule(
+        "section.no_outgoing_links",
+        "info",
+        "У секции нет ни одной ссылки.",
+        lambda f: _when(not f.links),
+    ),
+    _Rule(
+        "section.broken_links",
+        "warn",
+        "Битая ссылка.",
+        lambda f: [link.raw for link in f.links if not link.resolved],
+    ),
+)
+
+
+def section_gaps(session: Session, project_id: int, ref: str) -> list[Gap]:
+    return _apply(_SECTION_RULES, _section_facts(session, project_id, ref))
+
+
 RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "question": tuple(r.id for r in _QUESTION_RULES),
     "document": tuple(r.id for r in _DOCUMENT_RULES),
+    "section": tuple(r.id for r in _SECTION_RULES),
 }
