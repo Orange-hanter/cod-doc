@@ -16,7 +16,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
-from tests._ask_cli import ask
+from tests._ask_cli import ANSWER, READY, ask, script
 
 ALICE = "human:alice"
 
@@ -122,3 +122,31 @@ def test_gaps_for_curator_item(demo: None) -> None:
     gone = ask("gaps", "curator_item:drift:nope", "-p", "demo", "--json")
     assert gone.exit_code != 0
     assert "пункт очереди закрыт" in gone.output
+
+
+def _draft(s: Session, pid: int) -> None:
+    doc = doc_service.create(
+        s, project_id=pid, doc_key="draft", title="Draft", type=DocumentType.JOURNAL,
+        status=DocumentStatus.DRAFT, author=ALICE, owner=ALICE, reindex=False,
+    )  # fmt: skip
+    assert doc.row_id is not None
+    doc_service.add_section(
+        s, project_id=pid, document_id=doc.row_id, anchor="empty", heading="Empty", level=2,
+        position=0, body="", author=ALICE, reindex=False,
+    )  # fmt: skip
+
+
+def test_check_mode_prints_remarks(demo: None) -> None:
+    """ASI-078: на уровне read (политики нет) check отдаёт детерминированные замечания."""
+    _seed(_draft)
+    res = ask(
+        "document:draft", "проверь", "--mode", "check", "--json", "-p", "demo",
+        adapter=script(READY, ANSWER),
+    )  # fmt: skip
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.stdout)
+    assert data["proposals"] == []
+    (remark,) = data["remarks"]
+    assert (remark["rule"], remark["severity"], remark["ref"]) == (
+        "document.draft_not_ready", "warn", "document:draft",
+    )  # fmt: skip

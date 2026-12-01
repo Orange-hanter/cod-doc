@@ -37,6 +37,7 @@ from cod_doc.services import (
 )
 
 from . import curator_items, lens_context
+from .checks import Remark, document_checks, question_checks
 from .errors import AssistTargetError
 from .gaps import (
     Gap,
@@ -166,8 +167,8 @@ class Lens:
         PacketResult,
     ]  # fmt: skip
     gaps: Callable[[Session, int, TargetInfo], list[Gap]]
-    #: Режим check; в фазе B пусто (ASI-078…080 вправе заменить Gap на Remark).
-    checks: Callable[[Session, int, TargetInfo], list[Gap]]
+    #: Детерминированные замечания режима check (ASI-078); у линз без правил — пусто.
+    checks: Callable[[Session, int, TargetInfo], list[Remark]]
     ops: Mapping[str, tuple[str, ...]]  # ключ — значение AssistMode
     read_tools: tuple[str, ...]
     turn_access: Literal["writer", "question"]
@@ -451,6 +452,10 @@ def _no_checks(_s: Session, _p: int, _info: TargetInfo) -> list[Gap]:
     return []
 
 
+def _no_remarks(_s: Session, _p: int, _info: TargetInfo) -> list[Remark]:
+    return []
+
+
 LENSES: Final[dict[str, Lens]] = {
     "question": Lens(
         name="question",
@@ -458,7 +463,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_question,
         context=_packet,
         gaps=lambda s, p, i: question_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=question_checks,
         ops={
             "discuss": (),
             "generate": (
@@ -498,7 +503,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_document,
         context=_packet,
         gaps=lambda s, p, i: document_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=document_checks,
         ops={
             "discuss": (),
             "generate": ("question_create", "section_patch", "section_add"),
@@ -549,7 +554,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_section,
         context=_packet,
         gaps=lambda s, p, i: section_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={"discuss": (), "generate": ("section_patch", "question_create"), "check": ()},
         read_tools=(
             "doc_section_get",
@@ -587,7 +592,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_task,
         context=_packet,
         gaps=lambda s, p, i: task_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={
             "discuss": (),
             "generate": ("task_update", "task_add_dependency", "question_create"),
@@ -630,7 +635,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_plan,
         context=_packet,
         gaps=lambda s, p, i: plan_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={
             "discuss": (),
             "generate": ("task_create", "task_add_dependency", "question_create"),
@@ -656,7 +661,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_story,
         context=_packet,
         gaps=lambda s, p, i: story_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={
             "discuss": (),
             "generate": (
@@ -704,7 +709,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_adr,
         context=_packet,
         gaps=lambda s, p, i: adr_gaps(s, p, i.ref),
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={"discuss": (), "generate": ("adr_update", "relate", "question_create"), "check": ()},
         read_tools=(
             "adr_get",
@@ -743,7 +748,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_finding,
         context=_packet,
         gaps=_no_checks,
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={
             "discuss": (),
             "generate": ("task_create", "finding_dismiss", "question_create"),
@@ -776,7 +781,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_curator_item,
         context=_packet,
         gaps=_no_checks,
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={
             "discuss": (),
             "generate": (
@@ -825,7 +830,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_revision,
         context=_packet,
         gaps=_no_checks,
-        checks=_no_checks,
+        checks=_no_remarks,
         ops={"discuss": (), "generate": ("revision_annotate", "question_create"), "check": ()},
         read_tools=(
             "revision_get",

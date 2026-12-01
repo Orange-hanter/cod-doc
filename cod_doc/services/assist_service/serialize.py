@@ -134,6 +134,17 @@ def turn_result_to_dict(r: TurnResult) -> dict[str, Any]:
         "stopped": r.stopped.value if r.stopped else None,
         "messages": [message_to_dict(m) for m in r.messages],
         "proposals": list(r.proposals),
+        # замечания хода (режим check): у правил — rule, у модели — None
+        "remarks": [
+            {
+                "rule": m.payload.get("rule"),
+                "severity": m.payload.get("severity"),
+                "ref": m.payload.get("ref"),
+                "text": m.body,
+            }
+            for m in r.messages
+            if m.kind.value == "remark" and isinstance(m.payload, dict)
+        ],
         "tokens_in": r.tokens_in,
         "tokens_out": r.tokens_out,
         "budget_left": {

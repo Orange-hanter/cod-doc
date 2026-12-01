@@ -37,6 +37,7 @@ from cod_doc.services.llm_gateway import chat as gateway_chat
 
 from . import (
     audit,
+    checks,
     citations,
     lens_context,
     policy,
@@ -115,6 +116,8 @@ class TurnState:
     repairs: int = 0
     masked: int = 0
     refused: int = 0
+    #: Детерминированные замечания режима check, записанные до LLM.
+    remarks: int = 0
     read: list[read_tools.SourceRef] = field(default_factory=list)
     #: Расход завершившихся вызовов: шлюз кладёт сюда из цикла событий, ``_settle`` пишет.
     spent: list[llm_spend.Usage] = field(default_factory=list)
@@ -294,7 +297,7 @@ def build_messages(
     *,
     packet: lens_context.PacketResult,
     gaps: Sequence[Any],
-    checks: Sequence[Any],
+    remarks: Sequence[checks.Remark],
     index: str,
     history: Sequence[dict[str, Any]],
     user_text: str,
@@ -304,8 +307,14 @@ def build_messages(
     parts = [lens_context.render(packet)]
     if gaps:
         parts.append("Пробелы:\n" + "\n".join(f"- {g.text}" for g in gaps))
-    if checks:
-        parts.append("Замечания проверок:\n" + "\n".join(f"- {g.text}" for g in checks))
+    if remarks:  # порядок §13.4: пакет → пробелы → проверки → индекс evidence
+        parts.append(
+            "Детерминированные проверки (уже в ленте, не повторяй):\n"
+            + "\n".join(
+                f"- [{r.severity}] {r.rule}: {r.text}" + (f" ({r.ref})" if r.ref else "")
+                for r in remarks
+            )
+        )
     parts.append("Индекс evidence:\n" + index)
     if selection and selection.get("text"):
         where = f"#{selection['anchor']}" if selection.get("anchor") else "фрагмент"
@@ -332,7 +341,23 @@ def _system(state: TurnState, allowed: protocol.Allowed, transport: protocol.Tra
     return "\n\n".join(parts)
 
 
-def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
+def _prompt_remarks(
+    s: Session, state: TurnState, deps: LoopDeps, remarks: Sequence[checks.Remark]
+) -> list[checks.Remark]:
+    """Замечания для модели: о закрытом источнике — нет (лента — человеку), текст под маской."""
+    out = []
+    for r in remarks:
+        if r.ref and lens_context.source_closed(s, deps.project_id, r.ref, deps.policy):
+            state.refused += 1
+            continue
+        m = llm_privacy.mask(deps.policy, r.text)
+        state.masked += m.hits
+        out.append(replace(r, text=m.text))
+    return out
+
+
+def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
+    """Пакет, промпт и, в режиме check, замечания правил в ленту; вернуть seq последнего."""
     turn, row = _live(s, state)
     thread = store.messages(s, row)
     user = next(m for m in thread if m.turn_id == turn.row_id and m.role == "user")
@@ -348,16 +373,19 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
         s, deps.project_id, info, target, row.context_json, deps.policy,
         lens_context.ContextBudget(PACKET_TOKENS),
     )  # fmt: skip
-    checks = lens.checks(s, deps.project_id, info) if state.mode is AssistMode.CHECK else []
+    remarks = (
+        checks.run_checks(s, deps.project_id, lens, info) if state.mode is AssistMode.CHECK else ()
+    )
     state.registry = citations.EvidenceRegistry.from_payloads(
         m.payload_json
         for m in thread
         if m.kind == AssistMessageKind.EVIDENCE.value and isinstance(m.payload_json, list)
     )
     mark = state.registry.mark()
+    ids = []
     for item in packet.items:
         kind = item.ref.partition(":")[0]
-        state.registry.register(kind, item.ref, item.revision, item.tokens)
+        ids.append(state.registry.register(kind, item.ref, item.revision, item.tokens).id)
         state.read.append(read_tools.SourceRef(kind, item.ref, item.revision))
     state.masked += packet.masked
     state.refused += sum(1 for _, why in packet.refused if why != "not-found")
@@ -371,13 +399,24 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     state.messages = build_messages(
         packet=packet,
         gaps=lens.gaps(s, deps.project_id, info),
-        checks=checks,
+        remarks=_prompt_remarks(s, state, deps, remarks),
         index=state.registry.index_text(),
         history=_history(thread, user.seq, deps.cfg.assist.history_turns),
         user_text=user.body,
         selection=selection,
     )
-    _evidence(s, row, turn, state, mark, deps.now())
+    now = deps.now()
+    _evidence(s, row, turn, state, mark, now)
+    # До первого вызова LLM и в этой транзакции: замечания остаются при любом исходе хода.
+    for r in remarks:
+        store.append_message(
+            s, row, turn=turn, role="tool", kind="remark", author=ASSIST_AUTHOR, body=r.text,
+            payload={"severity": r.severity, "ref": r.ref, "cites": list(r.cites or ids[:1]),
+                     "rule": r.rule},
+            now=now,
+        )  # fmt: skip
+    state.remarks = len(remarks)
+    return store.messages(s, row)[-1].seq if remarks else None
 
 
 # --- шаг чтения --------------------------------------------------------------------------
@@ -565,7 +604,19 @@ async def _call(
 
 
 async def _drive(state: TurnState, deps: LoopDeps) -> _End:
-    await _tx(deps, functools.partial(_prepare, state=state, deps=deps))
+    seq = await _tx(deps, functools.partial(_prepare, state=state, deps=deps))
+    if seq is not None:
+        await event_bus.publish(
+            state.project_slug,
+            "assist.step",
+            {
+                "session_id": state.session_id,
+                "turn_no": state.turn_no,
+                "seq": seq,
+                "tool": "checks",
+                "summary": f"проверки: {state.remarks}",
+            },
+        )
     cfg = deps.cfg
     tools, ops = frozenset(state.tools), frozenset(state.ops)
 
@@ -665,7 +716,8 @@ def _write_result(
     )  # fmt: skip
     for r in action.remarks:  # protocol.check оставляет их только в режиме check
         cites = list(citations.validate_ids(state.registry, r.cites))
-        say("remark", r.text, {"severity": r.severity, "ref": r.ref, "cites": cites})
+        payload = {"severity": r.severity, "ref": r.ref, "cites": cites, "confirmed": bool(cites)}
+        say("remark", r.text, payload)
     return len(action.remarks), sum(1 for b in blocks if not b.confirmed)
 
 
@@ -675,6 +727,7 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[in
         end = _CANCELLED  # отмена пришла во время последнего вызова: его ответ отброшен
     now = deps.now()
     remarks, unconfirmed = _write_result(s, row, turn, state, end, now)
+    remarks += state.remarks  # §15.5: всего замечаний хода, с детерминированными
     unconfirmed += sum(len(o.dropped_blocks) for o in state.proposed)  # и не вошедшие в тело
     _counters(turn, state, now)
     turn.status = AssistTurnStatus.DONE.value

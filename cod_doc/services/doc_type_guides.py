@@ -12,6 +12,8 @@ but undifferentiated doc.
 
 from __future__ import annotations
 
+import re
+
 DOC_TYPE_GUIDES: dict[str, str] = {
     "vision": (
         "VISION documents are STRATEGIC narratives, NOT technical references.\n"
@@ -318,3 +320,16 @@ DOC_TYPE_GUIDES: dict[str, str] = {
 def guide_for(doc_type: str) -> str:
     """Return the per-type content guide, or ``""`` for unknown types."""
     return DOC_TYPE_GUIDES.get(doc_type, "")
+
+
+#: Пункт нумерованного перечня разделов гайда: ``  3. Goals — what success looks like``.
+_OUTLINE_ITEM = re.compile(r"^\s+\d+\.\s+(.+?)(?:\s+—\s.*)?$", re.MULTILINE)
+
+
+def section_outline(doc_type: str) -> tuple[str, ...]:
+    """Названия разделов из нумерованного перечня гайда типа; нет гайда — пусто.
+
+    Названия английские и «may be renamed in source language»: сравнивать с заголовками
+    документа можно только по числу (ASI-078).
+    """
+    return tuple(_OUTLINE_ITEM.findall(guide_for(doc_type)))

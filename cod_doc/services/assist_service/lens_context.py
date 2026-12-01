@@ -90,6 +90,7 @@ __all__ = [
     "render_fields",
     "revision_owner",
     "revision_refs",
+    "source_closed",
 ]
 
 PER_ITEM_TOKENS: Final = 600
@@ -564,7 +565,7 @@ def gate_refs(info: TargetInfo) -> tuple[str, ...]:
     return refs or (f"{info.kind}:{info.ref}",)
 
 
-def _closed(
+def source_closed(
     session: Session, project_id: int, ref: str, policy: llm_privacy.PrivacyPolicy
 ) -> Literal["llm-ignore", "restricted"] | None:
     """Источник закрыт от LLM; ``not-found`` — не отказ (битая ссылка пункта законна)."""
@@ -861,7 +862,7 @@ def _target_items(
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
     # Предмет исключить из пакета нельзя: закрыт любой его источник — отказ хода целиком
     for ref in gate_refs(info):
-        if (closed := _closed(session, project_id, ref, policy)) is not None:
+        if (closed := source_closed(session, project_id, ref, policy)) is not None:
             raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
     if (own := _TARGET_TEXT.get(info.kind)) is not None:
