@@ -347,7 +347,8 @@ def _prompt_remarks(
     """Замечания для модели: о закрытом источнике — нет (лента — человеку), текст под маской."""
     out = []
     for r in remarks:
-        if r.ref and lens_context.source_closed(s, deps.project_id, r.ref, deps.policy):
+        named = (r.ref, *r.sources) if r.ref else r.sources
+        if any(lens_context.source_closed(s, deps.project_id, x, deps.policy) for x in named):
             state.refused += 1
             continue
         m = llm_privacy.mask(deps.policy, r.text)

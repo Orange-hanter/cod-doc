@@ -746,7 +746,7 @@ def revision_refs(
     return tuple(dict.fromkeys(r for r in (*refs, *extra) if r))
 
 
-def _anchors(owner: str | None, diff: str) -> list[str]:
+def touched_anchors(owner: str | None, diff: str) -> list[str]:
     """Якоря, задетые ревизией: у секции — её якорь, у JSON-диффа — поля ``anchor``."""
     out = [owner.partition("#")[2]] if owner and owner.startswith("section:") else []
     data = None
@@ -788,7 +788,7 @@ def _revision_text(
             "предыдущая ревизия": f"{prev.revision_id} ({prev.author}, {prev.at})"
             if prev
             else None,
-            "задетые якоря": ", ".join(_anchors(owner, rev.diff)),
+            "задетые якоря": ", ".join(touched_anchors(owner, rev.diff)),
         }
     )
     cut = " (обрезано: целиком — revision_get)" if len(diff) > room else ""

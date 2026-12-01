@@ -63,11 +63,14 @@ __all__ = [
     "ADR_REVISIT",
     "MIN_CONTEXT_CHARS",
     "MIN_SECTION_CHARS",
+    "PLAN_RULES",
     "RULE_IDS",
     "SECTION_MIN_CHARS",
     "STALE_DAYS",
+    "AggRule",
     "Gap",
     "adr_gaps",
+    "aggregate",
     "document_gaps",
     "find_section",
     "is_drifted",
@@ -479,10 +482,10 @@ def plan_facts(session: Session, project_id: int, scope: str) -> PlanFacts:
 
 
 #: Агрегированное правило: (правило, серьёзность, текст, находки: [(метка, ref)]).
-type _AggRule[F] = tuple[str, Severity, str, Callable[[F], list[tuple[str, str]]]]
+type AggRule[F] = tuple[str, Severity, str, Callable[[F], list[tuple[str, str]]]]
 
 
-def _aggregate[F](rules: Sequence[_AggRule[F]], facts: F) -> list[Gap]:
+def aggregate[F](rules: Sequence[AggRule[F]], facts: F) -> list[Gap]:
     """Одна запись на правило: число находок и первые метки; ref — первой находки."""
     out = []
     for rule, severity, text, find in rules:
@@ -493,7 +496,7 @@ def _aggregate[F](rules: Sequence[_AggRule[F]], facts: F) -> list[Gap]:
     return out
 
 
-_PLAN_RULES: Final[tuple[_AggRule[PlanFacts], ...]] = (
+PLAN_RULES: Final[tuple[AggRule[PlanFacts], ...]] = (
     (
         "plan.empty_section",
         "warn",
@@ -526,7 +529,7 @@ _PLAN_RULES: Final[tuple[_AggRule[PlanFacts], ...]] = (
 
 
 def plan_gaps(session: Session, project_id: int, scope: str) -> list[Gap]:
-    return _aggregate(_PLAN_RULES, plan_facts(session, project_id, scope))
+    return aggregate(PLAN_RULES, plan_facts(session, project_id, scope))
 
 
 # --- story -------------------------------------------------------------------------------
@@ -598,7 +601,7 @@ _STORY_RULES: Final[tuple[_Rule[StoryFacts], ...]] = (
         ),
     ),
 )
-_STORY_AGG: Final[tuple[_AggRule[StoryFacts], ...]] = (
+_STORY_AGG: Final[tuple[AggRule[StoryFacts], ...]] = (
     (
         "story.criterion_without_scenario",
         "info",
@@ -610,7 +613,7 @@ _STORY_AGG: Final[tuple[_AggRule[StoryFacts], ...]] = (
 
 def story_gaps(session: Session, project_id: int, story_id: str) -> list[Gap]:
     facts = story_facts(session, project_id, story_id)
-    return _apply(_STORY_RULES, facts) + _aggregate(_STORY_AGG, facts)
+    return _apply(_STORY_RULES, facts) + aggregate(_STORY_AGG, facts)
 
 
 # --- adr ---------------------------------------------------------------------------------
@@ -671,7 +674,7 @@ RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "document": tuple(r.id for r in _DOCUMENT_RULES),
     "section": tuple(r.id for r in _SECTION_RULES),
     "task": tuple(r.id for r in _TASK_RULES),
-    "plan": tuple(r[0] for r in _PLAN_RULES),
+    "plan": tuple(r[0] for r in PLAN_RULES),
     "story": tuple(r.id for r in _STORY_RULES) + tuple(r[0] for r in _STORY_AGG),
     "adr": tuple(r.id for r in _ADR_RULES),
     "finding": (),  # правил нет: находка сама — пробел

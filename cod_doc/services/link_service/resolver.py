@@ -884,6 +884,7 @@ def list_incoming_for_doc(session: Session, project_id: int, doc_key: str) -> li
                 section_heading=section.heading,
                 section_anchor=section.anchor,
                 label=_extract_label(link.raw),
+                target_anchor=next((p.anchor for p in parse(link.raw)), None),
             )
         )
     return out

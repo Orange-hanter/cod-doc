@@ -162,6 +162,14 @@ async def test_remarks_reach_model_through_privacy(
     fixed = (
         Remark("x.closed", "warn", "Тайный абзац секрета.", "section:secret#a"),
         Remark("x.masked", "info", "Строка postgres://u:hunter2pass@db/x в тексте.", "document:d"),
+        # ASI-079: предмет открыт, но текст называет закрытый источник
+        Remark(
+            "x.mentions",
+            "warn",
+            "Ссылаются: secret#a.",
+            "document:d",
+            sources=("section:secret#a",),
+        ),
     )
     monkeypatch.setattr(checks, "run_checks", lambda *_a: fixed)
     adapter = ScriptedAdapter([json_action(READY), json_action(MODEL_REMARK)])
@@ -169,5 +177,6 @@ async def test_remarks_reach_model_through_privacy(
     sent = adapter.calls[0]["messages"][1]["content"]
     assert "x.masked" in sent and "hunter2pass" not in sent
     assert "x.closed" not in sent and "Тайный" not in sent
-    rules = {m.payload["rule"] for m in _remarks(res)[:2]}  # type: ignore[index]
-    assert rules == {"x.closed", "x.masked"}  # лента — человеку, не модели
+    assert "x.mentions" not in sent and "secret#a" not in sent
+    rules = {m.payload["rule"] for m in _remarks(res)[:3]}  # type: ignore[index]
+    assert rules == {"x.closed", "x.masked", "x.mentions"}  # лента — человеку, не модели

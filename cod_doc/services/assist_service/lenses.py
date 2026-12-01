@@ -39,7 +39,15 @@ from cod_doc.services import (
 )
 
 from . import curator_items, lens_context
-from .checks import Remark, document_checks, question_checks
+from .checks import (
+    Remark,
+    adr_checks,
+    document_checks,
+    plan_checks,
+    question_checks,
+    revision_checks,
+    section_checks,
+)
 from .errors import AssistTargetError
 from .gaps import (
     Gap,
@@ -594,7 +602,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_section,
         context=_packet,
         gaps=lambda s, p, i: section_gaps(s, p, i.ref),
-        checks=_no_remarks,
+        checks=section_checks,
         ops={"discuss": (), "generate": ("section_patch", "question_create"), "check": ()},
         read_tools=(
             "doc_section_get",
@@ -675,7 +683,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_plan,
         context=_packet,
         gaps=lambda s, p, i: plan_gaps(s, p, i.ref),
-        checks=_no_remarks,
+        checks=plan_checks,
         ops={
             "discuss": (),
             "generate": ("task_create", "task_add_dependency", "question_create"),
@@ -749,7 +757,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_adr,
         context=_packet,
         gaps=lambda s, p, i: adr_gaps(s, p, i.ref),
-        checks=_no_remarks,
+        checks=adr_checks,
         ops={"discuss": (), "generate": ("adr_update", "relate", "question_create"), "check": ()},
         read_tools=(
             "adr_get",
@@ -870,7 +878,7 @@ LENSES: Final[dict[str, Lens]] = {
         resolve=_resolve_revision,
         context=_packet,
         gaps=_no_checks,
-        checks=_no_remarks,
+        checks=revision_checks,
         ops={"discuss": (), "generate": ("revision_annotate", "question_create"), "check": ()},
         read_tools=(
             "revision_get",
