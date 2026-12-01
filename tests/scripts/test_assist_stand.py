@@ -188,6 +188,11 @@ async def test_scripted_adapter_from_config_reads_scenario(
     assert again.choices[0].message.content == "первый"
 
 
+#: Аргументы, которые ход дописывает из предмета сессии (``proposals._SUBJECT``): id ревизии
+#: в сценарии не записать — стенд создаёт её при каждом прогоне.
+_FROM_SUBJECT: dict[str, dict[str, str]] = {"revision_annotate": {"revision_id": "01J0REV"}}
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -205,6 +210,8 @@ async def test_scripted_adapter_from_config_reads_scenario(
         "story_tasks",
         "why_priority",
         "close_draft",
+        "explain_revision",
+        "annotate",
     ],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,7 +223,8 @@ def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatc
         if "json" in step:
             protocol.validate_action(step["json"])
             for prop in step["json"].get("proposals", ()):  # аргументы — по params операции
-                CURATOR_OPS[prop["op"]].params.check(prop["args"])
+                pinned = _FROM_SUBJECT.get(prop["op"], {})
+                CURATOR_OPS[prop["op"]].params.check({**pinned, **prop["args"]})
     monkeypatch.setenv("COD_DOC_ASSIST_SCRIPT", str(path))
     assert ScriptedAdapter.from_config(Config()).remaining == len(steps)
 

@@ -52,8 +52,9 @@
   </thead>
   <tbody>
     {% for r in revisions %}
-    <tr>
-      <td class="mono">{{ r.revision_id }}</td>
+    {#- ASI-075: строка — вход в линзу revision по ⌘J (фокус на ссылке), id — страница ревизии #}
+    <tr{% if assist_ui(project.name).enabled %} data-assist-kind="revision" data-assist-ref="{{ r.revision_id }}"{% endif %}>
+      <td class="mono"><a href="/p/{{ project.name }}/revisions/{{ r.revision_id }}">{{ r.revision_id }}</a></td>
       {#- ADO-124: публичный ключ сущности и ссылка на неё; задача и документ
           открываются шторкой. Удалённая — текст без ссылки. #}
       {%- set e = r.entity %}

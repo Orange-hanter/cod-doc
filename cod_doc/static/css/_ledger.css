@@ -684,3 +684,8 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-queue .l-id { overflow-wrap: anywhere; }
 /* кнопка ассистента на строке — цель касания не меньше 32×32 */
 .l-queue-ask { min-width: 32px; min-height: 32px; justify-content: center; }
+
+/* ── Страница ревизии (ASI-075) ───────────────────────────────────────── */
+.l-rev-nav { display: flex; justify-content: space-between; gap: var(--space-3); margin: var(--space-3) 0; }
+.l-rev-diff { min-width: 0; margin-bottom: var(--space-4); }
+.l-rev-questions { margin: 4px 0 0; padding-left: 1.2em; }

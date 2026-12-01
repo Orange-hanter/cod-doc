@@ -11,8 +11,9 @@ Verifies:
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +21,8 @@ from fastapi.testclient import TestClient
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
     EntityKind,
     Plan,
     PlanSection,
@@ -31,15 +34,20 @@ from cod_doc.domain.entities import (
     Project as ProjectEntity,
 )
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
+from cod_doc.infra.models import ProjectModel
 from cod_doc.infra.repositories import (
     PlanRepository,
     PlanSectionRepository,
     ProjectRepository,
 )
+from cod_doc.services import doc_service, revision_service
 from cod_doc.services import task_service as tasks
+from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext
+from tests._assist_mcp import assist_demo, with_db  # noqa: F401
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -371,3 +379,136 @@ def test_revision_of_kind_without_page_stays_plain(revisions_client) -> None:
     page = client.get(f"/p/{entry.name}/revisions?entity_kind=link").text
     assert "link#4242" in page
     assert "не найдена" not in page
+
+
+# --- ASI-075: страница одной ревизии -------------------------------------------------------
+
+
+def seed_guide_edit(body: str = "первая\nновый текст <b>жирный</b>\nконец") -> str:
+    """Документ guide в проекте demo, секция intro переписана; ``revision_id`` правки."""
+
+    def run(s: Any, pid: int) -> str:
+        doc = doc_service.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Guide", author="human:a",
+        )  # fmt: skip
+        assert doc.row_id is not None
+        doc_service.add_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="intro", heading="Intro",
+            level=2, position=0, body="первая\nстарый текст\nконец", author="human:a",
+        )  # fmt: skip
+        doc_service.patch_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="intro", new_body=body,
+            author="human:editor", reason="уточнил вступление",
+        )  # fmt: skip
+        return revision_service.list_for_project(s, pid, limit=1)[0].revision_id
+
+    return str(with_db(run))
+
+
+def annotate(revision_id: str) -> None:
+    with_db(
+        lambda s, pid: CURATOR_OPS["revision_annotate"].apply(
+            s, pid,
+            {"revision_id": revision_id, "summary": "Вступление <i>короче</i>",
+             "questions": ["Зачем убрали пример?"]},
+            "human:web", ApplyContext(),
+        )
+    )  # fmt: skip
+
+
+@pytest.fixture
+def demo_client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        yield client
+
+
+def test_revision_page_shows_full_diff(demo_client: TestClient) -> None:
+    rid = seed_guide_edit()
+    r = demo_client.get(f"/p/demo/revisions/{rid}")
+    assert r.status_code == 200, r.text
+    assert f'<main class="content" data-assist-kind="revision" data-assist-ref="{rid}"' in r.text
+    # заголовки, склеенные хранением (lineterm=""), разлеплены построчно
+    assert '<span class="l-diff-ctx">+++ section:guide#intro</span>' in r.text
+    assert '<span class="l-diff-ctx">@@ -1,3 +1,3 @@</span>' in r.text
+    assert '<span class="l-diff-del">-старый текст</span>' in r.text
+    assert '<span class="l-diff-add">+новый текст &lt;b&gt;жирный&lt;/b&gt;</span>' in r.text
+    assert "<b>жирный</b>" not in r.text
+    assert "human:editor" in r.text
+    assert "уточнил вступление" in r.text
+    assert 'href="/p/demo/docs/guide#intro"' in r.text
+    assert "<time" in r.text
+
+
+def test_revision_page_404_for_foreign_or_unknown(demo_client: TestClient) -> None:
+    seed_guide_edit()
+    assert demo_client.get("/p/demo/revisions/01J0000000000000000000000Z").status_code == 404
+
+    def foreign(s: Any, _pid: int) -> str:
+        other = ProjectModel(slug="other", title="Other", root_path="/nowhere", config_json={})
+        s.add(other)
+        s.flush()
+        doc_service.create(
+            s, project_id=other.row_id, doc_key="secret", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Secret", author="human:b",
+        )  # fmt: skip
+        return revision_service.list_for_project(s, other.row_id, limit=1)[0].revision_id
+
+    rid = str(with_db(foreign))
+    r = demo_client.get(f"/p/demo/revisions/{rid}")
+    assert r.status_code == 404
+    assert "Secret" not in r.text
+
+
+def test_log_rows_link_to_revision_page(demo_client: TestClient) -> None:
+    rid = seed_guide_edit()
+    r = demo_client.get("/p/demo/revisions")
+    assert r.status_code == 200, r.text
+    assert f'href="/p/demo/revisions/{rid}"' in r.text
+    row = re.search(rf'<tr[^>]*data-assist-ref="{rid}"[^>]*>', r.text)
+    assert row is not None, r.text
+    assert 'data-assist-kind="revision"' in row.group(0)
+
+
+def test_annotations_are_listed(demo_client: TestClient) -> None:
+    rid = seed_guide_edit()
+    assert "Пояснения" not in demo_client.get(f"/p/demo/revisions/{rid}").text
+    annotate(rid)
+    other = seed_other_revision()
+    r = demo_client.get(f"/p/demo/revisions/{rid}")
+    block = re.search(r'<section[^>]*id="revision-annotations".*?</section>', r.text, re.S)
+    assert block is not None, r.text
+    assert "Пояснения" in block.group(0)
+    assert "human:web" in block.group(0)
+    assert "Вступление &lt;i&gt;короче&lt;/i&gt;" in block.group(0)
+    assert "Зачем убрали пример?" in block.group(0)
+    # пояснение одной ревизии не всплывает на странице соседней
+    assert "Зачем убрали пример?" not in demo_client.get(f"/p/demo/revisions/{other}").text
+
+
+def seed_other_revision() -> str:
+    def run(s: Any, pid: int) -> str:
+        doc = doc_service.get(s, pid, "guide")
+        assert doc is not None and doc.row_id is not None
+        doc_service.patch_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="intro", new_body="третий",
+            author="human:editor",
+        )  # fmt: skip
+        return revision_service.list_for_project(s, pid, limit=1)[0].revision_id
+
+    return str(with_db(run))
+
+
+def test_large_diff_is_truncated(demo_client: TestClient) -> None:
+    body = "\n".join(f"строка {i}" for i in range(2500))
+    rid = seed_guide_edit(body)
+    r = demo_client.get(f"/p/demo/revisions/{rid}")
+    assert r.status_code == 200, r.text
+    assert "+строка 1990" in r.text
+    assert "+строка 2400" not in r.text
+    assert f'href="/p/demo/revisions/{rid}?full=1"' in r.text
+    full = demo_client.get(f"/p/demo/revisions/{rid}", params={"full": 1})
+    assert "+строка 2400" in full.text
+    assert "?full=1" not in full.text

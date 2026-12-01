@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,6 +18,8 @@ from cod_doc.core.project import Project
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.services import activity_service
 from cod_doc.services.project_lookup import require_project_id
+from tests._assist_mcp import assist_demo  # noqa: F401
+from tests.api.test_web_revisions import annotate, seed_guide_edit
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -104,3 +107,18 @@ def test_unknown_who_falls_back_to_people(feed_client) -> None:  # type: ignore[
     r = feed_client.get("/p/demo/activity?who=bogus")
     assert r.status_code == 200
     assert 'data-event-kind="task.completed"' in r.text
+
+
+def test_feed_renders_revision_annotated(assist_demo: None) -> None:  # noqa: F811
+    """ASI-075: пояснение пишется в области сущности, ссылка строки — на страницу ревизии."""
+    from cod_doc.api.server import app
+
+    rid = seed_guide_edit()
+    annotate(rid)
+    with TestClient(app) as client:
+        r = client.get("/p/demo/activity")
+    assert r.status_code == 200, r.text
+    row = re.search(r'<article[^>]*data-event-kind="revision.annotated".*?</article>', r.text, re.S)
+    assert row is not None, r.text
+    assert f'href="/p/demo/revisions/{rid}"' in row.group(0)
+    assert "human:web" in row.group(0)

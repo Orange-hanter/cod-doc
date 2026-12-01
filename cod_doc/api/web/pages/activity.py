@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Final
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -62,6 +63,10 @@ def _with_links(slug: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]
         path_kind = _SCOPE_PATH.get(event.get("scope_kind") or "", event.get("scope_kind") or "")
         ref = event.get("scope_id")
         event["href"] = hit_url(slug, path_kind, ref) if ref else None
+        # ASI-075: пояснение пишется в области сущности, ссылка — на саму ревизию
+        rid = (event.get("payload") or {}).get("revision_id")
+        if event.get("kind") == "revision.annotated" and isinstance(rid, str) and rid:
+            event["href"] = f"/p/{slug}/revisions/{quote(rid, safe='')}"
     return events
 
 

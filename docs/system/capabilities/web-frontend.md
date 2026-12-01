@@ -194,8 +194,9 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/questions/{qid}/verify` | Перепроверить ссылки вопроса | `question_service.verify_links` | ✅ | OQM-004 |
 | `POST /p/{slug}/relations` | Добавить связь из панели «Связи» (`from_ref`, `type`, `to_ref`, `note`, `back`) → редирект на страницу сущности; ошибка → 422 с подсказкой | `relation_service.relate` | ✅ | REL-012 |
 | **Ревизии, рутины, запуски агента**  | | | |
-| `GET /p/{slug}/revisions` | Лог ревизий (фильтр по entity) | `revision_service.list_for_project` | ✅ | WEB-021 |
-| `GET /p/{slug}/activity` | Лента activity_event за 7 дней: люди и агенты строками, рутины сводкой дня (`?who=people\|routines\|all`) | `activity_service.summarize` + `list_events` | ✅ | WUI-012 |
+| `GET /p/{slug}/revisions` | Лог ревизий (фильтр по entity); id строки — ссылка на страницу ревизии, строка несёт `data-assist-kind="revision"` при ассистенте не off (ASI-075) | `revision_service.list_for_project` | ✅ | WEB-021 |
+| `GET /p/{slug}/revisions/{revision_id}?full=1` | Одна ревизия: полный дифф (без `full` — первые 2000 строк с «Показать целиком»), автор, время, причина, сущность по публичному ключу, соседние ревизии сущности, «Пояснения» из `revision.annotated`; вход в линзу `revision`. Чужой проект общей БД — 404 | `revision_service.get` + `list_for_entity` + `activity_service.list_events` | ✅ | ASI-075 |
+| `GET /p/{slug}/activity` | Лента activity_event за 7 дней: люди и агенты строками, рутины сводкой дня (`?who=people\|routines\|all`); `revision.annotated` ссылается на страницу ревизии (ASI-075) | `activity_service.summarize` + `list_events` | ✅ | WUI-012 |
 | `GET /p/{slug}/routines` | Список routines + история запусков | `routine_service.list_routines` + `history` | ✅ | PCA-919 |
 | `POST /p/{slug}/routines/create` | Создание routine | `routine_service.create` | ✅ | PCA-919 |
 | `POST /p/{slug}/routines/{name}/toggle` | Включение/выключение routine | `routine_service.update_status` | ✅ | PCA-920 |

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
+{% block title %}{{ rev.revision_id }} · Revisions · {{ project.name }} — COD-DOC{% endblock %}
+{#- ASI-075 (RFC 37 §14.2): одна ревизия — полный дифф, пояснения revision.annotated, вход в
+    линзу revision (assist_target на main.content). Текст корпуса и пояснений — только
+    автоэскейп. -#}
+{% block content %}
+<nav class="crumbs">
+  <a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> /
+  <a href="/p/{{ project.name }}/revisions">Revisions</a> / <span class="mono">{{ rev.revision_id }}</span>
+</nav>
+
+{% with slug=project.name, active="revisions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+<header class="l-page-header">
+  <div class="l-page-header-titles">
+    <p class="l-eyebrow mono">{{ rev.revision_id }}</p>
+    <h1 class="l-page-title">
+      {%- if entity.href %}<a href="{{ entity.href }}"{% if peekable(entity.kind) %} data-peek{% endif %} title="{{ entity.title }}">{{ entity.label }}</a>
+      {%- else %}{{ entity.label }}{% endif %}
+    </h1>
+    <p class="l-page-lead">
+      <span class="mono">{{ rev.author }}</span> ·
+      <time title="{{ rev.at | ts_tooltip }}">{{ rev.at | short_datetime }}</time>
+      {%- if rev.reason %} · {{ rev.reason }}{% endif %}
+    </p>
+  </div>
+</header>
+
+<nav class="l-rev-nav" aria-label="Ревизии сущности">
+  {%- if prev_id %}<a href="/p/{{ project.name }}/revisions/{{ prev_id }}" rel="prev">← предыдущая</a>{% endif %}
+  {%- if next_id %}<a href="/p/{{ project.name }}/revisions/{{ next_id }}" rel="next">следующая →</a>{% endif %}
+</nav>
+
+<section class="l-rev-diff" aria-label="Дифф">
+  {%- if diff.truncated %}
+  {{ ui.banner("Показаны первые " ~ max_lines ~ " строк из " ~ diff.total_lines ~ ".", "warn", "Показать целиком", "/p/" ~ project.name ~ "/revisions/" ~ rev.revision_id ~ "?full=1") }}
+  {%- endif %}
+  {%- if diff.is_json %}{{ ui.code_block(diff.json) }}
+  {%- elif diff.lines %}<pre class="l-diff">{% for l in diff.lines %}<span class="l-diff-{{ l.kind if l.kind in ('add', 'del') else 'ctx' }}">{{ l.text }}</span>
+{% endfor %}</pre>
+  {%- else %}<p class="muted">Дифф пуст.</p>{% endif %}
+</section>
+
+{%- if annotations %}
+<section class="l-list" id="revision-annotations">
+  {%- call ui.group("Пояснения", count=annotations | length, filter=False) %}
+    {%- for a in annotations %}
+    {%- call ui.row(filter=False) %}
+      <div class="l-row-body">
+        <span class="l-row-text">{{ a.summary }}</span>
+        {%- if a.questions %}<ul class="l-rev-questions">{% for q in a.questions %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+        <div class="l-row-meta"><span class="l-mono">{{ a.author }}</span><time title="{{ a.ts | ts_tooltip }}">{{ a.ts | short_datetime }}</time></div>
+      </div>
+    {%- endcall %}
+    {%- endfor %}
+  {%- endcall %}
+</section>
+{%- endif %}
+{% endblock %}
