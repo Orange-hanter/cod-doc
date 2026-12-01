@@ -89,6 +89,8 @@ def message_view(
         "seq": msg.seq, "role": msg.role.value, "kind": kind, "author": msg.author,
         "when": msg.created_at, "assumptions": payload.get("assumptions") or (), "blocks": [],
         "options": list(enumerate(payload.get("options") or ())) if kind == "clarify" else None,
+        # выделение страницы, с которым ушла реплика (ASI-053/067)
+        "quote": sel.get("text") if isinstance(sel := payload.get("selection"), dict) else None,
     }  # fmt: skip
     if kind == "step":
         view["line"] = f"прочитано: {msg.body}"

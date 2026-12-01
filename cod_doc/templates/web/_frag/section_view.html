@@ -26,6 +26,11 @@ document, and two `id="api"` in one DOM would make `#api` ambiguous.
             class="section-comment-btn"
             data-anchor="{{ s.anchor }}"
             title="Add comment to this section">💬+</button>
+    {% if assist_ui(project.name).enabled %}
+    <button type="button" class="section-assist-btn" title="Спросить ассистента о секции"
+            aria-label="Спросить ассистента о секции"
+            data-assist-kind="section" data-assist-ref="{{ doc.doc_key }}#{{ s.anchor }}">✦</button>
+    {% endif %}
     {% if s.open_comments and s.open_comments > 0 %}
       <a class="section-comment-badge"
          href="#comment-anchor-{{ s.anchor }}"

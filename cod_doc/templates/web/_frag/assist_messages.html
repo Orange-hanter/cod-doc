@@ -19,6 +19,10 @@
     {{ ui.choice_group("option", m.options, free_name="text") }}
   </form>
   {%- endcall %}
+  {%- elif m.quote %}
+  {%- call ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, seq=m.seq, assumptions=m.assumptions) %}
+  <blockquote class="l-assist-quote">{{ m.quote }}</blockquote>
+  {%- endcall %}
   {%- else %}
   {{ ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, seq=m.seq, assumptions=m.assumptions) }}
   {%- endif %}

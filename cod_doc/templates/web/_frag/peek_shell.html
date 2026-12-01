@@ -3,7 +3,10 @@
 The body is filled by cod_doc_peek.js from `<canonical url>?peek=1`. Native
 <dialog> + showModal() gives Esc, focus trap, an inert page behind and the top
 layer. The sheet has its own alert slot: #alerts lives in the page, and the
-page sits under the modal. #}
+page sits under the modal.
+
+#peek-assist-dock (ASI-067): the assistant panel for the card in the sheet —
+#assist-dock in <body> is inert while the modal is open. #}
 <dialog id="peek" class="peek" aria-labelledby="peek-title">
   <div class="peek-head">
     <span class="peek-grip" aria-hidden="true"></span>
@@ -16,4 +19,7 @@ page sits under the modal. #}
   </div>
   <div class="peek-alerts"></div>
   <div id="peek-body" class="peek-body" tabindex="-1" autofocus aria-busy="false"></div>
+  {%- if _assist and _assist.enabled %}
+  <div id="peek-assist-dock"></div>
+  {%- endif %}
 </dialog>

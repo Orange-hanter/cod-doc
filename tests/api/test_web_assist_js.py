@@ -53,6 +53,12 @@ def test_script_declares_contract() -> None:
     assert "codDocAssistOpen" in JS
     assert "sessionStorage" in JS
     assert "form[data-assist-open]" in JS  # кнопка хода на странице предмета (ASI-062)
+    # ASI-067: панель в шторке peek; Esc в ней не доходит до cancel диалога
+    assert "peek-assist-dock" in JS
+    assert "#peek-body .peek-doc[data-assist-kind]" in JS
+    assert "stopPropagation" in JS
+    assert "button[data-assist-kind]" in JS  # кнопка у заголовка секции
+    assert "kind: 'section'" in JS  # выделение — линза section
     assert "eval(" not in JS
     # HTML из данных страницы не собирается: innerHTML не присваивается вовсе
     assert not re.search(r"innerHTML\s*[+]?=", JS)
