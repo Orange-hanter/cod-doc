@@ -582,6 +582,7 @@ def _propose(
     out = proposals.propose(
         s, deps.project_id, row=row, turn=turn, target=state.target, allowed_ops=state.ops,
         drafts=drafts, cfg=deps.cfg.assist, now=deps.now(), sources=_sources(state),
+        policy=deps.policy,
     )  # fmt: skip
     rejected = [f"{o.op}: {o.detail}" for o in out if o.outcome == "rejected"]
     if rejected and not final:

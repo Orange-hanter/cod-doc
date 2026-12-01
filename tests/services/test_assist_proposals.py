@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType
+from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType, Sensitivity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -20,7 +20,13 @@ from cod_doc.infra.models import (
     ProjectModel,
     RevisionModel,
 )
-from cod_doc.services import approval_service, doc_service, question_service, request_identity
+from cod_doc.services import (
+    approval_service,
+    doc_service,
+    llm_privacy,
+    question_service,
+    request_identity,
+)
 from cod_doc.services.assist_service import (
     TargetRef,
     TurnResult,
@@ -154,6 +160,7 @@ def _direct(
     kw.setdefault("allowed_ops", ("question_create", "section_patch", "section_add"))
     return proposals.propose(
         s, pid, row=row, turn=turn_row, target=info, cfg=_cfg().assist,
+        policy=llm_privacy.load_policy(None),
         drafts=[proposals.ProposalDraft(op, args, "Зачем", ("E1",)) for op, args in drafts],
         **kw,
     )  # fmt: skip
@@ -368,6 +375,35 @@ def test_duplicate_and_suppressed_outcomes(factory: sessionmaker[Session], pid: 
         note = _thread(s)[-1]
         assert (note.kind, note.payload_json["code"]) == ("error", "suppressed")
         assert len(_approvals(s, pid)) == 1
+
+
+def test_args_naming_closed_object_are_gated_before_the_op(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    """ASI-089: аргументы с чужим объектом проходят гейт предмета до preview: ошибка операции
+    не подтверждает тело, якорь или ссылку закрытого документа."""
+    with transactional(factory) as s:
+        doc = doc_service.create(
+            s, project_id=pid, doc_key="vault", title="V", type=DocumentType.GUIDE,
+            status=DocumentStatus.ACTIVE, author="human:alice", owner="human:alice",
+            reindex=False, sensitivity=Sensitivity.RESTRICTED,
+        )  # fmt: skip
+        assert doc.row_id is not None
+        doc_service.add_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="s", heading="S", level=2,
+            position=0, body="ТАЙНА\n", author="human:alice",
+        )  # fmt: skip
+        same, missing, about = _direct(
+            s, pid,
+            ("section_patch", {"doc_key": "vault", "anchor": "s", "new_body": "ТАЙНА\n"}),
+            ("section_patch", {"doc_key": "vault", "anchor": "nope", "new_body": "x"}),
+            ("question_create", {"title": "T", "question": "?", "about": ["section:vault#s"]}),
+        )  # fmt: skip
+        for out in (same, missing, about):
+            assert (out.outcome, out.approval_id) == ("rejected", None)
+            assert "нет изменений" not in out.detail and "больше нет" not in out.detail
+            assert "закрыт" in out.detail
+        assert _approvals(s, pid) == []
 
 
 def test_subject_is_injected_for_question_create(factory: sessionmaker[Session], pid: int) -> None:

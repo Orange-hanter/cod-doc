@@ -204,6 +204,7 @@ def test_unconfirmed_blocks_dropped_from_adr_update(
             s, pid, row=s.scalars(select(AssistSessionModel)).one(),
             turn=s.scalars(select(AssistTurnModel)).one(), target=info,
             allowed_ops=lenses.ops_for(lens, info, lens.ops["generate"]), cfg=cfg.assist,
+            policy=llm_privacy.load_policy(None),
             drafts=[proposals.ProposalDraft("adr_update", {}, "Альтернативы", ("E1",), blocks)],
         )  # fmt: skip
         assert out.outcome == "created", out.detail

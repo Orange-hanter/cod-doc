@@ -15,7 +15,9 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from cod_doc.domain.entities import ASSIST_AUTHOR, AssistMessageKind
 from cod_doc.services import approval_service, curator_ops
 
-from . import audit, citations, store
+from . import audit, citations, lens_context, store
+from .errors import AssistError
+from .lenses import TargetRef, resolve_target
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import AssistSettings
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
     from .citations import Block
     from .lenses import TargetInfo
@@ -87,6 +90,53 @@ _SUBJECT_ALT: Final[Mapping[tuple[str, str], Callable[[TargetInfo], dict[str, An
 }
 
 
+#: Аргумент операции → вид объекта, который он называет (ASI-089).
+_ARG_KINDS: Final[Mapping[str, str]] = {
+    "question_id": "question", "adr_id": "adr", "by_adr": "adr", "task_id": "task",
+    "blocker_task_id": "task", "blocked_by": "task", "story_id": "story", "plan_scope": "plan",
+    "finding_uid": "finding", "revision_id": "revision",
+}  # fmt: skip
+#: Аргументы со ссылками ``kind:key`` (одной или списком).
+_REF_ARGS: Final = ("about", "resolves", "from_ref", "to_ref")
+_ANCHOR_ARGS: Final = ("anchor", "section_anchor", "after_anchor")
+
+
+def _named_refs(args: Mapping[str, Any]) -> list[str]:
+    """Объекты, которые называют аргументы операции, в грамматике RFC 39."""
+
+    def many(v: object) -> list[str]:
+        return [str(x) for x in v] if isinstance(v, list) else [str(v)] if v else []
+
+    out = [f"{kind}:{x}" for arg, kind in _ARG_KINDS.items() for x in many(args.get(arg))]
+    out += [r for arg in _REF_ARGS for r in many(args.get(arg))]
+    out += [f"code:{p}" for p in many(args.get("affects_files"))]
+    if doc := args.get("doc_key"):
+        out.append(f"document:{doc}")
+        out += [f"section:{doc}#{a}" for arg in _ANCHOR_ARGS for a in many(args.get(arg))]
+    if (kind := args.get("to_kind")) and args.get("question_id"):
+        out += [f"{kind}:{x}" for x in (*many(args.get("old")), *many(args.get("new")))]
+    return out
+
+
+def _closed_arg(
+    session: Session, project_id: int, args: Mapping[str, Any], policy: PrivacyPolicy
+) -> str | None:
+    """Первый объект аргументов, закрытый от LLM тем же гейтом, что предмет хода."""
+    for ref in _named_refs(args):
+        if lens_context.source_closed(session, project_id, ref, policy) is not None:
+            return ref
+        try:
+            _, info = resolve_target(session, project_id, TargetRef.parse(ref))
+        except AssistError, ValueError:
+            continue  # объекта нет (или вида нет у линз): операция сама скажет «не найден»
+        if any(
+            lens_context.source_closed(session, project_id, r, policy)
+            for r in lens_context.gate_refs(info)
+        ):
+            return ref
+    return None
+
+
 def _with_subject(op: str, args: Mapping[str, Any], target: TargetInfo) -> dict[str, Any]:
     """Дописать предмет сессии; заданное моделью не перезаписывается (линза вопроса правит ADR)."""
     if (alt := _SUBJECT_ALT.get((op, target.kind))) is not None:
@@ -127,6 +177,7 @@ def _one(
     known: Sequence[str],
     cfg: AssistSettings,
     now: datetime,
+    policy: PrivacyPolicy,
 ) -> tuple[ProposalOutcome, dict[str, Any]]:
     def refuse(
         outcome: Outcome, detail: str, dropped: tuple[str, ...] = ()
@@ -154,6 +205,9 @@ def _one(
     except citations.StrictCiteError as exc:
         return refuse("rejected", str(exc), exc.dropped)
     args, dropped = strict.args, strict.dropped
+    # До preview: её ошибка («нет изменений», «нет секции») подтвердила бы закрытое содержимое.
+    if (closed := _closed_arg(session, project_id, args, policy)) is not None:
+        return refuse("rejected", f"{closed}: объект закрыт от LLM, предложение не создаётся")
     try:
         op = curator_ops.require(draft.op)
         diff = op.preview(session, project_id, args)
@@ -200,6 +254,7 @@ def propose(
     allowed_ops: Collection[str],
     drafts: Sequence[ProposalDraft],
     cfg: AssistSettings,
+    policy: PrivacyPolicy,
     now: datetime | None = None,
     sources: Sequence[str] | None = None,
 ) -> list[ProposalOutcome]:
@@ -215,7 +270,7 @@ def propose(
     for draft in drafts:
         out, extra = _one(
             session, project_id, draft, row=row, turn=turn, target=target,
-            allowed_ops=allowed_ops, known=known, cfg=cfg, now=now,
+            allowed_ops=allowed_ops, known=known, cfg=cfg, now=now, policy=policy,
         )  # fmt: skip
         outcomes.append(out)
         if out.approval_id is None:

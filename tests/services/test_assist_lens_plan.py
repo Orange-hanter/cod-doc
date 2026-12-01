@@ -192,6 +192,7 @@ def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
             s, pid, row=s.scalars(select(AssistSessionModel)).one(),
             turn=s.scalars(select(AssistTurnModel)).one(), target=info,
             allowed_ops=lens.ops["generate"], cfg=cfg.assist,
+            policy=llm_privacy.load_policy(None),
             drafts=[proposals.ProposalDraft("task_create", draft, "Нет задач", ("E1",))],
         )  # fmt: skip
         assert out.outcome == "created", out.detail
