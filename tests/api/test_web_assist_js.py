@@ -131,3 +131,12 @@ def test_ws_bridge_declares_assist_branch() -> None:
     assert "htmx.trigger(document.body, 'assist:refresh'" in ws
     assert "'assist:refresh'" in JS  # панель слушает то же событие
     assert not re.search(r"innerHTML\s*[+]?=", ws)
+
+
+def test_busy_turn_keeps_composer_text(client: TestClient) -> None:
+    """ASI-085: ответ «занято» (200 + X-Assist-State) хода не создал — реплика остаётся."""
+    r = client.get("/p/demo/assist/panel", params={"kind": "question", "ref": "Q-001"}, headers=HX)
+    assert r.status_code == 200, r.text
+    handler = re.search(r'hx-on::after-request="([^"]*)"', r.text)
+    assert handler is not None
+    assert "getResponseHeader(&#39;X-Assist-State&#39;)" in handler.group(1), handler.group(1)
