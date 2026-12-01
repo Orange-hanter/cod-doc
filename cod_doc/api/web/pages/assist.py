@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
-from cod_doc.api.web.assist_ui import assist_ui
+from cod_doc.api.web.assist_ui import SCREEN_ASSIST, SCREEN_ASSIST_LIST, assist_target, assist_ui
 from cod_doc.api.web.assist_view import (
     LLM_OFF,
     budget_out,
@@ -253,17 +253,24 @@ def _can_generate(session: Session, pid: int, view: SessionView) -> bool:
 
 def _view(
     session: Session, pid: int, cfg: Config, *, sid: str = "", target: TargetRef | None = None,
-    steps: bool = False,
+    steps: bool = False, author: str | None = None,
 ) -> SessionView | None:  # fmt: skip
-    """Сессия по ``sid`` или открытая сессия предмета; ``None`` — её нет."""
+    """Сессия по ``sid`` или открытая сессия предмета; ``None`` — её нет.
+
+    У ``project`` открытая сессия своя у автора (ASI-076): без ``author`` её нет.
+    """
     caller = policy.caller_for_read()
     if not sid and target is not None:
         _lens, info = resolve_target(session, pid, target)
-        found = assist_service.list_sessions(
-            session, pid, caller=caller, cfg=cfg, target=TargetRef(info.kind, info.ref),
-            status="open", limit=1,
-        )  # fmt: skip
-        sid = found[0].session_id if found else ""
+        if info.kind != AssistTargetKind.PROJECT:
+            found = assist_service.list_sessions(
+                session, pid, caller=caller, cfg=cfg, target=TargetRef(info.kind, info.ref),
+                status="open", limit=1,
+            )  # fmt: skip
+            sid = found[0].session_id if found else ""
+        elif author:
+            own = policy.caller_from_request(author)
+            sid = assist_service.own_project_session_id(session, pid, caller=own, cfg=cfg) or ""
     if not sid:
         return None
     return assist_service.get(session, pid, sid, caller=caller, cfg=cfg, include_steps=steps)
@@ -296,6 +303,7 @@ def _action_shown(a: QuickAction, ops: tuple[str, ...] | None) -> bool:
 def _panel_context(
     session: Session, pid: int, slug: str, target: TargetRef, cfg: Config, *,
     steps: bool = False, composer: str = "on", notice: str | None = None, sid: str = "",
+    author: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """Контекст ``_frag/assist_panel.html``; ``composer``: on | disabled | off.
 
@@ -304,7 +312,7 @@ def _panel_context(
     policy.authorize(session, pid, caller=policy.caller_for_read(), action="gaps", cfg=cfg)
     lens, info = resolve_target(session, pid, target)
     card = assist_service.gaps(session, pid, target)
-    view = _view(session, pid, cfg, sid=sid, target=target, steps=steps)
+    view = _view(session, pid, cfg, sid=sid, target=target, steps=steps, author=author)
     level = policy.policy_get(session, pid, cfg=cfg).effective_level
     draft = level is AssistAccessLevel.DRAFT
     if composer == "on" and not llm_gateway.is_available(cfg):
@@ -319,10 +327,7 @@ def _panel_context(
     ctx = _feed_context(session, pid, slug, view, 0, steps=steps)
     return ctx | {
         "target": target,
-        # выделение в секции документа (ASI-053): чип — `doc_key#anchor`
-        # у находки ref — uid, человеку он ни о чём: чип — заголовок (ASI-073)
-        "target_label": (info.title if lens.name == "finding" else info.ref or info.title)
-        + (f"#{target.anchor}" if target.anchor else ""),
+        "target_label": _target_label(lens.name, info, target),
         "target_href": ref_href(slug, info.graph_ref or ""),
         "lens": lens.name,
         "rights": "draft" if draft else "read-only",
@@ -353,6 +358,15 @@ def _panel_context(
     }
 
 
+def _target_label(lens: str, info: TargetInfo, target: TargetRef) -> str:
+    """Чип предмета: у project — экран вопроса; у находки ref — uid, человеку он ни о чём —
+    заголовок (ASI-073); выделение в секции — ``doc_key#anchor`` (ASI-053)."""
+    if lens == "project":
+        return f"Проект · {target.screen}" if target.screen else "Проект"
+    label = info.title if lens == "finding" else info.ref or info.title
+    return label + (f"#{target.anchor}" if target.anchor else "")
+
+
 def _mode_hint(
     mode: str, lens: Lens, ops: dict[AssistMode, tuple[str, ...] | None], draft: bool
 ) -> str | None:
@@ -380,11 +394,12 @@ def _session_target(s: AssistSession) -> TargetRef:
 
 
 def _target(
-    kind: str, ref: str, screen: str = "", anchor: str = "", selection: str = ""
+    kind: str, ref: str, screen: str = "", anchor: str = "", selection: str = "", filters: str = ""
 ) -> TargetRef:
     return TargetRef(
-        kind, ref, screen=screen or None, anchor=anchor or None, selection=selection or None
-    )
+        kind, ref, screen=screen or None, anchor=anchor or None, selection=selection or None,
+        filters=filters or None,
+    )  # fmt: skip
 
 
 def _fragment(request: Request, name: str, ctx: dict[str, Any], **headers: str) -> HTMLResponse:
@@ -479,6 +494,7 @@ def assist_list(
     ctx = {
         "slug": slug, "kind": kind, "ref": ref, "status": status, "filters": filters,
         "groups": [(title, g) for title, g in groups if g],
+        "assist_target": assist_target(screen=SCREEN_ASSIST_LIST),
     }  # fmt: skip
     return templates.TemplateResponse(request, "project/assist_list.html", ctx)
 
@@ -491,19 +507,25 @@ def assist_new(
     kind: str = "",
     ref: str = "",
     screen: str = "",
+    filters: str = "",
     error: str = "",
 ) -> Response:
     """Форма первой реплики; у предмета уже есть открытая сессия — 303 на её страницу."""
     session, pid = db
+    target = _target(kind, ref, screen, filters=filters)
     try:
         with identity_scope(request, slug):
-            ctx = _panel_context(session, pid, slug, _target(kind, ref, screen), get_config())
+            ctx = _panel_context(
+                session, pid, slug, target, get_config(), author=web_author(request)
+            )
     except _EXPECTED as exc:
         return _state_response(request, exc)
     if ctx["sid"]:
         query = f"?{urlencode({'error': error})}" if error else ""
         return RedirectResponse(f"/p/{slug}/assist/{ctx['sid']}{query}", status_code=303)
-    page = ctx | {"assist_session": None, "error": error}
+    page = ctx | {
+        "assist_session": None, "error": error, "assist_target": assist_target(screen=SCREEN_ASSIST)
+    }  # fmt: skip
     return templates.TemplateResponse(request, "project/assist_session.html", page)
 
 
@@ -517,15 +539,18 @@ def assist_panel(
     screen: str = "",
     anchor: str = "",
     selection: str = "",
+    filters: str = "",
     steps: bool = False,
 ) -> Response:
     session, pid = db
     if kind in _TARGET_KINDS and kind not in LENSES:  # вид предмета известен, линзы ещё нет
         return _fragment(request, "_frag/assist_panel_stub.html", {"slug": slug})
-    target = _target(kind, ref, screen, anchor, selection)
+    target = _target(kind, ref, screen, anchor, selection, filters)
     try:
         with identity_scope(request, slug):
-            ctx = _panel_context(session, pid, slug, target, get_config(), steps=steps)
+            ctx = _panel_context(
+                session, pid, slug, target, get_config(), steps=steps, author=web_author(request)
+            )
     except _EXPECTED as exc:
         return _state_response(request, exc)
     return _fragment(request, "_frag/assist_panel.html", ctx)
@@ -604,6 +629,8 @@ async def assist_turn(
     action: Annotated[str, Form()] = "",
     intent: Annotated[str, Form()] = "",
     plan_scope: Annotated[str, Form()] = "",
+    screen: Annotated[str, Form()] = "",
+    filters: Annotated[str, Form()] = "",
 ) -> Response:
     """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5).
 
@@ -612,7 +639,7 @@ async def assist_turn(
     """
     factory = session_factory_for_slug(slug)
     cfg = get_config()
-    target = _target(kind, ref, anchor=anchor, selection=selection)
+    target = _target(kind, ref, screen, anchor, selection, filters)
     if action:
         quick = _quick_action(kind, action)
         mode = quick.mode.value
@@ -628,12 +655,14 @@ async def assist_turn(
 
             def feed() -> dict[str, Any]:
                 with identity_scope(request, slug):
-                    view = _view(s, pid, cfg, sid=sid, target=target)
+                    view = _view(s, pid, cfg, sid=sid, target=target, author=web_author(request))
                     return _feed_context(s, pid, slug, view, after)
 
             def panel(**kw: Any) -> dict[str, Any]:
                 with identity_scope(request, slug):
-                    return _panel_context(s, pid, slug, target, cfg, **kw)
+                    return _panel_context(
+                        s, pid, slug, target, cfg, author=web_author(request), **kw
+                    )
 
             try:
                 with identity_scope(request, slug):
@@ -782,7 +811,7 @@ def assist_close(
     def panel(**kw: Any) -> dict[str, Any]:
         assert target is not None
         with identity_scope(request, slug):
-            return _panel_context(session, pid, slug, target, cfg, **kw)
+            return _panel_context(session, pid, slug, target, cfg, author=web_author(request), **kw)
 
     try:
         with identity_scope(request, slug):
@@ -794,7 +823,7 @@ def assist_close(
             summary = _summarize(slug, pid, sid, caller, cfg)
             assist_service.close(session, pid, sid, caller=caller, cfg=cfg, summary=summary)
             session.commit()
-            ctx = _panel_context(session, pid, slug, target, cfg)
+            ctx = _panel_context(session, pid, slug, target, cfg, author=web_author(request))
     except _EXPECTED as exc:
         session.rollback()
         return _state_response(
@@ -970,5 +999,7 @@ def assist_session_page(
             )  # fmt: skip
     except _EXPECTED as exc:
         return _state_response(request, exc)
-    page = ctx | {"assist_session": s, "error": error}
+    page = ctx | {
+        "assist_session": s, "error": error, "assist_target": assist_target(screen=SCREEN_ASSIST)
+    }  # fmt: skip
     return templates.TemplateResponse(request, "project/assist_session.html", page)

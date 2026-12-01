@@ -4,7 +4,8 @@
 {% import "_ui/ledger.html" as ui %}
 
 {%- macro task_row(t, slug) -%}
-  {% call ui.row(id=t.task_id, href="/p/" ~ slug ~ "/tasks/" ~ t.task_id, peek=True, title=t.title, attrs={"id": "card-" ~ t.task_id, "data-task-id": t.task_id}) %}
+  {%- set _on = assist_ui(slug).enabled %}
+  {% call ui.row(id=t.task_id, href="/p/" ~ slug ~ "/tasks/" ~ t.task_id, peek=True, title=t.title, attrs={"id": "card-" ~ t.task_id, "data-task-id": t.task_id, "data-assist-kind": "task" if _on else None, "data-assist-ref": t.task_id if _on else None}) %}
     <div class="l-row-body">
       <span class="l-row-text l-clamp-2">{{ t.title }}</span>
       <div class="l-row-meta">

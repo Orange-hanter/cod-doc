@@ -59,6 +59,7 @@ def test_script_declares_contract() -> None:
     assert "stopPropagation" in JS
     assert "button[data-assist-kind]" in JS  # кнопка у заголовка секции
     assert "kind: 'section'" in JS  # выделение — линза section
+    assert "filters: location.search.slice(1)" in JS  # фильтры экрана линзы project
     assert "eval(" not in JS
     # HTML из данных страницы не собирается: innerHTML не присваивается вовсе
     assert not re.search(r"innerHTML\s*[+]?=", JS)

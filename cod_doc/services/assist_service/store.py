@@ -207,7 +207,7 @@ def open_session_for(
     ).first()
 
 
-def _own_project_session(
+def own_project_session(
     session: Session, project_id: int, author: str, now: datetime
 ) -> AssistSessionModel | None:
     return session.scalars(
@@ -306,7 +306,7 @@ def get_or_create_open_session(
     переиспользуется, пока ею пользовались в последние сутки (ASI-076).
     """
     found = (
-        _own_project_session(session, project_id, author, now)
+        own_project_session(session, project_id, author, now)
         if kind == _PROJECT_KIND
         else open_session_for(session, project_id, kind, ref)
     )

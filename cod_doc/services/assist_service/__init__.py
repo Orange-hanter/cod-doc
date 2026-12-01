@@ -35,7 +35,15 @@ from .errors import (
 )
 from .lenses import GapCard, TargetRef, resolve_target
 from .policy import policy_set
-from .sessions import SessionView, close, context_set, get, list_sessions, summarize
+from .sessions import (
+    SessionView,
+    close,
+    context_set,
+    get,
+    list_sessions,
+    own_project_session_id,
+    summarize,
+)
 from .sessions import open as open
 from .turns import (
     TurnResult,
@@ -99,6 +107,7 @@ __all__ = [
     "get",
     "list_sessions",
     "open",
+    "own_project_session_id",
     "policy_set",
     "recover_interrupted",
     "sessions",

@@ -57,6 +57,7 @@ from cod_doc.services.assist_service import (
     TargetRef,
     background,
     policy,
+    store,
 )
 from cod_doc.services.assist_service.lenses import LENSES
 from tests._ask_cli import ANSWER, READ, READY, script
@@ -831,3 +832,56 @@ def test_generate_from_legacy_remark_hides_text(client: TestClient) -> None:
     sent = "\n".join(str(m["content"]) for m in adapter.calls[0]["messages"])
     assert "secret#a" not in sent and "тайный" not in sent
     assert "revision.referenced_anchor_changed" in sent
+
+
+# --- ASI-077: линза project — своя сессия, экран и фильтры страницы -----------------------
+
+
+def _project_session(author: str) -> str:
+    def add(s: Any, pid: int) -> str:
+        row = store.create_session(
+            s, pid, kind="project", ref="", uid=None, lens="project", author=author,
+            title="обзор", context=[], now=datetime.now(UTC),
+        )  # fmt: skip
+        return str(row.session_id)
+
+    return str(with_db(add))
+
+
+def test_project_panel_shows_only_callers_session(client: TestClient) -> None:
+    """Панель project — сессия вызывающего (в неё пишет ход), не первая чужая."""
+    params = {"kind": "project", "screen": "tasks_list"}
+    other = _project_session("human:alice")
+    r = client.get("/p/demo/assist/panel", params=params)
+    assert r.status_code == 200, r.text
+    assert f"/assist/{other}" not in r.text
+
+    own = _project_session("human:web")  # web_author без OIDC
+    r = client.get("/p/demo/assist/panel", params=params)
+    assert f"/assist/{own}/close" in r.text
+    assert f"/assist/{other}" not in r.text
+
+
+def test_project_panel_names_screen_and_keeps_filters(client: TestClient) -> None:
+    params = {"kind": "project", "screen": "search_page", "filters": "q=guide&scope=docs"}
+    r = client.get("/p/demo/assist/panel", params=params)
+    assert r.status_code == 200, r.text
+    assert "Проект · search_page" in r.text
+    assert '<input type="hidden" name="screen" value="search_page">' in r.text
+    assert '<input type="hidden" name="filters" value="q=guide&amp;scope=docs">' in r.text
+
+
+def test_project_turn_carries_screen_and_filters(client: TestClient) -> None:
+    with scripted_registered(script(READ, READY, ANSWER)):
+        r = _post_turn(
+            client, headers=None, kind="project", ref="", screen="search_page",
+            filters="q=guide", text="что тут?",
+        )  # fmt: skip
+        assert r.status_code == 303, r.text
+        _wait_idle()
+    user = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel).where(AssistMessageModel.role == "user")
+        ).one()
+    )
+    assert user.payload_json["screen"] == {"name": "search_page", "filters": "q=guide"}

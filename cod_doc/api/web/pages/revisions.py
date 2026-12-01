@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import SCREEN_REVISIONS, assist_target
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind, Revision
@@ -153,6 +153,7 @@ def revisions_log(
         request,
         "project/revisions.html",
         {
+            "assist_target": assist_target(screen=SCREEN_REVISIONS),
             "project": {"name": proj.entry.name},
             "revisions": rows,
             "db_available": db_available,

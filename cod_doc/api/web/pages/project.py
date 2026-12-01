@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_project_db
+from cod_doc.api.web.assist_ui import SCREEN_PROJECT_SHOW, assist_target
 from cod_doc.api.web.errors import set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown, strip_frontmatter
 from cod_doc.api.web.templates_env import templates
@@ -168,6 +169,7 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
         request,
         "project/show.html",
         {
+            "assist_target": assist_target(screen=SCREEN_PROJECT_SHOW),
             "project": {
                 "name": proj.entry.name,
                 "path": proj.entry.path,

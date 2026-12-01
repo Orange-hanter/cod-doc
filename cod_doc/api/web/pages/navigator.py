@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_DOC_NAVIGATOR, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import doc_node_health, doc_node_intent, doc_tree_service, finding_service
 from cod_doc.services.ai_text import AIBackendError
@@ -98,6 +99,7 @@ def doc_navigator(
     session, project_db_id = db
     context = _build_context(session, project_db_id, proj.entry.name)
     context["analysis_error"] = ""
+    context["assist_target"] = assist_target(screen=SCREEN_DOC_NAVIGATOR)
     return templates.TemplateResponse(request, "project/doc_navigator.html", context)
 
 

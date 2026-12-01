@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_config, get_project, get_project_db
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
-from cod_doc.api.web.assist_ui import assist_ui_invalidate
+from cod_doc.api.web.assist_ui import SCREEN_ASSIST_SETTINGS, assist_target, assist_ui_invalidate
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import AssistAccessLevel
 from cod_doc.services import activity_service, llm_gateway
@@ -96,6 +96,7 @@ def assist_settings(
         "events": activity_service.list_events(session, pid, kind=_EVENT, limit=10)["items"],
         "error": error,
         "notice": notice,
+        "assist_target": assist_target(screen=SCREEN_ASSIST_SETTINGS),
     }
     return templates.TemplateResponse(request, "project/assist_settings.html", ctx)
 

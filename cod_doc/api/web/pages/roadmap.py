@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_ROADMAP, assist_target
 from cod_doc.api.web.errors import NotFoundWebError, ValidationWebError
 from cod_doc.api.web.fragments._shared import _is_htmx
 from cod_doc.api.web.roadmap_chart import plans_chart
@@ -99,6 +100,7 @@ def roadmap_page(
         request,
         "project/roadmap.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ROADMAP),
             "project": {"name": proj.entry.name},
             "asof": asof,
             "weeks": FORECAST_WINDOW_WEEKS,

@@ -197,6 +197,18 @@ def list_sessions(
     return [store.to_session(m) for m in session.scalars(stmt.limit(limit))]
 
 
+def own_project_session_id(
+    session: Session, project_id: int, *, caller: policy.Caller, cfg: Config
+) -> str | None:
+    """Открытая сессия ``project`` вызывающего — та, в которую запишет его ход (ASI-076).
+
+    Сессия ``project`` своя у каждого автора: чужая не показывается, даже открытая.
+    """
+    policy.authorize(session, project_id, caller=caller, action="view", cfg=cfg)
+    row = store.own_project_session(session, project_id, caller.author, datetime.now(UTC))
+    return row.session_id if row is not None else None
+
+
 def _new_chip(
     session: Session, project_id: int, raw: str, caller: policy.Caller, cfg: Config
 ) -> dict[str, Any]:

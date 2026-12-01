@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import SCREEN_PLANS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.markdown import render_markdown
@@ -76,6 +76,7 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
         request,
         "project/plans_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_PLANS_LIST),
             "project": {"name": proj.entry.name},
             "plans": sort.apply(rows),
             "sort": sort,

@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
-from cod_doc.api.web.assist_ui import assist_ui
+from cod_doc.api.web.assist_ui import SCREEN_SEARCH, assist_target, assist_ui
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
@@ -71,6 +71,7 @@ def search_page(
         request,
         "project/search.html",
         {
+            "assist_target": assist_target(screen=SCREEN_SEARCH),
             "project": proj.entry,
             "q": q,
             "scope": scope,

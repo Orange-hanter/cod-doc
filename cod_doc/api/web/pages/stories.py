@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import SCREEN_STORIES_LIST, assist_target
 from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
 from cod_doc.api.web.markdown import render_inline
@@ -531,6 +531,7 @@ def stories_list(
         request,
         "project/stories_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_STORIES_LIST),
             "project": {"name": proj.entry.name},
             "stories": enriched,
             "groups": groups,

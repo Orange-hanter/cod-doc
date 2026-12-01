@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_ROUTINES, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import routine_service
 
@@ -85,6 +86,7 @@ def routines_list(
         request,
         "project/routines_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ROUTINES),
             "project": {"name": proj.entry.name},
             "routines": rows,
             "available_checks": available_checks,

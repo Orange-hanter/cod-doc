@@ -91,8 +91,7 @@ def test_page_without_target_has_no_kind(client: TestClient) -> None:
     r = client.get("/p/demo/tasks")
     assert r.status_code == 200, r.text
     assert 'id="assist-dock"' in r.text
-    assert "data-assist-kind" not in r.text
-    assert 'data-assist-screen="tasks_list"' in r.text
+    assert '<main class="content" data-assist-screen="tasks_list">' in r.text  # строки — ASI-077
     assert 'href="/p/demo/assist/new?screen=tasks_list"' in r.text
 
 
@@ -266,3 +265,42 @@ def test_subject_pages_show_sessions_block(client: TestClient, index: int) -> No
     r = client.get(path)
     assert "Сессии ассистента" in r.text
     assert f'href="/p/demo/assist/{sid}"' in r.text
+
+
+# --- ASI-077: строки списков несут предмет для ⌘J по фокусу клавиатуры -----------------
+
+
+@pytest.mark.parametrize(
+    ("path", "kind", "ref"),
+    [
+        ("/p/demo/tasks", "task", "TSK-001"),
+        ("/p/demo/questions", "question", "Q-001"),
+        ("/p/demo/docs", "document", "guide"),
+        ("/p/demo/stories", "story", "US-001"),
+        ("/p/demo/adr", "adr", "ADR-001"),
+        ("/p/demo/plans", "plan", "pl"),
+    ],
+    ids=["tasks", "questions", "docs", "stories", "adr", "plans"],
+)
+def test_list_rows_carry_targets(client: TestClient, path: str, kind: str, ref: str) -> None:
+    with_db(_story_and_adr)
+    r = client.get(path)
+    assert r.status_code == 200, (path, r.text)
+    row = re.search(
+        rf'<(?:article|tr)\b[^>]*data-assist-kind="{kind}" data-assist-ref="{re.escape(ref)}"',
+        r.text,
+    )
+    assert row is not None, path
+
+    _set_level(AssistAccessLevel.OFF)
+    aui.assist_ui_invalidate("demo")
+    r = client.get(path)
+    assert r.status_code == 200, (path, r.text)
+    assert "data-assist-" not in r.text, path
+
+
+def test_search_page_declares_screen(client: TestClient) -> None:
+    r = client.get("/p/demo/search", params={"q": "guide"})
+    assert r.status_code == 200, r.text
+    assert '<main class="content" data-assist-screen="search_page">' in r.text
+    assert 'href="/p/demo/assist/new?screen=search_page"' in r.text

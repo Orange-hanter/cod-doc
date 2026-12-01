@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_project, get_project_db
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
-from cod_doc.api.web.assist_ui import assist_ui
+from cod_doc.api.web.assist_ui import SCREEN_PROPOSALS, assist_target, assist_ui
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ASSIST_AUTHOR, QuestionStatus
@@ -118,6 +118,7 @@ def proposals_list(
         request,
         "project/proposals.html",
         {
+            "assist_target": assist_target(screen=SCREEN_PROPOSALS),
             "project": {"name": proj.entry.name},
             # Не `items`: у словаря в Jinja это метод, и цикл молча пошёл бы по нему.
             "proposals": [_proposal_row(item) for item in page["items"]],

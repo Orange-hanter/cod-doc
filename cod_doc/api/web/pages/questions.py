@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
 from cod_doc.api.web._author import web_author
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import SCREEN_QUESTION_NEW, SCREEN_QUESTIONS_LIST, assist_target
 from cod_doc.api.web.assist_view import question_assist
 from cod_doc.api.web.markdown import autolink_adr_refs, render_markdown
 from cod_doc.api.web.relations import relations_panel
@@ -272,6 +272,7 @@ def questions_list(
         request,
         "project/questions_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_QUESTIONS_LIST),
             "project": proj.entry,
             "rows": ordered,
             "groups": _question_groups(ordered, viewer) if status == "open" else [],
@@ -300,6 +301,7 @@ def question_new_form(
         request,
         "project/question_new.html",
         {
+            "assist_target": assist_target(screen=SCREEN_QUESTION_NEW),
             "project": proj.entry,
             "priority_options": PRIORITY_OPTIONS,
             "link_kind_options": LINK_KIND_OPTIONS,

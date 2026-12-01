@@ -107,7 +107,10 @@
       return { kind: row.dataset.assistKind, ref: row.dataset.assistRef || '' };
     }
     if (page.assistKind) return { kind: page.assistKind, ref: page.assistRef || '' };
-    return { kind: 'project', ref: '', screen: page.assistScreen || '' };
+    // Фильтры экрана — строка запроса страницы (q, scope, статус…): «почему пусто» (ASI-077).
+    return {
+      kind: 'project', ref: '', screen: page.assistScreen || '', filters: location.search.slice(1),
+    };
   }
 
   function open(target, focus) {
@@ -118,7 +121,7 @@
     opener = document.activeElement;
     focusOnOpen = focus;
     const params = new URLSearchParams();
-    ['kind', 'ref', 'screen', 'anchor', 'selection'].forEach((k) => {
+    ['kind', 'ref', 'screen', 'filters', 'anchor', 'selection'].forEach((k) => {
       if (target[k]) params.set(k, target[k]);
     });
     return window.htmx.ajax('GET', '/p/' + encodeURIComponent(slug) + '/assist/panel?' + params, {

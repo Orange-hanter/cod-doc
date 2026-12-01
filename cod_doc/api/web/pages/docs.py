@@ -16,7 +16,13 @@ from cod_doc.api.deps import (
     get_project_db,
     try_open_project_db,
 )
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import (
+    SCREEN_DOC_GENERATE,
+    SCREEN_DOC_NEW,
+    SCREEN_DOCS_IMPORT,
+    SCREEN_DOCS_LIST,
+    assist_target,
+)
 from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.errors import ValidationWebError, set_flash_cookie
@@ -358,6 +364,7 @@ def docs_list(
         with_crumbs=True,
     )
     context["drift_ready"] = False
+    context["assist_target"] = assist_target(screen=SCREEN_DOCS_LIST)
     return templates.TemplateResponse(request, "project/docs_list.html", context)
 
 
@@ -480,6 +487,7 @@ def doc_new_form(
         request,
         "project/doc_new.html",
         {
+            "assist_target": assist_target(screen=SCREEN_DOC_NEW),
             "project": {"name": proj.entry.name},
             "document_types": _DOCUMENT_TYPES,
             "doc_status_options": [
@@ -610,6 +618,7 @@ def doc_generate_form(
         request,
         "project/doc_generate.html",
         {
+            "assist_target": assist_target(screen=SCREEN_DOC_GENERATE),
             "project": {"name": proj.entry.name},
             "sources": sources,
             "document_types": _DOCUMENT_TYPES,
@@ -933,6 +942,7 @@ def docs_import_page(
         request,
         "project/docs_import.html",
         {
+            "assist_target": assist_target(screen=SCREEN_DOCS_IMPORT),
             "project": proj.entry,
             "scan_path": path,
             "slug": slug,

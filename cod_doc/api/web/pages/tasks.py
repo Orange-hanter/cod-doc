@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_project_db
-from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_ui import SCREEN_TASKS_LEGACY, SCREEN_TASKS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.peek import is_peek, peek_not_found
@@ -372,6 +372,7 @@ def tasks_list(
         request,
         "project/tasks_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_TASKS_LIST),
             "project": {"name": proj.entry.name},
             "shown": shown,
             "columns": columns,
@@ -594,6 +595,7 @@ def tasks_legacy_list(
         request,
         "project/tasks_legacy_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_TASKS_LEGACY),
             "project": {"name": proj.entry.name},
             "tasks": rows,
             "total": total,

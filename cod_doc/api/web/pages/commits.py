@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_COMMITS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import commit_link_service
 
@@ -42,6 +43,7 @@ def commits_index(
         request,
         "project/commits_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_COMMITS),
             "project": proj.entry,
             "items": items,
             "limit": limit,
