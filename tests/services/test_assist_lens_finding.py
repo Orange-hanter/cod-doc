@@ -137,6 +137,24 @@ def test_finding_without_path_gates_bare_ignored_filename(s: Session, pid: int) 
     lc.build(s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999))
 
 
+@pytest.mark.parametrize("name", ["config/.env", ".env.local", "../secrets/x"])
+def test_finding_without_path_gates_dotfiles_and_parent_segments(
+    s: Session, pid: int, name: str
+) -> None:
+    """Файлы с точкой в начале и путь с ``..`` (is_ignored закрывает его всегда) — источники."""
+    seed = FindingSeed(
+        fingerprint=f"fp-{name}", source="routine", title="Файл", severity="minor",
+        body=f"Сверь «{name}», с корпусом.",
+    )  # fmt: skip
+    finding_service.ingest_findings(s, project_id=pid, source_run_id="r5", seeds=[seed])
+    (f,) = [f for f in finding_service.list_findings(s, pid) if not f["path"]]
+    target = TargetRef("finding", str(f["finding_uid"]))
+    lens, info = lenses.resolve_target(s, pid, target)
+    closed = llm_privacy.load_policy(None, extra_ignore=["config/.env", ".env.local"])
+    with pytest.raises(AssistPrivacyError):
+        lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
+
+
 def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
     """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
     doc_service.create(
