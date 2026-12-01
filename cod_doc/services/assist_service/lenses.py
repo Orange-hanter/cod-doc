@@ -26,6 +26,7 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.services import (
+    adr_service,
     plan_service,
     question_service,
     revision_service,
@@ -37,6 +38,7 @@ from . import lens_context
 from .errors import AssistTargetError
 from .gaps import (
     Gap,
+    adr_gaps,
     document_gaps,
     find_section,
     plan_gaps,
@@ -310,6 +312,31 @@ def _resolve_story(session: Session, project_id: int, target: TargetRef) -> Targ
     )
 
 
+# --- adr ---------------------------------------------------------------------------------
+
+
+def _resolve_adr(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    adr = adr_service.get(session, project_id, target.ref)
+    if adr is None:
+        raise AssistTargetError(target.kind, target.ref)
+    return TargetInfo(
+        kind="adr",
+        ref=adr.adr_id,
+        uid=adr.uid,
+        title=adr.title,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.ADR, adr.row_id, project_id=project_id
+        ),
+        graph_ref=f"adr:{adr.adr_id}",
+        state=adr.status,
+    )
+
+
+def _proposed_adr_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
+    """Принятый, отменённый или заменённый ADR не правят: новый ADR — через вопрос."""
+    return ops if info.state == "proposed" else tuple(op for op in ops if op != "adr_update")
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -576,6 +603,45 @@ LENSES: Final[dict[str, Lens]] = {
             ),
         ),
         prompt="lenses/story.md",
+    ),
+    "adr": Lens(
+        name="adr",
+        target_kind=AssistTargetKind.ADR,
+        resolve=_resolve_adr,
+        context=_packet,
+        gaps=lambda s, p, i: adr_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={"discuss": (), "generate": ("adr_update", "relate", "question_create"), "check": ()},
+        read_tools=(
+            "adr_get",
+            "context_get",
+            "relations",
+            "task_get",
+            "question_get",
+            "doc_section_get",
+            "ctx_search",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "alternatives",
+                "Альтернативы",
+                AssistMode.GENERATE,
+                "Разверни рассмотренные альтернативы решения: одно предложение adr_update, "
+                "поле alternatives блоками с цитатами.",
+                op="adr_update",
+            ),
+            QuickAction(
+                "consequences",
+                "Последствия",
+                AssistMode.GENERATE,
+                "Разверни последствия решения и критерии пересмотра: одно предложение "
+                "adr_update, поле consequences блоками с цитатами.",
+                op="adr_update",
+            ),
+        ),
+        prompt="lenses/adr.md",
+        ops_filter=_proposed_adr_ops,
     ),
 }
 

@@ -33,6 +33,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra.models import (
+    ADRModel,
     DependencyModel,
     DocumentModel,
     FindingModel,
@@ -41,6 +42,7 @@ from cod_doc.infra.models import (
     TaskModel,
 )
 from cod_doc.services import (
+    adr_service,
     link_service,
     plan_service,
     projection_service,
@@ -56,12 +58,16 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 __all__ = [
+    "ADR_ALTERNATIVES",
+    "ADR_CONSEQUENCES",
+    "ADR_REVISIT",
     "MIN_CONTEXT_CHARS",
     "MIN_SECTION_CHARS",
     "RULE_IDS",
     "SECTION_MIN_CHARS",
     "STALE_DAYS",
     "Gap",
+    "adr_gaps",
     "document_gaps",
     "find_section",
     "is_drifted",
@@ -85,6 +91,15 @@ CHECKABLE: Final = re.compile(r"^\s*[-*]\s*\[[ xX]\]|\btest_\w+|\d", re.MULTILIN
 _CLOSED_TASK: Final = frozenset({"done", "cancelled"})
 #: Пробелы плана агрегированы: одна запись на правило, в тексте — первые идентификаторы.
 PLAN_GAP_HEAD: Final = 5
+#: Названия разделов ADR (начало заголовка, без учёта регистра): поле ADR или заголовок в теле.
+ADR_ALTERNATIVES: Final = ("альтернативы", "рассмотренные варианты", "alternatives", "options")
+ADR_CONSEQUENCES: Final = ("последствия", "consequences")
+ADR_REVISIT: Final = ("критерии пересмотра", "критерий пересмотра", "когда пересмотреть", "revisit")
+_MIN_ALTERNATIVES: Final = 2
+_HEADING: Final = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
+#: Альтернатива — пункт списка или подзаголовок внутри раздела.
+_ALT_ITEM: Final = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S", re.MULTILINE)
+_ALT_HEAD: Final = re.compile(r"^#{2,6}\s+\S", re.MULTILINE)
 _CLOSED_QUESTION: Final = frozenset({QuestionStatus.RESOLVED.value, QuestionStatus.DROPPED.value})
 _DRIFTED: Final = frozenset(
     {projection_service.DriftStatus.EDITED_IN_PLACE, projection_service.DriftStatus.CONFLICT}
@@ -598,6 +613,59 @@ def story_gaps(session: Session, project_id: int, story_id: str) -> list[Gap]:
     return _apply(_STORY_RULES, facts) + _aggregate(_STORY_AGG, facts)
 
 
+# --- adr ---------------------------------------------------------------------------------
+
+
+def _adr_sections(adr: ADRModel) -> dict[str, str]:
+    """Разделы ADR: поля alternatives/consequences и заголовки markdown любого поля."""
+    out = {"alternatives": adr.alternatives or "", "consequences": adr.consequences or ""}
+    for text in (adr.context or "", adr.decision or "", out["alternatives"], out["consequences"]):
+        heads = list(_HEADING.finditer(text))
+        for i, m in enumerate(heads):
+            level = len(m.group(1))
+            end = next((h.start() for h in heads[i + 1 :] if len(h.group(1)) <= level), len(text))
+            name = m.group(2).lower()
+            out[name] = f"{out.get(name, '')}\n{text[m.end() : end]}".strip()
+    return out
+
+
+def _adr_section(secs: dict[str, str], names: tuple[str, ...]) -> str:
+    return "\n".join(body for name, body in secs.items() if name.startswith(names)).strip()
+
+
+def _alternatives(secs: dict[str, str]) -> int:
+    text = _adr_section(secs, ADR_ALTERNATIVES)
+    return max(len(_ALT_ITEM.findall(text)), len(_ALT_HEAD.findall(text)))
+
+
+_ADR_RULES: Final[tuple[_Rule[dict[str, str]], ...]] = (
+    _Rule(
+        "adr.few_alternatives",
+        "warn",
+        f"Альтернатив меньше {_MIN_ALTERNATIVES}: нет раздела или в нём один вариант.",
+        lambda f: _when(_alternatives(f) < _MIN_ALTERNATIVES),
+    ),
+    _Rule(
+        "adr.no_consequences",
+        "warn",
+        "Нет раздела последствий.",
+        lambda f: _when(not _adr_section(f, ADR_CONSEQUENCES)),
+    ),
+    _Rule(
+        "adr.no_revisit_criteria",
+        "info",
+        "Нет критериев пересмотра: когда решение стоит вернуть на обсуждение.",
+        lambda f: _when(not _adr_section(f, ADR_REVISIT)),
+    ),
+)
+
+
+def adr_gaps(session: Session, project_id: int, adr_id: str) -> list[Gap]:
+    adr = adr_service.get(session, project_id, adr_id)
+    assert adr is not None
+    return _apply(_ADR_RULES, _adr_sections(adr))
+
+
 RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "question": tuple(r.id for r in _QUESTION_RULES),
     "document": tuple(r.id for r in _DOCUMENT_RULES),
@@ -605,4 +673,5 @@ RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "task": tuple(r.id for r in _TASK_RULES),
     "plan": tuple(r[0] for r in _PLAN_RULES),
     "story": tuple(r.id for r in _STORY_RULES) + tuple(r[0] for r in _STORY_AGG),
+    "adr": tuple(r.id for r in _ADR_RULES),
 }

@@ -31,6 +31,7 @@ from cod_doc.infra.models import (
 )
 from cod_doc.services import (
     activity_service,
+    adr_service,
     comment_service,
     context_service,
     doc_service,
@@ -464,6 +465,20 @@ def _story_cands(
     ]  # fmt: skip
 
 
+def _adr_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """Кто ссылается на ADR: секции документов, задачи и ADR, упоминающие его в тексте."""
+    back = adr_service.backlinks(session, project_id, info.ref)
+    why = "ссылается на ADR"
+    return [
+        *(_Cand(f"section:{d['doc_key']}#{d['anchor']}", "lens", AGENT,
+                f"{d['title']} — {d['heading']}", why) for d in back["docs"]),
+        *(_Cand(f"task:{t['task_id']}", "lens", AGENT, t["title"], why) for t in back["tasks"]),
+        *(_Cand(f"adr:{a['adr_id']}", "lens", AGENT, a["title"], why) for a in back["adrs"]),
+    ]  # fmt: skip
+
+
 def _section_text(session: Session, project_id: int, info: TargetInfo) -> str:
     found = find_section(session, project_id, info.ref)
     return found[1].body if found is not None else ""
@@ -506,6 +521,7 @@ _LENS_CANDS: Final[
     "task": _task_cands,
     "plan": _plan_cands,
     "story": _story_cands,
+    "adr": _adr_cands,
 }
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}

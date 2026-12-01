@@ -15,7 +15,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import doc_service, plan_service, story_service, task_service
+from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
 from tests._ask_cli import ask
 
 ALICE = "human:alice"
@@ -94,3 +94,18 @@ def test_gaps_for_story(demo: None) -> None:
     card = json.loads(res.stdout)
     assert (card["target"], card["lens"]) == ({"kind": "story", "ref": "US-001"}, "story")
     assert [g["rule"] for g in card["gaps"]] == ["story.no_criteria", "story.coverage_incomplete"]
+
+
+def _adr(s: Session, pid: int) -> None:
+    adr_service.create(s, project_id=pid, adr_id="ADR-001", title="БД", author=ALICE)
+
+
+def test_gaps_for_adr(demo: None) -> None:
+    _seed(_adr)
+    res = ask("gaps", "adr:ADR-001", "-p", "demo", "--json")
+    assert res.exit_code == 0, res.output
+    card = json.loads(res.stdout)
+    assert (card["target"], card["lens"]) == ({"kind": "adr", "ref": "ADR-001"}, "adr")
+    assert [g["rule"] for g in card["gaps"]] == [
+        "adr.few_alternatives", "adr.no_consequences", "adr.no_revisit_criteria",
+    ]  # fmt: skip
