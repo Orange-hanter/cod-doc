@@ -320,7 +320,9 @@ def _panel_context(
     return ctx | {
         "target": target,
         # выделение в секции документа (ASI-053): чип — `doc_key#anchor`
-        "target_label": (info.ref or info.title) + (f"#{target.anchor}" if target.anchor else ""),
+        # у находки ref — uid, человеку он ни о чём: чип — заголовок (ASI-073)
+        "target_label": (info.title if lens.name == "finding" else info.ref or info.title)
+        + (f"#{target.anchor}" if target.anchor else ""),
         "target_href": ref_href(slug, info.graph_ref or ""),
         "lens": lens.name,
         "rights": "draft" if draft else "read-only",

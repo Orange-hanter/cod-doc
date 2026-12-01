@@ -26,6 +26,7 @@ __all__ = [
     "curator_item_key",
     "find_item",
     "mentioned_refs",
+    "paths_for",
     "queue",
     "subject_of",
 ]
@@ -51,14 +52,19 @@ def queue(
     session: Session, project_id: int, *, skip_links: bool, limit: int = QUEUE_LIMIT
 ) -> list[dict[str, str]]:
     """Очередь ``curator_service.next`` (по умолчанию вся); пути — из строки проекта."""
-    project = session.get(ProjectModel, project_id)
-    assert project is not None
-    root = Path(project.root_path).expanduser().resolve()
+    slug, root = paths_for(session, project_id)
     card = curator_service.next(
         session, project_id=project_id, root_path=root, master_path=root / "MASTER.md",
-        limit=limit, project_slug=project.slug, skip_links=skip_links,
+        limit=limit, project_slug=slug, skip_links=skip_links,
     )  # fmt: skip
     return list(card["priority"])
+
+
+def paths_for(session: Session, project_id: int) -> tuple[str, Path]:
+    """``(слаг, корень рабочей копии)`` из строки проекта; ``MASTER.md`` лежит в корне."""
+    project = session.get(ProjectModel, project_id)
+    assert project is not None
+    return project.slug, Path(project.root_path).expanduser().resolve()
 
 
 def find_item(session: Session, project_id: int, key: str) -> dict[str, str]:

@@ -2,25 +2,32 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
+from cod_doc.infra.models import ProjectModel
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import (
     approval_service,
     curator_ops,
+    curator_service,
     doc_service,
+    finding_service,
     question_service,
     revision_service,
 )
+from cod_doc.services.assist_service import policy
+from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -283,3 +290,134 @@ def test_source_filter_chips(stand) -> None:  # type: ignore[no-untyped-def]
     every = client.get(f"/p/{SLUG}/proposals", params={"source": "<x>"}).text
     assert f'id="p-{curator_id}"' in every and f'id="p-{assist_id}"' in every
     assert _chip("Все", 2, "all", active=True) in every
+
+
+# --- ASI-073: очередь куратора на «Предложениях» ------------------------------------------
+
+_QUEUE = [
+    {"kind": "link", "ref": "guide#setup", "reason": "битая ссылка <b>nope.md</b>",
+     "suggested_action": 'link_verify(project="demo", doc_key="guide", anchor="setup")'},
+    {"kind": "finding", "ref": "0190-uid", "reason": "high: пустая секция",
+     "suggested_action": 'finding_get(project="demo", finding_uid="0190-uid")'},
+    {"kind": "question", "ref": "Q-001", "reason": "открыт больше 14 дней",
+     "suggested_action": "cod-doc question show Q-001 -p demo"},
+    {"kind": "unplaced", "ref": "3 docs", "reason": "3 документов не разложено",
+     "suggested_action": 'doc_tree_classify(project="demo", dry_run=true)'},
+]  # fmt: skip
+
+
+@pytest.fixture
+def queue_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Подменённый ``curator_service.next``; список — аргументы каждого вызова."""
+    calls: list[dict[str, Any]] = []
+
+    def fake_next(_s: Any, **kw: Any) -> dict[str, Any]:
+        calls.append(kw)
+        items = _QUEUE[: kw["limit"]]
+        return {"priority": items, "meta": {"counts": {"priority_total": len(_QUEUE) + 5}}}
+
+    monkeypatch.setattr(curator_service, "next", fake_next)
+    return calls
+
+
+@pytest.fixture
+def demo_client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        yield client
+
+
+def _article(html: str, row_id: str) -> str:
+    m = re.search(rf'<article class="l-row"[^>]*>(?:(?!</article>).)*?<span class="l-row-id">'
+                  rf'{re.escape(row_id)}</span>.*?</article>', html, re.S)  # fmt: skip
+    assert m is not None, html
+    return m.group(0)
+
+
+def test_queue_fragment_lists_items(demo_client: TestClient, queue_calls: list[Any]) -> None:
+    r = demo_client.get("/p/demo/proposals/queue", headers={"HX-Request": "true"})
+    assert r.status_code == 200, r.text
+    assert queue_calls[0]["skip_links"] is False
+    assert queue_calls[0]["project_slug"] == "demo"
+
+    link = _article(r.text, "link")
+    assert 'data-assist-kind="curator_item"' in link
+    assert 'data-assist-ref="link:guide#setup"' in link
+    assert 'href="/p/demo/docs/guide#setup"' in link and "data-peek" in link
+    assert "битая ссылка &lt;b&gt;nope.md&lt;/b&gt;" in link
+    assert "link_verify(project=&#34;demo&#34;" in link
+    assert 'aria-label="Спросить ассистента"' in link
+
+    finding = _article(r.text, "finding")
+    assert 'data-assist-kind="finding"' in finding
+    assert 'data-assist-ref="0190-uid"' in finding
+
+    question = _article(r.text, "question")
+    assert 'href="/p/demo/questions/Q-001"' in question
+    assert 'data-assist-ref="question:Q-001"' in question
+
+    unplaced = _article(r.text, "unplaced")
+    assert "data-assist-" not in unplaced
+    assert "l-row-link" not in unplaced  # у агрегата нет предмета — нет и ссылки
+    assert "3 документов не разложено" in unplaced
+    assert "ещё 5" in r.text
+
+
+def test_proposals_page_lazy_loads_queue(demo_client: TestClient, queue_calls: list[Any]) -> None:
+    r = demo_client.get("/p/demo/proposals")
+    assert r.status_code == 200, r.text
+    m = re.search(r'<section id="curator-queue"[^>]*>', r.text)
+    assert m is not None, r.text
+    assert 'hx-get="/p/demo/proposals/queue"' in m.group(0)
+    assert 'hx-trigger="load"' in m.group(0)
+    assert "битая ссылка" not in r.text
+    assert queue_calls == []  # обход секций — только в запросе фрагмента
+
+
+def test_queue_fragment_survives_missing_root(
+    demo_client: TestClient, queue_calls: list[Any], tmp_path: Path
+) -> None:
+    def detach(s: Any, pid: int) -> None:
+        row = s.get(ProjectModel, pid)
+        row.root_path = str(tmp_path / "gone")
+
+    with_db(detach)
+    r = demo_client.get("/p/demo/proposals/queue")
+    assert r.status_code == 200, r.text
+    assert "рабочая копия проекта не найдена на узле" in r.text
+    assert queue_calls == []
+
+
+def test_queue_rows_have_no_assist_attrs_when_off(
+    demo_client: TestClient, queue_calls: list[Any]
+) -> None:
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=AssistAccessLevel.OFF, cfg=Config.load()
+        )
+    )
+    assist_ui_invalidate("demo")
+    r = demo_client.get("/p/demo/proposals/queue")
+    assert r.status_code == 200, r.text
+    assert "link_verify" in r.text
+    assert "data-assist-" not in r.text
+    assert "Спросить ассистента" not in r.text
+
+
+def test_finding_panel_chip_is_title(demo_client: TestClient) -> None:
+    """Вход со строки находки: чип предмета — заголовок, а не uid (человеку uid ни о чём)."""
+
+    def seed(s: Any, pid: int) -> str:
+        finding_service.ingest_findings(
+            s, project_id=pid, source_run_id="t",
+            seeds=[finding_service.FindingSeed(
+                fingerprint="fp-1", source="routine", title="Секция <пустая>", severity="minor",
+            )],
+        )  # fmt: skip
+        return str(finding_service.list_findings(s, pid, status="open", limit=1)[0]["finding_uid"])
+
+    uid = with_db(seed)
+    r = demo_client.get("/p/demo/assist/panel", params={"kind": "finding", "ref": uid})
+    assert r.status_code == 200, r.text
+    assert '<span class="l-chip-text">Секция &lt;пустая&gt;</span>' in r.text

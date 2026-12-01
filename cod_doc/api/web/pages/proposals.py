@@ -6,6 +6,8 @@ Routes:
 - ``POST /p/{slug}/proposals/{approval_id}/approve`` — одобрить: правка применяется
   в той же транзакции (ACU-009) либо approval истекает как устаревший.
 - ``POST /p/{slug}/proposals/{approval_id}/deny``    — отклонить с причиной.
+- ``GET  /p/{slug}/proposals/queue?limit=20`` — очередь ``curator_service.next`` фрагментом
+  (ASI-073): страница подгружает её после загрузки, обход секций в запросе страницы не идёт.
 
 Пишет только ``approval_service.resolve`` (``resolve_proposal``, общая с лентой ассистента)
 от владельца OIDC-сессии под ``identity_scope`` (``web_author``; без сессии — ``human:web``);
@@ -26,6 +28,7 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_project, get_project_db
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
+from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ASSIST_AUTHOR, QuestionStatus
@@ -36,10 +39,13 @@ from cod_doc.services import (
     question_service,
     request_identity,
 )
+from cod_doc.services.assist_service import curator_items
 
 router = APIRouter()
 
 _PENDING_LIMIT = 200
+QUEUE_LIMIT = 20
+_QUEUE_LIMIT_MAX = 100
 #: Чип фильтра → (подпись, ``requested_by``); прочие значения ``source`` — «Все».
 _SOURCES: Final[dict[str, tuple[str, str | None]]] = {
     "all": ("Все", None),
@@ -122,6 +128,54 @@ def proposals_list(
             "notice": notice,
         },
     )
+
+
+def _queue_row(slug: str, item: dict[str, str], *, assist: bool) -> dict[str, Any]:
+    """Строка очереди: ссылка на предмет и ``data-assist-*`` линзы пункта (только при ``assist``).
+
+    ``curator_item`` открывает страница предмета пункта (документ или вопрос), а не сам
+    пункт: у пункта своей страницы нет. Агрегаты (``unplaced``, ``proposals``,
+    ``sync_conflict``) и ``master`` (файл на диске) — без ссылки.
+    """
+    kind, ref = item["kind"], item["ref"]
+    href = ""
+    if kind in {"drift", "link"}:
+        doc_key, _, anchor = ref.partition("#")
+        href = f"/p/{slug}/docs/{quote(doc_key)}" + (f"#{quote(anchor)}" if anchor else "")
+    elif kind.startswith("question"):  # question_link: 'Q-1 → document:guide'
+        href = f"/p/{slug}/questions/{quote(ref.partition(' ')[0])}"
+    key = curator_items.curator_item_key(item) if assist else None
+    if key is not None:
+        attrs = {"data-assist-kind": "curator_item", "data-assist-ref": key}
+    elif assist and kind == "finding":
+        attrs = {"data-assist-kind": "finding", "data-assist-ref": ref}
+    else:
+        attrs = {}
+    return {**item, "href": href, "peek": href.startswith(f"/p/{slug}/docs/"), "attrs": attrs}
+
+
+@router.get("/p/{slug}/proposals/queue", response_class=HTMLResponse)
+def proposals_queue(
+    request: Request,
+    slug: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    limit: int = QUEUE_LIMIT,
+) -> HTMLResponse:
+    """Очередь куратора фрагментом; ``next`` дорогой (обход секций), поэтому не в странице."""
+    session, project_id = db
+    _slug, root = curator_items.paths_for(session, project_id)
+    ctx: dict[str, Any] = {"slug": slug, "rows": [], "more": 0, "missing_root": False}
+    if not root.is_dir():
+        ctx["missing_root"] = True
+    else:
+        card = curator_service.next(
+            session, project_id=project_id, root_path=root, master_path=root / "MASTER.md",
+            limit=max(1, min(limit, _QUEUE_LIMIT_MAX)), project_slug=slug, skip_links=False,
+        )  # fmt: skip
+        assist = assist_ui(slug).enabled
+        ctx["rows"] = [_queue_row(slug, item, assist=assist) for item in card["priority"]]
+        ctx["more"] = card["meta"]["counts"]["priority_total"] - len(ctx["rows"])
+    return templates.TemplateResponse(request, "_frag/curator_queue.html", ctx)
 
 
 @dataclass(frozen=True, slots=True)

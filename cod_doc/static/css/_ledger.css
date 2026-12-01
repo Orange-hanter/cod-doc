@@ -676,3 +676,11 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-prop-field { display: flex; flex-direction: column; gap: 4px; }
 .l-assist-prop-field textarea { box-sizing: border-box; width: 100%; resize: vertical; }
 .l-assist-stale { margin: 0 0 var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* ── Очередь куратора на «Предложениях» (ASI-073) ─────────────────────── */
+.l-queue-block { margin: var(--space-4) 0; }
+.l-queue-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.l-queue .l-cmd { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.l-queue .l-id { overflow-wrap: anywhere; }
+/* кнопка ассистента на строке — цель касания не меньше 32×32 */
+.l-queue-ask { min-width: 32px; min-height: 32px; justify-content: center; }

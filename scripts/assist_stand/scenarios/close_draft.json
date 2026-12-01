@@ -1,0 +1,38 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "link_retarget",
+            "args": {
+              "doc_key": "faq",
+              "anchor": "links",
+              "old": "old-guide.md",
+              "new": "empty-doc.md"
+            },
+            "rationale": "old-guide.md нет; инструкция по экспорту — empty-doc",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Предлагаю перенаправить ссылку на инструкцию [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

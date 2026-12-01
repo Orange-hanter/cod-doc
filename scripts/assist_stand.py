@@ -107,6 +107,7 @@ def _seed(stand: Path) -> None:
         comment_service,
         doc_service,
         event_wiring,
+        finding_service,
         plan_service,
         project_service,
         question_service,
@@ -191,6 +192,24 @@ def _seed(stand: Path) -> None:
                 s, project_id=pid, adr_id="ADR-001", title="Формат экспорта отчётов",
                 status="proposed", context="Интеграциям и людям нужен один формат.",
                 decision="Экспортируем CSV.", author=AUTHOR,
+            )  # fmt: skip
+            # ASI-073: битая ссылка и открытая находка — строки очереди куратора
+            faq = doc_service.create(
+                s, project_id=pid, doc_key="faq", type=DocumentType.GUIDE,
+                status=DocumentStatus.DRAFT, title="Экспорт: вопросы", author=AUTHOR, owner="stand",
+            )  # fmt: skip
+            assert faq.row_id is not None
+            doc_service.add_section(
+                s, project_id=pid, document_id=faq.row_id, anchor="links", heading="Ссылки",
+                level=2, position=0, body="Подробнее — в [старом руководстве](old-guide.md).",
+                author=AUTHOR,
+            )  # fmt: skip
+            finding_service.ingest_findings(
+                s, project_id=pid, source_run_id="stand-seed",
+                seeds=[finding_service.FindingSeed(
+                    fingerprint="stand-empty-examples", source="routine", source_ref="stand",
+                    title="Секция «Примеры» руководства пустая", severity="minor", path="guide.md",
+                )],
             )  # fmt: skip
     finally:
         engine.dispose()

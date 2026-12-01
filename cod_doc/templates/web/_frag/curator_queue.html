@@ -1,0 +1,32 @@
+{#- ASI-073 (RFC 37 §14.2): очередь curator_service.next на «Предложениях».
+    rows — proposals._queue_row: ссылка на предмет, attrs — data-assist-* линзы curator_item
+    или finding (пусто при ассистенте off и у агрегатов). Текст пунктов — только автоэскейп. -#}
+{% import "_ui/ledger.html" as ui %}
+<header class="l-queue-head">
+  <h2>Очередь куратора</h2>
+  <button type="button" class="l-btn l-btn-ghost l-btn-sm" hx-get="/p/{{ slug }}/proposals/queue"
+          hx-target="#curator-queue" hx-swap="innerHTML">Обновить</button>
+</header>
+{%- if missing_root %}
+{{ ui.banner("Очередь недоступна: рабочая копия проекта не найдена на узле", "warn") }}
+{%- elif not rows %}
+{{ ui.empty("Очередь пуста", "Дрейфа, битых ссылок и открытых находок нет.") }}
+{%- else %}
+<div class="l-list l-queue">
+  {%- for item in rows %}
+  {%- call ui.row(id=item.kind, href=item.href or None, peek=item.peek, filter=False, attrs=item.attrs) %}
+    <div class="l-row-body">
+      <span class="l-row-text l-clamp-2">{{ item.reason }}</span>
+      <span class="l-row-meta">{{ ui.id_chip(item.ref, soft=True) }} {{ ui.cmd(item.suggested_action) }}</span>
+    </div>
+    {%- if item.attrs %}
+    <div class="l-row-aside">
+      <button type="button" class="l-btn l-btn-ghost l-btn-sm l-queue-ask" data-assist-kind="{{ item.attrs['data-assist-kind'] }}"
+              data-assist-ref="{{ item.attrs['data-assist-ref'] }}" aria-label="Спросить ассистента">✦</button>
+    </div>
+    {%- endif %}
+  {%- endcall %}
+  {%- endfor %}
+</div>
+{%- if more > 0 %}<p class="muted">ещё {{ more }} в очереди — <code>cod-doc ctx next -p {{ slug }}</code></p>{% endif %}
+{%- endif %}
