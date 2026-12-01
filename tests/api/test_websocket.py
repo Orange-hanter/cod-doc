@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
+from tests._assist_mcp import assist_demo  # noqa: F401
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -137,3 +138,45 @@ def test_ws_stream_crash_closes_gracefully(ws_client, monkeypatch) -> None:
         # and closes the socket; the next receive observes the disconnect.
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+def test_assist_events_reach_project_feed(assist_demo: None) -> None:  # noqa: F811
+    """ASI-054: ход в процессе приложения публикует assist.* в ленту проекта — без текста."""
+    import json
+    import time
+
+    from cod_doc.api.server import app
+    from cod_doc.services import event_bus
+    from tests._ask_cli import ANSWER, READ, READY
+    from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
+    from tests.api.test_web_assist import _wait_idle
+
+    adapter = ScriptedAdapter([json_action(READ), json_action(READY), json_action(ANSWER)])
+    with (
+        TestClient(app, follow_redirects=False) as client,
+        scripted_registered(adapter),
+        client.websocket_connect("/ws/projects/demo") as ws,
+    ):
+        assert ws.receive_json()["kind"] == "hello"
+        for _ in range(200):  # hello уходит до подписки на шину
+            if event_bus.active_subscribers("demo"):
+                break
+            time.sleep(0.01)
+        data = {"kind": "question", "ref": "Q-001", "mode": "discuss", "text": "что решено?"}
+        r = client.post("/p/demo/assist/turn", data=data, headers={"HX-Request": "true"})
+        assert r.status_code == 200, r.text
+        _wait_idle()
+        frames: list[str] = []
+        while not frames or '"assist.turn_done"' not in frames[-1]:
+            frames.append(ws.receive_text())
+
+    msgs = [json.loads(f) for f in frames if '"assist.' in f]
+    kinds = [m["kind"] for m in msgs]
+    assert kinds[0] == "assist.turn_started" and kinds[-1] == "assist.turn_done"
+    assert "assist.step" in kinds
+    for m in msgs:
+        assert m["payload"]["session_id"] == "AS-001" and m["payload"]["turn_no"] == 1
+        if m["kind"] != "assist.turn_started":
+            assert isinstance(m["payload"]["seq"], int)
+    raw = "".join(frames)
+    assert "Решено" not in raw and "что решено?" not in raw  # реплик в событиях нет

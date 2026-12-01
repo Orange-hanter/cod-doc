@@ -22,3 +22,27 @@ def fts_snippet(raw: str | None) -> Markup:
     escaped = html.escape(raw or "", quote=False)
     # Безопасно: строка экранирована целиком строкой выше.
     return Markup(escaped.replace(_MARK_OPEN, "<mark>").replace(_MARK_CLOSE, "</mark>"))
+
+
+def diff_lines(diff: str) -> list[dict[str, str]]:
+    """Строки diff с видом для подсветки: add / del / ctx (текст экранирует шаблон).
+
+    Заголовки ``---``/``+++`` идут первыми и подсвечиваются как контекст; строку тела,
+    начинающуюся с ``++``/``--``, отличает то, что она стоит после первого ``@@``.
+    """
+    lines: list[dict[str, str]] = []
+    in_hunk = False
+    for line in diff.splitlines():
+        in_hunk = in_hunk or line.startswith("@@")
+        header = not in_hunk and line.startswith(("---", "+++"))
+        kind = (
+            "ctx"
+            if header
+            else "add"
+            if line.startswith("+")
+            else "del"
+            if line.startswith("-")
+            else "ctx"
+        )
+        lines.append({"kind": kind, "text": line})
+    return lines

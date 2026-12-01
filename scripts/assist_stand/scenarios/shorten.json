@@ -1,0 +1,51 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "read",
+        "calls": [
+          {
+            "tool": "doc_section_get",
+            "args": {
+              "doc_key": "guide",
+              "anchor": "formats"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "section_patch",
+            "args": {
+              "doc_key": "guide",
+              "anchor": "formats",
+              "new_body": "Поддерживается CSV."
+            },
+            "rationale": "Выделенный абзац сокращён до сути: поддерживается только CSV",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Сократил абзац до одной фразы [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

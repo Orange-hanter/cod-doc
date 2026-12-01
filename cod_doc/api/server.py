@@ -6,6 +6,8 @@ FastAPI REST API для production-режима COD-DOC.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -17,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from cod_doc import __version__
+from cod_doc.api import deps
 from cod_doc.api.auth import BearerGate, is_web_protected_path
 from cod_doc.api.deps import (
     dispose_all_engines,
@@ -38,6 +41,7 @@ from cod_doc.api.websocket import router as websocket_router
 from cod_doc.config import Config
 from cod_doc.logging_config import setup_logging
 from cod_doc.services import event_bus, event_wiring
+from cod_doc.services.assist_service import background
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -46,6 +50,26 @@ setup_logging()
 logger = logging.getLogger("cod_doc.api")
 # SVC-007: подписчики событий документов — до первого запроса, который пишет.
 event_wiring.install()
+
+
+#: Период восстановления зависших ходов ассистента (ASI-047). Только старта мало:
+#: ход, убитый быстрым рестартом, ещё со свежим heartbeat и иначе заблокировал бы
+#: сессию навсегда; так он закрывается не позже ``heartbeat_stale_s`` + период.
+ASSIST_RECOVERY_INTERVAL_S = 60.0
+
+
+async def _recover_assist_turns() -> None:
+    """Сбой восстановления не роняет ни старт сервера, ни петлю."""
+    try:
+        await asyncio.to_thread(deps.recover_assist_turns)
+    except Exception:
+        logger.exception("Восстановление ходов ассистента не удалось")
+
+
+async def _recovery_loop() -> None:
+    while True:
+        await asyncio.sleep(ASSIST_RECOVERY_INTERVAL_S)
+        await _recover_assist_turns()
 
 
 @asynccontextmanager
@@ -60,7 +84,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             logger.warning("Daemon не запущен (agent_enabled=False или нет api_key)")
     else:
         logger.info("Автономный агент отключён (agent_enabled=False)")
+    await _recover_assist_turns()
+    recovery = asyncio.create_task(_recovery_loop())
     yield
+    recovery.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await recovery
+    await background.shutdown()  # отменённый ход останется running — его закроет восстановление
     stop_daemon()
     dispose_all_engines()
     event_bus.dispose()  # STB-022: clear WebSocket subscriber registry on shutdown

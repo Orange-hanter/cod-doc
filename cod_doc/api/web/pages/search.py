@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
@@ -57,9 +58,13 @@ def search_page(
         else:
             # Decorate each hit with a deep link; the snippet is raw indexed
             # text (markdown with HTML) — escaped here, only <mark> survives.
+            # Выключенный ассистент (ASI-060): хит его сессии остаётся, но без ссылки в 404.
+            assist_on = assist_ui(slug).enabled
             for kind, hits in result["by_kind"].items():
                 for h in hits:
-                    h["url"] = hit_url(slug, kind, h["ref"])
+                    h["url"] = (
+                        hit_url(slug, kind, h["ref"]) if kind != "assist" or assist_on else None
+                    )
                     h["snippet"] = fts_snippet(h["snippet"])
 
     return templates.TemplateResponse(

@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
@@ -398,3 +398,38 @@ def try_open_project_db(slug: str) -> Iterator[tuple[Session | None, int | None]
             yield (session, project_id)
     finally:
         session.close()
+
+
+def session_factory_for_slug(slug: str) -> sessionmaker[Session]:
+    """Фабрика сессий БД проекта для фонового хода (ASI-047); 404/503 — как у get_project_db.
+
+    Ход живёт дольше запроса: сессия запроса к его концу закрыта, ход открывает свои.
+    """
+    resolution = resolve_engine(slug)
+    if resolution.schema_error is not None:
+        raise schema_mismatch_http_error(slug, resolution.schema_error)
+    if resolution.engine is None:
+        raise HTTPException(404, f"DB-проект не инициализирован: {slug}")
+    return make_session_factory(resolution.engine)
+
+
+def recover_assist_turns() -> int:
+    """Закрыть зависшие ходы ассистента во всех проектах реестра; вернуть их число.
+
+    БД открывается через ``try_open_project_db``: проект без БД или с отставшей
+    схемой пропускается, файл БД не создаётся. Сбой одного проекта — запись в лог.
+    """
+    from cod_doc.services import assist_service
+
+    cfg = get_config()
+    total = 0
+    for entry in cfg.list_projects():
+        try:
+            with try_open_project_db(entry.name) as (session, project_id):
+                if session is None or project_id is None:
+                    continue
+                total += assist_service.recover_interrupted(session, cfg=cfg, project_id=project_id)
+                session.commit()
+        except Exception:
+            logger.exception("Проект %s: восстановление ходов ассистента не удалось", entry.name)
+    return total

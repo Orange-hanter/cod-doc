@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cod_doc.api import deps
+from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import (
+    AssistAccessLevel,
     DocumentStatus,
     DocumentType,
     Sensitivity,
@@ -21,10 +25,15 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import doc_service as docs
+from cod_doc.services.assist_service import policy
+from tests._assist_mcp import (  # noqa: F401
+    LOCAL,
+    assist_demo,
+    close_session,
+    open_session,
+    with_db,
+)
 from tests._scope import only_project_id
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -859,3 +868,108 @@ def test_doc_show_back_bar_returns_to_referring_task(docs_client) -> None:
     ).text
     assert f'href="/p/{entry.name}/tasks/X-1" data-back' in page
     assert 'class="back-bar-label">X-1</span>' in page
+
+
+# --- ASI-057: блок «Сессии» ассистента на странице документа ---------------------------
+
+
+def test_doc_page_shows_sessions_block(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    def corpus(s: Any, pid: int) -> None:
+        docs.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.DRAFT, title="Guide", author="human:a",
+        )  # fmt: skip
+
+    with_db(corpus)
+    for i in range(6):
+        close_session(open_session("document:guide"), f"итог сессии {i + 1}")
+    with TestClient(app, follow_redirects=False) as client:
+        r = client.get("/p/demo/docs/guide")
+        assert r.status_code == 200, r.text
+        start = r.text.index('id="assist-sessions"')
+        block = r.text[start : r.text.index("</section>", start)]
+        assert "Сессии ассистента" in block
+        assert 'href="/p/demo/assist/AS-006"' in block and "итог сессии 6" in block
+        assert block.count('href="/p/demo/assist/AS-') == 5
+        assert "AS-001" not in block  # самая старая — за пределом пяти
+        peek = client.get("/p/demo/docs/guide", params={"peek": 1})
+        assert peek.status_code == 200, peek.text
+        assert "assist-sessions" not in peek.text
+
+
+# --- ASI-062: «Развернуть документ» — быстрый ход generate, без прямой записи -------------
+
+_PKG = Path(__file__).resolve().parents[2] / "cod_doc"
+
+
+def test_expand_route_is_gone(docs_client) -> None:
+    client, _entry = docs_client
+    r = client.post(f"{_DOC_URL}/expand", data={"intent": ""})
+    assert r.status_code in (404, 405), r.text
+    hits = [
+        p.relative_to(_PKG).as_posix()
+        for p in _PKG.rglob("*")
+        if p.is_file() and p.suffix in {".py", ".html", ".js", ".md"}
+        for literal in ("ai:expand", "agent:expand")
+        if literal in p.read_text(encoding="utf-8")
+    ]
+    assert hits == []
+
+
+def _empty_doc(s: Any, pid: int) -> None:
+    docs.create(
+        s, project_id=pid, doc_key="empty-doc", type=DocumentType.GUIDE,
+        status=DocumentStatus.DRAFT, title="Empty", author="human:a", preamble="О чём документ.",
+    )  # fmt: skip
+
+
+def _expand_block(html: str) -> str:
+    start = html.find('id="assist-expand"')
+    return "" if start < 0 else html[start : html.index("</section>", start)]
+
+
+def _assist_level(value: AssistAccessLevel) -> None:
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=value, cfg=Config.load()
+        )
+    )
+    assist_ui_invalidate("demo")
+
+
+def test_sparse_doc_offers_expand_quick_action(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with_db(_empty_doc)
+    with TestClient(app, follow_redirects=False) as client:
+        _assist_level(AssistAccessLevel.DRAFT)
+        block = _expand_block(client.get("/p/demo/docs/empty-doc").text)
+        assert 'action="/p/demo/assist/turn"' in block
+        for name, value in (("kind", "document"), ("ref", "empty-doc"), ("mode", "generate"),
+                            ("action", "expand")):  # fmt: skip
+            assert f'name="{name}" value="{value}"' in block, name
+        assert 'name="intent"' in block
+        assert "Развернуть документ" in block
+        assert "disabled" not in block
+
+        cfg = deps.get_config()
+        saved = cfg.llm_adapter, cfg.api_key
+        cfg.llm_adapter, cfg.api_key = "openai_compat", ""
+        block = _expand_block(client.get("/p/demo/docs/empty-doc").text)
+        assert "LLM не настроен на узле" in block
+        assert 'type="submit" disabled' in block
+        cfg.llm_adapter, cfg.api_key = saved
+
+        _assist_level(AssistAccessLevel.READ)
+        block = _expand_block(client.get("/p/demo/docs/empty-doc").text)
+        assert block, "при read — блок с пояснением"
+        assert 'action="/p/demo/assist/turn"' not in block
+        assert "draft" in block
+        assert 'href="/p/demo/settings/assist"' in block
+
+        _assist_level(AssistAccessLevel.OFF)
+        page = client.get("/p/demo/docs/empty-doc").text
+        assert _expand_block(page) == ""
+        assert "Развернуть документ" not in page

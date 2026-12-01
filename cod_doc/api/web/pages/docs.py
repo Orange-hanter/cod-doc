@@ -16,6 +16,8 @@ from cod_doc.api.deps import (
     get_project_db,
     try_open_project_db,
 )
+from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.errors import ValidationWebError, set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown
@@ -1407,65 +1409,23 @@ def doc_show(
             "doc_level_comments": comments.doc_level,
             "open_comment_count": comments.open_count,
             "comment_total": comments.total,
+            # шторка (peek_doc.html) base.html не расширяет — переменную не читает
+            "assist_target": assist_target("document", doc.doc_key, title=doc.title),
+            # ASI-057: блок «Сессии» — только на странице, не в шторке
+            "assist_sessions": []
+            if peek
+            else subject_sessions(request, session, project_db_id, slug, "document", doc.doc_key),
+            # ASI-062: «Развернуть документ» — ход ассистента, у документа без секций
+            "assist_expand": None
+            if peek or sections_db
+            else page_action(
+                request, session, project_db_id, slug, "document", doc.doc_key, "expand"
+            ),
+            # ASI-063: «Применить комментарии» — ход ассистента, при открытых комментариях
+            "assist_apply_comments": None
+            if peek or not comments.open_count
+            else page_action(
+                request, session, project_db_id, slug, "document", doc.doc_key, "apply_comments"
+            ),
         },
-    )
-
-
-@router.post("/p/{slug}/docs/{doc_key:path}/expand", response_class=JSONResponse)
-def doc_expand(
-    request: Request,
-    slug: str,
-    doc_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
-    intent: str = Form(""),
-) -> JSONResponse:
-    """AI-expand: generate sections for an empty or sparse document."""
-    from cod_doc.api.deps import get_config
-    from cod_doc.services.ai_text import AIBackendError, expand_doc_sections
-
-    session, project_db_id = db
-    doc = docs.get(session, project_db_id, doc_key)
-    if doc is None or doc.row_id is None:
-        return JSONResponse({"error": "Document not found"}, status_code=404)
-
-    cfg = get_config()
-    try:
-        section_drafts = expand_doc_sections(
-            doc.preamble or "",
-            intent=intent,
-            cfg=cfg,
-            doc_type=doc.type.value,
-        )
-    except AIBackendError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=422)
-
-    import re as _re
-
-    def _make_anchor(heading: str, idx: int) -> str:
-        slug = _re.sub(r"[^\w\s-]", "", heading.lower()).strip()
-        slug = _re.sub(r"[\s_]+", "-", slug)
-        return slug or f"section-{idx}"
-
-    created = 0
-    for idx, draft in enumerate(section_drafts):
-        if draft.heading and draft.body:
-            try:
-                docs.add_section(
-                    session,
-                    project_id=project_db_id,
-                    document_id=doc.row_id,
-                    anchor=_make_anchor(draft.heading, idx),
-                    heading=draft.heading,
-                    level=2,
-                    position=idx,
-                    body=draft.body,
-                    author="agent:expand",
-                    reason="ai-expand",
-                )
-                created += 1
-            except Exception:
-                pass
-    session.commit()
-    return JSONResponse(
-        {"created": created, "sections": [{"heading": s.heading} for s in section_drafts]}
     )

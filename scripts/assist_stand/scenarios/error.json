@@ -1,0 +1,15 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "error": {
+        "status": 500
+      }
+    },
+    {
+      "error": {
+        "status": 500
+      }
+    }
+  ]
+}

@@ -445,6 +445,7 @@ def list_approvals(
     status: str | None = None,
     approval_type: str | None = None,
     since: datetime | None = None,
+    requested_by: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -463,6 +464,9 @@ def list_approvals(
     if since is not None:
         base = base.where(ApprovalModel.requested_at >= since)
         count_q = count_q.where(ApprovalModel.requested_at >= since)
+    if requested_by is not None:
+        base = base.where(ApprovalModel.requested_by == requested_by)
+        count_q = count_q.where(ApprovalModel.requested_by == requested_by)
 
     total = int(session.execute(count_q).scalar_one() or 0)
     rows = list(

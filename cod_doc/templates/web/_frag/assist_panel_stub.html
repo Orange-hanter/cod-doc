@@ -1,0 +1,6 @@
+{#- Панель на экране без линзы (kind=project до раздела F): заглушка со ссылкой на сессии. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- call ui.side_panel("assist-panel", "Ассистент", open=True) %}
+<p>Ассистент на этом экране пока недоступен.</p>
+<p><a href="/p/{{ slug }}/assist">Сессии ассистента проекта</a></p>
+{% endcall %}

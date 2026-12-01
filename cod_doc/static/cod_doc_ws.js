@@ -35,14 +35,30 @@
 
   let attempt = 0;
   let socket = null;
+  let stopped = false;
+
+  // ASI-054: состояние соединения читает условие опроса `#assist-live`; объект
+  // создаётся до connect(), чтобы до установки соединения опрос шёл. close() —
+  // насовсем, без переподключения (проверка запасного опроса в браузере).
+  const state = window.codDocWs = {
+    connected: false,
+    close: () => {
+      stopped = true;
+      if (socket) socket.close();
+    },
+  };
 
   function connect() {
     setDot('connecting');
     socket = new WebSocket(buildUrl());
 
     socket.addEventListener('open', () => {
+      const reconnected = attempt > 0;
       attempt = 0;
+      state.connected = true;
       setDot('connected');
+      // События за время обрыва потеряны: панель ассистента перечитывает ленту.
+      if (reconnected && window.htmx) window.htmx.trigger(document.body, 'assist:resync', {});
     });
 
     socket.addEventListener('message', (raw) => {
@@ -59,6 +75,11 @@
     });
 
     socket.addEventListener('close', () => {
+      state.connected = false;
+      if (stopped) {
+        setDot('disconnected');
+        return;
+      }
       setDot('reconnecting');
       const wait = Math.min(30000, 1000 * Math.pow(2, attempt));
       attempt += 1;
@@ -73,6 +94,11 @@
 
   function handleEvent(msg) {
     if (!msg || !msg.kind) return;
+    // ASI-054: в событиях ассистента только id и состояние; панель перезапрашивает
+    // фрагменты по HTTP (hx-trigger `assist:refresh from:body`, cod_doc_assist.js).
+    if (msg.kind.startsWith('assist.') && window.htmx) {
+      window.htmx.trigger(document.body, 'assist:refresh', Object.assign({}, msg.payload, { kind: msg.kind }));
+    }
     if (msg.kind === 'task.status_changed') {
       // If the page contains the task row, swap just that row via HTMX
       // (server has /p/{slug}/tasks/{id}/status returning the row fragment

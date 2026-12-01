@@ -3,16 +3,22 @@
 В отличие от `MockAdapter` сценарий строгий: исчерпанный сценарий — ошибка теста,
 а не ответ по умолчанию. Шаг — готовый `ChatResponse`, исключение (бросается) или
 async-вызываемое (для задержек). Журнал `calls` хранит глубокие копии запросов.
+
+`from_config` — плагин `adapters.json` для стенда браузерных проверок (ASI-048):
+сценарий читается из JSON-файла `COD_DOC_ASSIST_SCRIPT`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import inspect
 import json
+import os
 import uuid
 from contextlib import contextmanager
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from cod_doc.agent.adapters import registry
@@ -29,13 +35,18 @@ from cod_doc.agent.adapters.base import (
 from cod_doc.agent.retry import LLMError
 
 if TYPE_CHECKING:
-    import asyncio
     from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+
+    from cod_doc.config import Config
 
     Step = ChatResponse | BaseException | Callable[[], Awaitable[ChatResponse]]
 
 _DEFAULT_USAGE = (100, 20)
 _HTTP_BAD_REQUEST = 400
+_HTTP_SERVER_ERROR = 500
+#: Адаптер на версию файла сценария: сервер создаёт адаптер на каждый ход, а
+#: сценарий из нескольких ходов (clarify → answer) должен продолжаться с места.
+_FROM_FILE: dict[tuple[str, int], ScriptedAdapter] = {}
 
 
 class ScriptedAdapter:
@@ -47,11 +58,34 @@ class ScriptedAdapter:
         *,
         name: str = "scripted",
         capabilities: AdapterCapabilities | None = None,
+        loop: bool = False,
     ) -> None:
         self._steps: list[Step] = list(steps)
+        self._loop = loop  # отданный шаг уходит в конец очереди
         self.name = name
         self.capabilities = capabilities or AdapterCapabilities(json_mode=True)
         self.calls: list[dict[str, Any]] = []
+
+    @classmethod
+    def from_config(cls, cfg: Config) -> ScriptedAdapter:
+        """Сценарий из файла ``COD_DOC_ASSIST_SCRIPT``: ``{"loop": bool, "steps": [...]}``.
+
+        Шаг — ``{"json": {...}}``, ``{"text": "..."}``, ``{"tool_call": {"name", "arguments"}}``
+        или ``{"error": {"status": 500}}``; необязательны ``usage: {prompt, completion}`` и
+        ``delay_ms``. Новая версия файла (``assist_stand.py scenario``) начинает сценарий заново.
+        """
+        raw = os.environ.get("COD_DOC_ASSIST_SCRIPT")
+        if not raw:
+            msg = "COD_DOC_ASSIST_SCRIPT не задан: нужен путь к JSON-сценарию ScriptedAdapter"
+            raise RuntimeError(msg)
+        path = Path(raw).resolve()
+        key = (str(path), path.stat().st_mtime_ns)
+        if key not in _FROM_FILE:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            _FROM_FILE[key] = cls(
+                [_file_step(entry) for entry in data["steps"]], loop=bool(data.get("loop"))
+            )
+        return _FROM_FILE[key]
 
     @property
     def remaining(self) -> int:
@@ -82,6 +116,8 @@ class ScriptedAdapter:
         if not self._steps:
             raise AssertionError("сценарий исчерпан")
         step = self._steps.pop(0)
+        if self._loop:
+            self._steps.append(step)
         if isinstance(step, BaseException):
             raise step
         if isinstance(step, ChatResponse):
@@ -182,6 +218,38 @@ def hang(release: asyncio.Event, then: ChatResponse) -> Callable[[], Awaitable[C
         return then
 
     return _step
+
+
+def _file_step(entry: Mapping[str, Any]) -> Step:
+    """Шаг сценария из записи JSON-файла (``ScriptedAdapter.from_config``)."""
+    usage = entry.get("usage") or {}
+    tokens = (
+        int(usage.get("prompt", _DEFAULT_USAGE[0])),
+        int(usage.get("completion", _DEFAULT_USAGE[1])),
+    )
+    out: ChatResponse | BaseException
+    if "error" in entry:
+        out = raise_status(int(entry["error"].get("status", _HTTP_SERVER_ERROR)))
+    elif "tool_call" in entry:
+        call = entry["tool_call"]
+        out = tool_call(call["name"], call.get("arguments", {}), usage=tokens)
+    elif "json" in entry:
+        out = json_action(entry["json"], usage=tokens)
+    elif "text" in entry:
+        out = text(entry["text"], usage=tokens)
+    else:
+        raise ValueError(f"шаг сценария без ответа (json/text/tool_call/error): {entry}")
+    delay_ms = entry.get("delay_ms")
+    if not delay_ms:
+        return out
+
+    async def _delayed() -> ChatResponse:
+        await asyncio.sleep(float(delay_ms) / 1000)
+        if isinstance(out, BaseException):
+            raise out
+        return out
+
+    return _delayed
 
 
 @contextmanager

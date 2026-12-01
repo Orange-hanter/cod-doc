@@ -89,7 +89,6 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/docs/suggest` | AI-подбор title/doc_key/type/preamble по описанию | `ai_text.suggest_doc_meta` | ✅ | COD-078 |
 | `POST /p/{slug}/docs-accept` | Продвижение документа в статус ACTIVE (или др.) | `doc_service.update_status` | ✅ | COD-052 |
 | `GET /p/{slug}/docs/{doc_key:path}` | Просмотр документа: preamble + sections + links + comments + suggestions | `doc_service.get/render_body/get_sections` + `link_service` + `comment_service` | ✅ | WEB-003 |
-| `POST /p/{slug}/docs/{doc_key:path}/expand` | AI-генерация секций для пустого/разреженного документа | `ai_text.expand_doc_sections` + `doc_service.add_section` | ✅ | COD-078 |
 | **Документы — импорт**  | | | |
 | `GET /p/{slug}/docs/import` | Bulk import UI: форма + манифест | `import_service` (форма) | ✅ | PCA-401 |
 | `POST /p/{slug}/docs/import` | Загрузка одного markdown-файла → Document + Sections | `import_service.import_markdown` | ✅ | WEB-081 |
@@ -109,8 +108,6 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/docs/{doc_key:path}/comments/{comment_id}/resolve` | Пометить комментарий resolved | `comment_service.update_status` | ✅ | OBI-comments |
 | `POST /p/{slug}/docs/{doc_key:path}/comments/{comment_id}/reopen` | Вернуть комментарий в open | `comment_service.update_status` | ✅ | OBI-comments |
 | `POST /p/{slug}/docs/{doc_key:path}/comments/{comment_id}/delete` | Удалить комментарий | `comment_service.delete` | ✅ | OBI-comments |
-| `POST /p/{slug}/docs/{doc_key:path}/comments/apply` | AI-rework preview по открытым комментариям | `comment_service.apply_open_with_ai` | ✅ | OBI-comments |
-| `POST /p/{slug}/docs/{doc_key:path}/comments/apply/commit` | Применение выбранных AI-правок | `doc_service.patch_section` + `comment_service.update_status` | ✅ | OBI-comments |
 | **Документы — навигатор и анализ**  | | | |
 | `GET /p/{slug}/docs/navigator` | Наполненность разделов: пробелы из уже сохранённых находок. LLM на GET не зовётся | `doc_node_health.tree_is_seeded` + `doc_tree_service.node_stats` + `finding_service.list_findings` | ✅ | ADO-116 |
 | `POST /p/{slug}/docs/navigator/analyze` | HTMX: пересчитать детерминированные пробелы и спросить модель о покрытии `intent`; ошибка модели показывается, а не глотается | `doc_node_health.sync` + `doc_node_intent.analyze` | ✅ | ADO-116 |
@@ -170,6 +167,19 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/proposals` | Предложения куратора: ждущие `doc_patch` с операцией, обоснованием и diff; открытые вопросы автора `agent:curator` | `approval_service.list_approvals` + `question_service.list_for_project` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/approve` | Одобрить: правка применяется в той же транзакции (ACU-009) или approval истекает как устаревший → редирект с `?notice=` | `approval_service.resolve` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/deny` | Отклонить с причиной (`decision_comment`; куратор не повторит 30 дней) | `approval_service.resolve` | ✅ | ACU-011 |
+| `GET /p/{slug}/assist` | Сессии ассистента проекта: фильтр по предмету (`kind`, `ref`) и статусу со счётчиками, группы по статусу, последние 50 | `assist_service.list_sessions` | ✅ | ASI-050 |
+| `GET /p/{slug}/assist/new` | Первая реплика без JS: тело панели предмета на полной странице; у предмета есть открытая сессия — 303 на её страницу | `assist_service.gaps` + `list_sessions` | ✅ | ASI-050 |
+| `GET /p/{slug}/assist/{sid}` | Страница сессии: постоянная ссылка, цель хита поиска вида `assist`; пока ход активен — `<meta http-equiv="refresh" content="3">`; закрытая — итог, без композера | `assist_service.get` + `gaps` | ✅ | ASI-050 |
+| `GET /p/{slug}/assist/panel` | Фрагмент панели ассистента для предмета (`kind`, `ref`): права, чипы, карточка пробелов, лента открытой сессии, композер; сессию не создаёт | `assist_service.gaps` + `list_sessions` + `get` | ✅ | ASI-049 |
+| `GET /p/{slug}/assist/gaps` | Счётчик пробелов предмета для кнопки вызова | `assist_service.gaps` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/turn` | Ход ассистента: ставится в запросе, исполняется в фоне; HTMX — `#assist-live` с опросом, без HTMX — 303 на страницу сессии; ожидаемые отказы — 200 + `X-Assist-State`; `action` — быстрое действие линзы (реплика и режим из реестра, `intent` дописывается): «Развернуть документ» на странице документа без секций — ход `generate` с предложениями `section_add`, «Применить комментарии» в блоке комментариев — `section_patch` с `comment_ids` (применение закрывает комментарии); прямой записи нет | `assist_service.turn_start` + `turn_run` | ✅ | ASI-049, ASI-062, ASI-063 |
+| `GET /p/{slug}/assist/{sid}/messages` | Реплики после `after` (OOB в ленту) и `#assist-live`; опрос — пока ход активен | `assist_service.get` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel` | Отмена хода (флаг `cancel_requested`) → обновлённый `#assist-live` | `assist_service.cancel` | ✅ | ASI-049 |
+| `POST /p/{slug}/assist/{sid}/context` | Чипы контекста: `add`/`remove` (повторяемые, ref RFC 39) → фрагмент `#assist-chips`; пока идёт ход — набор не меняется, 200 + `X-Assist-State: busy`; writer+ | `assist_service.context_set` | ✅ | ASI-051 |
+| `GET /p/{slug}/assist/attach` | Поиск «приложить» (`q`, `sid`): хиты палитры кнопками с `data-ref`, закрытое от LLM (llm-ignore, restricted) отфильтровано; пустой `q` и нет FTS-индекса — подсказка | `search_service.search` | ✅ | ASI-051 |
+| `POST /p/{slug}/assist/{sid}/close` | Закрыть сессию: итог моделью lite, при отказе — детерминированный → панель предмета без сессии; writer+ | `assist_service.summarize` + `close` | ✅ | ASI-051 |
+| `GET /p/{slug}/settings/assist` | Настройки ассистента проекта: уровень проекта, потолок узла, действующий уровень (минимум), три лимита токенов (пусто — значение узла), состояние LLM, последние 10 `assist.policy_changed`; форма — только admin | `assist_service.policy_get` + `activity_service.list_events` | ✅ | ASI-059 |
+| `POST /p/{slug}/settings/assist` | Сменить уровень и лимиты (admin, как `assist_policy_set`): лимит — целое 1…10⁹ или пусто; ошибка ввода — 303 с `?error=`, не admin — 403; сброс кэша `assist_ui` | `assist_service.policy_set` | ✅ | ASI-059 |
 | `GET /p/{slug}/questions` | Открытые вопросы: фильтры статус/приоритет/владелец, счётчики open/resolved/dropped и битых ссылок | `question_service.list_for_project` + `broken_links` | ✅ | OQM-004 |
 | `GET /p/{slug}/questions/new` | Форма нового вопроса: заголовок, вопрос, контекст, приоритет, владелец, варианты построчно | — | ✅ | OQM-004 |
 | `POST /p/{slug}/questions/new` | Создать вопрос → редирект на карточку; ошибка валидации → форма с `?error=` | `question_service.create` | ✅ | OQM-004 |
@@ -204,7 +214,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/code-refs` | Список code-refs проекта | `link_service.list_code_refs` | ✅ | OBI-021 |
 | `GET /p/{slug}/code-refs/preview` | Preview первых 20 строк файла (JSON) | `link_service.list_code_refs` + filesystem | ✅ | OBI-021 |
 | `GET /p/{slug}/metrics` | Completion stats: sparkline + percentiles by type | `metrics_service.summary` + `sparkline_buckets` | ✅ | OBI-002 |
-| `GET /p/{slug}/costs` | Dashboard затрат по моделям (trace calls + pricing) | `trace_service.aggregate_by_model_for_project` | ✅ | PCA-925 |
+| `GET /p/{slug}/costs` | Dashboard затрат по моделям (trace calls + pricing); блок «Суточный расход» — `llm_spend` по дням и корзинам за 14 дней, остаток суточного лимита ассистента, участники за сегодня (схема без `llm_spend` — блок скрыт) | `trace_service.aggregate_by_model_for_project` + `llm_spend.daily_summary`/`by_actor` | ✅ | PCA-925, ASI-061 |
 
 **Сортировка списков (WUI-006).** Списки tasks, docs, plans, stories, adr, questions и scenarios принимают `?sort=<ключ>&dir=asc|desc` — новых маршрутов это не добавляет. Механизм один (`cod_doc/api/web/sorting.py`): сортировка внутри группы (колонка доски, полка ADR, возможность), пустые значения в конце при любом направлении, неизвестный ключ — порядок страницы по умолчанию. Там же быстрый фильтр строк (клавиша `/`) — без запроса к серверу.
 

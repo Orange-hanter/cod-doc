@@ -37,6 +37,8 @@ from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
 from cod_doc.api.web._author import web_author
+from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_view import question_assist
 from cod_doc.api.web.markdown import autolink_adr_refs, render_markdown
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import (
@@ -393,6 +395,9 @@ def question_show(
             "priority_options": PRIORITY_OPTIONS,
             "link_kind_options": LINK_KIND_OPTIONS,
             "relation_options": RELATION_OPTIONS,
+            "assist_target": assist_target("question", found.question_id, title=found.title),
+            # ASI-057: тред всех сессий вопроса и черновики ADR ассистента
+            "assist": question_assist(request, session, project_id, slug, found.question_id),
         },
     )
 

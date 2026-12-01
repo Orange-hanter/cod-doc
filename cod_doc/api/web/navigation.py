@@ -100,6 +100,7 @@ _ENTITY_PATH: Final[dict[str, str]] = {
     "story": "stories",
     "adr": "adr",
     "question": "questions",
+    "assist": "assist",
 }
 
 

@@ -1,0 +1,19 @@
+{#- ASI-057 (RFC 37 §16.6): последние сессии ассистента по предмету с итогом.
+    sessions — assist_view.subject_sessions; пусто — блока нет. Итог — текст модели,
+    только через автоэскейп. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- if sessions %}
+<section class="l-list l-assist-sessions" id="assist-sessions">
+  {%- call ui.group("Сессии ассистента", count=sessions | length, filter=False) %}
+    {%- for s in sessions %}
+    {%- call ui.row(id=s.session_id, href="/p/" ~ slug ~ "/assist/" ~ s.session_id, filter=False) %}
+      <div class="l-row-body">
+        <span class="l-row-text">{{ s.title }}</span>
+        {%- if s.summary %}<span class="l-row-text l-clamp-2">{{ s.summary }}</span>{% endif %}
+        <div class="l-row-meta">{{ ui.status(s.status.value) }}<time title="{{ s.updated_at | ts_tooltip }}">{{ s.updated_at | relative_time }}</time></div>
+      </div>
+    {%- endcall %}
+    {%- endfor %}
+  {%- endcall %}
+</section>
+{%- endif %}

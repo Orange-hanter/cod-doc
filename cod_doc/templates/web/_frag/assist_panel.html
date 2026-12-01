@@ -1,0 +1,75 @@
+{#- ASI-049 (RFC 37 §16.2): содержимое #assist-dock — шапка с правами, чипы предмета
+    и пакета линзы, карточка пробелов, лента, #assist-live, композер.
+    composer: on | disabled (LLM не настроен или исчерпан лимит — budget) | off (предмет закрыт от LLM).
+    page — то же тело на полной странице (ASI-050), без контейнера дока. -#}
+{% import "_ui/ledger.html" as ui %}
+{#- Готовый ход (ASI-056): быстрое действие линзы или «Разобрать» — тот же POST
+    /assist/turn и те же проверки политики, что у композера. -#}
+{%- macro turn_form(label, mode, text, name) %}
+  <form class="l-assist-action" method="post" action="/p/{{ slug }}/assist/turn" data-action="{{ name }}"
+        hx-post="/p/{{ slug }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
+    {%- for k, v in {"kind": target.kind, "ref": target.ref, "sid": sid, "mode": mode, "text": text}.items() %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+    {%- endfor %}
+    {{ ui.button(label, "secondary", size="sm", type="submit") }}
+  </form>
+{%- endmacro %}
+{%- macro body() %}
+  <div class="l-assist-head">
+    {{ ui.tag(rights, "info" if rights == "draft" else "neutral", title="Права ассистента в проекте") }}
+  </div>
+  {% include "_frag/assist_chips.html" %}
+  {%- if session_open or not sid %}
+  <div class="l-assist-tools">
+    <details class="l-assist-attach">
+      <summary>Приложить</summary>
+      <input type="search" name="q" placeholder="Поиск по проекту…" aria-label="Приложить источник"
+             hx-get="/p/{{ slug }}/assist/attach" hx-trigger="input changed delay:300ms, search"
+             hx-vals='{{ {"sid": sid} | tojson }}' hx-target="#assist-attach" hx-swap="outerHTML">
+      <div id="assist-attach"></div>
+    </details>
+    {%- if session_open %}
+    {{ ui.button("Закрыть сессию", "ghost", size="sm", attrs={
+        "hx-post": "/p/" ~ slug ~ "/assist/" ~ sid ~ "/close",
+        "hx-target": "#assist-panel", "hx-swap": "outerHTML"}) }}
+    {%- endif %}
+  </div>
+  {%- endif %}
+  {%- set ready = composer == "on" and (session_open or not sid) %}
+  {%- if ready and actions %}
+  <div class="l-filters l-filters-scroll l-assist-actions">
+    {%- for a in actions %}{{ turn_form(a.label, a.mode.value, a.text, a.name) }}{% endfor %}
+  </div>
+  {%- endif %}
+  <section class="l-assist-gaps">
+    {%- if gaps %}
+    {%- call ui.banner("Пробелы: " ~ (gaps | length), "warn") %}
+      {%- if ready and gaps_mode %}{{ turn_form("Разобрать", gaps_mode, gaps_text, "gaps") }}{% endif %}
+    {%- endcall %}
+    <ul>{% for g in gaps %}<li data-rule="{{ g.rule }}"><code>{{ g.rule }}</code> {{ g.text }}</li>{% endfor %}</ul>
+    {%- else %}
+    {{ ui.banner("Пробелов нет: правила линзы ничего не нашли", "ok") }}
+    {%- endif %}
+  </section>
+  {%- if panel_notice %}{{ ui.banner(panel_notice, "warn") }}{% endif %}
+  <div id="assist-thread" class="l-assist-thread">
+    {%- with in_panel=True %}{% include "_frag/assist_messages.html" %}{% endwith %}
+  </div>
+  {% include "_frag/assist_live.html" %}
+  {%- if composer != "off" %}
+  {%- if target.selection %}<blockquote class="l-assist-quote">{{ target.selection }}</blockquote>{% endif %}
+  {#- Ответ с X-Assist-State (busy/budget) — ход не создан, реплику не стираем (ASI-085). #}
+  {{ ui.composer("/p/" ~ slug ~ "/assist/turn", "Спросите о предмете…", modes, "discuss",
+       disabled_reason=composer_reason or (budget and "Лимит " ~ budget[0] ~ " исчерпан, сброс в " ~ (budget[1] | short_datetime) ~ " UTC") or None,
+       hidden_fields={"kind": target.kind, "ref": target.ref, "sid": sid, "anchor": target.anchor or "",
+                      "selection": target.selection or ""},
+       attrs={"hx-post": "/p/" ~ slug ~ "/assist/turn", "hx-target": "#assist-live",
+              "hx-swap": "outerHTML", "hx-include": "#assist-live-after",
+              "hx-on::after-request": "if (event.detail.successful && !event.detail.xhr.getResponseHeader('X-Assist-State')) this.querySelector('textarea').value = ''"}) }}
+  {%- endif %}
+{%- endmacro %}
+{%- if page %}
+<section id="assist-panel">{{ body() }}</section>
+{%- else %}
+{%- call ui.side_panel("assist-panel", "Ассистент", open=True, meta="линза " ~ lens) %}{{ body() }}{% endcall %}
+{%- endif %}

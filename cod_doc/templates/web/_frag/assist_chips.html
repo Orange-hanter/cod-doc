@@ -1,0 +1,13 @@
+{#- ASI-051 (RFC 37 §10): чипы контекста — предмет и пакет линзы не снимаются;
+    снятый чип линзы виден исключённым, снятый приложенный исчезает. Кнопки
+    снятия — только у открытой сессии (до первой реплики её нет). -#}
+{% import "_ui/ledger.html" as ui %}
+<div id="assist-chips" class="l-assist-chips">
+  {{ ui.chip(target_label, href=target_href or None, tone="info") }}
+  {{ ui.chip("пакет " ~ lens) }}
+  {%- for c in context %}
+  {{ ui.chip(c.ref, href=c.href or None, removable=session_open and not c.excluded, excluded=c.excluded, title=c.title,
+       remove_attrs={"hx-post": "/p/" ~ slug ~ "/assist/" ~ sid ~ "/context", "hx-vals": c.remove_vals,
+                     "hx-target": "#assist-chips", "hx-swap": "outerHTML"}) }}
+  {%- endfor %}
+</div>

@@ -1,0 +1,27 @@
+{#- ASI-062/063 (RFC 37 §16.6): быстрое действие линзы кнопкой на странице предмета.
+    pa — assist_view.page_action: need (уровень ниже нужного — пояснение со ссылкой на
+    настройки), reason/budget (LLM или лимит — кнопка выключена с причиной, как композер
+    панели). Ход — тот же POST /assist/turn; data-assist-open открывает панель до отправки. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- macro page_action(pa, slug, kind, ref, form_id=None, placeholder=None) %}
+  {%- set act = pa.action %}
+  {%- if pa.need %}
+  <p class="muted-tiny">«{{ act.label }}» требует уровня ассистента {{ pa.need }} —
+    <a href="/p/{{ slug }}/settings/assist">настройки ассистента</a>.</p>
+  {%- else %}
+  {%- set why = pa.reason or (pa.budget and "Лимит " ~ pa.budget[0] ~ " исчерпан, сброс в " ~ (pa.budget[1] | short_datetime) ~ " UTC") %}
+  <form method="post" action="/p/{{ slug }}/assist/turn" class="ds-ai-expand-form"{% if form_id %} id="{{ form_id }}"{% endif %} data-assist-open
+        hx-post="/p/{{ slug }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML"
+        hx-include="#assist-live-after">
+    {%- for k, v in {"kind": kind, "ref": ref, "mode": act.mode.value, "action": act.name}.items() %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+    {%- endfor %}
+    {%- if placeholder %}
+    <input type="text" name="intent" class="ds-expand-input" aria-label="Намерение"
+           placeholder="{{ placeholder }}"{% if why %} disabled{% endif %}>
+    {%- endif %}
+    {{ ui.button(act.label, "primary", size="sm", type="submit", attrs={"disabled": ""} if why else {}) }}
+    {%- if why %}<p class="muted-tiny">{{ why }}</p>{% endif %}
+  </form>
+  {%- endif %}
+{%- endmacro %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Costs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -65,5 +66,65 @@
 </div>
 {% else %}
 <p class="muted">No LLM calls recorded yet for this project. Trace rows are written by the agent during <code>chat()</code> calls.</p>
+{% endif %}
+{#- ASI-061: суточный учёт llm_spend — по нему работают лимиты ассистента. Денег нет:
+    llm_spend не хранит модель; оценка в USD — в таблице выше. Нет таблицы — блока нет. -#}
+{% if spend is not none %}
+{% call ui.group("Суточный расход", meta="llm_spend · 14 дней, сутки UTC", filter=False) %}
+  <p class="muted">
+    Сегодня ({{ spend.today }}) ассистенту проекта осталось
+    <strong data-left-today="{{ spend.left_today }}">{{ "{:,}".format(spend.left_today) }}</strong>
+    из {{ "{:,}".format(spend.limit_day) }} токенов суточного лимита.
+  </p>
+  {% if spend.days %}
+  <div class="table-scroll">
+  <table class="grid costs-table">
+    <thead>
+      <tr>
+        <th>День</th>
+        <th>Корзина</th>
+        <th class="num">Calls</th>
+        <th class="num">Input tokens</th>
+        <th class="num">Output tokens</th>
+        <th class="num">Total tokens</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in spend.days %}
+        <tr data-spend="{{ d.day }}/{{ d.bucket }}">
+          <td class="mono">{{ "сегодня" if d.day == spend.today else d.day }}</td>
+          <td><code>{{ d.bucket }}</code></td>
+          <td class="num">{{ d.usage.calls }}</td>
+          <td class="num">{{ "{:,}".format(d.usage.tokens_in) }}</td>
+          <td class="num">{{ "{:,}".format(d.usage.tokens_out) }}</td>
+          <td class="num">{{ "{:,}".format(d.usage.tokens) }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    {{ ui.empty("Расхода за 14 дней нет.", glyph="∅") }}
+  {% endif %}
+  {% if spend.actors %}
+  <h3>Участники сегодня · assist</h3>
+  <div class="table-scroll">
+  <table class="grid costs-table">
+    <thead>
+      <tr><th>Участник</th><th class="num">Calls</th><th class="num">Total tokens</th></tr>
+    </thead>
+    <tbody>
+      {% for a in spend.actors %}
+        <tr data-actor="{{ a.actor }}">
+          <td><code>{{ a.actor }}</code></td>
+          <td class="num">{{ a.usage.calls }}</td>
+          <td class="num">{{ "{:,}".format(a.usage.tokens) }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+{% endcall %}
 {% endif %}
 {% endblock %}

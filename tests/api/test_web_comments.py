@@ -1,25 +1,26 @@
-"""Comments — section-bubbles + doc-level zone CRUD + AI rework preview."""
+"""Comments — section-bubbles + doc-level zone CRUD; «Применить комментарии» — ход ассистента."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType, Sensitivity
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import comment_service as comments
 from cod_doc.services import doc_service as docs
+from cod_doc.services.assist_service import policy
+from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 from tests._scope import only_project_id
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -238,75 +239,76 @@ def test_comments_json_returns_all(comments_client) -> None:
     assert {row["body"] for row in rows} == {"First", "Second"}
 
 
-def test_apply_with_ai_renders_preview_with_drafts(comments_client, monkeypatch) -> None:
-    """The apply endpoint groups open comments by section and calls the LLM
-    per section. We monkeypatch the LLM call to verify routing without
-    network."""
-    client, entry, _ = comments_client
-
-    # Seed one section comment.
-    client.post(
-        f"/p/{entry.name}/docs/guides/intro/comments",
-        data={"anchor": "overview", "body": "Add concrete examples", "quote": "Body of overview."},
-    )
-    # And one doc-level (for the summary block).
-    client.post(
-        f"/p/{entry.name}/docs/guides/intro/comments",
-        data={"body": "Add glossary"},
-    )
-
-    def fake_rewrite(body, comments_list, cfg):
-        joined = " | ".join(comments_list)
-        return f"REWRITTEN[{body}]<{joined}>"
-
-    monkeypatch.setattr(comments, "_call_rewrite", fake_rewrite)
-
-    r = client.post(f"/p/{entry.name}/docs/guides/intro/comments/apply")
-    assert r.status_code == 200
-    html = r.text
-    assert "REWRITTEN[Body of overview.]" in html
-    assert "Add concrete examples" in html
-    assert "Add glossary" in html  # doc-level summary
-    # Hidden anchor field for the commit form
-    assert 'name="apply_anchor"' in html
-    assert 'value="overview"' in html
+_PKG = Path(__file__).resolve().parents[2] / "cod_doc"
 
 
-def test_apply_with_ai_commit_patches_sections_and_marks_applied(
-    comments_client, monkeypatch
-) -> None:
+def test_apply_routes_are_gone(comments_client) -> None:
+    """ASI-063: прямой записи «Применить комментарии» нет — только ход ассистента."""
     client, entry, db_path = comments_client
-
     client.post(
         f"/p/{entry.name}/docs/guides/intro/comments",
         data={"anchor": "overview", "body": "Reword this"},
     )
-
-    e, f = _engine(db_path)
-    with transactional(f) as s:
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
-        doc = docs.get(s, proj_id, "guides/intro")
-        cid = comments.list_for_document(s, doc.row_id, project_id=proj_id)[0].row_id
-    e.dispose()
-
+    base = f"/p/{entry.name}/docs/guides/intro/comments/apply"
+    assert client.post(base).status_code in (404, 405)
     r = client.post(
-        f"/p/{entry.name}/docs/guides/intro/comments/apply/commit",
-        data={
-            "apply_anchor": "overview",
-            "new_body__overview": "Brand-new body for overview.",
-            "comment_ids__overview": str(cid),
-        },
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
+        f"{base}/commit",
+        data={"apply_anchor": "overview", "new_body__overview": "Чужое тело.",
+              "comment_ids__overview": "1"},
+    )  # fmt: skip
+    assert r.status_code in (404, 405)
 
     e, f = _engine(db_path)
     with transactional(f) as s:
         proj_id = ProjectRepository(s).get_by_slug("demo").row_id
         doc = docs.get(s, proj_id, "guides/intro")
-        secs = docs.get_sections(s, doc.row_id, project_id=proj_id)
-        sec_body = next(x.body for x in secs if x.anchor == "overview")
-        c = comments.get(s, cid, project_id=proj_id)
+        body = docs.get_sections(s, doc.row_id, project_id=proj_id)[0].body
+        statuses = [c.status for c in comments.list_for_document(s, doc.row_id, project_id=proj_id)]
     e.dispose()
-    assert sec_body == "Brand-new body for overview."
-    assert c.status == "applied"
+    assert body == "Body of overview."
+    assert statuses == ["open"]
+    assert not (_PKG / "templates" / "web" / "_frag" / "comment_apply_preview.html").exists()
+    hits = [
+        p.relative_to(_PKG).as_posix()
+        for p in _PKG.rglob("*")
+        if p.is_file() and p.suffix in {".py", ".html", ".js", ".md"}
+        for literal in ("ai:apply-comments", "agent:apply-comments")
+        if literal in p.read_text(encoding="utf-8")
+    ]
+    assert hits == []
+
+
+def test_comments_block_offers_assist_action(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    def corpus(s: Any, pid: int) -> None:
+        doc = docs.create(
+            s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
+            status=DocumentStatus.ACTIVE, title="Guide", author="human:a", owner="human:a",
+        )  # fmt: skip
+        docs.add_section(
+            s, project_id=pid, document_id=doc.row_id, anchor="formats", heading="Форматы",
+            level=2, position=0, body="CSV.", author="human:a",
+        )  # fmt: skip
+        comments.create(s, project_id=pid, document_id=doc.row_id, body="Добавить JSON",
+                        anchor="formats")  # fmt: skip
+
+    with_db(corpus)
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=AssistAccessLevel.DRAFT, cfg=Config.load()
+        )
+    )
+    assist_ui_invalidate("demo")
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/p/demo/docs/guide").text
+    start = page.index('id="comments"')
+    block = page[start : page.index("</section>", start)]
+    form = block[block.rindex("<form", 0, block.index('id="assist-apply-comments"')) :]
+    form = form[: form.index("</form>")]
+    assert 'action="/p/demo/assist/turn"' in form
+    for name, value in (("kind", "document"), ("ref", "guide"), ("mode", "generate"),
+                        ("action", "apply_comments")):  # fmt: skip
+        assert f'name="{name}" value="{value}"' in form, name
+    assert "Применить комментарии" in form
+    assert "/comments/apply" not in page

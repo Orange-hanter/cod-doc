@@ -18,6 +18,7 @@ from cod_doc.domain.entities import AssistSessionStatus, EntityKind
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
 from cod_doc.infra.models import AssistSessionModel, DocumentModel, ModuleModel
 from cod_doc.services import (
+    comment_service,
     context_service,
     entity_ref,
     llm_privacy,
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
     from .lenses import Lens, TargetInfo, TargetRef
 
 __all__ = [
+    "COMMENTS_MAX",
+    "COMMENTS_TOKENS",
     "MIN_ITEM_TOKENS",
     "PER_ITEM_TOKENS",
     "THREAD_TAIL",
@@ -57,6 +60,9 @@ __all__ = [
 PER_ITEM_TOKENS: Final = 600
 THREAD_TAIL: Final = 6
 MIN_ITEM_TOKENS: Final = 80
+#: Открытые комментарии документа в пакете (ASI-063): не больше штук и токенов на все.
+COMMENTS_MAX: Final = 20
+COMMENTS_TOKENS: Final = 2000
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -272,6 +278,32 @@ def _thread_cand(session: Session, project_id: int, info: TargetInfo) -> _Cand |
     return _Cand(f"assist:{newest}", "lens", AGENT, "Прошлые обсуждения", body="\n".join(tail))
 
 
+def _comment_cands(session: Session, project_id: int, doc_key: str) -> list[_Cand]:
+    """Открытые комментарии документа: ``comment:<id>`` — идентификатор чипа, не ref RFC 39."""
+    doc = _doc_row(session, project_id, doc_key)
+    if doc is None:
+        return []
+    open_ = comment_service.list_for_document(
+        session, doc.row_id, project_id=project_id, include_resolved=False
+    )
+    out: list[_Cand] = []
+    used = 0
+    for c in open_[:COMMENTS_MAX]:
+        room = COMMENTS_TOKENS - used
+        if room < MIN_ITEM_TOKENS:
+            break
+        where = f"[секция {c.anchor}]" if c.anchor else "[документ]"
+        quote = f" «{c.quote}» —" if c.quote else ""
+        text = f"#{c.row_id} {where}{quote} {c.body}"[: room * _CHARS_PER_TOKEN]
+        used += _tokens(text)
+        out.append(
+            _Cand(f"comment:{c.row_id}", "lens", AGENT, f"Комментарий #{c.row_id}", body=text)
+        )
+    if out and (rest := len(open_) - len(out)):
+        out[-1] = replace(out[-1], body=f"{out[-1].body}\nещё {rest} комментариев")
+    return out
+
+
 def _target_items(
     session: Session,
     project_id: int,
@@ -375,6 +407,8 @@ def build(
         for c in chips
         if c.get("source") == "attached" and not c.get("excluded")
     ]
+    if lens.name == "document":
+        cands += _comment_cands(session, project_id, info.ref)
     cands += related_cands(data)
     if lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")

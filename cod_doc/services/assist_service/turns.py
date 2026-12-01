@@ -166,6 +166,18 @@ def _limits(session: Session, project_id: int, cfg: Config, requester_role: str)
     )
 
 
+def budget_left(
+    session: Session, project_id: int, *, caller: policy.Caller, cfg: Config,
+    now: datetime | None = None,
+) -> llm_spend.BudgetLeft:  # fmt: skip
+    """Суточный остаток ``caller`` в корзине ``assist`` — ровно то, что проверит ход (§15.3)."""
+    limits = _limits(session, project_id, cfg, caller.role or "local")
+    return llm_spend.check(
+        session, project_id, bucket="assist", actor=caller.spend_actor,
+        project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
+    )  # fmt: skip
+
+
 def _reply_kind(
     session: Session, s: AssistSessionModel, reply_to: int, option: int | None
 ) -> tuple[str, str | None]:
@@ -261,11 +273,7 @@ def turn_start(
     if not llm_gateway.is_available(cfg):
         raise AssistLLMUnavailableError("LLM не настроен: задайте API-ключ в /settings")
     check_privacy(session, project_id, info, cfg)
-    limits = _limits(session, project_id, cfg, allowed.requester_role)
-    left = llm_spend.check(
-        session, project_id, bucket="assist", actor=caller.spend_actor,
-        project_day=limits.tokens_per_day, member_day=limits.tokens_per_member_day, now=now,
-    )  # fmt: skip
+    left = budget_left(session, project_id, caller=caller, cfg=cfg, now=now)
     if (scope := left.scope_below(cfg.assist.budget.reserve)) is not None:
         raise AssistBudgetError(scope, left.resets_at)
     row, created = store.get_or_create_open_session(

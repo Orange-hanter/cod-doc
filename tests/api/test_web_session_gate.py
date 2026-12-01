@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -351,3 +352,55 @@ def test_web_session_path_classification() -> None:
     assert is_web_session_path("/apiary")
     assert is_web_session_path("/staticfoo")
     assert is_web_session_path("/authentication")
+
+
+# --- ASI-046: личность сессии для маршрутов ассистента ---------------------------
+
+
+def _member_in_demo(monkeypatch: pytest.MonkeyPatch, role: str) -> None:
+    """alice — ``role`` в проекте demo (uid p1); реестр и uid — без БД проекта."""
+    monkeypatch.setattr(acc, "registry_project_uids", lambda: {"demo": "p1"})
+    monkeypatch.setattr(acc, "project_uid_for_slug", lambda slug: "p1" if slug == "demo" else None)
+    factory = acc.open_store()
+    assert factory is not None
+    with transactional(factory) as s:
+        acc.add_member(s, handle="alice", project_uid="p1", role=role, author=ADMIN)
+        acc.oidc_link(s, handle="alice", sub=LINKED_SUB, author=ADMIN)
+
+
+def test_gate_exposes_identity_to_routes(
+    store: None, oidc_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cod_doc.api.web_session import SessionGate
+
+    _member_in_demo(monkeypatch, "responder")
+    seen: dict[str, Any] = {}
+    echo = FastAPI()
+
+    @echo.get("/p/demo/echo")
+    def _echo(request: Request) -> dict[str, str]:
+        identity = request.state.web_identity
+        seen.update(handle=identity.handle, role=identity.roles.get("p1"))
+        return {}
+
+    factory = acc.open_store()
+    assert factory is not None
+    identity = oidc_service.login_with_store(factory, sub=LINKED_SUB, ip="1.2.3.4")
+    assert identity is not None
+    cookie = oidc_service.issue_session_value(
+        oidc_service.session_key(factory), actor_uid=identity.actor_uid, handle=identity.handle
+    )
+    client = TestClient(SessionGate(echo, protected=lambda _p: True))
+    client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
+    assert client.get("/p/demo/echo").status_code == 200
+    assert seen == {"handle": "alice", "role": "responder"}
+
+
+def test_reader_gets_403_on_assist_close(
+    store: None, oidc_env: None, idp: None, monkeypatch: pytest.MonkeyPatch, web_client: TestClient
+) -> None:
+    _member_in_demo(monkeypatch, "reader")
+    _login(web_client)
+    assert web_client.post("/p/demo/assist/AS-001/close").status_code == 403
+    # ход reader'у гейт пропускает: дальше решает маршрут и сервис под привязкой
+    assert web_client.post("/p/demo/assist/turn").status_code != 403

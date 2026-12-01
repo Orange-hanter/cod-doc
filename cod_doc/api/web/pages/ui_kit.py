@@ -8,6 +8,7 @@ pencil-файле редизайна). Страница не читает БД: 
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -85,6 +86,20 @@ _TASKS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# (value, label, причина отключения | None) — формат options у ui.segmented.
+_ASSIST_MODES: tuple[tuple[str, str, str | None], ...] = (
+    ("ask", "Спросить", None),
+    ("explain", "Объяснить", None),
+    ("generate", "Предложить правку", "Нужен уровень write"),
+)
+
+_ASSIST_DIFF: tuple[dict[str, str], ...] = (
+    {"kind": "ctx", "text": " ## Критерии приёмки"},
+    {"kind": "del", "text": "-- Токен живёт 24 часа"},
+    {"kind": "add", "text": "+- Токен живёт 12 часов и продлевается при активности пользователя"},
+    {"kind": "ctx", "text": " - Отзыв токена мгновенный"},
+)
+
 _SWATCHES: tuple[tuple[str, str], ...] = (
     ("--bg-inset", "бумага, фон экрана"),
     ("--bg", "поверхность"),
@@ -106,5 +121,12 @@ def ui_kit(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "ui_kit.html",
-        {"stories": _STORIES, "tasks": _TASKS, "swatches": _SWATCHES},
+        {
+            "stories": _STORIES,
+            "tasks": _TASKS,
+            "swatches": _SWATCHES,
+            "assist_modes": _ASSIST_MODES,
+            "assist_diff": _ASSIST_DIFF,
+            "now": datetime.now(UTC),
+        },
     )

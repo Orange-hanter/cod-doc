@@ -159,6 +159,56 @@ def usage(
     return Usage(int(calls), int(tin), int(tout))
 
 
+@dataclass(frozen=True, slots=True)
+class SpendDay:
+    day: date  # сутки UTC
+    bucket: str
+    usage: Usage
+
+
+@dataclass(frozen=True, slots=True)
+class ActorSpend:
+    actor: str
+    usage: Usage
+
+
+_SUMS: Final = (
+    func.sum(LlmSpendModel.calls),
+    func.sum(LlmSpendModel.tokens_in),
+    func.sum(LlmSpendModel.tokens_out),
+)
+
+
+def daily_summary(
+    session: Session, project_id: int, *, days: int = 14, now: datetime | None = None
+) -> list[SpendDay]:
+    """Расход по суткам и корзинам за ``days`` суток UTC по сегодня включительно; новые первыми."""
+    since = utc_day(now) - timedelta(days=days - 1)
+    rows = session.execute(
+        select(LlmSpendModel.day, LlmSpendModel.bucket, *_SUMS)
+        .where(LlmSpendModel.project_id == project_id, LlmSpendModel.day >= since)
+        .group_by(LlmSpendModel.day, LlmSpendModel.bucket)
+        .order_by(LlmSpendModel.day.desc(), LlmSpendModel.bucket)
+    ).all()
+    return [SpendDay(d, b, Usage(int(c), int(i), int(o))) for d, b, c, i, o in rows]
+
+
+def by_actor(session: Session, project_id: int, *, bucket: Bucket, day: date) -> list[ActorSpend]:
+    """Расход корзины за сутки по участникам; больше токенов — выше."""
+    tokens = func.sum(LlmSpendModel.tokens_in + LlmSpendModel.tokens_out)
+    rows = session.execute(
+        select(LlmSpendModel.actor, *_SUMS)
+        .where(
+            LlmSpendModel.project_id == project_id,
+            LlmSpendModel.bucket == bucket,
+            LlmSpendModel.day == day,
+        )
+        .group_by(LlmSpendModel.actor)
+        .order_by(tokens.desc(), LlmSpendModel.actor)
+    ).all()
+    return [ActorSpend(a, Usage(int(c), int(i), int(o))) for a, c, i, o in rows]
+
+
 def check(
     session: Session,
     project_id: int,

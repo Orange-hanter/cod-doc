@@ -32,6 +32,20 @@
   color: var(--bar-muted);
 }
 [data-palette="ledger"] .topbar .cmdk-kbd { border-color: var(--bar-line); color: var(--bar-muted); background: transparent; }
+/* ASI-052: вход «Ассистент» — по образцу .cmdk-open. */
+.l-assist-open { display: inline-flex; align-items: center; gap: var(--space-2); height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-alt); color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); white-space: nowrap; }
+.l-assist-open:hover { color: var(--fg); border-color: var(--border-strong); text-decoration: none; }
+[data-palette="ledger"] .topbar .l-assist-open { background: var(--bar-field); border-color: var(--bar-field); color: var(--bar-muted); }
+@media (max-width: 720px) { .l-assist-open .cmdk-kbd { display: none; } }
+/* Телефон: 32-px квадрат, как у поиска; шапке на 390px не хватало места и без
+   кнопки (ADO-186), поэтому меню узла сжимается и прокручивается само. */
+@media (max-width: 480px) {
+  .l-assist-open { box-sizing: border-box; width: 32px; min-width: 32px; padding: 0; justify-content: center; }
+  .l-assist-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .topbar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+}
 [data-palette="ledger"] .topbar .palette-toggle,
 [data-palette="ledger"] .topbar .theme-toggle { color: var(--bar-muted); border-color: var(--bar-line); background: transparent; }
 
@@ -66,6 +80,7 @@
   text-decoration: none;
 }
 .l-btn:hover { text-decoration: none; filter: brightness(1.05); }
+.l-btn:disabled, .l-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; filter: none; }
 .l-btn-primary { background: var(--ink); color: var(--on-ink); }
 .l-btn-secondary { background: var(--bg); color: var(--fg); border-color: var(--border-strong); }
 .l-btn-signal { background: var(--signal); color: var(--on-signal); }
@@ -512,3 +527,138 @@ a.l-ov-drift:hover { border-color: var(--border-strong); }
    (в строке формы рядом с кнопкой поле сжималось до двух десятков знаков). */
 .l-ov-intent { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; min-width: 0; }
 .l-ov-intent > input { width: 100%; }
+
+/* ── 12 · Ассистент: панель, переключатель, чип, композер (ASI-044) ──── */
+.l-side-panel { --l-side-panel-w: 420px; position: fixed; top: var(--topbar-h); right: 0; bottom: 0;
+  width: var(--l-side-panel-w); max-width: 100%; z-index: 25; display: flex; flex-direction: column;
+  background: var(--bg); border-left: 1px solid var(--border); }
+.l-side-panel[hidden] { display: none; }
+.l-side-panel-head { display: flex; align-items: center; gap: var(--space-2); padding: 12px 16px;
+  border-bottom: 1px solid var(--border); }
+.l-side-panel-title { margin: 0; font: 500 calc(16px * var(--text-scale, 1))/1.3 var(--font-display); }
+.l-side-panel-meta { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+.l-side-panel-close { min-width: 32px; min-height: 32px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.l-side-panel-close:hover { color: var(--fg); }
+.l-side-panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
+@media (max-width: 899px) {
+  .l-side-panel { top: auto; left: 0; width: 100%; height: 85vh; height: 85dvh;
+    border-left: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; }
+}
+
+.l-segmented { display: inline-flex; margin: 0; padding: 2px; min-width: 0; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); background: var(--bg-inset); }
+.l-segmented-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.l-segmented-opt { display: inline-flex; cursor: pointer; }
+.l-segmented-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.l-segmented-opt span { padding: 4px 12px; border-radius: calc(var(--radius-md) - 2px);
+  font-size: calc(12px * var(--text-scale, 1)); color: var(--muted-strong); }
+.l-segmented-opt input:checked + span { background: var(--bg); color: var(--fg); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border-strong); }
+.l-segmented-opt input:focus-visible + span { outline: 2px solid var(--info); outline-offset: 1px; }
+.l-segmented-opt input:disabled + span { opacity: 0.45; cursor: not-allowed; }
+
+.l-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg);
+  font-size: calc(12px * var(--text-scale, 1)); }
+.l-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.l-chip-signal { border-color: var(--signal); }
+.l-chip-warn { border-color: var(--warning); }
+.l-chip-info { border-color: var(--info); }
+.l-chip-ok { border-color: var(--success); }
+.l-chip-neutral { color: var(--muted-strong); }
+.l-chip-excluded { opacity: 0.6; }
+.l-chip-excluded .l-chip-text { text-decoration: line-through; }
+.l-chip-remove { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.l-chip-remove:hover { color: var(--signal); }
+
+.l-composer { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.l-composer-input { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg);
+  color: var(--fg); font: inherit; }
+.l-composer-input:disabled { background: var(--bg-inset); cursor: not-allowed; }
+.l-composer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+/* ── 12 · Ассистент: лента сессии (ASI-045) ──────────────────────────── */
+.l-msg { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.l-msg-user { align-items: flex-end; }
+.l-msg-user .l-msg-block { background: var(--bg-inset); }
+.l-msg-tool { color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); }
+.l-msg-head { display: flex; align-items: baseline; gap: var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }
+.l-msg-author { font-weight: 600; }
+.l-msg-time { color: var(--muted); }
+.l-msg-block { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.l-msg-block > .doc-body { flex: 1 1 100%; min-width: 0; }
+.l-msg-unconfirmed { border-style: dashed; border-color: var(--warning); }
+.l-msg-assumptions { margin: 0; padding-left: 20px; color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); }
+
+.l-cite { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 8px; border: 1px solid var(--info);
+  border-radius: 999px; font-size: calc(11px * var(--text-scale, 1)); color: var(--info); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.l-cite:hover { background: var(--info-soft-bg); }
+.l-cite-id { font-family: var(--font-mono); font-weight: 600; }
+
+.l-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.l-choice > .l-btn, .l-choice-free > .l-btn, .l-choice-free > input { min-height: 44px; }
+.l-choice-free { display: flex; flex: 1 1 100%; gap: var(--space-2); min-width: 0; }
+.l-choice-free > input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: inherit; }
+
+.l-diff-card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; max-width: 100%; padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); }
+.l-diff-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.l-diff-card-title { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 calc(14px * var(--text-scale, 1))/1.3 var(--font-display); overflow-wrap: anywhere; }
+.l-diff-card-why, .l-diff-card-note { margin: 0; color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); }
+.l-diff-card-basis { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.l-diff-card-dropped { font-size: calc(12px * var(--text-scale, 1)); color: var(--muted-strong); }
+.l-diff-card-dropped ul { margin: 4px 0 0; padding-left: 20px; }
+.l-diff-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.l-diff-card-applied { border-color: var(--success); }
+.l-diff-card-denied { border-color: var(--signal); }
+.l-diff-card-expired, .l-diff-card-superseded { border-style: dashed; opacity: 0.75; }
+.l-diff { margin: 0; overflow-x: auto; padding: 8px 0; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-inset); font: calc(12px * var(--text-scale, 1))/1.5 var(--font-mono); }
+.l-diff > span { display: block; padding: 0 10px; white-space: pre; }
+.l-diff-add { background: var(--success-soft-bg); color: var(--success-soft-fg); }
+.l-diff-del { background: var(--danger-soft-bg); color: var(--danger-soft-fg); }
+.l-diff-ctx { color: var(--muted-strong); }
+
+/* ── 12 · Ассистент: панель предмета (ASI-049) ───────────────────────── */
+.l-assist-head, .l-assist-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-2); }
+.l-assist-gaps ul { margin: 6px 0 var(--space-2); padding-left: 18px; font-size: calc(12px * var(--text-scale, 1)); }
+/* Быстрые действия (ASI-056): кнопка-форма не сжимается в ряду, цель касания ≥36 px. */
+.l-assist-actions { margin-bottom: var(--space-2); }
+.l-assist-actions > .l-assist-action, .l-assist-gaps .l-assist-action { flex: none; margin: 0; }
+.l-assist-action .l-btn { height: 36px; }
+/* Тред и черновик на странице вопроса, «Сессии» документа (ASI-057). */
+.q-thread, .q-assist-draft { min-width: 0; overflow-wrap: anywhere; }
+.l-assist-sessions { margin-top: var(--space-4); }
+.l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
+.l-assist-live { margin: var(--space-2) 0; }
+/* Уровни и лимиты на странице настроек ассистента (ASI-059): подпись | значение, узко — в столбец. */
+.l-assist-levels { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--space-3); margin: 0 0 var(--space-3); }
+.l-assist-levels dt { color: var(--muted-strong); }
+.l-assist-levels dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .l-assist-levels { grid-template-columns: minmax(0, 1fr); } .l-assist-levels dd { margin-bottom: 6px; } }
+/* Цитата выделения над композером (ASI-053): длинная прокручивается, а не толкает композер. */
+.l-assist-quote { max-height: 6em; overflow-y: auto; margin: 0 0 var(--space-2); padding: 4px 10px; border-left: 3px solid var(--border-strong);
+  color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.l-assist-live-turn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0;
+  color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); }
+.l-assist-tools { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: var(--space-2); }
+.l-assist-attach { flex: 1 1 200px; min-width: 0; }
+.l-assist-attach > summary { cursor: pointer; color: var(--muted-strong); font-size: calc(12px * var(--text-scale, 1)); }
+.l-assist-attach input[type="search"] { box-sizing: border-box; width: 100%; margin-top: 6px; }
+.l-assist-attach-results { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.l-assist-attach-hint { margin: 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+.l-assist-attach-item { display: flex; justify-content: space-between; gap: 6px; min-height: 28px; padding: 2px 6px;
+  border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.l-assist-attach-item:hover, .l-assist-attach-item:focus-visible { background: var(--bg-soft); }
+.l-msg-stub { margin: 4px 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+/* Карточка предложения в ленте (ASI-055): дифф прокручивается внутри карточки (.l-diff). */
+.l-assist-prop { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 6px 0; }
+.l-assist-prop-deny { display: flex; flex: 1 1 220px; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.l-assist-prop-deny input { flex: 1 1 140px; min-width: 0; }
+.l-assist-prop-field { display: flex; flex-direction: column; gap: 4px; }
+.l-assist-prop-field textarea { box-sizing: border-box; width: 100%; resize: vertical; }
+.l-assist-stale { margin: 0 0 var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }

@@ -1,4 +1,4 @@
-"""ACU-011: веб-страница «Предложения куратора» — diff, одобрение, отказ."""
+"""ACU-011, ASI-058: веб-страница «Предложения» — diff, одобрение, отказ, фильтр источника."""
 
 from __future__ import annotations
 
@@ -137,8 +137,9 @@ def test_the_page_shows_the_diff_rationale_and_curator_questions(stand) -> None:
     r = client.get(f"/p/{SLUG}/proposals")
 
     assert r.status_code == 200
-    assert 'class="pd-add"' in r.text and "[гайд](new.md)" in r.text
-    assert 'class="pd-del"' in r.text
+    assert 'class="l-diff-add"' in r.text and "[гайд](new.md)" in r.text
+    assert 'class="l-diff-del"' in r.text
+    assert "<h1>Предложения</h1>" in r.text
     assert "old.md переехал в new.md" in r.text
     assert f"/proposals/{approval_id}/approve" in r.text
     assert "Док или код?" in r.text
@@ -222,3 +223,63 @@ def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> 
         assert head is not None
         revision = revision_service.get(session, head, project_id=pid)
     assert revision is not None and revision.author == author
+
+
+@pytest.mark.parametrize(("handle", "author"), [("dakh", "human:dakh"), ("", "human:web")])
+def test_approve_uses_session_handle(stand, handle: str, author: str) -> None:  # type: ignore[no-untyped-def]
+    """ASI-055: решение подписано владельцем сессии (``resolved_by``), без неё — ``human:web``."""
+    client, factory = stand
+    approval_id = _propose(factory)
+
+    async def as_session(scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault("state", {})["web_handle"] = handle
+        await client.app(scope, receive, send)
+
+    r = TestClient(as_session).post(f"/p/{SLUG}/proposals/{approval_id}/approve")
+
+    assert r.status_code == 200, r.text
+    with transactional(factory, commit=False) as session:
+        approved = approval_service.get(session, _pid(session), approval_id)
+    assert approved is not None and approved.resolved_by == author
+
+
+def _propose_assist(factory: sessionmaker) -> str:
+    args = {**_ARGS, "new": "x.md"}
+    with transactional(factory) as session:
+        result = approval_service.request_doc_patch(
+            session, _pid(session), op="link_retarget", args=args,
+            diff="-См. [гайд](old.md).\n+См. [гайд](x.md).\n", rationale="ассистент: x.md",
+            requested_by="agent:assist", extra={"session_id": "AS-001", "basis": ["E1"]},
+        )  # fmt: skip
+        assert result.approval is not None
+        return result.approval.approval_id
+
+
+def _chip(label: str, count: int, source: str, *, active: bool = False) -> str:
+    cls = "l-filter l-filter-active" if active else "l-filter"
+    current = ' aria-current="true"' if active else ""
+    href = f"/p/{SLUG}/proposals?source={source}"
+    return f'<a class="{cls}" href="{href}"{current}>{label} <span class="l-filter-count">{count}</span></a>'
+
+
+def test_source_filter_chips(stand) -> None:  # type: ignore[no-untyped-def]
+    client, factory = stand
+    curator_id = _propose(factory)
+    assist_id = _propose_assist(factory)
+
+    r = client.get(f"/p/{SLUG}/proposals", params={"source": "assist"})
+
+    assert r.status_code == 200, r.text
+    assert f'id="p-{assist_id}"' in r.text and f'id="p-{curator_id}"' not in r.text
+    assert f'href="/p/{SLUG}/assist/AS-001"' in r.text
+    assert _chip("Все", 2, "all") in r.text
+    assert _chip("Куратор", 1, "curator") in r.text
+    assert _chip("Ассистент", 1, "assist", active=True) in r.text
+
+    curator = client.get(f"/p/{SLUG}/proposals", params={"source": "curator"}).text
+    assert f'id="p-{curator_id}"' in curator and f'id="p-{assist_id}"' not in curator
+    assert "/assist/AS-001" not in curator
+    # Значение вне белого списка — «Все», а не ошибка и не пустой фильтр.
+    every = client.get(f"/p/{SLUG}/proposals", params={"source": "<x>"}).text
+    assert f'id="p-{curator_id}"' in every and f'id="p-{assist_id}"' in every
+    assert _chip("Все", 2, "all", active=True) in every

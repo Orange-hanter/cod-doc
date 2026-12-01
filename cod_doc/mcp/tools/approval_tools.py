@@ -86,6 +86,7 @@ def register(mcp: FastMCP) -> None:
         status: str | None = None,
         approval_type: str | None = None,
         since: str | None = None,
+        requested_by: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -93,6 +94,7 @@ def register(mcp: FastMCP) -> None:
 
         status: 'pending' | 'approved' | 'denied' | 'cancelled' | 'expired'
         since: ISO-8601 datetime string (UTC).
+        requested_by: source filter, e.g. 'agent:assist' or 'agent:curator'.
         """
         from datetime import datetime
 
@@ -109,6 +111,7 @@ def register(mcp: FastMCP) -> None:
                 status=status,
                 approval_type=approval_type,
                 since=since_dt,
+                requested_by=requested_by,
                 limit=limit,
                 offset=offset,
             )

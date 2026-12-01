@@ -1,0 +1,27 @@
+{#- ASI-050 (RFC 37 §16.5): страница сессии и страница первой реплики (sid пуст) —
+    постоянная ссылка, цель хита поиска, вход без JS. Тело — то же, что у панели;
+    пока ход активен, страница перезагружается сама (без JS опроса нет). -#}
+{% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
+{% block title %}{{ sid or "Ассистент" }} · {{ slug }} — COD-DOC{% endblock %}
+{% block head_extra %}{% if active %}<noscript><meta http-equiv="refresh" content="3"></noscript>{% endif %}{% endblock %}
+{% block content %}
+<nav class="crumbs">
+  <a href="/">Projects</a> /
+  <a href="/p/{{ slug }}">{{ slug }}</a> /
+  <a href="/p/{{ slug }}/assist">Ассистент</a> /
+  <span>{{ sid or "новая сессия" }}</span>
+</nav>
+
+{% with active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{% call ui.page_header(assist_session.title if assist_session else target_label, eyebrow="assist · " ~ (sid or "новая сессия")) %}
+  {%- if assist_session %}{{ ui.status(assist_session.status.value) }}{% endif %}
+  {%- if target_href %}{{ ui.button("Открыть предмет", "ghost", href=target_href) }}{% endif %}
+{% endcall %}
+
+{%- if error %}{{ ui.banner(error, "warn") }}{% endif %}
+{%- if assist_session and assist_session.summary %}{{ ui.banner("Итог: " ~ assist_session.summary, "info") }}{% endif %}
+
+{% with page=True %}{% include "_frag/assist_panel.html" %}{% endwith %}
+{% endblock %}

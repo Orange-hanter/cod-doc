@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}{{ q.question_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 {% set base = "/p/" ~ project.name ~ "/questions/" ~ q.question_id %}
@@ -61,6 +62,31 @@
       <div class="doc-body">{{ q.context_html | safe }}</div>
     </section>
     {% endif %}
+
+    {#- ASI-057: черновик ADR из ожидающего предложения ассистента; решение — маршруты
+        ASI-055 (с HTMX карточка заменяется ответом, без JS — 303 на страницу сессии). #}
+    {% for d in assist.drafts | default([]) %}
+    <section class="task-card q-assist-draft" id="draft-{{ d.id }}">
+      <header class="task-card-header">
+        <h2>Черновик ассистента</h2>
+        <a class="muted-tiny" href="/p/{{ project.name }}/assist/{{ d.sid }}">{{ d.sid }}</a>
+      </header>
+      <h3>{{ d.title }}</h3>
+      <div class="doc-body">{{ d.body_html | safe }}</div>
+      {% if d.dropped %}
+      <div class="l-diff-card-dropped">{{ ui.label("Не вошло: нет подтверждения") }}<ul>{% for b in d.dropped %}<li>{{ b }}</li>{% endfor %}</ul></div>
+      {% endif %}
+      <div class="l-diff-card-actions">
+        <form method="post" action="{{ d.base }}/apply" hx-post="{{ d.base }}/apply" hx-target="#draft-{{ d.id }}" hx-swap="outerHTML">
+          <button class="l-btn l-btn-primary l-btn-sm" type="submit">Применить</button>
+        </form>
+        <form class="l-assist-prop-deny" method="post" action="{{ d.base }}/deny" hx-post="{{ d.base }}/deny" hx-target="#draft-{{ d.id }}" hx-swap="outerHTML">
+          <input type="text" name="reason" placeholder="Причина (необязательно)" aria-label="Причина отказа">
+          <button class="l-btn l-btn-secondary l-btn-sm" type="submit">Отклонить</button>
+        </form>
+      </div>
+    </section>
+    {% endfor %}
 
     <section class="task-card" id="options">
       <header class="task-card-header">
@@ -187,6 +213,20 @@
         </form>
       </details>
     </section>
+
+    {#- ASI-057: тред принадлежит предмету (RFC 37 §10) — реплики всех сессий вопроса. #}
+    {% if assist.thread %}
+    <section class="task-card q-thread" id="thread">
+      <header class="task-card-header">
+        <h2>Тред <span class="count-chip">{{ assist.thread_total }}</span></h2>
+        {% if assist.thread_total > assist.thread | length %}<a class="muted-tiny" href="{{ assist.thread_href }}">весь тред</a>{% endif %}
+      </header>
+      {% for m in assist.thread %}
+        {% if m.line %}<p class="l-msg-stub" data-kind="{{ m.kind }}">{{ m.line }}</p>
+        {% else %}{{ ui.thread_message(m.role, m.author, m.when, m.blocks, kind=m.kind, assumptions=m.assumptions) }}{% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
 
     {% include "_frag/relations.html" %}
 

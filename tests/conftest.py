@@ -100,16 +100,19 @@ def isolated_cod_doc_home(
 def isolated_api_runtime_state() -> None:
     """Reset process-wide API state that can leak between TestClient cases."""
     from cod_doc.api.deps import dispose_all_engines, set_config, stop_daemon, webhook_registry
+    from cod_doc.api.web.assist_ui import _CACHE as assist_ui_cache
     from cod_doc.config import Config
 
     stop_daemon()
     dispose_all_engines()
     webhook_registry.clear()
+    assist_ui_cache.clear()
     set_config(Config())
     yield
     stop_daemon()
     dispose_all_engines()
     webhook_registry.clear()
+    assist_ui_cache.clear()
     set_config(Config())
 
 

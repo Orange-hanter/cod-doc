@@ -180,3 +180,117 @@
     {%- if caller is defined %}<div class="l-page-actions">{{ caller() }}</div>{% endif %}
   </header>
 {%- endmacro -%}
+
+{#- ── 12 Ассистент: контейнер и ввод ───────────────────────────────────── -#}
+
+{#- Правая панель 420 px поверх инспектора; ниже 900 px — нижний лист на всю
+    ширину (одна разметка, медиазапрос в CSS). Тело — caller(); закрыта по
+    умолчанию (hidden). meta — текст метки режима в шапке. -#}
+{%- macro side_panel(id, title, open=False, close_label="Закрыть", meta=None, attrs={}) -%}
+<aside id="{{ id }}" class="l-side-panel" role="complementary" aria-label="{{ title }}"{% if not open %} hidden{% endif %}{{ attrs | xmlattr }}>
+  <header class="l-side-panel-head">
+    <h2 class="l-side-panel-title">{{ title }}</h2>
+    <span class="l-side-panel-meta">{% if meta %}{{ meta }}{% endif %}</span>
+    <button type="button" class="l-side-panel-close" aria-label="{{ close_label }}" data-side-panel-close>✕</button>
+  </header>
+  <div class="l-side-panel-body">{{ caller() if caller is defined }}</div>
+</aside>
+{%- endmacro -%}
+
+{#- Переключатель из радио-кнопок, без JS работает внутри формы.
+    options — [(value, label, disabled_reason|None)]. -#}
+{%- macro segmented(name, options, value, label=None, disabled=False) -%}
+<fieldset class="l-segmented"{% if disabled %} disabled{% endif %}>
+  {%- if label %}<legend class="l-segmented-legend">{{ label }}</legend>{% endif -%}
+  {%- for v, text, reason in options -%}
+  <label class="l-segmented-opt"{% if reason %} title="{{ reason }}"{% endif %}><input type="radio" name="{{ name }}" value="{{ v }}"{% if v == value %} checked{% endif %}{% if reason %} disabled{% endif %}><span>{{ text }}</span></label>
+  {%- endfor -%}
+</fieldset>
+{%- endmacro -%}
+
+{#- Чип контекста. removable — кнопка снятия; remove_attrs — её атрибуты (hx-post). -#}
+{%- macro chip(text, href=None, tone="neutral", removable=False, excluded=False, title=None, remove_attrs={}) -%}
+<span class="l-chip l-chip-{{ tone if tone in _TONES else 'neutral' }}{{ ' l-chip-excluded' if excluded }}"{% if title %} title="{{ title }}"{% endif %}>
+  {%- if href -%}<a class="l-chip-text" href="{{ href }}">{{ text }}</a>{%- else -%}<span class="l-chip-text">{{ text }}</span>{%- endif -%}
+  {%- if removable -%}<button type="button" class="l-chip-remove" aria-label="Убрать {{ text }}"{{ remove_attrs | xmlattr }}>✕</button>{%- endif -%}
+</span>
+{%- endmacro -%}
+
+{#- Композер: textarea + режим + отправка. attrs — атрибуты <form>.
+    modes — как options у segmented. disabled_reason → поле и кнопка отключены. -#}
+{%- macro composer(action, placeholder, modes, mode, shortcut="⌘↵", disabled_reason=None, hidden_fields={}, attrs={}) -%}
+<form class="l-composer" method="post" action="{{ action }}"{{ attrs | xmlattr }}>
+  {%- for k, v in hidden_fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <textarea class="l-composer-input" name="text" rows="3" placeholder="{{ placeholder }}"{% if disabled_reason %} disabled{% endif %}></textarea>
+  {%- if disabled_reason %}{{ banner(disabled_reason, "warn") }}{% endif %}
+  <div class="l-composer-bar">
+    {{ segmented("mode", modes, mode, disabled=disabled_reason is not none) }}
+    <button class="l-btn l-btn-primary l-btn-sm" type="submit"{% if disabled_reason %} disabled{% endif %}>Отправить {{ kbd(shortcut) }}</button>
+  </div>
+</form>
+{%- endmacro -%}
+
+{#- ── 12 Ассистент: лента сессии ───────────────────────────────────────── -#}
+
+{#- Цитата корпуса: id (E3) и ref; title — ревизия на момент чтения. data-peek
+    сюда не ставится: решение по peekable(kind) принимает вызывающий шаблон. -#}
+{%- macro cite_chip(id, ref, revision=None, href=None) -%}
+  {%- if href -%}<a class="l-cite" href="{{ href }}"{% if revision %} title="{{ revision }}"{% endif %}><span class="l-cite-id">{{ id }}</span> {{ ref }}</a>
+  {%- else -%}<span class="l-cite"{% if revision %} title="{{ revision }}"{% endif %}><span class="l-cite-id">{{ id }}</span> {{ ref }}</span>{%- endif -%}
+{%- endmacro -%}
+
+{#- Реплика. role: user | agent | tool. blocks — [{html, cites:[{id,ref,revision,href}],
+    confirmed}]. `b.html` — уже очищенный render_markdown: единственное место с
+    `| safe`; всё остальное идёт через автоэскейп. -#}
+{%- macro thread_message(role, author, at, blocks, kind="text", seq=None, assumptions=()) -%}
+<article class="l-msg l-msg-{{ role if role in ('user', 'agent', 'tool') else 'agent' }}" data-kind="{{ kind }}"{% if seq is not none %} id="assist-msg-{{ seq }}" data-seq="{{ seq }}"{% endif %}>
+  <header class="l-msg-head"><span class="l-msg-author">{{ author }}</span>
+    <time class="l-msg-time" title="{{ at | ts_tooltip }}">{{ at | relative_time }}</time></header>
+  {%- for b in blocks %}
+  <div class="l-msg-block{{ ' l-msg-unconfirmed' if b.confirmed is false }}">
+    <div class="doc-body">{{ b.html | safe }}</div>
+    {%- if b.confirmed is false %}{{ tag("не подтверждено", "warn") }}{% endif %}
+    {%- for c in b.cites %}{{ cite_chip(c.id, c.ref, c.revision, c.href) }}{% endfor %}
+  </div>
+  {%- endfor %}
+  {%- if assumptions %}
+  <ul class="l-msg-assumptions">{% for a in assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
+  {%- endif %}
+  {%- if caller is defined %}{{ caller() }}{% endif %}
+</article>
+{%- endmacro -%}
+
+{#- Уточняющий вопрос: без JS — обычная форма. options — [(value, label)]. -#}
+{%- macro choice_group(name, options, free_name=None, free_placeholder="Свой ответ", attrs={}) -%}
+<fieldset class="l-choice"{{ attrs | xmlattr }}>
+  {%- for v, text in options %}<button type="submit" class="l-btn l-btn-secondary" name="{{ name }}" value="{{ v }}">{{ text }}</button>{% endfor -%}
+  {%- if free_name %}
+  <span class="l-choice-free"><input type="text" name="{{ free_name }}" placeholder="{{ free_placeholder }}" aria-label="{{ free_placeholder }}"><button type="submit" class="l-btn l-btn-primary">Ответить</button></span>
+  {%- endif %}
+</fieldset>
+{%- endmacro -%}
+
+{#- Карточка предложения. diff_lines — [{kind: add|del|ctx, text}]. state:
+    pending | applied | denied | expired | superseded; действия — caller(),
+    только при pending. dropped — блоки, исключённые за отсутствием цитаты. -#}
+{%- macro diff_card(title, diff_lines, state="pending", op=None, rationale=None, basis=(), dropped=(), author_note=None, id=None) -%}
+{%- set st = state if state in ("pending", "applied", "denied", "expired", "superseded") else "pending" -%}
+<section class="l-diff-card l-diff-card-{{ st }}"{% if id %} id="{{ id }}"{% endif %}>
+  <header class="l-diff-card-head">
+    <h3 class="l-diff-card-title">{{ title }}</h3>
+    {%- if op %}{{ tag(op, "info") }}{% endif %}
+    {{ tag(st, tone_of("done" if st == "applied" else "blocked" if st == "denied" else "stale" if st in ("expired", "superseded") else "open")) }}
+  </header>
+  {%- if rationale %}<p class="l-diff-card-why">{{ rationale }}</p>{% endif %}
+  <pre class="l-diff">{% for l in diff_lines %}<span class="l-diff-{{ l.kind if l.kind in ('add', 'del') else 'ctx' }}">{{ l.text }}</span>
+{% endfor %}</pre>
+  {%- if basis %}
+  <p class="l-diff-card-basis">{{ label("Основание") }} {% for b in basis %}<span class="l-cite">{{ b }}</span> {% endfor %}</p>
+  {%- endif %}
+  {%- if dropped %}
+  <div class="l-diff-card-dropped">{{ label("Не вошло: нет подтверждения") }}<ul>{% for d in dropped %}<li>{{ d }}</li>{% endfor %}</ul></div>
+  {%- endif %}
+  {%- if author_note %}<p class="l-diff-card-note">{{ author_note }}</p>{% endif %}
+  {%- if st == "pending" and caller is defined %}<div class="l-diff-card-actions">{{ caller() }}</div>{% endif %}
+</section>
+{%- endmacro -%}

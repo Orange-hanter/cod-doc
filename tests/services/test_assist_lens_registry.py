@@ -30,8 +30,20 @@ def test_registry_invariants() -> None:
         assert set(lens.read_tools) <= set(READ_TOOL_NAMES)
         for op in lens.ops["generate"]:
             assert op in CURATOR_OPS or op in PENDING_OPS, f"{name}: {op}"
+        for a in lens.actions:  # быстрое действие видно по своей операции (ASI-056)
+            assert a.op is None or a.op in lens.ops[a.mode.value], f"{name}: {a.name}"
         like: _LensLike = lens  # структурная совместимость с policy
         assert like.turn_access in {"writer", "question"}
+
+
+def test_document_lens_expand_action() -> None:
+    """ASI-062: «Развернуть документ» — generate с операцией section_add."""
+    by_name = {a.name: a for a in LENSES["document"].actions}
+    assert by_name["expand"].mode.value == "generate"
+    assert by_name["expand"].op == "section_add"
+    # ASI-063: «Применить комментарии» — generate с операцией section_patch
+    assert by_name["apply_comments"].mode.value == "generate"
+    assert by_name["apply_comments"].op == "section_patch"
 
 
 def test_pending_ops_only_shrink() -> None:

@@ -9,6 +9,10 @@
     выключенного проекта — метка. -#}
 {% call ui.page_header(project.name, eyebrow="overview", lead=project.path) %}
   {% if not project.enabled %}{{ ui.tag("disabled", "warn") }}{% endif %}
+  {#- ASI-059: уровень ассистента меняет admin проекта; при off ссылка остаётся — иначе не включить. -#}
+  {% if web_role(request, project.name) == "admin" %}
+    {{ ui.button("Ассистент: " ~ assist_ui(project.name).level, href="/p/" ~ project.name ~ "/settings/assist", size="sm") }}
+  {% endif %}
 {% endcall %}
 
 {% with slug=project.name, active="overview" %}{% include "_layout/project_tabs.html" %}{% endwith %}

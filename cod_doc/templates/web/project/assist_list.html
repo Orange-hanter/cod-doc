@@ -1,0 +1,47 @@
+{#- ASI-050: сессии ассистента проекта — фильтр по предмету (kind, ref) и статусу,
+    группы по статусу (правило длинных списков кита). -#}
+{% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
+{%- macro session_row(r) -%}
+  {% call ui.row(id=r.session_id, href="/p/" ~ slug ~ "/assist/" ~ r.session_id, title=r.title) %}
+    <div class="l-row-body">
+      <span class="l-row-text l-clamp-2">{{ r.title }}</span>
+      <span class="l-row-meta">
+        <span class="l-mono">{{ r.target_kind.value }}:{{ r.target_ref }}</span>
+        {{ ui.status(r.status.value) }}
+        <span>{{ r.author }}</span>
+        <span>{{ r.updated_at | short_datetime }}</span>
+      </span>
+    </div>
+  {% endcall %}
+{%- endmacro -%}
+{% block title %}Ассистент · {{ slug }} — COD-DOC{% endblock %}
+{% block content %}
+<nav class="crumbs">
+  <a href="/">Projects</a> /
+  <a href="/p/{{ slug }}">{{ slug }}</a> /
+  <span>Ассистент</span>
+</nav>
+
+{% with active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Сессии ассистента", eyebrow="assist · " ~ slug, lead=("Предмет " ~ kind ~ ":" ~ ref) if kind and ref else None) }}
+
+<nav class="l-filters" aria-label="Статус">
+  {%- for value, label, count in filters %}
+    {{ ui.filter_chip(label, count, href="/p/" ~ slug ~ "/assist?" ~ ({"kind": kind, "ref": ref, "status": value} | urlencode), active=(status == value)) }}
+  {%- endfor %}
+</nav>
+
+{% if not groups %}
+  {{ ui.empty("Сессий нет", "Сессия появляется с первой репликой ассистенту на странице предмета.") }}
+{% else %}
+  <div class="l-list">
+    {% for title, rows in groups %}
+      {% call ui.group(title, count=rows | length) %}
+        {{ ui.rows_with_more(rows, session_row, visible=6) }}
+      {% endcall %}
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

@@ -13,20 +13,13 @@
 <section class="l-list ds-card" id="comments">
 {% call ui.group("💬 Comments", count=open_comment_count ~ " open · " ~ comment_total ~ " total", filter=False) %}
 <div class="ds-card-body">
-  {% if open_comment_count and open_comment_count > 0 %}
-    <form method="post"
-          action="/p/{{ project.name }}/docs/{{ doc.doc_key }}/comments/apply"
-          id="comments-apply-form"
-          class="ds-card-action">
-      <button type="submit" class="l-btn l-btn-primary l-btn-sm" id="comments-apply-btn"
-              title="Use AI to rework the document using all open comments">
-        <span class="btn-label">✨ Apply with AI</span>
-        <span class="btn-loading" hidden>
-          <span class="spinner-inline"></span>
-          AI обрабатывает {{ open_comment_count }} комментарий(ев)…
-        </span>
-      </button>
-    </form>
+  {#- ASI-063: «Применить комментарии» — ход ассистента generate; правки приходят
+      предложениями section_patch, комментарии закрывает их применение. -#}
+  {% if assist_apply_comments and open_comment_count %}
+    {% from "_frag/assist_page_action.html" import page_action %}
+    <div class="ds-card-action">
+      {{ page_action(assist_apply_comments, project.name, "document", doc.doc_key, form_id="assist-apply-comments") }}
+    </div>
   {% endif %}
   <p class="muted-tiny">
     Выделите фрагмент секции и нажмите «💬 Добавить» — комментарий появится облачком справа.
@@ -85,14 +78,6 @@
 </div>
 {% endcall %}
 </section>
-
-{# Full-page veil shown during the AI-apply round-trip — the rework request
-   can take tens of seconds and otherwise looks like a frozen page. #}
-<div id="ai-apply-veil" class="ai-apply-veil" hidden>
-  <div class="veil-spinner"></div>
-  <div><strong>AI перерабатывает документ…</strong></div>
-  <div class="veil-hint">Группируем открытые комментарии по секциям и просим модель переписать каждую. Это может занять до минуты.</div>
-</div>
 
 {# Floating selection toolbar — appears when the user highlights text inside a section. #}
 <div id="comment-selection-toolbar" hidden>
@@ -169,35 +154,6 @@
 (function () {
   const slug = {{ project.name | tojson }};
   const docKey = {{ doc.doc_key | tojson }};
-
-  // ── AI expand ─────────────────────────────────────────────────────────
-  async function runExpand(intentInputId) {
-    intentInputId = intentInputId || 'expand-intent';
-    const statusId = intentInputId === 'expand-intent' ? 'expand-status' : 'expand-status-more';
-    const intent = (document.getElementById(intentInputId) || {}).value || '';
-    const btn = event.target.closest('button');
-
-    btn.classList.add('is-loading');
-    document.getElementById(statusId).textContent = 'Generating sections…';
-
-    try {
-      const fd = new FormData();
-      fd.append('intent', intent);
-      const r = await fetch(`/p/${slug}/docs/${docKey}/expand`, { method: 'POST', body: fd });
-      const data = await r.json();
-      if (!r.ok || data.error) {
-        document.getElementById(statusId).textContent = data.error || 'Error';
-        return;
-      }
-      document.getElementById(statusId).textContent = `Created ${data.created} section(s). Reloading…`;
-      setTimeout(() => location.reload(), 1000);
-    } catch (e) {
-      document.getElementById(statusId).textContent = 'Error: ' + e.message;
-    } finally {
-      btn.classList.remove('is-loading');
-    }
-  }
-  window.runExpand = runExpand;
 
   // ── Suggestions ────────────────────────────────────────────────────────
   const suggStatus = document.getElementById('sugg-status');
@@ -328,21 +284,6 @@
     ev.preventDefault();
     openModalForSection(btn.dataset.anchor || '', '');
   });
-
-  // AI apply — show full-page veil + switch button to loading state while
-  // the (synchronous, multi-second) round-trip is in flight. The form
-  // still submits normally; we just give the user feedback that it's
-  // working and prevent double-submits.
-  const applyForm = document.getElementById('comments-apply-form');
-  const applyBtn = document.getElementById('comments-apply-btn');
-  const applyVeil = document.getElementById('ai-apply-veil');
-  if (applyForm && applyBtn && applyVeil) {
-    applyForm.addEventListener('submit', () => {
-      applyBtn.disabled = true;
-      applyBtn.classList.add('is-loading');
-      applyVeil.hidden = false;
-    });
-  }
 })();
 </script>
 {% include "_frag/relations.html" %}

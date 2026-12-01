@@ -1,0 +1,70 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "read",
+        "calls": [
+          {
+            "tool": "question_get",
+            "args": {
+              "question_id": "Q-001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "adr_create",
+            "args": {
+              "title": "Формат экспорта отчётов — CSV"
+            },
+            "body_blocks": {
+              "context": [
+                {
+                  "text": "Экспорт читают люди в табличных редакторах; длинное_слово_без_пробелов_для_проверки_переноса_на_узком_экране.",
+                  "cites": [
+                    "E1"
+                  ]
+                }
+              ],
+              "decision": [
+                {
+                  "text": "Отдаём CSV в UTF-8 с BOM и разделителем «;».",
+                  "cites": [
+                    "E1"
+                  ]
+                },
+                {
+                  "text": "XLSX дешевле поддерживать.",
+                  "cites": []
+                }
+              ]
+            },
+            "rationale": "Вопрос закрывается решением о формате",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Составил черновик ADR по вопросу [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "section_patch",
+            "args": {
+              "doc_key": "guide",
+              "anchor": "formats",
+              "new_body": "Поддерживаются CSV и JSON. CSV открывается в табличных редакторах, JSON — для интеграций.",
+              "comment_ids": [
+                1,
+                2
+              ]
+            },
+            "rationale": "Комментарии просят описать JSON и назначение форматов",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Переработал секцию «Форматы» по двум комментариям [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

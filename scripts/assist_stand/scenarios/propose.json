@@ -1,0 +1,49 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "read",
+        "calls": [
+          {
+            "tool": "question_get",
+            "args": {
+              "question_id": "Q-001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "question_update",
+            "args": {
+              "question_id": "Q-001",
+              "context": "Экспорт читают люди в табличных редакторах."
+            },
+            "rationale": "В вопросе не записано, кто читает экспорт",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Предлагаю дополнить контекст вопроса [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

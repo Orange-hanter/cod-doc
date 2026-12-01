@@ -37,16 +37,13 @@ _MIN_ADAPTER_POSITIONAL = 2
 #: путь от корня репо → (сколько нарушений осталось, причина + задача перевода)
 RATCHET: dict[str, tuple[int, str]] = {
     "cod_doc/services/ai_text.py": (
-        3,
-        "improve_text/suggest/generate до перевода на шлюз — ASI-062…ASI-063 (call_lite снят ASI-008)",
+        2,
+        "improve_text/suggest_doc_meta до перевода на шлюз (call_lite снят ASI-008, "
+        "expand_doc_sections удалён ASI-062)",
     ),
     "cod_doc/services/ai_generate.py": (
         1,
         "_chat_json: генерация документов и задач, перевод — вместе с ASI-062…ASI-063",
-    ),
-    "cod_doc/services/comment_service.py": (
-        1,
-        "_call_rewrite: «Применить комментарии», уходит в ASI-062…ASI-063",
     ),
     "cod_doc/api/web/pages/stories.py": (
         1,

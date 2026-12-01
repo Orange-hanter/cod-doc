@@ -1,0 +1,16 @@
+{#- ASI-051: результаты «приложить» — кнопки с data-ref (грамматика RFC 39).
+    С сессией нажатие прикладывает чип; без неё ref забирает скрипт (ASI-053). -#}
+{% import "_ui/ledger.html" as ui %}
+<div id="assist-attach" class="l-assist-attach-results">
+  {%- if hint %}<p class="l-assist-attach-hint">{{ hint }}</p>
+  {%- elif not groups %}<p class="l-assist-attach-hint">Ничего не найдено</p>{% endif %}
+  {%- for g in groups %}
+  {{ ui.label(g.label) }}
+  {%- for i in g["items"] %}
+  <button type="button" class="l-assist-attach-item" data-ref="{{ i.ref }}"
+    {%- if sid %} hx-post="/p/{{ slug }}/assist/{{ sid }}/context" hx-vals='{{ {"add": i.ref} | tojson }}' hx-target="#assist-chips" hx-swap="outerHTML"{% endif %}>
+    <span class="l-clamp-2">{{ i.title }}</span> <span class="l-mono">{{ i.ref }}</span>
+  </button>
+  {%- endfor %}
+  {%- endfor %}
+</div>
