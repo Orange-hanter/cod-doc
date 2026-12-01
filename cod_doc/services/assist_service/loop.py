@@ -363,15 +363,16 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
     user = next(m for m in thread if m.turn_id == turn.row_id and m.role == "user")
     payload = user.payload_json if isinstance(user.payload_json, dict) else {}
     selection = payload.get("selection") or {}
+    screen = payload.get("screen") or {}
     # Без parse: у section якорь предмета остаётся в ref, якорь выделения его не подменит.
     target = TargetRef(
         row.target_kind, row.target_ref, selection=selection.get("text"),
-        anchor=selection.get("anchor"),
+        anchor=selection.get("anchor"), screen=screen.get("name"), filters=screen.get("filters"),
     )  # fmt: skip
     lens, info = resolve_target(s, deps.project_id, target)
     packet = lens.context(
         s, deps.project_id, info, target, row.context_json, deps.policy,
-        lens_context.ContextBudget(PACKET_TOKENS),
+        lens_context.ContextBudget(PACKET_TOKENS), utterance=user.body,
     )  # fmt: skip
     remarks = (
         checks.run_checks(s, deps.project_id, lens, info) if state.mode is AssistMode.CHECK else ()

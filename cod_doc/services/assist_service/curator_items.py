@@ -47,14 +47,16 @@ def curator_item_key(item: Mapping[str, Any]) -> str | None:
     return f"{kind}:{ref.replace(_ARROW, '>').replace(' ', _SPACE)}"
 
 
-def queue(session: Session, project_id: int, *, skip_links: bool) -> list[dict[str, str]]:
-    """Вся очередь ``curator_service.next``; пути — из строки проекта, как у ``curator_next``."""
+def queue(
+    session: Session, project_id: int, *, skip_links: bool, limit: int = QUEUE_LIMIT
+) -> list[dict[str, str]]:
+    """Очередь ``curator_service.next`` (по умолчанию вся); пути — из строки проекта."""
     project = session.get(ProjectModel, project_id)
     assert project is not None
     root = Path(project.root_path).expanduser().resolve()
     card = curator_service.next(
         session, project_id=project_id, root_path=root, master_path=root / "MASTER.md",
-        limit=QUEUE_LIMIT, project_slug=project.slug, skip_links=skip_links,
+        limit=limit, project_slug=project.slug, skip_links=skip_links,
     )  # fmt: skip
     return list(card["priority"])
 

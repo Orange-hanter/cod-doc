@@ -317,6 +317,8 @@ def turn_start(
     payload: dict[str, Any] = {"mode": mode.value}
     if ref.selection:
         payload["selection"] = {"text": ref.selection, "anchor": ref.anchor}
+    if ref.screen or ref.filters:  # линза project: экран вопроса доходит до промпта (ASI-076)
+        payload["screen"] = {"name": ref.screen, "filters": ref.filters}
     if reply_to is not None:
         payload |= {"reply_to": reply_to, "option": option}
     payload["context"] = chips

@@ -57,6 +57,7 @@ from cod_doc.domain.entities import (
     AssistAccessLevel,
     AssistMode,
     AssistSessionStatus,
+    AssistTargetKind,
 )
 from cod_doc.services import approval_service, assist_service, curator_ops, llm_gateway
 from cod_doc.services.assist_service import (
@@ -122,6 +123,7 @@ class _EnabledRoute(APIRoute):
 
 router = APIRouter(route_class=_EnabledRoute)
 
+_TARGET_KINDS: Final = frozenset(k.value for k in AssistTargetKind)
 _MODES = (("discuss", "Обсудить"), ("generate", "Сгенерировать"), ("check", "Проверить"))
 _HIDDEN_KINDS = frozenset({"evidence"})
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
@@ -483,7 +485,7 @@ def assist_panel(
     steps: bool = False,
 ) -> Response:
     session, pid = db
-    if kind == "project" and "project" not in LENSES:  # линза проекта — раздел F
+    if kind in _TARGET_KINDS and kind not in LENSES:  # вид предмета известен, линзы ещё нет
         return _fragment(request, "_frag/assist_panel_stub.html", {"slug": slug})
     target = _target(kind, ref, screen, anchor, selection)
     try:

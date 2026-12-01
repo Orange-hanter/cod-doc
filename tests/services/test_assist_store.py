@@ -50,7 +50,9 @@ def _create(s: Session, pid: int, ref: str, kind: str = "adr") -> AssistSessionM
     )
 
 
-def _open(s: Session, pid: int, ref: str, kind: str) -> tuple[AssistSessionModel, bool]:
+def _open(
+    s: Session, pid: int, ref: str, kind: str, author: str = "human:a"
+) -> tuple[AssistSessionModel, bool]:
     return store.get_or_create_open_session(
         s,
         pid,
@@ -58,7 +60,7 @@ def _open(s: Session, pid: int, ref: str, kind: str) -> tuple[AssistSessionModel
         ref=ref,
         uid=None,
         lens=kind,
-        author="human:a",
+        author=author,
         title="t",
         context=[],
         now=NOW,
@@ -120,13 +122,15 @@ def test_get_or_create_returns_existing_open_session(
         s.flush()
 
 
-def test_project_kind_always_creates_new_session(engine_with_schema: Engine) -> None:
+def test_project_kind_session_per_author(engine_with_schema: Engine) -> None:
+    """ASI-076: уникального индекса у project нет — открытая сессия своя у каждого автора."""
     with Session(engine_with_schema) as s:
         pid = _project(s, "p")
         a, ca = _open(s, pid, "", "project")
-        b, cb = _open(s, pid, "", "project")
-        assert (ca, cb) == (True, True)
-        assert a is not b
+        b, cb = _open(s, pid, "", "project", author="human:b")
+        again, c_again = _open(s, pid, "", "project")
+        assert (ca, cb, c_again) == (True, True, False)
+        assert a is not b and again is a
 
 
 def test_turn_busy_and_numbering(engine_with_schema: Engine) -> None:

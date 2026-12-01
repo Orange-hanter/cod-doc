@@ -120,11 +120,23 @@ def test_panel_renders_gaps_without_creating_session(client: TestClient) -> None
     assert _count(AssistSessionModel) == 0
 
 
-def test_panel_without_lens_is_stub_with_sessions_link(client: TestClient) -> None:
-    r = client.get("/p/demo/assist/panel", params={"kind": "project", "screen": "tasks_list"})
+def test_panel_without_lens_is_stub_with_sessions_link(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Заглушка — вид предмета без линзы; все виды уже с линзами, поэтому одну снимаем."""
+    monkeypatch.delitem(LENSES, "revision")
+    r = client.get("/p/demo/assist/panel", params={"kind": "revision", "ref": "r1"})
     assert r.status_code == 200, r.text
     assert 'href="/p/demo/assist"' in r.text
     assert client.get("/p/demo/assist/panel", params={"kind": "nope"}).status_code == 404
+
+
+def test_project_panel_is_live(client: TestClient) -> None:
+    """ASI-076: линза project зарегистрирована — вместо заглушки живая панель."""
+    r = client.get("/p/demo/assist/panel", params={"kind": "project", "screen": "tasks_list"})
+    assert r.status_code == 200, r.text
+    assert 'id="assist-live"' in r.text
+    assert "пока недоступен" not in r.text
 
 
 def test_cite_href_is_internal_only() -> None:

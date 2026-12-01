@@ -150,3 +150,11 @@ def test_check_mode_prints_remarks(demo: None) -> None:
     assert (remark["rule"], remark["severity"], remark["ref"]) == (
         "document.draft_not_ready", "warn", "document:draft",
     )  # fmt: skip
+
+
+def test_project_lens_from_cli(demo: None) -> None:
+    """ASI-076: предмет project без ref — глобальный вход."""
+    res = ask("project:", "что в проекте?", "-p", "demo", "--json", adapter=script(READY, ANSWER))
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.stdout)
+    assert data["stopped"] == "answered"

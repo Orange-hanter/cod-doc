@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from sqlalchemy import select
 
@@ -23,6 +24,7 @@ from cod_doc.infra.models import (
     FindingModel,
     OpenQuestionModel,
     PlanModel,
+    ProjectModel,
     TaskModel,
     UserStoryModel,
 )
@@ -78,6 +80,10 @@ __all__ = [
 ]
 
 SELECTION_MAX_CHARS: Final = 2000
+#: Фильтры экрана — строка запроса страницы (``status=blocked&section=F``), ASI-076.
+FILTERS_MAX_CHARS: Final = 500
+#: Имя экрана — имя обработчика маршрута; иное (ввод пользователя) отбрасывается.
+_SCREEN: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 #: Read-тулы ассистента, RFC 37 §13.4. Сверка с реестром ``read_tools.py`` — ASI-018.
 READ_TOOL_NAMES: Final = (
     "context_get",
@@ -105,11 +111,16 @@ class TargetRef:
     screen: str | None = None
     selection: str | None = None  # длиннее SELECTION_MAX_CHARS обрезается с '…'
     anchor: str | None = None
+    filters: str | None = None  # длиннее FILTERS_MAX_CHARS обрезается
 
     def __post_init__(self) -> None:
         sel = self.selection
         if sel is not None and len(sel) > SELECTION_MAX_CHARS:
             object.__setattr__(self, "selection", sel[: SELECTION_MAX_CHARS - 1] + "…")
+        if self.screen is not None and not _SCREEN.fullmatch(self.screen):
+            object.__setattr__(self, "screen", None)
+        if self.filters is not None:
+            object.__setattr__(self, "filters", self.filters[:FILTERS_MAX_CHARS] or None)
 
     @classmethod
     def parse(cls, text: str) -> TargetRef:
@@ -155,17 +166,31 @@ class QuickAction:
     op: str | None = None  # операция, которую действие предлагает (ASI-065…076)
 
 
+class _Context(Protocol):
+    """Пакет контекста хода (ASI-017); ``utterance`` — реплика хода (нужна линзе project)."""
+
+    def __call__(
+        self,
+        s: Session,
+        p: int,
+        info: TargetInfo,
+        target: TargetRef,
+        chips: Sequence[Mapping[str, Any]],
+        policy: PrivacyPolicy,
+        budget: ContextBudget,
+        /,
+        *,
+        utterance: str | None = None,
+    ) -> PacketResult: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Lens:
     name: str
     target_kind: AssistTargetKind
     resolve: Callable[[Session, int, TargetRef], TargetInfo]
     #: Пакет контекста хода (ASI-017): предмет, чипы сессии, политика приватности, бюджет.
-    context: Callable[
-        [Session, int, TargetInfo, TargetRef, Sequence[Mapping[str, Any]], PrivacyPolicy,
-         ContextBudget],
-        PacketResult,
-    ]  # fmt: skip
+    context: _Context
     gaps: Callable[[Session, int, TargetInfo], list[Gap]]
     #: Детерминированные замечания режима check (ASI-078); у линз без правил — пусто.
     checks: Callable[[Session, int, TargetInfo], list[Remark]]
@@ -376,15 +401,7 @@ def _open_finding_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]
 
 def _resolve_curator_item(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
     item = curator_items.find_item(session, project_id, target.ref)
-    refs = tuple(
-        r
-        for m in curator_items.mentioned_refs(target.ref)
-        for r in (
-            lens_context.file_refs(session, project_id, m.removeprefix("code:"))
-            if m.startswith("code:")
-            else (m,)
-        )
-    )
+    refs = lens_context.mentioned_sources(session, project_id, target.ref)
     return TargetInfo(
         kind="curator_item",
         ref=target.ref,
@@ -432,6 +449,24 @@ def _resolve_revision(session: Session, project_id: int, target: TargetRef) -> T
     )
 
 
+# --- project -----------------------------------------------------------------------------
+
+
+def _resolve_project(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    if target.ref:
+        raise AssistTargetError(target.kind, target.ref, "у предмета project нет ref")
+    project = session.get(ProjectModel, project_id)
+    assert project is not None
+    return TargetInfo(
+        kind="project",
+        ref="",
+        uid=None,
+        title=project.title or project.slug,
+        head_revision=None,
+        graph_ref=None,  # предмет — весь корпус: источники гейтит пакет поштучно
+    )
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -443,9 +478,14 @@ def _packet(
     chips: Sequence[Mapping[str, Any]],
     policy: PrivacyPolicy,
     budget: ContextBudget,
+    /,
+    *,
+    utterance: str | None = None,
 ) -> PacketResult:
     lens = LENSES[info.kind]
-    return lens_context.build(s, p, lens, info, target, chips=chips, policy=policy, budget=budget)
+    return lens_context.build(
+        s, p, lens, info, target, chips=chips, policy=policy, budget=budget, utterance=utterance
+    )
 
 
 def _no_checks(_s: Session, _p: int, _info: TargetInfo) -> list[Gap]:
@@ -860,6 +900,19 @@ LENSES: Final[dict[str, Lens]] = {
             ),
         ),
         prompt="lenses/revision.md",
+    ),
+    "project": Lens(
+        name="project",
+        target_kind=AssistTargetKind.PROJECT,
+        resolve=_resolve_project,
+        context=_packet,
+        gaps=_no_checks,
+        checks=_no_remarks,
+        ops={"discuss": (), "generate": ("question_create",), "check": ()},
+        read_tools=READ_TOOL_NAMES,
+        turn_access="writer",
+        actions=(),
+        prompt="lenses/project.md",
     ),
 }
 

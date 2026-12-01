@@ -14,6 +14,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import or_, select
@@ -32,6 +33,7 @@ from cod_doc.infra.models import (
     ModuleModel,
     PlanModel,
     PlanSectionModel,
+    ProjectModel,
     TaskDocumentModel,
     TaskModel,
 )
@@ -49,6 +51,7 @@ from cod_doc.services import (
     question_service,
     relation_service,
     revision_service,
+    search_service,
     task_doc_service,
     task_service,
 )
@@ -84,6 +87,7 @@ __all__ = [
     "gate_refs",
     "gated_context_get",
     "heads",
+    "mentioned_sources",
     "related_cands",
     "render",
     "render_data",
@@ -132,6 +136,12 @@ _JSON_DOC_KEYS: Final = frozenset({"doc_key", "to_doc_key", "from_doc_key", "sou
 _JSON_PATH_KEYS: Final = frozenset(
     {"path", "old_path", "new_path", "from_path", "to_path", "from", "to"}
 )
+#: Линза project (ASI-076): выдержка MASTER, пункты очереди куратора, хиты FTS по реплике.
+MASTER_TOKENS: Final = 1500
+PROJECT_QUEUE: Final = 5
+PROJECT_HITS: Final = 8
+_MASTER: Final = "MASTER.md"
+_SEARCH_KIND: Final = {"doc": "document"}
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -825,6 +835,137 @@ def _no_budget(
     return lambda s, p, i, _b: fn(s, p, i)
 
 
+def mentioned_sources(session: Session, project_id: int, key: str) -> tuple[str, ...]:
+    """Источники пункта очереди куратора: предмет, цель ссылки; файл — и документ по нему."""
+    return tuple(
+        r
+        for m in curator_items.mentioned_refs(key)
+        for r in (
+            file_refs(session, project_id, m.removeprefix("code:"))
+            if m.startswith("code:")
+            else (m,)
+        )
+    )
+
+
+def _item_sources(
+    session: Session, project_id: int, item: Mapping[str, Any]
+) -> tuple[str, ...] | None:
+    """Источники пункта очереди; ``None`` — не установить (агрегат), пункт не показывается."""
+    if (key := curator_items.curator_item_key(item)) is not None:
+        return mentioned_sources(session, project_id, key)
+    if item["kind"] == "finding" and (
+        f := finding_service.get_finding(session, project_id, str(item["ref"]))
+    ):
+        return (
+            file_refs(session, project_id, f["path"]) if f["path"] else (f"finding:{item['ref']}",)
+        )
+    return None
+
+
+def _open(
+    session: Session, project_id: int, refs: Sequence[str], policy: llm_privacy.PrivacyPolicy
+) -> bool:
+    return not any(source_closed(session, project_id, r, policy) for r in refs)
+
+
+def _project_text(session: Session, project_id: int, target: TargetRef) -> str:
+    """Предмет линзы project: проект и экран, с которого спросили (ввод — ``TargetRef``)."""
+    project = session.get(ProjectModel, project_id)
+    assert project is not None
+    return render_fields(
+        {"проект": f"{project.slug} — {project.title}", "экран": target.screen,
+         "фильтры экрана": target.filters}
+    )  # fmt: skip
+
+
+def _master_cand(
+    session: Session, project_id: int, root: Path, policy: llm_privacy.PrivacyPolicy
+) -> _Cand | None:
+    """Начало MASTER.md с диска (L0); закрыт, вне корня или нет файла — без выдержки."""
+    refs = file_refs(session, project_id, _MASTER)
+    path = (root / _MASTER).resolve()
+    if not _open(session, project_id, refs, policy) or not path.is_relative_to(root.resolve()):
+        return None
+    try:
+        with path.open(encoding="utf-8", errors="replace") as f:
+            text = f.read(MASTER_TOKENS * _CHARS_PER_TOKEN)
+    except OSError:
+        return None
+    doc = _doc_row(session, project_id, refs[1].partition(":")[2]) if len(refs) > 1 else None
+    stale = doc is not None and is_drifted(session, doc)
+    title = "MASTER (L0)" + (" — расходится с БД" if stale else "")
+    return _Cand(f"code:{_MASTER}", "lens", AGENT, title, body=text)
+
+
+def _queue_cand(
+    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy
+) -> _Cand | None:
+    """Первые пункты очереди куратора; пункт о закрытом источнике не показывается."""
+    lines = [
+        f"- {item['kind']} {item['ref']}: {item['reason']}"
+        for item in curator_items.queue(session, project_id, skip_links=True, limit=PROJECT_QUEUE)
+        if (refs := _item_sources(session, project_id, item)) is not None
+        and _open(session, project_id, refs, policy)
+    ]
+    return (
+        _Cand("curator:queue", "lens", AGENT, "Очередь куратора", body="\n".join(lines))
+        if lines
+        else None
+    )
+
+
+def _search_cand(
+    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy, utterance: str
+) -> _Cand | None:
+    """Хиты FTS по реплике; документ — только существующий и открытый, находка — по файлу."""
+    try:
+        res = search_service.search(
+            session, project_id=project_id, query=utterance, limit=PROJECT_HITS
+        )
+    except search_service.SearchIndexMissing:
+        return None
+    hits = sorted(
+        ((kind, h) for kind, hs in res["by_kind"].items() for h in hs),
+        key=lambda kh: kh[1]["score"],
+    )
+    lines: list[str] = []
+    for kind, h in hits:
+        ref = f"{_SEARCH_KIND.get(kind, kind)}:{h['ref']}"
+        if kind == "doc":
+            shown = doc_refusal(session, project_id, str(h["ref"]), policy) is None
+        elif kind == "finding":
+            shown = (
+                refs := _item_sources(session, project_id, {"kind": kind, "ref": h["ref"]})
+            ) is not None and _open(session, project_id, refs, policy)
+        else:
+            shown = _open(session, project_id, (ref,), policy)
+        if shown:
+            lines.append(f"- {ref} — {h['title']}: {h['snippet']}")
+        if len(lines) == PROJECT_HITS:
+            break
+    if not lines:
+        return None
+    return _Cand(
+        f"search:{utterance.strip()[:80]}", "lens", AGENT, "Поиск по реплике", body="\n".join(lines)
+    )
+
+
+def _project_cands(
+    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy, utterance: str | None
+) -> list[_Cand]:
+    project = session.get(ProjectModel, project_id)
+    assert project is not None
+    found = [
+        _master_cand(session, project_id, Path(project.root_path).expanduser(), policy),
+        _queue_cand(session, project_id, policy),
+        _search_cand(session, project_id, policy, utterance)
+        if utterance and utterance.strip()
+        else None,
+    ]
+    return [c for c in found if c is not None]
+
+
 #: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
 _TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo, ContextBudget], str]]] = {
     "section": _no_budget(_section_text),
@@ -846,6 +987,8 @@ _LENS_CANDS: Final[
     "curator_item": _curator_item_cands,
     "revision": _revision_cands,
 }
+#: Линзы, у которых предмет и кандидаты делят один бюджет.
+_SHARED: Final = frozenset({*_LENS_CANDS, "project"})
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}
 
@@ -864,9 +1007,11 @@ def _target_items(
     for ref in gate_refs(info):
         if (closed := source_closed(session, project_id, ref, policy)) is not None:
             raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
-    cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
-    if (own := _TARGET_TEXT.get(info.kind)) is not None:
-        data: dict[str, Any] = {"related": {}}
+    cap = int(budget.tokens * TARGET_SHARE) if lens.name in _SHARED else budget.tokens
+    data: dict[str, Any] = {"related": {}}
+    if info.kind == "project":
+        body = _project_text(session, project_id, target)
+    elif (own := _TARGET_TEXT.get(info.kind)) is not None:
         body = own(session, project_id, info, budget)
     else:
         data = gated_context_get(
@@ -948,6 +1093,7 @@ def build(
     chips: Sequence[Mapping[str, Any]],
     policy: llm_privacy.PrivacyPolicy,
     budget: ContextBudget,
+    utterance: str | None = None,
 ) -> PacketResult:
     items, masked, data = _target_items(session, project_id, lens, info, target, policy, budget)
 
@@ -964,7 +1110,9 @@ def build(
     cands += related_cands(data)
     if (extra := _LENS_CANDS.get(lens.name)) is not None:
         cands += extra(session, project_id, info, policy)
-    if lens.name == "document":
+    if lens.name == "project":  # прошлые сессии project — чужие разговоры, в пакет не идут
+        cands += _project_cands(session, project_id, policy, utterance)
+    elif lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")
     elif (thread := _thread_cand(session, project_id, info)) is not None:
         cands.append(thread)
@@ -972,7 +1120,7 @@ def build(
     refused: list[tuple[str, str]] = []
     kept: list[ContextItem] = []
     truncated = False
-    used = sum(i.tokens for i in items) if lens.name in _LENS_CANDS else 0
+    used = sum(i.tokens for i in items) if lens.name in _SHARED else 0
     seen = {i.ref for i in items}
     for cand in cands:
         if cand.ref in off or cand.ref in seen:
