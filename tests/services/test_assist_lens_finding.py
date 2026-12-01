@@ -121,6 +121,22 @@ def test_finding_code_rule_gates_document_path(s: Session, pid: int) -> None:
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
 
 
+def test_finding_without_path_gates_bare_ignored_filename(s: Session, pid: int) -> None:
+    """Имя файла без каталога (``secrets.md``) под llm-ignore — тоже источник находки."""
+    seed = FindingSeed(
+        fingerprint="fp-bare", source="routine", title="Файл", severity="minor",
+        body="Сверь secrets.md с корпусом.",
+    )  # fmt: skip
+    finding_service.ingest_findings(s, project_id=pid, source_run_id="r4", seeds=[seed])
+    (f,) = [f for f in finding_service.list_findings(s, pid) if not f["path"]]
+    target = TargetRef("finding", str(f["finding_uid"]))
+    lens, info = lenses.resolve_target(s, pid, target)
+    closed = llm_privacy.load_policy(None, extra_ignore=["secrets.md"])
+    with pytest.raises(AssistPrivacyError):
+        lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
+    lc.build(s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999))
+
+
 def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
     """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
     doc_service.create(

@@ -467,6 +467,20 @@ def test_revision_get_gates_documents_named_in_diff(
     assert res.refused is not None and "d/restricted" not in res.text
 
 
+def test_revision_get_refuses_unresolved_owner_even_if_diff_names_open_doc(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """Владелец удалён: его sensitivity не установить — отказ, даже если дифф называет
+    только открытый документ."""
+    ctx = env[0]
+    rev = revision_service.write(
+        ctx.session, project_id=ctx.project_id, entity_kind=EntityKind.TASK, entity_id=99999,
+        author=AUTHOR, diff="--- document:d/one+++ document:d/one@@\n-ТАЙНА-ВЛАДЕЛЬЦА",
+    )  # fmt: skip
+    res = _call(env, "revision_get", {"revision_id": rev.revision_id})
+    assert res.refused is not None and "ТАЙНА-ВЛАДЕЛЬЦА" not in res.text
+
+
 def _finding(ctx: rt.ReadContext, uid: str, body: str, payload: dict[str, Any] | None) -> None:
     fm = FindingModel(
         project_id=ctx.project_id, finding_uid=uid, source="routine", fingerprint=uid,

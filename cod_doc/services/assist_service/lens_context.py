@@ -154,8 +154,11 @@ _THREAD_KINDS: Final = ("text", "reply", "clarify")
 _DOC_KINDS: Final = frozenset({"document", "section"})
 #: Элементы пакета, собранные из уже проверенных частей (``_Cand.sources``).
 _COMPOSITE: Final = frozenset({"assist", "comment", "activity", "coverage", "curator", "search"})
-#: Путь файла в тексте находки: хотя бы один ``/`` (``docs/a.md``, ``src/x``).
-_PATH_IN_TEXT: Final = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
+#: Имя файла в тексте находки: с каталогом или расширением (``docs/a.md``, ``secrets.md``).
+#: Повтор начинается с разделителя вне класса символов: без катастрофического возврата.
+_PATH_IN_TEXT: Final = re.compile(r"\w[\w-]*(?:[./][\w-]+)+")
+#: Текст находки длиннее не разбирается: источники не установить — находка закрыта.
+FINDING_SCAN_MAX: Final = 20_000
 #: Виды, которые знает ``context_get``; у остальных связей в пакет идёт только заголовок.
 _READABLE: Final = frozenset({"document", "task", "plan", "module", "question", "adr", "story"})
 #: Виды ссылок, у которых есть ревизии (``EntityKind`` с тем же значением).
@@ -692,7 +695,7 @@ def finding_refs(session: Session, project_id: int, f: Mapping[str, Any]) -> tup
         f"{f.get('title') or ''}\n{f.get('body') or ''}\n{json.dumps(payload, ensure_ascii=False)}"
     )
     closed = (f"unknown_source:finding:{f.get('finding_uid')}",)
-    if len(text) > DIFF_SCAN_MAX:
+    if len(text) > FINDING_SCAN_MAX:
         return closed
     refs = [f"code:{f['path']}"] if f.get("path") else []
     if isinstance(payload, dict) and payload.get("scope_kind") in ("doc", "document"):
@@ -852,19 +855,20 @@ def revision_refs(
     """Источники диффа для гейта: владелец, метки unified diff, ключи и пути JSON-диффа,
     и для каждого документа — его файл, для каждого файла — документ по нему.
 
-    Источник не установить, документ из диффа не найден (удалён) или дифф слишком велик
-    для разбора — fail-closed:
+    Владельца не установить (удалён, вид без ключа), документ из диффа не найден (удалён)
+    или дифф слишком велик для разбора — fail-closed:
     ``unknown_source:`` — незнакомый ``llm_privacy`` вид, он закрыт (``revision:`` открыт).
     """
     closed = (f"unknown_source:{rev.revision_id}",)
     if len(rev.diff) > DIFF_SCAN_MAX:
         return closed
-    refs = [*_owner_refs(session, project_id, rev, owner), *_DIFF_LABEL.findall(rev.diff)]
+    # Без владельца его sensitivity неизвестна: открытые ссылки диффа не делают его открытым.
+    if not (refs := _owner_refs(session, project_id, rev, owner)):
+        return closed
+    refs += _DIFF_LABEL.findall(rev.diff)
     if rev.diff.lstrip()[:1] in ("{", "["):
         with contextlib.suppress(ValueError):
             refs += _json_refs(json.loads(rev.diff))
-    if not refs:
-        return closed
     keys = {r.partition(":")[2].split("#", 1)[0] for r in refs if r.partition(":")[0] in _DOC_KINDS}
     files = {r.removeprefix("code:") for r in refs if r.startswith("code:")}
     rows = session.execute(
