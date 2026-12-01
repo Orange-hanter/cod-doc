@@ -109,3 +109,16 @@ def test_gaps_for_adr(demo: None) -> None:
     assert [g["rule"] for g in card["gaps"]] == [
         "adr.few_alternatives", "adr.no_consequences", "adr.no_revisit_criteria",
     ]  # fmt: skip
+
+
+def test_gaps_for_curator_item(demo: None) -> None:
+    """Пункт очереди: документ guide есть в БД, файла на диске нет — дрейф ``missing``."""
+    _seed(_guide)
+    res = ask("gaps", "curator_item:drift:guide", "-p", "demo", "--json")
+    assert res.exit_code == 0, res.output
+    card = json.loads(res.stdout)
+    assert card["target"] == {"kind": "curator_item", "ref": "drift:guide"}
+    assert (card["lens"], card["gaps"]) == ("curator_item", [])
+    gone = ask("gaps", "curator_item:drift:nope", "-p", "demo", "--json")
+    assert gone.exit_code != 0
+    assert "пункт очереди закрыт" in gone.output

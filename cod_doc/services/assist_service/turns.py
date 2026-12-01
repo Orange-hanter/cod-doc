@@ -230,8 +230,8 @@ def check_ref(session: Session, project_id: int, ref: str, cfg: Config) -> None:
 
 
 def check_privacy(session: Session, project_id: int, info: TargetInfo, cfg: Config) -> None:
-    if info.graph_ref is not None:
-        check_ref(session, project_id, info.graph_ref, cfg)
+    if (ref := info.privacy_ref or info.graph_ref) is not None:
+        check_ref(session, project_id, ref, cfg)
 
 
 def question_owner(

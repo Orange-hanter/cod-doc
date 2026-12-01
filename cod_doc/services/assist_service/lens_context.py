@@ -36,6 +36,7 @@ from cod_doc.services import (
     context_service,
     doc_service,
     entity_ref,
+    finding_service,
     link_service,
     llm_privacy,
     plan_service,
@@ -46,7 +47,7 @@ from cod_doc.services import (
     task_service,
 )
 
-from . import store
+from . import curator_items, store
 from .errors import AssistPrivacyError
 from .gaps import find_section, is_drifted, plan_facts, story_facts
 
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
 __all__ = [
     "COMMENTS_MAX",
     "COMMENTS_TOKENS",
+    "DIFF_CHARS",
     "MIN_ITEM_TOKENS",
     "PER_ITEM_TOKENS",
     "READY_MAX",
@@ -74,6 +76,7 @@ __all__ = [
     "doc_refusal",
     "gated_context_get",
     "heads",
+    "path_ref",
     "related_cands",
     "render",
     "render_data",
@@ -95,6 +98,13 @@ PROGRESS_EVENTS: Final = 10
 #: Готовая очередь плана в пакете.
 READY_MAX: Final = 10
 PARENT_DOC_CHARS: Final = 1500
+#: Дифф последней ревизии предмета пункта очереди куратора.
+DIFF_CHARS: Final = 2000
+#: Поля находки в пакете (``finding_to_dict``).
+_FINDING_FIELDS: Final = (
+    "severity", "kind", "status", "title", "body", "path", "line", "times_seen",
+    "first_seen_at", "last_seen_at", "payload",
+)  # fmt: skip
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -508,10 +518,93 @@ def _plan_text(session: Session, project_id: int, info: TargetInfo) -> str:
     return "\n".join(lines)
 
 
+def path_ref(session: Session, project_id: int, path: str) -> str:
+    """Файл проекта в грамматике RFC 39: документ, если он лежит по пути, иначе ``code:``."""
+    key = session.scalar(
+        select(DocumentModel.doc_key).where(
+            DocumentModel.project_id == project_id, DocumentModel.path == path
+        )
+    )
+    return f"document:{key}" if key else f"code:{path}"
+
+
+def _finding_text(session: Session, project_id: int, info: TargetInfo) -> str:
+    f = finding_service.get_finding(session, project_id, info.ref)
+    assert f is not None
+    return render_fields({k: f[k] for k in _FINDING_FIELDS})
+
+
+def _finding_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """Документ, к которому относится находка; фрагмент кода — read-тулом ``code_excerpt``."""
+    ref = info.privacy_ref or ""
+    return [_Cand(ref, "lens", AGENT, None, "файл находки")] if ref.startswith("document:") else []
+
+
+def _curator_item_text(session: Session, project_id: int, info: TargetInfo) -> str:
+    item = curator_items.find_item(session, project_id, info.ref)
+    return render_fields(
+        {
+            "вид": item["kind"],
+            "предмет": curator_items.subject_of(info.ref),
+            "причина": item["reason"],
+            "готовая команда": item["suggested_action"],
+        }
+    )
+
+
+def _curator_item_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """Предмет пункта, дифф его последней ревизии, связанные задачи.
+
+    Приватность предмета уже проверил ``_target_items`` по ``info.privacy_ref``.
+    """
+    subject = curator_items.subject_of(info.ref)
+    if subject is None:
+        return []
+    kind, _, key = subject.partition(":")
+    found = find_section(session, project_id, key) if kind == "section" else None
+    out = [
+        _Cand(subject, "lens", AGENT, found[1].heading, body=found[1].body[:NEIGHBOUR_CHARS])
+        if found is not None
+        else _Cand(subject, "lens", AGENT, None, "предмет пункта")
+    ]
+    try:
+        e = parse_ref(subject)
+    except RefSyntaxError:
+        return out
+    hit = (
+        entity_ref.resolve_many(session, project_id, [e]).get(e)
+        if e.kind in ENTITY_KINDS and e.kind.value in _REVISIONED
+        else None
+    )
+    revs = (
+        revision_service.list_for_entity(
+            session, EntityKind(e.kind.value), hit.row_id, limit=1, project_id=project_id
+        )
+        if hit is not None
+        else []
+    )
+    for r in revs:
+        text = f"{r.at} {r.author}: {r.reason or ''}\n{r.diff}"[:DIFF_CHARS]
+        out.append(
+            _Cand(f"revision:{r.revision_id}", "lens", AGENT, "Последняя ревизия", body=text)
+        )
+    # у секции задачи чаще связаны с её документом
+    owners = [subject, f"document:{key.split('#', 1)[0]}"] if kind == "section" else [subject]
+    for ref in owners:
+        out += [c for c in _relation_cands(session, project_id, ref) if c.ref.startswith("task:")]
+    return out
+
+
 #: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
 _TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo], str]]] = {
     "section": _section_text,
     "plan": _plan_text,
+    "finding": _finding_text,
+    "curator_item": _curator_item_text,
 }
 #: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
 _LENS_CANDS: Final[
@@ -522,6 +615,8 @@ _LENS_CANDS: Final[
     "plan": _plan_cands,
     "story": _story_cands,
     "adr": _adr_cands,
+    "finding": _finding_cands,
+    "curator_item": _curator_item_cands,
 }
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}
@@ -537,10 +632,12 @@ def _target_items(
     budget: ContextBudget,
 ) -> tuple[list[ContextItem], int, dict[str, Any]]:
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
-    target_ref = info.graph_ref or f"{info.kind}:{info.ref}"
+    # Приватность — по источнику предмета: у находки и пункта куратора это файл или документ
+    target_ref = info.privacy_ref or info.graph_ref or f"{info.kind}:{info.ref}"
+    gate_kind, _, gate_key = target_ref.partition(":")
     closed: Refusal | None = (
-        doc_refusal(session, project_id, info.ref.split("#", 1)[0], policy)
-        if info.kind in _DOC_KINDS
+        doc_refusal(session, project_id, gate_key.split("#", 1)[0], policy)
+        if gate_kind in _DOC_KINDS
         else "llm-ignore"
         if llm_privacy.is_ignored(policy, target_ref)
         else None

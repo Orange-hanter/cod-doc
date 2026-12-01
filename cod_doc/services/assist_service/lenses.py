@@ -20,6 +20,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.models import (
     DocumentModel,
+    FindingModel,
     OpenQuestionModel,
     PlanModel,
     TaskModel,
@@ -27,6 +28,7 @@ from cod_doc.infra.models import (
 )
 from cod_doc.services import (
     adr_service,
+    finding_service,
     plan_service,
     question_service,
     revision_service,
@@ -34,7 +36,7 @@ from cod_doc.services import (
     task_service,
 )
 
-from . import lens_context
+from . import curator_items, lens_context
 from .errors import AssistTargetError
 from .gaps import (
     Gap,
@@ -138,6 +140,9 @@ class TargetInfo:
     head_revision: str | None
     graph_ref: str | None  # ref в грамматике RFC 39; None у project/curator_item
     state: str | None = None  # состояние предмета для Lens.ops_filter (RFC 37 §22, ASI-070)
+    #: Источник, по которому судят о приватности, если это не graph_ref: файл находки,
+    #: предмет пункта очереди куратора (ASI-072).
+    privacy_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +340,67 @@ def _resolve_adr(session: Session, project_id: int, target: TargetRef) -> Target
 def _proposed_adr_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
     """Принятый, отменённый или заменённый ADR не правят: новый ADR — через вопрос."""
     return ops if info.state == "proposed" else tuple(op for op in ops if op != "adr_update")
+
+
+# --- finding -----------------------------------------------------------------------------
+
+
+def _resolve_finding(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    f = finding_service.get_finding(session, project_id, target.ref)
+    if f is None:
+        raise AssistTargetError(target.kind, target.ref)
+    uid = session.scalars(
+        select(FindingModel.uid).where(FindingModel.row_id == f["finding_id"])
+    ).one()
+    path = f["path"]
+    return TargetInfo(
+        kind="finding",
+        ref=f["finding_uid"],
+        uid=uid,
+        title=f["title"],
+        head_revision=None,  # у находки нет ревизий
+        graph_ref=f"finding:{f['finding_uid']}",
+        state=f["status"],
+        privacy_ref=lens_context.path_ref(session, project_id, path) if path else None,
+    )
+
+
+def _open_finding_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
+    """Закрытая, отклонённая или переведённая в задачу находка — только объяснение."""
+    return ops if info.state == "open" else ()
+
+
+# --- curator_item ------------------------------------------------------------------------
+
+
+def _resolve_curator_item(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    item = curator_items.find_item(session, project_id, target.ref)
+    subject = curator_items.subject_of(target.ref)
+    if subject is not None and subject.startswith("code:"):
+        subject = lens_context.path_ref(session, project_id, subject.removeprefix("code:"))
+    return TargetInfo(
+        kind="curator_item",
+        ref=target.ref,
+        uid=None,  # у пункта очереди нет строки (§12.2)
+        title=item["reason"][:120],
+        head_revision=None,
+        graph_ref=None,  # в грамматике RFC 39 пункта очереди нет
+        state=item["kind"],
+        privacy_ref=subject,
+    )
+
+
+#: Операции generate по виду пункта; прочие виды — задача или вопрос.
+_ITEM_OPS: Final[dict[str, tuple[str, ...]]] = {
+    "link": ("link_retarget", "section_patch", "task_create"),
+    "question_link": ("question_link_retarget", "task_create"),
+}
+_ITEM_OPS_DEFAULT: Final = ("task_create", "question_create")
+
+
+def _item_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
+    allowed = _ITEM_OPS.get(info.state or "", _ITEM_OPS_DEFAULT)
+    return tuple(op for op in ops if op in allowed)
 
 
 # --- реестр ------------------------------------------------------------------------------
@@ -642,6 +708,88 @@ LENSES: Final[dict[str, Lens]] = {
         ),
         prompt="lenses/adr.md",
         ops_filter=_proposed_adr_ops,
+    ),
+    "finding": Lens(
+        name="finding",
+        target_kind=AssistTargetKind.FINDING,
+        resolve=_resolve_finding,
+        context=_packet,
+        gaps=_no_checks,
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": ("task_create", "finding_dismiss", "question_create"),
+            "check": (),
+        },
+        read_tools=(
+            "finding_get",
+            "code_excerpt",
+            "doc_get",
+            "doc_section_get",
+            "relations",
+            "task_get",
+            "ctx_search",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "cause_fix",
+                "Причина и починка",
+                AssistMode.DISCUSS,
+                "Объясни находку: в чём причина и как её починить.",
+            ),
+        ),
+        prompt="lenses/finding.md",
+        ops_filter=_open_finding_ops,
+    ),
+    "curator_item": Lens(
+        name="curator_item",
+        target_kind=AssistTargetKind.CURATOR_ITEM,
+        resolve=_resolve_curator_item,
+        context=_packet,
+        gaps=_no_checks,
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": (
+                "link_retarget",
+                "doc_set_node",
+                "question_link_retarget",
+                "section_patch",
+                "finding_dismiss",
+                "task_create",
+                "question_create",
+            ),
+            "check": (),
+        },
+        read_tools=(
+            "doc_get",
+            "doc_section_get",
+            "question_get",
+            "relations",
+            "revision_list",
+            "revision_get",
+            "task_get",
+            "ctx_search",
+            "activity_list",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "why_priority",
+                "Почему в приоритете",
+                AssistMode.DISCUSS,
+                "Почему этот пункт стоит в очереди куратора и чем грозит, если его не закрыть?",
+            ),
+            QuickAction(
+                "close_draft",
+                "Черновик закрытия",
+                AssistMode.GENERATE,
+                "Подготовь черновик закрытия пункта: предложения, которые его снимут.",
+            ),
+        ),
+        prompt="lenses/curator_item.md",
+        ops_filter=_item_ops,
     ),
 }
 

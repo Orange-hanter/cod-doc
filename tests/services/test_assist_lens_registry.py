@@ -27,6 +27,7 @@ def test_registry_invariants() -> None:
         assert lens.ops["check"] == ()
         assert prompts.lens_prompt_exists(lens.prompt)
         assert lens.target_kind in kinds
+        assert lens.target_kind.value == name  # ключ реестра — значение перечисления домена
         assert set(lens.read_tools) <= set(READ_TOOL_NAMES)
         for op in lens.ops["generate"]:
             assert op in CURATOR_OPS or op in PENDING_OPS, f"{name}: {op}"

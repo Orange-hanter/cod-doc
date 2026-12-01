@@ -674,4 +674,6 @@ RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "plan": tuple(r[0] for r in _PLAN_RULES),
     "story": tuple(r.id for r in _STORY_RULES) + tuple(r[0] for r in _STORY_AGG),
     "adr": tuple(r.id for r in _ADR_RULES),
+    "finding": (),  # правил нет: находка сама — пробел
+    "curator_item": (),
 }
