@@ -23,6 +23,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import assist_target
+from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
 from cod_doc.api.web.markdown import (
     autolink_adr_refs,
@@ -951,6 +953,10 @@ def adr_show(
             "decide": decide,
             "author_is_agent": actor_kind_for_author(payload["author"]) == ActorKind.AGENT,
             "topics": adr_topic_service.names(session, project_id),
+            "assist_target": assist_target("adr", row.adr_id, title=payload["title"]),
+            "assist_sessions": subject_sessions(
+                request, session, project_id, slug, "adr", row.adr_id
+            ),
             # ADO-149: соседи — решения по номеру.
             "nav": back_nav(
                 request,

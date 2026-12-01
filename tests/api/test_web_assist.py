@@ -21,13 +21,20 @@ from cod_doc.api import deps
 from cod_doc.api.server import app
 from cod_doc.api.web.pages.assist import GAPS_DEFAULT_TEXT
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistAccessLevel, AssistMode, DocumentStatus, DocumentType
+from cod_doc.domain.entities import (
+    AssistAccessLevel,
+    AssistMode,
+    DocumentStatus,
+    DocumentType,
+    Priority,
+)
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
     ApprovalModel,
     AssistMessageModel,
     AssistSessionModel,
     AssistTurnModel,
+    TaskModel,
 )
 from cod_doc.services import access_service as acc
 from cod_doc.services import (
@@ -36,7 +43,9 @@ from cod_doc.services import (
     doc_service,
     llm_spend,
     oidc_service,
+    plan_service,
     question_service,
+    story_service,
 )
 from cod_doc.services.assist_service import (
     AssistAccessError,
@@ -586,6 +595,55 @@ def test_apply_comments_action_creates_section_patch(client: TestClient) -> None
     assert state() == ("CSV.", ["open"])
     feed = client.get("/p/demo/assist/AS-001/messages", params={"after": 0}, headers=HX).text
     assert "закроет комментарии: 1" in feed
+
+
+def _task_create(title: str) -> dict[str, Any]:
+    return {
+        "op": "task_create",
+        "args": {"plan_scope": "pl", "section_letter": "A", "title": title, "type": "feature",
+                 "priority": "medium", "acceptance": "- [ ] отчёт открывается", "story_id": "US-001"},
+        "rationale": "История не покрыта задачами",
+        "basis": ["E1"],
+    }  # fmt: skip
+
+
+def test_story_tasks_action_creates_proposals(client: TestClient) -> None:
+    """ASI-071: «Задачи по истории» — ход generate; задачи пишет только применение."""
+
+    def corpus(s: Any, pid: int) -> None:
+        story_service.create(
+            s, project_id=pid, story_id="US-001", persona="аналитик",
+            narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
+        )  # fmt: skip
+        plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author="human:a")
+        plan_service.create_section(
+            s, project_id=pid, plan_scope="pl", letter="A", title="Ядро", author="human:a"
+        )
+
+    with_db(corpus)
+    _set_level(AssistAccessLevel.DRAFT)
+    tasks_before = _count(TaskModel)
+    propose = {
+        "action": "propose",
+        "proposals": [_task_create("Выгрузка отчёта в CSV"), _task_create("Тест выгрузки")],
+        "answer": [{"text": "Предлагаю две задачи [E1].", "cites": ["E1"]}],
+    }
+    data = {"kind": "story", "ref": "US-001", "mode": "generate", "action": "tasks",
+            "plan_scope": "pl", "intent": "сначала CSV"}  # fmt: skip
+    with scripted_registered(script(READY, propose)):
+        r = client.post("/p/demo/assist/turn", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+        _wait_idle()
+    action = next(a for a in LENSES["story"].actions if a.name == "tasks")
+    text = with_db(
+        lambda s, _pid: s.scalars(
+            select(AssistMessageModel.body).where(AssistMessageModel.role == "user")
+        ).one()
+    )
+    assert text == f"{action.text}\nПлан: pl\nНамерение: сначала CSV"
+    ops = with_db(lambda s, _pid: [a.payload_json["op"] for a in s.scalars(select(ApprovalModel))])
+    assert ops == ["task_create", "task_create"]
+    assert _count(TaskModel) == tasks_before
 
 
 def test_unknown_quick_action_is_400(client: TestClient) -> None:

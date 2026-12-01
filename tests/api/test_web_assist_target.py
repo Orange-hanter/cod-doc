@@ -19,7 +19,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskType,
 )
-from cod_doc.services import doc_service, plan_service, task_service
+from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
 
@@ -218,3 +218,51 @@ def test_user_message_shows_selection(client: TestClient) -> None:
     quote = re.search(r'<blockquote class="l-assist-quote">([^<]*)</blockquote>', r.text)
     assert quote is not None, r.text
     assert quote.group(1) == "&lt;img src=x onerror=alert(1)&gt; выделено"
+
+
+# --- ASI-071: страницы плана, истории и ADR -----------------------------------------------
+
+
+def _story_and_adr(s: Any, pid: int) -> None:
+    story_service.create(
+        s, project_id=pid, story_id="US-001", persona="аналитик",
+        narrative="Хочу выгружать отчёт, чтобы считать в таблице", priority=Priority.MEDIUM,
+        author="human:a",
+    )  # fmt: skip
+    adr_service.create(s, project_id=pid, title="Формат экспорта", author="human:a",
+                       adr_id="ADR-001")  # fmt: skip
+
+
+def _plan_row_id() -> int:
+    return int(with_db(lambda s, pid: plan_service.get_by_scope(s, "pl", project_id=pid).row_id))
+
+
+def _subject_pages() -> list[tuple[str, str, str]]:
+    """(адрес страницы, kind, ref) — ref плана — scope, а не row_id из адреса."""
+    with_db(_story_and_adr)
+    return [
+        (f"/p/demo/plans/{_plan_row_id()}", "plan", "pl"),
+        ("/p/demo/stories/US-001", "story", "US-001"),
+        ("/p/demo/adr/ADR-001", "adr", "ADR-001"),
+    ]
+
+
+def test_plan_story_adr_pages_declare_target(client: TestClient) -> None:
+    for path, kind, ref in _subject_pages():
+        r = client.get(path)
+        assert r.status_code == 200, (path, r.text)
+        main = f'<main class="content" data-assist-kind="{kind}" data-assist-ref="{ref}"'
+        assert main in r.text, path
+
+
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["plan", "story", "adr"])
+def test_subject_pages_show_sessions_block(client: TestClient, index: int) -> None:
+    path, kind, ref = _subject_pages()[index]
+    r = client.get(path)
+    assert r.status_code == 200, r.text
+    assert "Сессии ассистента" not in r.text
+
+    sid = open_session(f"{kind}:{ref}")
+    r = client.get(path)
+    assert "Сессии ассистента" in r.text
+    assert f'href="/p/demo/assist/{sid}"' in r.text

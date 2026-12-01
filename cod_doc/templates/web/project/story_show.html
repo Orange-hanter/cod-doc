@@ -88,26 +88,14 @@
   {% endif %}
 </section>
 
-<section class="task-card">
-  <header class="task-card-header">
-    <h2>Generate tasks via AI</h2>
-  </header>
-  <form hx-post="/p/{{ project.name }}/stories/{{ story.story_id }}/tasks/generate"
-        hx-target="#task-drafts"
-        hx-swap="innerHTML"
-        class="ai-gen-form">
-    <label class="field">
-      <span class="muted-tiny">Plan scope (e.g. <code>cod-doc</code>)</span>
-      <input type="text" name="plan_scope" placeholder="cod-doc" required>
-    </label>
-    <label class="field">
-      <span class="muted-tiny">Decomposition intent (optional)</span>
-      <input type="text" name="intent"
-             placeholder="e.g. include integration tests, prefer small migrations">
-    </label>
-    <button type="submit" class="btn-primary">✨ Generate tasks</button>
-  </form>
-  <div id="task-drafts"></div>
+{#- ASI-071: «Задачи по истории» — быстрый ход generate; задачи создаёт только
+    применение предложений task_create (прежняя форма /tasks/generate удалена). #}
+{% if assist_tasks %}
+<section class="task-card" id="story-tasks-action">
+  {% from "_frag/assist_page_action.html" import page_action %}
+  {{ page_action(assist_tasks, project.name, "story", story.story_id, placeholder="Намерение декомпозиции (необязательно)", plans=plan_scopes) }}
 </section>
+{% endif %}
+{% with sessions=assist_sessions, slug=project.name %}{% include "_frag/assist_sessions.html" %}{% endwith %}
 {% include "_frag/relations.html" %}
 {% endblock %}

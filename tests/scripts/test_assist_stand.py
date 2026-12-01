@@ -82,6 +82,9 @@ def test_init_seeds_project(tmp_path: Path) -> None:
     assert _rows(db, "SELECT count(*) FROM task WHERE coalesce(acceptance, '') = ''") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan_section") == [(1,)]
+    assert _rows(db, "SELECT story_id FROM user_story") == [("US-001",)]
+    assert _rows(db, "SELECT count(*) FROM story_acceptance") == [(1,)]
+    assert _rows(db, "SELECT adr_id, status FROM adr") == [("ADR-001", "proposed")]
 
     home = stand / "home"
     cfg = (home / "config.yaml").read_text()
@@ -193,6 +196,7 @@ async def test_scripted_adapter_from_config_reads_scenario(
         "shorten",
         "check_doc",
         "fill_section",
+        "story_tasks",
     ],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -742,7 +742,7 @@ LENSES: Final[dict[str, Lens]] = {
             ),
             # Замена формы генерации задач (ADO-147, RFC 37 §20.3)
             QuickAction(
-                "story_tasks",
+                "tasks",
                 "Задачи по истории",
                 AssistMode.GENERATE,
                 "Предложи задачи, реализующие историю: по одному предложению task_create на "

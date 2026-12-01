@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import (
+    AssistAccessLevel,
     Plan,
     PlanSection,
     Priority,
@@ -25,10 +29,9 @@ from cod_doc.infra.repositories import (
     PlanSectionRepository,
     ProjectRepository,
 )
-from cod_doc.services import story_service
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from cod_doc.services import plan_service, story_service
+from cod_doc.services.assist_service import policy
+from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 
 
 @pytest.fixture
@@ -278,119 +281,76 @@ def test_story_show_renders_detail(stories_client) -> None:
     body = r.text
     assert "US-001" in body
     assert "I want search" in body
-    assert "Generate tasks via AI" in body
     assert "fast" in body  # acceptance criterion
     assert "0/0" in body  # no linked tasks yet
 
 
-def test_story_tasks_generate_returns_drafts(stories_client, monkeypatch) -> None:
-    client, entry, project_db_id, _ = stories_client
+# --- ASI-071: «Задачи по истории» — быстрый ход generate, без прямой записи --------------
 
-    db_path = entry.cod_doc_dir / "state.db"
-    engine = make_engine(f"sqlite:///{db_path}")
-    factory = make_session_factory(engine)
-    with transactional(factory) as session:
-        story_service.create(
-            session,
-            project_id=project_db_id,
-            story_id="US-001",
-            persona="developer",
-            narrative="I want search",
-            priority=Priority.HIGH,
-            author="human:test",
+_PKG = Path(__file__).resolve().parents[2] / "cod_doc"
+
+
+def test_story_tasks_generate_routes_are_gone(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with_db(_story)
+    with TestClient(app, follow_redirects=False) as client:
+        for tail in ("generate", "save"):
+            r = client.post(f"/p/demo/stories/US-001/tasks/{tail}", data={"plan_scope": "pl"})
+            assert r.status_code in (404, 405), (tail, r.text)
+        assert not (_PKG / "templates" / "web" / "_frag" / "task_drafts.html").exists()
+
+        _assist_level(AssistAccessLevel.DRAFT)
+        block = _tasks_block(client.get("/p/demo/stories/US-001").text)
+        assert 'action="/p/demo/assist/turn"' in block
+        for name, value in (("kind", "story"), ("ref", "US-001"), ("mode", "generate"),
+                            ("action", "tasks")):  # fmt: skip
+            assert f'name="{name}" value="{value}"' in block, name
+        assert 'name="intent"' in block
+        assert '<select name="plan_scope"' in block
+        assert '<option value="pl">pl</option>' in block
+        assert "Задачи по истории" in block
+        assert "/tasks/generate" not in client.get("/p/demo/stories/US-001").text
+
+
+def test_story_page_without_draft_level_explains(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with_db(_story)
+    with TestClient(app, follow_redirects=False) as client:
+        _assist_level(AssistAccessLevel.READ)
+        block = _tasks_block(client.get("/p/demo/stories/US-001").text)
+        assert block, "при read — блок с пояснением"
+        assert 'action="/p/demo/assist/turn"' not in block
+        assert 'href="/p/demo/settings/assist"' in block
+
+        _assist_level(AssistAccessLevel.OFF)
+        page = client.get("/p/demo/stories/US-001").text
+        assert _tasks_block(page) == ""
+        assert "Задачи по истории" not in page
+
+
+def _story(s: Any, pid: int) -> None:
+    story_service.create(
+        s, project_id=pid, story_id="US-001", persona="аналитик",
+        narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
+        acceptance=["Отчёт открывается в таблице"],
+    )  # fmt: skip
+    plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author="human:a")
+
+
+def _assist_level(value: AssistAccessLevel) -> None:
+    with_db(
+        lambda s, pid: policy.policy_set(
+            s, pid, caller=LOCAL, access_level=value, cfg=Config.load()
         )
-    engine.dispose()
-
-    from cod_doc.services import ai_generate
-
-    def fake(persona, narrative, *, cfg, section_layout=None, intent=""):
-        return [
-            ai_generate.TaskDraft(
-                title="Implement search", type="feature", priority="high", section_letter="A"
-            ),
-            ai_generate.TaskDraft(
-                title="Test search", type="test", priority="medium", section_letter="A"
-            ),
-        ], ai_generate.GenerationMeta(model="test/m")
-
-    monkeypatch.setattr(ai_generate, "generate_tasks_for_story", fake)
-    r = client.post(
-        f"/p/{entry.name}/stories/US-001/tasks/generate",
-        data={"plan_scope": "cod-doc", "intent": ""},
-        headers={"HX-Request": "true"},
     )
-    assert r.status_code == 200
-    body = r.text
-    assert "2 tasks proposed" in body
-    assert "Implement search" in body
-    assert "Test search" in body
-    # Plan scope is preserved in hidden field
-    assert 'value="cod-doc"' in body
+    assist_ui_invalidate("demo")
 
 
-def test_story_tasks_save_creates_and_links(stories_client) -> None:
-    client, entry, project_db_id, _plan_id = stories_client
-
-    db_path = entry.cod_doc_dir / "state.db"
-    engine = make_engine(f"sqlite:///{db_path}")
-    factory = make_session_factory(engine)
-    with transactional(factory) as session:
-        story_service.create(
-            session,
-            project_id=project_db_id,
-            story_id="US-001",
-            persona="developer",
-            narrative="I want search",
-            priority=Priority.HIGH,
-            author="human:test",
-        )
-    engine.dispose()
-
-    r = client.post(
-        f"/p/{entry.name}/stories/US-001/tasks/save",
-        data={
-            "plan_scope": "cod-doc",
-            "selected": ["0", "1"],
-            "title": ["Implement search", "Test search"],
-            "type": ["feature", "test"],
-            "priority": ["high", "medium"],
-            "section_letter": ["A", "A"],
-            "description": ["", ""],
-        },
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
-    assert "saved=2" in r.headers["location"]
-
-    # Story page now shows the linked tasks
-    follow = client.get(f"/p/{entry.name}/stories/US-001")
-    assert "0/2" in follow.text
-    assert "Implement search" in follow.text
-
-
-def test_story_tasks_save_requires_plan_scope(stories_client) -> None:
-    client, entry, project_db_id, _ = stories_client
-
-    db_path = entry.cod_doc_dir / "state.db"
-    engine = make_engine(f"sqlite:///{db_path}")
-    factory = make_session_factory(engine)
-    with transactional(factory) as session:
-        story_service.create(
-            session,
-            project_id=project_db_id,
-            story_id="US-001",
-            persona="developer",
-            narrative="I want X",
-            priority=Priority.MEDIUM,
-            author="human:test",
-        )
-    engine.dispose()
-
-    r = client.post(
-        f"/p/{entry.name}/stories/US-001/tasks/save",
-        data={"selected": "0", "title": "x"},
-    )
-    assert r.status_code == 400
+def _tasks_block(html: str) -> str:
+    m = re.search(r'<section class="task-card" id="story-tasks-action">.*?</section>', html, re.S)
+    return m.group(0) if m else ""
 
 
 def test_story_show_404_unknown(stories_client) -> None:

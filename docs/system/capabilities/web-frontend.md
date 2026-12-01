@@ -138,12 +138,10 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/tasks/{task_id}/complete` | HTMX-завершение задачи | `task_service.complete` | ✅ | WEB-014 |
 | **User Stories**  | | | |
 | `GET /p/{slug}/stories` | Список user stories (group by section/persona/none) | `story_service.list_for_project` + `doc_service.list_for_project` | ✅ | COD-068 |
-| `GET /p/{slug}/stories/{story_id}` | Деталь story + acceptance + linked tasks | `story_service.get` + `list_acceptance` + `list_tasks` | ✅ | COD-069 |
+| `GET /p/{slug}/stories/{story_id}` | Деталь story + acceptance + linked tasks; «Задачи по истории» — быстрый ход ассистента `action=tasks` (ASI-071, заменил `/tasks/generate` и `/tasks/save`) | `story_service.get` + `list_acceptance` + `list_tasks` | ✅ | COD-069 |
 | `POST /p/{slug}/stories/generate` | AI-генерация draft-историй из MASTER.md | `ai_generate.generate_stories` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/save` | Сохранение выбранных story drafts | `story_service.create` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/{story_id}/status` | Продвижение story между статусами | `story_service.update_status` | ✅ | COD-069 |
-| `POST /p/{slug}/stories/{story_id}/tasks/generate` | AI-генерация задач для story | `ai_generate.generate_tasks_for_story` | ✅ | COD-069 |
-| `POST /p/{slug}/stories/{story_id}/tasks/save` | Сохранение сгенерированных задач + линковка к story | `task_service.create` + `story_service.link` | ✅ | COD-069 |
 | `POST /p/{slug}/stories/coverage/analyze` | AI-анализ покрытия документов для story-generation | `ai_text._call_lite_raw` + `doc_service.list_for_project` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/section/{section_key}/analyze` | AI-summary для одной секции stories | `section_summary_service.generate` | ✅ | COD-069 |
 | **ADR — Architecture Decision Records**  | | | |

@@ -209,5 +209,5 @@ def test_web_uses_service_prefix_function() -> None:
 
     assert not hasattr(stories, "_id_prefix_from_plan_scope")
     assert not hasattr(project, "_id_prefix_from_scope")
-    assert stories.id_prefix_from_scope is task_service.id_prefix_from_scope
+    # stories задач больше не создаёт (ASI-071: «Задачи по истории» — ход ассистента)
     assert project.id_prefix_from_scope is task_service.id_prefix_from_scope

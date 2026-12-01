@@ -103,12 +103,14 @@ def _seed(stand: Path) -> None:
     from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, TaskType
     from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services import (
+        adr_service,
         comment_service,
         doc_service,
         event_wiring,
         plan_service,
         project_service,
         question_service,
+        story_service,
         task_service,
     )
     from cod_doc.services.project_lookup import find_project_id
@@ -177,6 +179,18 @@ def _seed(stand: Path) -> None:
                 s, project_id=pid, plan_id=plan.row_id, section_id=section.row_id,
                 title="Экспорт отчётов в CSV", type=TaskType.FEATURE, priority=Priority.MEDIUM,
                 author=AUTHOR,
+            )  # fmt: skip
+            # ASI-071: история с одним критерием («Задачи по истории») и ADR в proposed
+            story_service.create(
+                s, project_id=pid, story_id="US-001", persona="аналитик",
+                narrative="Хочу выгружать отчёт в CSV, чтобы считать его в таблице",
+                priority=Priority.MEDIUM, author=AUTHOR,
+                acceptance=["Выгруженный файл открывается в табличном редакторе"],
+            )  # fmt: skip
+            adr_service.create(
+                s, project_id=pid, adr_id="ADR-001", title="Формат экспорта отчётов",
+                status="proposed", context="Интеграциям и людям нужен один формат.",
+                decision="Экспортируем CSV.", author=AUTHOR,
             )  # fmt: skip
     finally:
         engine.dispose()

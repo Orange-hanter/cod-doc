@@ -601,11 +601,12 @@ async def assist_turn(
     context: Annotated[list[str] | None, Form()] = None,
     action: Annotated[str, Form()] = "",
     intent: Annotated[str, Form()] = "",
+    plan_scope: Annotated[str, Form()] = "",
 ) -> Response:
     """Постановка хода в потоке, исполнение — фоновой задачей вне привязки (§15.5).
 
     ``action`` — быстрое действие линзы предмета (кнопка на странице, ASI-062): реплика и
-    режим берутся из реестра, ``intent`` дописывается к реплике.
+    режим берутся из реестра, ``plan_scope`` и ``intent`` дописываются к реплике.
     """
     factory = session_factory_for_slug(slug)
     cfg = get_config()
@@ -613,7 +614,8 @@ async def assist_turn(
     if action:
         quick = _quick_action(kind, action)
         mode = quick.mode.value
-        text = quick.text + (f"\nНамерение: {intent.strip()}" if intent.strip() else "")
+        extra = (("План", plan_scope.strip()), ("Намерение", intent.strip()))
+        text = quick.text + "".join(f"\n{label}: {value}" for label, value in extra if value)
     new_page = f"/p/{slug}/assist/new?{urlencode({'kind': kind, 'ref': ref})}"
 
     def start() -> tuple[Response, int, assist_service.TurnTicket | None]:
