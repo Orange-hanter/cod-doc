@@ -99,8 +99,20 @@
     });
   }
 
+  // ASI-084: ниже 900 px панель — нижняя шторка поверх страницы (_ledger.css); страница
+  // под ней выводится из Tab-порядка через inert. На широком экране панель немодальна.
+  const sheet = window.matchMedia('(max-width: 899px)');
+  function syncSheet() {
+    const modal = sheet.matches && isOpen();
+    document.querySelectorAll('body > header.topbar, body > main.content').forEach((el) => {
+      el.inert = modal;
+    });
+  }
+  sheet.addEventListener('change', syncSheet);
+
   function close() {
     dock.replaceChildren();
+    syncSheet();
     remember(false);
     if (opener && document.contains(opener)) opener.focus();
     opener = null;
@@ -302,6 +314,8 @@
     }
   });
   document.body.addEventListener('htmx:afterSettle', syncMode);
+  // Открытие, перезагрузка и очистка дока (в том числе OOB «ассистент выключен»).
+  document.body.addEventListener('htmx:afterSettle', syncSheet);
   // Панель не открылась (нет линзы для объекта, ассистент выключен) — не
   // пытаемся снова на каждой следующей странице.
   document.body.addEventListener('htmx:afterRequest', (ev) => {

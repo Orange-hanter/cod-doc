@@ -133,6 +133,21 @@ def test_ws_bridge_declares_assist_branch() -> None:
     assert not re.search(r"innerHTML\s*[+]?=", ws)
 
 
+def test_bottom_sheet_is_modal() -> None:
+    """ASI-084: ниже 900 px панель — нижняя шторка; страница под ней вне Tab-порядка
+    (inert на topbar и main), снимается при закрытии и при расширении окна."""
+    css = (JS_DIR / "css" / "_ledger.css").read_text(encoding="utf-8")
+    query = re.search(r"@media \((max-width: \d+px)\) \{\s*\.l-side-panel \{", css)
+    assert query is not None
+    assert f"matchMedia('({query.group(1)})')" in JS  # та же граница, что у шторки в CSS
+    assert "header.topbar" in JS and "main.content" in JS
+    assert ".inert = " in JS
+    assert "sheet.addEventListener('change', syncSheet)" in JS
+    close = JS[JS.index("function close()") :]
+    close = close[: close.index("\n  }\n")]
+    assert close.index("syncSheet()") < close.index("opener.focus()")  # фокус — в живую страницу
+
+
 def test_busy_turn_keeps_composer_text(client: TestClient) -> None:
     """ASI-085: ответ «занято» (200 + X-Assist-State) хода не создал — реплика остаётся."""
     r = client.get("/p/demo/assist/panel", params={"kind": "question", "ref": "Q-001"}, headers=HX)
