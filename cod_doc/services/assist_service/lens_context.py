@@ -9,14 +9,26 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import AssistSessionStatus, EntityKind, QuestionLinkKind
+from cod_doc.domain.entities import (
+    AssistSessionStatus,
+    EntityKind,
+    QuestionLinkKind,
+    canonical_task_status,
+)
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
-from cod_doc.infra.models import AssistSessionModel, DocumentModel, ModuleModel
+from cod_doc.infra.models import (
+    AssistSessionModel,
+    DocumentModel,
+    ModuleModel,
+    PlanModel,
+    PlanSectionModel,
+)
 from cod_doc.services import (
     activity_service,
     comment_service,
@@ -35,14 +47,14 @@ from cod_doc.services import (
 
 from . import store
 from .errors import AssistPrivacyError
-from .gaps import find_section, is_drifted, plan_facts
+from .gaps import find_section, is_drifted, plan_facts, story_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Link
+    from cod_doc.domain.entities import Link, Task
 
     from .lenses import Lens, TargetInfo, TargetRef
 
@@ -417,6 +429,41 @@ def _plan_cands(
     return [replace(cand, body=text[:PARENT_DOC_CHARS])]
 
 
+def _plan_hint(session: Session, project_id: int, tasks: Sequence[Task]) -> str:
+    """Куда ставить новые задачи истории: план и секция большинства её задач, иначе — планы."""
+    if tasks:
+        (plan_id, section_id), _ = Counter((t.plan_id, t.section_id) for t in tasks).most_common(1)[
+            0
+        ]
+        plan, sec = session.get(PlanModel, plan_id), session.get(PlanSectionModel, section_id)
+        if plan is not None and sec is not None and plan.project_id == project_id:
+            return f"план для новых задач: {plan.scope}, секция {sec.letter} {sec.title}"
+    return "планы проекта: " + (", ".join(plan_service.plan_scopes(session, project_id)) or "нет")
+
+
+def _story_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """Покрытие, критерии с отметкой, задачи и сценарии истории, план для новых задач."""
+    f = story_facts(session, project_id, info.ref)
+    c = f.coverage
+    lines = [
+        f"задачи: всего {c.tasks_total}, сделано {c.tasks_done}, в работе "
+        f"{c.tasks_in_progress}, отменено {c.tasks_cancelled}",
+        f"критерии: всего {c.acceptance_total}, выполнено {c.acceptance_met}",
+        *(f"- [{'x' if a.met else ' '}] #{a.position} {a.criterion}" for a in f.criteria),
+        "задачи истории:",
+        *(f"- {t.task_id} [{canonical_task_status(t.status)}] {t.title}" for t in f.tasks),
+        "сценарии:",
+        *(f"- {ref} {title or ''}".rstrip() for ref, title in f.scenarios.items()),
+        _plan_hint(session, project_id, f.tasks),
+    ]
+    return [
+        _Cand(f"coverage:story:{info.ref}", "lens", AGENT, "Покрытие истории",
+              body="\n".join(lines))
+    ]  # fmt: skip
+
+
 def _section_text(session: Session, project_id: int, info: TargetInfo) -> str:
     found = find_section(session, project_id, info.ref)
     return found[1].body if found is not None else ""
@@ -458,6 +505,7 @@ _LENS_CANDS: Final[
     "section": _section_cands,
     "task": _task_cands,
     "plan": _plan_cands,
+    "story": _story_cands,
 }
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}

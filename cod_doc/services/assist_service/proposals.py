@@ -79,10 +79,16 @@ _SUBJECT: Final[Mapping[str, tuple[str | None, Callable[[TargetInfo], dict[str, 
     # диапазон a..b: пояснение относится к его концу
     "revision_annotate": ("revision", lambda t: {"revision_id": t.ref.rpartition("..")[2]}),
 }
+#: Та же операция при другом виде предмета: задача по истории (ASI-069).
+_SUBJECT_ALT: Final[Mapping[tuple[str, str], Callable[[TargetInfo], dict[str, Any]]]] = {
+    ("task_create", "story"): _ref("story_id"),
+}
 
 
 def _with_subject(op: str, args: Mapping[str, Any], target: TargetInfo) -> dict[str, Any]:
     """Дописать предмет сессии; заданное моделью не перезаписывается (линза вопроса правит ADR)."""
+    if (alt := _SUBJECT_ALT.get((op, target.kind))) is not None:
+        return {**alt(target), **args}
     entry = _SUBJECT.get(op)
     if entry is None or entry[0] not in (None, target.kind):
         return dict(args)

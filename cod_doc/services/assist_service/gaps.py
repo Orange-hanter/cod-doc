@@ -26,9 +26,12 @@ from cod_doc.domain.entities import (
     QuestionLinkKind,
     QuestionOption,
     QuestionStatus,
+    StoryAcceptance,
     Task,
+    UserStory,
     canonical_task_status,
 )
+from cod_doc.domain.relations import RefKind
 from cod_doc.infra.models import (
     DependencyModel,
     DocumentModel,
@@ -43,6 +46,7 @@ from cod_doc.services import (
     projection_service,
     question_service,
     relation_service,
+    story_service,
     task_service,
 )
 
@@ -65,6 +69,8 @@ __all__ = [
     "plan_gaps",
     "question_gaps",
     "section_gaps",
+    "story_facts",
+    "story_gaps",
     "task_closed",
     "task_gaps",
 ]
@@ -457,10 +463,22 @@ def plan_facts(session: Session, project_id: int, scope: str) -> PlanFacts:
     )
 
 
-#: (правило, серьёзность, текст, находки: [(метка, ref)]).
-_PLAN_RULES: Final[
-    tuple[tuple[str, Severity, str, Callable[[PlanFacts], list[tuple[str, str]]]], ...]
-] = (
+#: Агрегированное правило: (правило, серьёзность, текст, находки: [(метка, ref)]).
+type _AggRule[F] = tuple[str, Severity, str, Callable[[F], list[tuple[str, str]]]]
+
+
+def _aggregate[F](rules: Sequence[_AggRule[F]], facts: F) -> list[Gap]:
+    """Одна запись на правило: число находок и первые метки; ref — первой находки."""
+    out = []
+    for rule, severity, text, find in rules:
+        if hits := find(facts):
+            head = ", ".join(label for label, _ in hits[:PLAN_GAP_HEAD])
+            more = f" и ещё {len(hits) - PLAN_GAP_HEAD}" if len(hits) > PLAN_GAP_HEAD else ""
+            out.append(Gap(rule, f"{text}: {len(hits)} — {head}{more}.", hits[0][1], severity))
+    return out
+
+
+_PLAN_RULES: Final[tuple[_AggRule[PlanFacts], ...]] = (
     (
         "plan.empty_section",
         "warn",
@@ -493,14 +511,91 @@ _PLAN_RULES: Final[
 
 
 def plan_gaps(session: Session, project_id: int, scope: str) -> list[Gap]:
-    facts = plan_facts(session, project_id, scope)
-    out = []
-    for rule, severity, text, find in _PLAN_RULES:
-        if hits := find(facts):
-            head = ", ".join(label for label, _ in hits[:PLAN_GAP_HEAD])
-            more = f" и ещё {len(hits) - PLAN_GAP_HEAD}" if len(hits) > PLAN_GAP_HEAD else ""
-            out.append(Gap(rule, f"{text}: {len(hits)} — {head}{more}.", hits[0][1], severity))
-    return out
+    return _aggregate(_PLAN_RULES, plan_facts(session, project_id, scope))
+
+
+# --- story -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StoryFacts:
+    story: UserStory
+    coverage: story_service.StoryCoverage
+    criteria: list[StoryAcceptance]
+    tasks: list[Task]
+    scenarios: dict[str, str | None]  # ref → заголовок: сценарии истории и её критериев
+    unverified: list[int]  # позиции критериев без сценария
+
+
+def _scenarios(session: Session, project_id: int, ref: str) -> dict[str, str | None]:
+    try:
+        views = relation_service.relations(
+            session, project_id=project_id, ref=ref, include_derived=False
+        )
+    except relation_service.RelationError:
+        return {}
+    return {
+        v.other_ref: v.other_title
+        for v in views
+        if v.other is not None and v.other.kind is RefKind.SCENARIO
+    }
+
+
+def story_facts(session: Session, project_id: int, story_id: str) -> StoryFacts:
+    story = story_service.get(session, story_id, project_id=project_id)
+    assert story is not None
+    sid = story.story_id
+    criteria = story_service.list_acceptance(session, sid, project_id=project_id)
+    scenarios = _scenarios(session, project_id, f"story:{sid}")
+    unverified = []
+    for a in criteria:
+        own = _scenarios(session, project_id, f"criterion:{sid}#{a.position}")
+        scenarios |= own
+        if not own:
+            unverified.append(a.position)
+    return StoryFacts(
+        story=story,
+        coverage=story_service.coverage(session, sid, project_id=project_id),
+        criteria=criteria,
+        tasks=story_service.list_tasks(session, sid, project_id=project_id),
+        scenarios=scenarios,
+        unverified=unverified,
+    )
+
+
+_STORY_RULES: Final[tuple[_Rule[StoryFacts], ...]] = (
+    _Rule(
+        "story.no_criteria",
+        "warn",
+        "Нет критериев приёмки.",
+        lambda f: _when(f.coverage.acceptance_total == 0),
+    ),
+    _Rule(
+        "story.coverage_incomplete",
+        "warn",
+        "Покрытие неполное: нет реализующих задач или выполнены не все критерии.",
+        lambda f: _when(
+            f.story.status.value != "draft"
+            and (
+                f.coverage.tasks_total == 0
+                or f.coverage.acceptance_met < f.coverage.acceptance_total
+            )
+        ),
+    ),
+)
+_STORY_AGG: Final[tuple[_AggRule[StoryFacts], ...]] = (
+    (
+        "story.criterion_without_scenario",
+        "info",
+        "Критерии без сценария",
+        lambda f: [(f"#{p}", f"criterion:{f.story.story_id}#{p}") for p in f.unverified],
+    ),
+)
+
+
+def story_gaps(session: Session, project_id: int, story_id: str) -> list[Gap]:
+    facts = story_facts(session, project_id, story_id)
+    return _apply(_STORY_RULES, facts) + _aggregate(_STORY_AGG, facts)
 
 
 RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
@@ -509,4 +604,5 @@ RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "section": tuple(r.id for r in _SECTION_RULES),
     "task": tuple(r.id for r in _TASK_RULES),
     "plan": tuple(r[0] for r in _PLAN_RULES),
+    "story": tuple(r.id for r in _STORY_RULES) + tuple(r[0] for r in _STORY_AGG),
 }

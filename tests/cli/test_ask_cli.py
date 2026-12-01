@@ -6,10 +6,16 @@ import json
 from typing import TYPE_CHECKING
 
 from cod_doc.config import Config
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, TaskType
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    Priority,
+    TaskType,
+    UserStoryStatus,
+)
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import doc_service, plan_service, task_service
+from cod_doc.services import doc_service, plan_service, story_service, task_service
 from tests._ask_cli import ask
 
 ALICE = "human:alice"
@@ -72,3 +78,19 @@ def test_gaps_for_task(demo: None) -> None:
     card = json.loads(res.stdout)
     assert (card["target"], card["lens"]) == ({"kind": "task", "ref": "TSK-001"}, "task")
     assert [g["rule"] for g in card["gaps"]] == ["task.no_acceptance"]
+
+
+def _story(s: Session, pid: int) -> None:
+    story_service.create(
+        s, project_id=pid, story_id="US-001", persona="p", narrative="n", priority=Priority.LOW,
+        author=ALICE, status=UserStoryStatus.ACCEPTED,
+    )  # fmt: skip
+
+
+def test_gaps_for_story(demo: None) -> None:
+    _seed(_story)
+    res = ask("gaps", "story:US-001", "-p", "demo", "--json")
+    assert res.exit_code == 0, res.output
+    card = json.loads(res.stdout)
+    assert (card["target"], card["lens"]) == ({"kind": "story", "ref": "US-001"}, "story")
+    assert [g["rule"] for g in card["gaps"]] == ["story.no_criteria", "story.coverage_incomplete"]

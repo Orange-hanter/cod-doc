@@ -18,8 +18,20 @@ from cod_doc.domain.entities import (
     EntityKind,
     canonical_task_status,
 )
-from cod_doc.infra.models import DocumentModel, OpenQuestionModel, PlanModel, TaskModel
-from cod_doc.services import plan_service, question_service, revision_service, task_service
+from cod_doc.infra.models import (
+    DocumentModel,
+    OpenQuestionModel,
+    PlanModel,
+    TaskModel,
+    UserStoryModel,
+)
+from cod_doc.services import (
+    plan_service,
+    question_service,
+    revision_service,
+    story_service,
+    task_service,
+)
 
 from . import lens_context
 from .errors import AssistTargetError
@@ -30,6 +42,7 @@ from .gaps import (
     plan_gaps,
     question_gaps,
     section_gaps,
+    story_gaps,
     task_closed,
     task_gaps,
 )
@@ -274,6 +287,29 @@ def _resolve_plan(session: Session, project_id: int, target: TargetRef) -> Targe
     )
 
 
+# --- story -------------------------------------------------------------------------------
+
+
+def _resolve_story(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    story = story_service.get(session, target.ref, project_id=project_id)
+    if story is None or story.row_id is None:
+        raise AssistTargetError(target.kind, target.ref)
+    uid = session.scalars(
+        select(UserStoryModel.uid).where(UserStoryModel.row_id == story.row_id)
+    ).one()
+    return TargetInfo(
+        kind="story",
+        ref=story.story_id,
+        uid=uid,
+        title=f"{story.persona}: {story.narrative}"[:120],
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.STORY, story.row_id, project_id=project_id
+        ),
+        graph_ref=f"story:{story.story_id}",
+        state=story.status.value,
+    )
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -492,6 +528,54 @@ LENSES: Final[dict[str, Lens]] = {
             ),
         ),
         prompt="lenses/plan.md",
+    ),
+    "story": Lens(
+        name="story",
+        target_kind=AssistTargetKind.STORY,
+        resolve=_resolve_story,
+        context=_packet,
+        gaps=lambda s, p, i: story_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": (
+                "story_add_criterion",
+                "scenario_create",
+                "task_create",
+                "question_create",
+            ),
+            "check": (),
+        },
+        read_tools=(
+            "story_get",
+            "context_get",
+            "task_get",
+            "relations",
+            "doc_get",
+            "doc_section_get",
+            "ctx_search",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "criteria",
+                "Критерии",
+                AssistMode.GENERATE,
+                "Предложи недостающие проверяемые критерии приёмки истории: по одному "
+                "предложению story_add_criterion на критерий.",
+                op="story_add_criterion",
+            ),
+            # Замена формы генерации задач (ADO-147, RFC 37 §20.3)
+            QuickAction(
+                "story_tasks",
+                "Задачи по истории",
+                AssistMode.GENERATE,
+                "Предложи задачи, реализующие историю: по одному предложению task_create на "
+                "задачу, план и секция — из пакета контекста.",
+                op="task_create",
+            ),
+        ),
+        prompt="lenses/story.md",
     ),
 }
 
