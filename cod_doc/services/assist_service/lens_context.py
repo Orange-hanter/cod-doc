@@ -157,6 +157,11 @@ _COMPOSITE: Final = frozenset({"assist", "comment", "activity", "coverage", "cur
 #: Максимальный отрезок символов пути: ``path=config/.env`` → ``config/.env``. Один класс
 #: символов, без вложенных повторов: разбор линейный.
 _PATH_RUN: Final = re.compile(r"[\w./-]+")
+#: Слова текста находки: разделители — пробелы, кавычки, скобки, запятые.
+_WORD_SPLIT: Final = re.compile(r"[\s\"'`«»“”„()\[\]{}<>,;]+")
+_EDGE: Final = "=|“”«»—–…!?:"
+#: Путь с пробелами: слово-путь вместе с этим числом предыдущих слов.
+PHRASE_WORDS: Final = 3
 #: Текст находки длиннее не разбирается: источники не установить — находка закрыта.
 FINDING_SCAN_MAX: Final = 20_000
 #: Виды, которые знает ``context_get``; у остальных связей в пакет идёт только заголовок.
@@ -684,21 +689,27 @@ def _named_docs(session: Session, project_id: int, text: str) -> list[str]:
     return out
 
 
-def _path_tokens(text: str) -> list[str]:
-    """Отрезки ``[\\w./-]`` текста с ``/`` или ``.`` — возможные пути файлов.
+def _norm_path(tok: str) -> str:
+    while tok.startswith("./"):
+        tok = tok[2:]
+    return tok[:-1] if tok.endswith(".") and not tok.endswith("..") else tok
 
-    Ведущий ``./`` и одна точка конца предложения снимаются; ``..`` и ведущий ``/``
-    остаются: ``is_ignored`` закрывает такой путь всегда (fail-closed).
+
+def _path_tokens(text: str) -> list[str]:
+    """Возможные пути файлов в тексте — объединение, гейт закрыт при любом попадании:
+
+    максимальные отрезки ``[\\w./-]`` (``path=config/.env``), слова по пробелам и
+    кавычкам без краевых знаков (``docs/a+b.md``, ``notes/@x.md``) и такие слова вместе
+    с ``PHRASE_WORDS`` предыдущими (путь с пробелами). Ведущий ``./`` и точка конца
+    предложения снимаются; ``..`` и ведущий ``/`` остаются — is_ignored их закрывает.
     """
-    out = []
-    for run in _PATH_RUN.findall(text):
-        tok = run
-        while tok.startswith("./"):
-            tok = tok[2:]
-        if tok.endswith(".") and not tok.endswith(".."):
-            tok = tok[:-1]
-        if ("/" in tok or "." in tok) and tok.strip("."):
-            out.append(tok)
+    words = [w.strip(_EDGE) for w in _WORD_SPLIT.split(text)]
+    words = [w for w in words if w]
+    cands = _PATH_RUN.findall(text)
+    for i, w in enumerate(words):
+        if "/" in w or "." in w:
+            cands += [" ".join(words[j : i + 1]) for j in range(max(0, i - PHRASE_WORDS), i + 1)]
+    out = [tok for c in cands if ("/" in (tok := _norm_path(c)) or "." in tok) and tok.strip(".")]
     return list(dict.fromkeys(out))
 
 

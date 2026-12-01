@@ -185,6 +185,23 @@ def test_finding_names_glued_to_punctuation_are_gated(s: Session, pid: int, body
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
 
 
+@pytest.mark.parametrize("name", ["docs/a+b.md", "notes/@private.md", "dir with space/secret.md"])
+def test_finding_names_outside_word_alphabet_are_gated(s: Session, pid: int, name: str) -> None:
+    """Путь с ``+``, ``@`` или пробелом под правилом llm-ignore — тоже источник находки."""
+    seed = FindingSeed(
+        fingerprint="fp-alpha", source="routine", title="Т", severity="minor",
+        body=f"Сверь {name} с корпусом.",
+    )  # fmt: skip
+    finding_service.ingest_findings(s, project_id=pid, source_run_id="r7", seeds=[seed])
+    (f,) = [f for f in finding_service.list_findings(s, pid) if not f["path"]]
+    target = TargetRef("finding", str(f["finding_uid"]))
+    lens, info = lenses.resolve_target(s, pid, target)
+    closed = llm_privacy.load_policy(None, extra_ignore=[name])
+    with pytest.raises(AssistPrivacyError):
+        lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
+    lc.build(s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999))
+
+
 def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
     """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
     doc_service.create(
