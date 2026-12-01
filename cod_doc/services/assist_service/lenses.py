@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from urllib.parse import parse_qsl, urlencode
 
 from sqlalchemy import select
 
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
 __all__ = [
+    "FILTER_VALUE_MAX_CHARS",
     "LENSES",
     "READ_TOOL_NAMES",
     "SELECTION_MAX_CHARS",
@@ -91,6 +93,39 @@ __all__ = [
 SELECTION_MAX_CHARS: Final = 2000
 #: Фильтры экрана — строка запроса страницы (``status=blocked&section=F``), ASI-076.
 FILTERS_MAX_CHARS: Final = 500
+FILTER_VALUE_MAX_CHARS: Final = 100
+#: Ключи строки запроса, которые читает страница экрана (параметры её обработчика без
+#: служебных error/notice/limit/offset); прочие ключи и экраны без фильтров — отбрасываются.
+SCREEN_FILTERS: Final[Mapping[str, frozenset[str]]] = {
+    "tasks_list": frozenset({"plan", "status", "view", "hide_closed"}),
+    "tasks_legacy_list": frozenset({"status"}),
+    "docs_list": frozenset({"q", "type", "status", "node", "group", "view"}),
+    "docs_import": frozenset({"doc_key", "type"}),
+    "questions_list": frozenset({"status", "priority", "owner"}),
+    "stories_list": frozenset({"group_by"}),
+    "roadmap_page": frozenset({"history", "backlog"}),
+    "adr_list": frozenset({"status", "view"}),
+    "scenarios_list": frozenset({"kind", "group", "status"}),
+    "search_page": frozenset({"q", "scope"}),
+    "proposals_list": frozenset({"source"}),
+    "metrics_dashboard": frozenset({"days"}),
+    "revisions_log": frozenset({"entity_kind", "entity_id"}),
+    "activity_feed": frozenset({"who"}),
+    "assist_list": frozenset({"kind", "ref", "status"}),
+}
+
+
+def _clean_filters(screen: str | None, raw: str) -> str | None:
+    """Строка запроса страницы → только ключи экрана, значения не длиннее потолка."""
+    keys = SCREEN_FILTERS.get(screen or "", frozenset())
+    pairs = [
+        (k, v[:FILTER_VALUE_MAX_CHARS])
+        for k, v in parse_qsl(raw[:FILTERS_MAX_CHARS])
+        if k in keys
+    ] if keys else []  # fmt: skip
+    return urlencode(pairs) or None
+
+
 #: Имя экрана — имя обработчика маршрута; иное (ввод пользователя) отбрасывается.
 _SCREEN: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 #: Read-тулы ассистента, RFC 37 §13.4. Сверка с реестром ``read_tools.py`` — ASI-018.
@@ -129,7 +164,7 @@ class TargetRef:
         if self.screen is not None and not _SCREEN.fullmatch(self.screen):
             object.__setattr__(self, "screen", None)
         if self.filters is not None:
-            object.__setattr__(self, "filters", self.filters[:FILTERS_MAX_CHARS] or None)
+            object.__setattr__(self, "filters", _clean_filters(self.screen, self.filters))
 
     @classmethod
     def parse(cls, text: str) -> TargetRef:
