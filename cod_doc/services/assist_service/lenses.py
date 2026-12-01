@@ -12,13 +12,26 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import AssistMode, AssistTargetKind, EntityKind
-from cod_doc.infra.models import DocumentModel, OpenQuestionModel
-from cod_doc.services import question_service, revision_service
+from cod_doc.domain.entities import (
+    AssistMode,
+    AssistTargetKind,
+    EntityKind,
+    canonical_task_status,
+)
+from cod_doc.infra.models import DocumentModel, OpenQuestionModel, TaskModel
+from cod_doc.services import question_service, revision_service, task_service
 
 from . import lens_context
 from .errors import AssistTargetError
-from .gaps import Gap, document_gaps, find_section, question_gaps, section_gaps
+from .gaps import (
+    Gap,
+    document_gaps,
+    find_section,
+    question_gaps,
+    section_gaps,
+    task_closed,
+    task_gaps,
+)
 from .lens_context import ContextBudget, ContextItem, PacketResult
 
 if TYPE_CHECKING:
@@ -41,6 +54,7 @@ __all__ = [
     "TargetInfo",
     "TargetRef",
     "lens_for",
+    "ops_for",
     "resolve_target",
 ]
 
@@ -212,6 +226,32 @@ def _resolve_section(session: Session, project_id: int, target: TargetRef) -> Ta
     )
 
 
+# --- task --------------------------------------------------------------------------------
+
+
+def _resolve_task(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    task = task_service.get(session, target.ref, project_id=project_id)
+    if task is None or task.row_id is None or task.task_id is None:
+        raise AssistTargetError(target.kind, target.ref)
+    uid = session.scalars(select(TaskModel.uid).where(TaskModel.row_id == task.row_id)).one()
+    return TargetInfo(
+        kind="task",
+        ref=task.task_id,
+        uid=uid,
+        title=task.title,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.TASK, task.row_id, project_id=project_id
+        ),
+        graph_ref=f"task:{task.task_id}",
+        state=canonical_task_status(task.status),
+    )
+
+
+def _open_task_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
+    """Закрытую задачу ассистент не правит: ни операций, ни быстрых действий generate."""
+    return () if info.state is not None and task_closed(info.state) else ops
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -362,6 +402,49 @@ LENSES: Final[dict[str, Lens]] = {
         ),
         prompt="lenses/section.md",
     ),
+    "task": Lens(
+        name="task",
+        target_kind=AssistTargetKind.TASK,
+        resolve=_resolve_task,
+        context=_packet,
+        gaps=lambda s, p, i: task_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": ("task_update", "task_add_dependency", "question_create"),
+            "check": (),
+        },
+        read_tools=(
+            "task_get",
+            "context_get",
+            "relations",
+            "doc_get",
+            "doc_section_get",
+            "question_get",
+            "ctx_search",
+            "code_excerpt",
+            "activity_list",
+        ),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "acceptance",
+                "Критерии приёмки",
+                AssistMode.GENERATE,
+                "Предложи проверяемые критерии приёмки чеклистом: одно предложение task_update "
+                "с полем acceptance.",
+                op="task_update",
+            ),
+            QuickAction(
+                "split_blocker",
+                "Разложить блокер",
+                AssistMode.DISCUSS,
+                "Что блокирует задачу и как это разложить на шаги?",
+            ),
+        ),
+        prompt="lenses/task.md",
+        ops_filter=_open_task_ops,
+    ),
 }
 
 
@@ -372,6 +455,11 @@ def lens_for(target: TargetRef) -> Lens:
             target.kind, target.ref, "нет линзы; доступны: " + ", ".join(sorted(LENSES))
         )
     return lens
+
+
+def ops_for(lens: Lens, info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
+    """Операции хода, суженные по состоянию предмета (``Lens.ops_filter``)."""
+    return lens.ops_filter(info, ops) if lens.ops_filter is not None else ops
 
 
 def resolve_target(session: Session, project_id: int, target: TargetRef) -> tuple[Lens, TargetInfo]:

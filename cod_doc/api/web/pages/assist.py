@@ -73,7 +73,14 @@ from cod_doc.services.assist_service import (
     background,
     policy,
 )
-from cod_doc.services.assist_service.lenses import LENSES, Lens, QuickAction, resolve_target
+from cod_doc.services.assist_service.lenses import (
+    LENSES,
+    Lens,
+    QuickAction,
+    TargetInfo,
+    ops_for,
+    resolve_target,
+)
 from cod_doc.services.assist_service.turns import check_ref, question_owner
 from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
@@ -239,16 +246,18 @@ def _view(
 
 
 def _turn_ops(
-    session: Session, pid: int, lens: Lens, owner: str | None, mode: AssistMode, cfg: Config
-) -> tuple[str, ...] | None:
+    session: Session, pid: int, lens: Lens, info: TargetInfo, owner: str | None,
+    mode: AssistMode, cfg: Config,
+) -> tuple[str, ...] | None:  # fmt: skip
     """Операции хода ``mode`` для вызывающего; ``None`` — ход в этом режиме не разрешён."""
     try:
-        return policy.authorize(
+        allowed = policy.authorize(
             session, pid, caller=policy.caller_for_read(), action="turn", lens=lens, mode=mode,
             question_owner=owner, cfg=cfg,
-        ).ops  # fmt: skip
+        )  # fmt: skip
     except AssistAccessError, AccessDeniedError:
         return None
+    return ops_for(lens, info, allowed.ops)
 
 
 def _action_shown(a: QuickAction, ops: tuple[str, ...] | None) -> bool:
@@ -281,7 +290,7 @@ def _panel_context(
     if budget is not None:
         composer = "disabled"
     owner = question_owner(session, pid, lens.name, info)
-    ops = {m: _turn_ops(session, pid, lens, owner, m, cfg) for m in AssistMode}
+    ops = {m: _turn_ops(session, pid, lens, info, owner, m, cfg) for m in AssistMode}
     gaps_mode = "generate" if ops[AssistMode.GENERATE] else "discuss"
     ctx = _feed_context(session, pid, slug, view, 0, steps=steps)
     return ctx | {

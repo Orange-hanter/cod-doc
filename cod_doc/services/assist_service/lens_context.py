@@ -14,17 +14,21 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import AssistSessionStatus, EntityKind
+from cod_doc.domain.entities import AssistSessionStatus, EntityKind, QuestionLinkKind
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefSyntaxError, parse_ref
 from cod_doc.infra.models import AssistSessionModel, DocumentModel, ModuleModel
 from cod_doc.services import (
+    activity_service,
     comment_service,
     context_service,
     entity_ref,
     link_service,
     llm_privacy,
+    question_service,
     relation_service,
     revision_service,
+    task_doc_service,
+    task_service,
 )
 
 from . import store
@@ -70,6 +74,8 @@ COMMENTS_TOKENS: Final = 2000
 TARGET_SHARE: Final = 0.6
 PREAMBLE_CHARS: Final = 600
 NEIGHBOUR_CHARS: Final = 800
+#: Журнал прогресса задачи: последние события.
+PROGRESS_EVENTS: Final = 10
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -356,10 +362,41 @@ def _section_cands(session: Session, project_id: int, info: TargetInfo) -> list[
     return out
 
 
+def _task_cands(session: Session, project_id: int, info: TargetInfo) -> list[_Cand]:
+    """Документы задачи, вопросы со связью на неё, журнал прогресса."""
+    task = task_service.get(session, info.ref, project_id=project_id)
+    if task is None or task.row_id is None:
+        return []
+    out = [
+        _Cand(f"task_doc:{info.ref}/{d.key}", "lens", AGENT, d.title, body=d.body)
+        for d in task_doc_service.list_for_task(session, task.row_id, project_id=project_id)
+    ]
+    out += [
+        _Cand(f"question:{q['question_id']}", "lens", AGENT, str(q["title"]),
+              f"{q['relation']}, статус {q['status']}")
+        for q in question_service.linked_questions(
+            session, project_id, target_kind=QuestionLinkKind.TASK, target_ref=info.ref
+        )
+    ]  # fmt: skip
+    events = activity_service.list_events(
+        session, project_id, scope_kind="task", scope_id=info.ref, limit=PROGRESS_EVENTS
+    )["items"]
+    if events:
+        lines = [f"{e['ts']} {e['actor_id']} {e['kind']}: {e['summary'] or ''}" for e in events]
+        out.append(
+            _Cand(f"activity:task:{info.ref}", "lens", AGENT, "Журнал прогресса",
+                  body="\n".join(lines))
+        )  # fmt: skip
+    return out
+
+
 #: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
 _LENS_CANDS: Final[dict[str, Callable[[Session, int, TargetInfo], list[_Cand]]]] = {
-    "section": _section_cands
+    "section": _section_cands,
+    "task": _task_cands,
 }
+#: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
+_TARGET_DEPTH: Final = {"task": "L2"}
 
 
 def _target_items(
@@ -390,9 +427,15 @@ def _target_items(
     else:
         data = gated_context_get(
             session, project_id, info.kind, info.ref,
-            depth="L1", token_budget=cap, policy=policy,
+            depth=_TARGET_DEPTH.get(info.kind, "L1"), token_budget=cap, policy=policy,
         )  # fmt: skip
         body = render_data(data)
+        if deps := data["related"].get("dependencies"):
+            body += "\nзависимости:\n" + "\n".join(
+                f"- {'блокер' if d['direction'] == 'blocks' else 'ждёт её'} "
+                f"{d['task_id']} [{d['status']}] {d['title']}"
+                for d in deps
+            )
     pieces: list[tuple[str, str, str]] = []
     if lens.name == "document":
         doc = _doc_row(session, project_id, info.ref)

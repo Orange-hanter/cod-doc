@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,9 +19,23 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import Link, OpenQuestion, QuestionOption, QuestionStatus
+from cod_doc.domain.entities import (
+    Link,
+    OpenQuestion,
+    QuestionLinkKind,
+    QuestionOption,
+    QuestionStatus,
+    Task,
+    canonical_task_status,
+)
 from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel, SectionModel
-from cod_doc.services import link_service, projection_service, question_service, relation_service
+from cod_doc.services import (
+    link_service,
+    projection_service,
+    question_service,
+    relation_service,
+    task_service,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -39,6 +54,8 @@ __all__ = [
     "is_drifted",
     "question_gaps",
     "section_gaps",
+    "task_closed",
+    "task_gaps",
 ]
 
 MIN_CONTEXT_CHARS: Final = 200
@@ -46,6 +63,10 @@ MIN_SECTION_CHARS: Final = 120
 SECTION_MIN_CHARS: Final = 200  # линза section: порог тела секции-предмета
 STALE_DAYS: Final = 30
 _MIN_OPTIONS: Final = 2
+#: Проверяемый критерий: пункт чеклиста, имя теста или число.
+CHECKABLE: Final = re.compile(r"^\s*[-*]\s*\[[ xX]\]|\btest_\w+|\d", re.MULTILINE)
+_CLOSED_TASK: Final = frozenset({"done", "cancelled"})
+_CLOSED_QUESTION: Final = frozenset({QuestionStatus.RESOLVED.value, QuestionStatus.DROPPED.value})
 _DRIFTED: Final = frozenset(
     {projection_service.DriftStatus.EDITED_IN_PLACE, projection_service.DriftStatus.CONFLICT}
 )
@@ -310,8 +331,73 @@ def section_gaps(session: Session, project_id: int, ref: str) -> list[Gap]:
     return _apply(_SECTION_RULES, _section_facts(session, project_id, ref))
 
 
+# --- task --------------------------------------------------------------------------------
+
+
+def task_closed(status: str) -> bool:
+    return canonical_task_status(status) in _CLOSED_TASK
+
+
+@dataclass(frozen=True, slots=True)
+class _TaskFacts:
+    task: Task
+    questions: list[dict[str, object]]
+
+
+def _task_facts(session: Session, project_id: int, task_id: str) -> _TaskFacts:
+    task = task_service.get(session, task_id, project_id=project_id)
+    assert task is not None
+    questions = question_service.linked_questions(
+        session, project_id, target_kind=QuestionLinkKind.TASK, target_ref=task_id
+    )
+    return _TaskFacts(task, questions)
+
+
+_TASK_RULES: Final[tuple[_Rule[_TaskFacts], ...]] = (
+    _Rule(
+        "task.no_acceptance",
+        "warn",
+        "Нет критериев приёмки.",
+        lambda f: _when(not (f.task.acceptance or "").strip()),
+    ),
+    _Rule(
+        "task.acceptance_not_checkable",
+        "warn",
+        "Критерии приёмки не проверяемы: нет чеклиста, имени теста или числа.",
+        lambda f: _when(
+            bool((f.task.acceptance or "").strip())
+            and CHECKABLE.search(f.task.acceptance or "") is None
+        ),
+    ),
+    _Rule(
+        "task.question_resolved",
+        "info",
+        "Связанный вопрос закрыт, а задача открыта: учесть ответ.",
+        lambda f: [
+            f"question:{q['question_id']}" for q in f.questions if q["status"] in _CLOSED_QUESTION
+        ],
+    ),
+    _Rule(
+        "task.blocked_without_reason",
+        "warn",
+        "Задача заблокирована, причина не указана.",
+        lambda f: _when(
+            canonical_task_status(f.task.status) == "blocked" and not f.task.blocked_reason
+        ),
+    ),
+)
+
+
+def task_gaps(session: Session, project_id: int, task_id: str) -> list[Gap]:
+    facts = _task_facts(session, project_id, task_id)
+    if task_closed(facts.task.status):
+        return []  # закрытую задачу не дорабатывают (RFC 37 §14.3)
+    return _apply(_TASK_RULES, facts)
+
+
 RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "question": tuple(r.id for r in _QUESTION_RULES),
     "document": tuple(r.id for r in _DOCUMENT_RULES),
     "section": tuple(r.id for r in _SECTION_RULES),
+    "task": tuple(r.id for r in _TASK_RULES),
 }

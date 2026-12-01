@@ -47,7 +47,7 @@ from . import (
     store,
 )
 from .errors import AssistError
-from .lenses import TargetRef, resolve_target
+from .lenses import TargetRef, ops_for, resolve_target
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -363,7 +363,7 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> None:
     state.refused += sum(1 for _, why in packet.refused if why != "not-found")
     state.tools = lens.read_tools
     state.target = info
-    state.ops = policy.allowed_ops(lens, state.mode, state.requester_role)
+    state.ops = ops_for(lens, info, policy.allowed_ops(lens, state.mode, state.requester_role))
     state.system = prompts.system_prompt(mode=state.mode, lens_prompt=lens.prompt)
     if state.mode is AssistMode.GENERATE:
         ops = _OPS + "\n".join(map(proposals.op_line, state.ops))

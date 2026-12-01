@@ -6,11 +6,13 @@ import json
 from typing import TYPE_CHECKING
 
 from cod_doc.config import Config
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, TaskType
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import doc_service
+from cod_doc.services import doc_service, plan_service, task_service
 from tests._ask_cli import ask
+
+ALICE = "human:alice"
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,3 +51,24 @@ def test_gaps_for_section(demo: None) -> None:
     assert card["target"] == {"kind": "section", "ref": "guide#setup"}
     assert card["lens"] == "section"
     assert {g["rule"] for g in card["gaps"]} == {"section.too_short", "section.no_outgoing_links"}
+
+
+def _task(s: Session, pid: int) -> None:
+    plan = plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author=ALICE)
+    sec = plan_service.create_section(
+        s, project_id=pid, plan_scope="pl", letter="A", title="A", author=ALICE
+    )
+    assert plan.row_id is not None and sec.row_id is not None
+    task_service.create(
+        s, project_id=pid, plan_id=plan.row_id, section_id=sec.row_id, task_id="TSK-001",
+        title="Задача", type=TaskType.FEATURE, priority=Priority.MEDIUM, author=ALICE,
+    )  # fmt: skip
+
+
+def test_gaps_for_task(demo: None) -> None:
+    _seed(_task)
+    res = ask("gaps", "task:TSK-001", "-p", "demo", "--json")
+    assert res.exit_code == 0, res.output
+    card = json.loads(res.stdout)
+    assert (card["target"], card["lens"]) == ({"kind": "task", "ref": "TSK-001"}, "task")
+    assert [g["rule"] for g in card["gaps"]] == ["task.no_acceptance"]
