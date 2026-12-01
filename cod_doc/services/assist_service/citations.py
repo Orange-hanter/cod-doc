@@ -14,10 +14,11 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, overload
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 __all__ = [
     "CITE_RE",
+    "CLOSED_SOURCE",
     "MAX_DROPPED_CHARS",
     "STRICT_CITE_OPS",
     "UNCONFIRMED_MARK",
@@ -37,6 +38,7 @@ __all__ = [
 CITE_RE: Final = re.compile(r"\[E(\d+)\]")
 _MARKER: Final = re.compile(r"\s*\[E\d+\]")
 UNCONFIRMED_MARK: Final = "[не подтверждено]"
+CLOSED_SOURCE: Final = "[источник закрыт]"
 #: Потолок текста отброшенного блока в payload; полный текст остаётся в реплике модели.
 MAX_DROPPED_CHARS: Final = 500
 
@@ -147,10 +149,15 @@ class EvidenceRegistry:
     def get(self, evidence_id: str) -> Evidence | None:
         return self._by_id.get(evidence_id)
 
-    def index_text(self) -> str:
-        """По строке на evidence: ``E3 section:KEY#anchor rev=0123abcd ~420t``."""
+    def index_text(self, closed: Callable[[str], bool] = lambda _ref: False) -> str:
+        """По строке на evidence: ``E3 section:KEY#anchor rev=0123abcd ~420t``.
+
+        Источник, ставший закрытым (``closed``), — без имени: ``E3 [источник закрыт]``.
+        """
         return "\n".join(
-            f"{e.id} {e.ref} rev={(e.revision or '-')[:_REV_SHOWN]} ~{e.tokens}t"
+            f"{e.id} {CLOSED_SOURCE}"
+            if closed(e.ref)
+            else f"{e.id} {e.ref} rev={(e.revision or '-')[:_REV_SHOWN]} ~{e.tokens}t"
             for e in self._items
         )
 

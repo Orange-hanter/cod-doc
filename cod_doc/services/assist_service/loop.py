@@ -78,6 +78,8 @@ _INTERNAL: Final = "Внутренняя ошибка ассистента."
 # Закрывающий тег обёртки в любом написании: `</SOURCE >`, `< / source`.
 _CLOSING: Final = re.compile(r"<\s*/\s*source", re.IGNORECASE)
 logger = logging.getLogger(__name__)
+#: Виды evidence, чьё имя в индексе может назвать закрытый источник.
+_NAMED_KINDS: Final = frozenset({"document", "section", "code"})
 _HISTORY_KINDS: Final = (
     AssistMessageKind.TEXT.value,
     AssistMessageKind.REPLY.value,
@@ -119,6 +121,8 @@ class TurnState:
     #: Детерминированные замечания режима check, записанные до LLM.
     remarks: int = 0
     read: list[read_tools.SourceRef] = field(default_factory=list)
+    #: Всё, что модель видела в ходе: пишется в ``sources`` реплик модели (ASI-089).
+    sources: list[str] = field(default_factory=list)
     #: Расход завершившихся вызовов: шлюз кладёт сюда из цикла событий, ``_settle`` пишет.
     spent: list[llm_spend.Usage] = field(default_factory=list)
 
@@ -281,7 +285,18 @@ def _evidence(
 # --- промпт ------------------------------------------------------------------------------
 
 
-def _history(thread: Sequence[Any], before_seq: int, limit: int) -> list[dict[str, Any]]:
+_HIDDEN: Final = "[реплика скрыта: её источники закрыты от LLM или не записаны]"
+
+
+def _history(
+    thread: Sequence[Any],
+    before_seq: int,
+    limit: int,
+    is_open: Callable[[object], bool],
+    sources: list[str],
+) -> list[dict[str, Any]]:
+    """Прошлые реплики; реплика с закрытыми или неизвестными источниками — заглушкой."""
+    by_seq = {m.seq: m for m in thread}
     prior = [m for m in thread if m.seq < before_seq and m.kind in _HISTORY_KINDS]
     out = []
     for m in prior[-limit:] if limit > 0 else ():
@@ -289,6 +304,10 @@ def _history(thread: Sequence[Any], before_seq: int, limit: int) -> list[dict[st
         options = m.payload_json.get("options") if isinstance(m.payload_json, dict) else None
         if m.kind == AssistMessageKind.CLARIFY.value and options:
             body += "\nВарианты: " + "; ".join(map(str, options))
+        if (src := lens_context.replayable(m, by_seq, is_open)) is None:
+            body = _HIDDEN
+        else:
+            sources += src
         out.append({"role": "user" if m.role == "user" else "assistant", "content": body})
     return out
 
@@ -363,22 +382,25 @@ def _replied_remark(
     """Замечание, на которое ссылается ход (ASI-080): в историю ``remark`` не входит.
 
     Текст идёт тем же гейтом, что замечания пакета: закрытый ``ref`` или источник —
-    только номер, без текста. У замечания правила без ``sources`` в payload (записано до
-    ASI-079) названные в тексте источники неизвестны — тоже только номер и код правила.
+    только номер, без текста. Замечание без ``sources`` в payload (правила — до ASI-079,
+    модели — до ASI-089) построено на неизвестных источниках — тоже только номер.
     """
     m = next((m for m in thread if m.seq == seq and m.kind == "remark"), None)
     if m is None:
         return ""
     p = m.payload_json if isinstance(m.payload_json, dict) else {}
-    if p.get("rule") and not isinstance(p.get("sources"), list):
-        return f"\n\nЗамечание №{seq} (правило {p['rule']}): текст не передан, источники неизвестны"
+    if not isinstance(p.get("sources"), list):
+        rule = f" (правило {p['rule']})" if p.get("rule") else ""
+        return f"\n\nЗамечание №{seq}{rule}: текст не передан, источники неизвестны"
     remark = checks.Remark(
         str(p.get("rule") or "model"), p.get("severity") or "info", m.body, p.get("ref"),
-        sources=tuple(p.get("sources") or ()),
+        sources=tuple(map(str, p["sources"])),
     )  # fmt: skip
     shown = _prompt_remarks(s, state, deps, [remark])
-    text = shown[0].text if shown else "источник закрыт от LLM, текст не передан"
-    return f"\n\nЗамечание №{seq}: {text}"
+    if not shown:
+        return f"\n\nЗамечание №{seq}: источник закрыт от LLM, текст не передан"
+    state.sources += [r for r in (remark.ref, *remark.sources) if r]
+    return f"\n\nЗамечание №{seq}: {shown[0].text}"
 
 
 def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
@@ -413,6 +435,12 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
         kind = item.ref.partition(":")[0]
         ids.append(state.registry.register(kind, item.ref, item.revision, item.tokens).id)
         state.read.append(read_tools.SourceRef(kind, item.ref, item.revision))
+        state.sources += item.sources if item.sources is not None else (item.ref,)
+    is_open = lens_context.replay_gate(s, deps.project_id, deps.policy)
+    # Текущая реплика — вариант уточнения, которое с тех пор закрыто: вариант писала модель.
+    user_src = lens_context.replayable(user, {m.seq: m for m in thread}, is_open)
+    user_text = user.body if user_src is not None else _HIDDEN
+    state.sources += user_src or ()
     state.masked += packet.masked
     state.refused += sum(1 for _, why in packet.refused if why != "not-found")
     state.tools = lens.read_tools
@@ -426,9 +454,11 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
         packet=packet,
         gaps=lens.gaps(s, deps.project_id, info),
         remarks=_prompt_remarks(s, state, deps, remarks),
-        index=state.registry.index_text(),
-        history=_history(thread, user.seq, deps.cfg.assist.history_turns),
-        user_text=user.body + _replied_remark(s, state, deps, thread, payload.get("reply_to")),
+        index=state.registry.index_text(
+            lambda ref: ref.partition(":")[0] in _NAMED_KINDS and not is_open([ref])
+        ),
+        history=_history(thread, user.seq, deps.cfg.assist.history_turns, is_open, state.sources),
+        user_text=user_text + _replied_remark(s, state, deps, thread, payload.get("reply_to")),
         selection=selection,
     )
     now = deps.now()
@@ -495,6 +525,7 @@ def _step(
             payload=payload, now=now,
         )  # fmt: skip
         texts.append(_source(res, ids))
+        state.sources += res.sources
     state.steps += 1
     _evidence(s, row, turn, state, mark, now)
     _counters(turn, state, now)
@@ -550,7 +581,7 @@ def _propose(
     ]
     out = proposals.propose(
         s, deps.project_id, row=row, turn=turn, target=state.target, allowed_ops=state.ops,
-        drafts=drafts, cfg=deps.cfg.assist, now=deps.now(),
+        drafts=drafts, cfg=deps.cfg.assist, now=deps.now(), sources=_sources(state),
     )  # fmt: skip
     rejected = [f"{o.op}: {o.detail}" for o in out if o.outcome == "rejected"]
     if rejected and not final:
@@ -723,10 +754,12 @@ def _write_result(
         )  # fmt: skip
 
     action = end.action
+    sources = _sources(state)
     if isinstance(action, protocol.Ask):
         say(
-            "clarify", action.ask, {"ask": action.ask, "why": action.why, "options": action.options}
-        )
+            "clarify", action.ask,
+            {"ask": action.ask, "why": action.why, "options": action.options, "sources": sources},
+        )  # fmt: skip
         return 0, 0
     if action is None:
         say("error", end.detail or "Ход завершён с ошибкой.", {"code": end.code, **end.extra, "retryable": end.retryable})  # fmt: skip
@@ -738,13 +771,21 @@ def _write_result(
         {
             "blocks": [{"text": b.text, "cites": list(b.cites), "confirmed": b.confirmed} for b in blocks],
             "assumptions": action.assumptions,
+            "sources": sources,
         },
     )  # fmt: skip
     for r in action.remarks:  # protocol.check оставляет их только в режиме check
         cites = list(citations.validate_ids(state.registry, r.cites))
-        payload = {"severity": r.severity, "ref": r.ref, "cites": cites, "confirmed": bool(cites)}
+        payload = {
+            "severity": r.severity, "ref": r.ref, "cites": cites, "confirmed": bool(cites),
+            "sources": sources,
+        }  # fmt: skip
         say("remark", r.text, payload)
     return len(action.remarks), sum(1 for b in blocks if not b.confirmed)
+
+
+def _sources(state: TurnState) -> list[str]:
+    return list(dict.fromkeys(state.sources))
 
 
 def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[int, AssistStopped]:

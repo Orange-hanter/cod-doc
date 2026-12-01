@@ -32,9 +32,9 @@ from cod_doc.services import entity_ref, event_bus, llm_gateway, llm_spend, sear
 from cod_doc.services.llm_gateway import chat as gateway_chat
 
 from . import audit, policy, prompts, store
-from .errors import AssistBusyError, AssistSessionClosedError, AssistTargetError
-from .lens_context import ContextItem
-from .lenses import resolve_target
+from .errors import AssistBusyError, AssistError, AssistSessionClosedError, AssistTargetError
+from .lens_context import ContextItem, replay_gate, replayable
+from .lenses import TargetRef, resolve_target
 from .privacy import policy_for
 from .turns import TITLE_CHARS, check_privacy, check_ref, question_owner, recover_interrupted
 
@@ -46,8 +46,6 @@ if TYPE_CHECKING:
     from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
-
-    from .lenses import TargetRef
 
 __all__ = [
     "MAX_ATTACHED",
@@ -355,6 +353,8 @@ async def summarize(
     """Итог сессии моделью ``lite``; ``None`` — бюджет исчерпан или шлюз отказал.
 
     ``close`` тогда соберёт итог сам. Расход пишется на ``caller`` (тот, кто закрывает).
+    Предмет, ставший закрытым или удалённый, — тоже ``None``; реплики, чьи источники с тех
+    пор закрыты или не записаны, в запрос не идут (ASI-089).
     """
 
     def read() -> tuple[str, str, PrivacyPolicy] | None:
@@ -373,10 +373,21 @@ async def summarize(
             )  # fmt: skip
             if left.scope_below(SUMMARY_MAX_TOKENS) is not None:
                 return None
+            try:
+                _, info = resolve_target(
+                    s, project_id, TargetRef.parse(f"{row.target_kind}:{row.target_ref}")
+                )
+                check_privacy(s, project_id, info, cfg)
+            except AssistError:
+                return None
+            privacy = policy_for(s, project_id, cfg)
+            is_open = replay_gate(s, project_id, privacy)
+            msgs = store.messages(s, row, kinds=_SUMMARY_KINDS)
+            by_seq = {m.seq: m for m in msgs}
             thread = "\n\n".join(
-                f"[{m.author}] {m.body}" for m in store.messages(s, row, kinds=_SUMMARY_KINDS)
+                f"[{m.author}] {m.body}" for m in msgs if replayable(m, by_seq, is_open) is not None
             )
-            return who, thread[-_THREAD_CHARS:], policy_for(s, project_id, cfg)
+            return who, thread[-_THREAD_CHARS:], privacy
 
     read_result = await asyncio.to_thread(read)
     if read_result is None or not read_result[1]:

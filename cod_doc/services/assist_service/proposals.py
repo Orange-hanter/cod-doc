@@ -201,11 +201,13 @@ def propose(
     drafts: Sequence[ProposalDraft],
     cfg: AssistSettings,
     now: datetime | None = None,
+    sources: Sequence[str] | None = None,
 ) -> list[ProposalOutcome]:
     """Исходы в порядке предложений; на каждое — реплика ``proposal`` либо ``error``.
 
     ``allowed_ops`` — ``Lens.ops[mode]``, пересечённый с правами вызывающего
     (``policy.allowed_ops``). Потолок ``assist.max_pending`` считает ждущие предложения сессии.
+    ``sources`` — что видела модель хода; без них обоснование в запрос модели не повторяется.
     """
     known = pending_ids(session, row)
     now = now or datetime.now(UTC)
@@ -231,6 +233,8 @@ def propose(
                 "dropped_blocks": extra["dropped_blocks"],
                 "outcome": out.outcome,
             }
+            if sources is not None:
+                payload["sources"] = list(sources)
         store.append_message(
             session, row, turn=turn, role="agent", kind=kind.value, author=ASSIST_AUTHOR,
             body=body, payload=payload, now=now,

@@ -105,6 +105,8 @@ class ReadResult:
     refused: Literal["llm-ignore", "restricted"] | None = None
     refused_count: int = 0  # отфильтрованные элементы списка (поиск, связи)
     error: str | None = None  # 'not-found' и т.п.: модель видит и может исправить аргументы
+    #: Источники показанного текста — в ``sources`` реплик хода для перепроверки (ASI-089).
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,8 @@ class _Draft:
     text: str
     refs: tuple[tuple[str, str], ...] = ()  # (kind, ref)
     refused_count: int = 0
+    #: Источники текста, если не совпадают с ``refs`` (событие — его документ).
+    sources: tuple[str, ...] | None = None
 
 
 class _Refused(Exception):
@@ -250,6 +254,9 @@ def _shape(ctx: ReadContext, tool: str, args: Mapping[str, Any], d: _Draft) -> R
         truncated=truncated,
         masked=m.hits,
         refused_count=d.refused_count,
+        sources=tuple(
+            dict.fromkeys(d.sources if d.sources is not None else (r for _, r in d.refs))
+        ),
     )
 
 
@@ -283,7 +290,7 @@ def _context_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         ctx.session, ctx.project_id, kind, key,
         depth=a.get("depth", "L1"), token_budget=ctx.read_tokens, policy=ctx.policy,
     )  # fmt: skip
-    lines, hidden = [], 0
+    lines, hidden, shown = [], 0, [f"{kind}:{key}"]
     for c in lens_context.related_cands(data):
         c_kind, _, c_key = c.ref.partition(":")
         try:
@@ -292,10 +299,11 @@ def _context_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
             hidden += 1
             continue
         lines.append(f"- {c.ref}: {c.title or ''} ({c.why})")
+        shown.append(c.ref)
     text = lens_context.render_data(data)
     if lines:
         text += "\nсвязи:\n" + "\n".join(lines)
-    return _Draft(text, ((kind, f"{kind}:{key}"),), hidden)
+    return _Draft(text, ((kind, f"{kind}:{key}"),), hidden, tuple(shown))
 
 
 def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -310,7 +318,7 @@ def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     hits = [(kind, h) for kind, hs in res["by_kind"].items() for h in hs]
     blocked = _blocked_docs(ctx, [h["ref"] for kind, h in hits if kind == "doc"])
     f_paths = _finding_paths(ctx, [h["ref"] for kind, h in hits if kind == "finding"])
-    lines, refs = [], []
+    lines, refs, sources = [], [], list[str]()
     for kind, h in hits:
         ref = f"{_SEARCH_KIND_REF.get(kind, kind)}:{h['ref']}"
         if (
@@ -321,7 +329,12 @@ def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
             continue
         lines.append(f"- {ref} — {h['title']}: {h['snippet']}")
         refs.append(("search", ref))
-    return _Draft("\n".join(lines) or "ничего не найдено", tuple(refs), len(hits) - len(lines))
+        if kind == "finding" and (path := f_paths.get(h["ref"])):
+            sources += lens_context.file_refs(ctx.session, ctx.project_id, path)
+    sources += [r for _, r in refs]
+    return _Draft(
+        "\n".join(lines) or "ничего не найдено", tuple(refs), len(hits) - len(lines), tuple(sources)
+    )
 
 
 def _doc_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -470,7 +483,7 @@ def _revision_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         for r in revs
     ]
     refs = tuple(("revision", f"revision:{r.revision_id}") for r in revs)
-    return _Draft("\n".join(lines) or "ревизий нет", refs)
+    return _Draft("\n".join(lines) or "ревизий нет", refs, sources=(f"{kind}:{ref}",))
 
 
 def _event_doc_key(scope_kind: str | None, scope_id: str | None) -> str | None:
@@ -500,7 +513,8 @@ def _activity_list(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         for e in shown
     ]
     refs = tuple(("activity", f"activity:{e['id']}") for e in shown)
-    return _Draft("\n".join(lines) or "событий нет", refs, len(items) - len(shown))
+    docs = tuple(f"document:{k}" for e in shown if (k := keys[e["id"]]) is not None)
+    return _Draft("\n".join(lines) or "событий нет", refs, len(items) - len(shown), docs)
 
 
 def _drop_ignored_graph(ctx: ReadContext, data: dict[str, Any], snapshot_id: int) -> int:
@@ -575,7 +589,9 @@ def _structure_context(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     fields = {
         k: data[k] for k in ("entities", "contracts", "dependencies", "gaps", "suggestedFiles")
     }
-    return _Draft(render_fields(fields), (("code", f"code:{path}"),), hidden)
+    files = {path, *(r["path"] for k in ("entities", "contracts") for r in data[k])}
+    sources = tuple(r for f in sorted(files) for r in lens_context.file_refs(s, ctx.project_id, f))
+    return _Draft(render_fields(fields), (("code", f"code:{path}"),), hidden, sources)
 
 
 def _code_excerpt(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
@@ -603,7 +619,8 @@ def _code_excerpt(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
         raise LookupError(ref)
     _gate_path(ctx, ex["path"])
     lines = "\n".join(f"{ln['no']}: {ln['text']}" for ln in ex["lines"])
-    return _Draft(f"{ex['path']}\n{lines}", (("code", f"code:{ref}"),))
+    sources = lens_context.file_refs(ctx.session, ctx.project_id, ex["path"])
+    return _Draft(f"{ex['path']}\n{lines}", (("code", f"code:{ref}"),), sources=sources)
 
 
 # --- реестр ------------------------------------------------------------------------------

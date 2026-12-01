@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind, RefSyntaxError, parse_ref
 from cod_doc.infra.models import (
+    AssistMessageModel,
     AssistSessionModel,
     DocumentModel,
     LinkModel,
@@ -92,6 +93,8 @@ __all__ = [
     "render",
     "render_data",
     "render_fields",
+    "replay_gate",
+    "replayable",
     "revision_owner",
     "revision_refs",
     "source_closed",
@@ -166,6 +169,8 @@ class ContextItem:
     tokens: int = 0
     title: str | None = None
     body: str = ""  # усечён и замаскирован; в context_json не сохраняется
+    #: Источники тела для перепроверки при повторе (ASI-089); ``None`` — сам ``ref``.
+    sources: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +196,8 @@ class _Cand:
     title: str | None = None
     why: str = ""
     body: str | None = None  # готовое тело (реплики прошлых сессий): читать нечего
+    #: Из чего собрано готовое тело; ``None`` — сам ``ref`` (как у ``ContextItem``).
+    sources: tuple[str, ...] | None = None
 
 
 def _tokens(text: str) -> int:
@@ -330,8 +337,54 @@ def _relation_cands(session: Session, project_id: int, graph_ref: str) -> list[_
     ]
 
 
-def _thread_cand(session: Session, project_id: int, info: TargetInfo) -> _Cand | None:
-    """Хвост реплик прошлых (закрытых) сессий предмета одним элементом."""
+def replay_gate(
+    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy
+) -> Callable[[object], bool]:
+    """Проверка ``payload.sources`` реплики в момент повтора: не список или закрыт любой — False."""
+    seen: dict[str, bool] = {}
+
+    def is_open(refs: object) -> bool:
+        if not isinstance(refs, list):
+            return False
+        for r in map(str, refs):
+            if r not in seen:
+                seen[r] = source_closed(session, project_id, r, policy) is None
+            if not seen[r]:
+                return False
+        return True
+
+    return is_open
+
+
+def replayable(
+    m: AssistMessageModel,
+    by_seq: Mapping[int, AssistMessageModel],
+    is_open: Callable[[object], bool],
+) -> list[str] | None:
+    """Источники реплики, если её можно повторить в запрос модели; ``None`` — нельзя.
+
+    Реплика человека — его текст, источников нет; но вариант уточнения (``option``) писала
+    модель: он наследует источники уточнения. Реплика без ``sources`` (до ASI-089) — закрыта.
+    """
+    p = m.payload_json if isinstance(m.payload_json, dict) else {}
+    if m.role == "user":
+        if p.get("option") is None:
+            return []
+        to = p.get("reply_to")
+        src = by_seq.get(to) if isinstance(to, int) else None
+        p = src.payload_json if src is not None and isinstance(src.payload_json, dict) else {}
+    refs = p.get("sources")
+    return [str(r) for r in refs] if isinstance(refs, list) and is_open(refs) else None
+
+
+def _thread_cand(
+    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
+) -> _Cand | None:
+    """Хвост реплик прошлых (закрытых) сессий предмета одним элементом.
+
+    Реплика, чьи источники с тех пор закрыты или не записаны, в хвост не идёт (ASI-089).
+    """
+    is_open = replay_gate(session, project_id, policy)
     past = session.scalars(
         select(AssistSessionModel)
         .where(
@@ -344,17 +397,25 @@ def _thread_cand(session: Session, project_id: int, info: TargetInfo) -> _Cand |
         .limit(THREAD_TAIL)
     ).all()
     tail: list[str] = []
+    sources: list[str] = []
     newest: str | None = None
     for s in past:  # от новых к старым
-        msgs = store.messages(session, s, kinds=_THREAD_KINDS)[-(THREAD_TAIL - len(tail)) :]
+        thread = store.messages(session, s, kinds=_THREAD_KINDS)
+        by_seq = {m.seq: m for m in thread}
+        shown = [(m, src) for m in thread if (src := replayable(m, by_seq, is_open)) is not None]
+        msgs = shown[-(THREAD_TAIL - len(tail)) :]
         if msgs and newest is None:
             newest = s.session_id
-        tail = [f"{m.role}: {m.body}" for m in msgs] + tail
+        tail = [f"{m.role}: {m.body}" for m, _ in msgs] + tail
+        sources += [r for _, src in msgs for r in src]
         if len(tail) >= THREAD_TAIL:
             break
     if newest is None:
         return None
-    return _Cand(f"assist:{newest}", "lens", AGENT, "Прошлые обсуждения", body="\n".join(tail))
+    return _Cand(
+        f"assist:{newest}", "lens", AGENT, "Прошлые обсуждения", body="\n".join(tail),
+        sources=tuple(dict.fromkeys(sources)),
+    )  # fmt: skip
 
 
 def _comment_cands(session: Session, project_id: int, doc_key: str) -> list[_Cand]:
@@ -376,8 +437,9 @@ def _comment_cands(session: Session, project_id: int, doc_key: str) -> list[_Can
         text = f"#{c.row_id} {where}{quote} {c.body}"[: room * _CHARS_PER_TOKEN]
         used += _tokens(text)
         out.append(
-            _Cand(f"comment:{c.row_id}", "lens", AGENT, f"Комментарий #{c.row_id}", body=text)
-        )
+            _Cand(f"comment:{c.row_id}", "lens", AGENT, f"Комментарий #{c.row_id}", body=text,
+                  sources=(f"document:{doc_key}",))
+        )  # fmt: skip
     if out and (rest := len(open_) - len(out)):
         out[-1] = replace(out[-1], body=f"{out[-1].body}\nещё {rest} комментариев")
     return out
@@ -438,7 +500,14 @@ def _task_cands(
     if task is None or task.row_id is None:
         return []
     out = [
-        _Cand(f"task_doc:{info.ref}/{d.key}", "lens", AGENT, d.title, body=d.body)
+        _Cand(
+            f"task_doc:{info.ref}/{d.key}",
+            "lens",
+            AGENT,
+            d.title,
+            body=d.body,
+            sources=(f"task:{info.ref}",),
+        )
         for d in task_doc_service.list_for_task(session, task.row_id, project_id=project_id)
     ]
     out += [
@@ -455,7 +524,7 @@ def _task_cands(
         lines = [f"{e['ts']} {e['actor_id']} {e['kind']}: {e['summary'] or ''}" for e in events]
         out.append(
             _Cand(f"activity:task:{info.ref}", "lens", AGENT, "Журнал прогресса",
-                  body="\n".join(lines))
+                  body="\n".join(lines), sources=(f"task:{info.ref}",))
         )  # fmt: skip
     return out
 
@@ -508,7 +577,7 @@ def _story_cands(
     ]
     return [
         _Cand(f"coverage:story:{info.ref}", "lens", AGENT, "Покрытие истории",
-              body="\n".join(lines))
+              body="\n".join(lines), sources=(f"story:{info.ref}",))
     ]  # fmt: skip
 
 
@@ -651,8 +720,9 @@ def _curator_item_cands(
     for r in revs:
         text = f"{r.at} {r.author}: {r.reason or ''}\n{r.diff}"[:DIFF_CHARS]
         out.append(
-            _Cand(f"revision:{r.revision_id}", "lens", AGENT, "Последняя ревизия", body=text)
-        )
+            _Cand(f"revision:{r.revision_id}", "lens", AGENT, "Последняя ревизия", body=text,
+                  sources=revision_refs(session, project_id, r, subject))
+        )  # fmt: skip
     # у секции задачи чаще связаны с её документом
     owners = [subject, f"document:{key.split('#', 1)[0]}"] if kind == "section" else [subject]
     for ref in owners:
@@ -818,7 +888,7 @@ def _revision_cands(
         lines = [f"{e['ts']} {e['actor_id']} {e['kind']}: {e['summary'] or ''}" for e in events]
         out.append(
             _Cand(f"activity:revision:{info.ref}", "lens", AGENT, "События между ревизиями",
-                  body="\n".join(lines))
+                  body="\n".join(lines), sources=gate_refs(info))
         )  # fmt: skip
     if kind in _DOC_KINDS:
         out += [
@@ -895,24 +965,26 @@ def _master_cand(
     doc = _doc_row(session, project_id, refs[1].partition(":")[2]) if len(refs) > 1 else None
     stale = doc is not None and is_drifted(session, doc)
     title = "MASTER (L0)" + (" — расходится с БД" if stale else "")
-    return _Cand(f"code:{_MASTER}", "lens", AGENT, title, body=text)
+    return _Cand(f"code:{_MASTER}", "lens", AGENT, title, body=text, sources=refs)
 
 
 def _queue_cand(
     session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy
 ) -> _Cand | None:
     """Первые пункты очереди куратора; пункт о закрытом источнике не показывается."""
-    lines = [
-        f"- {item['kind']} {item['ref']}: {item['reason']}"
-        for item in curator_items.queue(session, project_id, skip_links=True, limit=PROJECT_QUEUE)
-        if (refs := _item_sources(session, project_id, item)) is not None
-        and _open(session, project_id, refs, policy)
-    ]
+    lines: list[str] = []
+    sources: list[str] = []
+    for item in curator_items.queue(session, project_id, skip_links=True, limit=PROJECT_QUEUE):
+        refs = _item_sources(session, project_id, item)
+        if refs is not None and _open(session, project_id, refs, policy):
+            lines.append(f"- {item['kind']} {item['ref']}: {item['reason']}")
+            sources += refs
     return (
-        _Cand("curator:queue", "lens", AGENT, "Очередь куратора", body="\n".join(lines))
+        _Cand("curator:queue", "lens", AGENT, "Очередь куратора", body="\n".join(lines),
+              sources=tuple(dict.fromkeys(sources)))
         if lines
         else None
-    )
+    )  # fmt: skip
 
 
 def _search_cand(
@@ -930,25 +1002,28 @@ def _search_cand(
         key=lambda kh: kh[1]["score"],
     )
     lines: list[str] = []
+    sources: list[str] = []
     for kind, h in hits:
         ref = f"{_SEARCH_KIND.get(kind, kind)}:{h['ref']}"
+        refs: tuple[str, ...] | None = (ref,)
         if kind == "doc":
             shown = doc_refusal(session, project_id, str(h["ref"]), policy) is None
         elif kind == "finding":
-            shown = (
-                refs := _item_sources(session, project_id, {"kind": kind, "ref": h["ref"]})
-            ) is not None and _open(session, project_id, refs, policy)
+            refs = _item_sources(session, project_id, {"kind": kind, "ref": h["ref"]})
+            shown = refs is not None and _open(session, project_id, refs, policy)
         else:
             shown = _open(session, project_id, (ref,), policy)
         if shown:
             lines.append(f"- {ref} — {h['title']}: {h['snippet']}")
+            sources += refs or ()
         if len(lines) == PROJECT_HITS:
             break
     if not lines:
         return None
     return _Cand(
-        f"search:{utterance.strip()[:80]}", "lens", AGENT, "Поиск по реплике", body="\n".join(lines)
-    )
+        f"search:{utterance.strip()[:80]}", "lens", AGENT, "Поиск по реплике",
+        body="\n".join(lines), sources=tuple(dict.fromkeys(sources)),
+    )  # fmt: skip
 
 
 def _project_cands(
@@ -1049,6 +1124,7 @@ def _target_items(
                 tokens=_tokens(text),
                 title=title,
                 body=text,
+                sources=gate_refs(info),
             )
         )
     return items, masked, data
@@ -1114,7 +1190,7 @@ def build(
         cands += _project_cands(session, project_id, policy, utterance)
     elif lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")
-    elif (thread := _thread_cand(session, project_id, info)) is not None:
+    elif (thread := _thread_cand(session, project_id, info, policy)) is not None:
         cands.append(thread)
 
     refused: list[tuple[str, str]] = []
@@ -1145,7 +1221,15 @@ def build(
         used += tokens
         masked += m.hits
         kept.append(
-            ContextItem(cand.ref, cand.source, cand.by, title=cand.title, tokens=tokens, body=text)
+            ContextItem(
+                cand.ref,
+                cand.source,
+                cand.by,
+                title=cand.title,
+                tokens=tokens,
+                body=text,
+                sources=cand.sources,
+            )
         )
 
     head_of = heads(session, project_id, [i.ref for i in kept])

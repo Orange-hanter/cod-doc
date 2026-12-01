@@ -176,7 +176,10 @@ async def test_clarify_stops_turn(factory: sessionmaker[Session], pid: int) -> N
     assert res.stopped == "clarify"
     clarify = res.messages[-1]
     assert clarify.kind == "clarify"
-    assert clarify.payload == {k: ASK[k] for k in ("ask", "why", "options")}
+    assert clarify.payload == {
+        **{k: ASK[k] for k in ("ask", "why", "options")},
+        "sources": ["question:Q-001"],  # ASI-089: на чём построено уточнение
+    }
 
     adapter = _script(READY, ANSWER)
     await _turn(factory, pid, adapter, text="", reply_to=clarify.seq, option=1)

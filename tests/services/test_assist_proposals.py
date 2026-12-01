@@ -200,6 +200,7 @@ async def test_generate_turn_creates_pending_doc_patch(
         "basis": ["E1"],
         "dropped_blocks": [],
         "outcome": "created",
+        "sources": ["document:d/one"],  # ASI-089: на чём построено обоснование
     }
     assert (card.author, card.body) == ("agent:assist", "Зачем section_patch")
 
