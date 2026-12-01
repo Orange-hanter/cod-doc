@@ -11,8 +11,11 @@ import tests.services.test_assist_turn_start as base
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistAccessLevel as L
 from cod_doc.infra.models import AssistSessionModel
-from cod_doc.services import search_service
+from cod_doc.services import llm_privacy, search_service
 from cod_doc.services.assist_service import close, policy, sessions
+from cod_doc.services.assist_service import lens_context as lc
+from cod_doc.services.assist_service import read_tools as rt
+from cod_doc.services.assist_service.lenses import TargetRef, resolve_target
 from cod_doc.services.assist_service.policy import Caller
 from tests.services.test_assist_turn_start import NOW, Q1, WRITER, _cfg
 
@@ -42,6 +45,30 @@ def test_closed_session_summary_is_searchable(s: Session, pid: int) -> None:
     found = search_service.search(s, project_id=pid, query="ротация", scope="assist")
     (hit,) = found["by_kind"]["assist"]
     assert (hit["ref"], hit["title"]) == ("AS-001", "Q-001")
+
+
+def test_summary_hits_never_reach_the_model(s: Session, pid: int) -> None:
+    """ASI-089: итог сессии — повтор текста модели; поиск ассистента его не отдаёт вовсе.
+
+    ``assist:`` — не вид ``llm_privacy``: ``is_ignored`` закрывает его (fail-closed), и хит
+    отбрасывают и пакет линзы project, и read-тул ``ctx_search``.
+    """
+    _closed(s, pid)
+    found = search_service.search(s, project_id=pid, query="ротация")
+    assert [h["ref"] for h in found["by_kind"]["assist"]] == ["AS-001"]  # предусловие
+    pol = llm_privacy.load_policy(None)
+    res = rt.call(
+        rt.ReadContext(s, pid, pol, 400), "ctx_search", {"query": "ротация"},
+        allowed=("ctx_search",),
+    )  # fmt: skip
+    assert "KMS" not in res.text and "AS-001" not in res.text and res.refused_count == 1
+    target = TargetRef("project", "")
+    lens, info = resolve_target(s, pid, target)
+    packet = lc.build(
+        s, pid, lens, info, target, chips=(), policy=pol, budget=lc.ContextBudget(10_000),
+        utterance="ротация",
+    )  # fmt: skip
+    assert "KMS" not in lc.render(packet)
 
 
 def test_reindex_all_keeps_assist_rows(s: Session, pid: int) -> None:
