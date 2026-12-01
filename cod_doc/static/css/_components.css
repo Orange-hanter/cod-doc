@@ -4377,3 +4377,8 @@ main:has(> .back-bar) .sections-nav {
   .rm-row { grid-template-columns: 1fr; gap: 2px; }
   .rm-axis .rm-label { display: none; }
 }
+
+/* Поиск проекта: форма переносится на узком экране, кнопка не уезжает за край. */
+.search-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.search-form .search-input { flex: 1 1 12rem; width: auto; min-width: 0; }
+.search-form select, .search-form .btn { flex: 0 0 auto; width: auto; }
