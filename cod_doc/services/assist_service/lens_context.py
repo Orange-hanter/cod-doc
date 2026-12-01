@@ -154,8 +154,9 @@ _THREAD_KINDS: Final = ("text", "reply", "clarify")
 _DOC_KINDS: Final = frozenset({"document", "section"})
 #: Элементы пакета, собранные из уже проверенных частей (``_Cand.sources``).
 _COMPOSITE: Final = frozenset({"assist", "comment", "activity", "coverage", "curator", "search"})
-#: Разделители слов текста находки: пробелы, кавычки, скобки, запятые, двоеточия.
-_TEXT_DELIMS: Final = re.compile(r"[\s\"'`«»()\[\]{}<>,;:]+")
+#: Максимальный отрезок символов пути: ``path=config/.env`` → ``config/.env``. Один класс
+#: символов, без вложенных повторов: разбор линейный.
+_PATH_RUN: Final = re.compile(r"[\w./-]+")
 #: Текст находки длиннее не разбирается: источники не установить — находка закрыта.
 FINDING_SCAN_MAX: Final = 20_000
 #: Виды, которые знает ``context_get``; у остальных связей в пакет идёт только заголовок.
@@ -684,12 +685,16 @@ def _named_docs(session: Session, project_id: int, text: str) -> list[str]:
 
 
 def _path_tokens(text: str) -> list[str]:
-    """Слова текста с ``/`` или ``.`` — имена файлов: ``config/.env``, ``.env.local``,
-    ``../x`` (``..`` сохраняется: is_ignored закрывает его). Конечные ``!?`` и одна точка
-    конца предложения снимаются; многоточие без имени отбрасывается."""
+    """Отрезки ``[\\w./-]`` текста с ``/`` или ``.`` — возможные пути файлов.
+
+    Ведущий ``./`` и одна точка конца предложения снимаются; ``..`` и ведущий ``/``
+    остаются: ``is_ignored`` закрывает такой путь всегда (fail-closed).
+    """
     out = []
-    for raw in _TEXT_DELIMS.split(text):
-        tok = raw.rstrip("!?")
+    for run in _PATH_RUN.findall(text):
+        tok = run
+        while tok.startswith("./"):
+            tok = tok[2:]
         if tok.endswith(".") and not tok.endswith(".."):
             tok = tok[:-1]
         if ("/" in tok or "." in tok) and tok.strip("."):

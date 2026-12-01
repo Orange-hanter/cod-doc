@@ -155,6 +155,36 @@ def test_finding_without_path_gates_dotfiles_and_parent_segments(
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "path=config/.env",
+        "см. “.env.local”",
+        "путь —../secrets/x…",
+        "индекс |MASTER.md| устарел",
+        "дубль (vault).",
+        "дубль docs/vault.md!",
+    ],
+)
+def test_finding_names_glued_to_punctuation_are_gated(s: Session, pid: int, body: str) -> None:
+    """Имя файла или ключ закрытого документа вплотную к знакам препинания — тоже источник."""
+    doc_service.create(
+        s, project_id=pid, doc_key="vault", title="Vault", type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE, author=AUTHOR, owner=AUTHOR, reindex=False,
+        path="docs/vault.md", sensitivity=Sensitivity.RESTRICTED,
+    )  # fmt: skip
+    seed = FindingSeed(
+        fingerprint="fp-glued", source="routine", title="Т", severity="minor", body=body
+    )
+    finding_service.ingest_findings(s, project_id=pid, source_run_id="r6", seeds=[seed])
+    (f,) = [f for f in finding_service.list_findings(s, pid) if not f["path"]]
+    target = TargetRef("finding", str(f["finding_uid"]))
+    lens, info = lenses.resolve_target(s, pid, target)
+    closed = llm_privacy.load_policy(None, extra_ignore=["config/.env", ".env.local", "MASTER.md"])
+    with pytest.raises(AssistPrivacyError):
+        lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
+
+
 def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
     """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
     doc_service.create(
