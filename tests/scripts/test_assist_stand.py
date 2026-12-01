@@ -175,7 +175,17 @@ async def test_scripted_adapter_from_config_reads_scenario(
 
 @pytest.mark.parametrize(
     "name",
-    ["answer", "clarify", "propose", "adr_draft", "slow", "error", "expand", "apply_comments"],
+    [
+        "answer",
+        "clarify",
+        "propose",
+        "adr_draft",
+        "slow",
+        "error",
+        "expand",
+        "apply_comments",
+        "shorten",
+    ],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     path = SCENARIOS / f"{name}.json"
@@ -189,3 +199,9 @@ def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatc
                 CURATOR_OPS[prop["op"]].params.check(prop["args"])
     monkeypatch.setenv("COD_DOC_ASSIST_SCRIPT", str(path))
     assert ScriptedAdapter.from_config(Config()).remaining == len(steps)
+
+
+def test_e2e_scenarios_exist() -> None:
+    """ASI-064: сценарии e2e лежат в стенде (валидность — в test_scenarios_match_action_schema)."""
+    for name in ("clarify", "slow", "adr_draft", "shorten"):
+        assert (SCENARIOS / f"{name}.json").is_file(), name
