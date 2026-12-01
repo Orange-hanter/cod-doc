@@ -18,8 +18,8 @@ from cod_doc.domain.entities import (
     EntityKind,
     canonical_task_status,
 )
-from cod_doc.infra.models import DocumentModel, OpenQuestionModel, TaskModel
-from cod_doc.services import question_service, revision_service, task_service
+from cod_doc.infra.models import DocumentModel, OpenQuestionModel, PlanModel, TaskModel
+from cod_doc.services import plan_service, question_service, revision_service, task_service
 
 from . import lens_context
 from .errors import AssistTargetError
@@ -27,6 +27,7 @@ from .gaps import (
     Gap,
     document_gaps,
     find_section,
+    plan_gaps,
     question_gaps,
     section_gaps,
     task_closed,
@@ -252,6 +253,27 @@ def _open_task_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
     return () if info.state is not None and task_closed(info.state) else ops
 
 
+# --- plan --------------------------------------------------------------------------------
+
+
+def _resolve_plan(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+    # ref — scope: row_id не совпадает на репликах и не читается человеком (RFC 37 §22)
+    plan = plan_service.get_by_scope(session, target.ref, project_id=project_id)
+    if plan is None or plan.row_id is None:
+        raise AssistTargetError(target.kind, target.ref)
+    uid = session.scalars(select(PlanModel.uid).where(PlanModel.row_id == plan.row_id)).one()
+    return TargetInfo(
+        kind="plan",
+        ref=plan.scope,
+        uid=uid,
+        title=plan.scope,
+        head_revision=revision_service.head_for_entity(
+            session, EntityKind.PLAN, plan.row_id, project_id=project_id
+        ),
+        graph_ref=f"plan:{plan.scope}",
+    )
+
+
 # --- реестр ------------------------------------------------------------------------------
 
 
@@ -444,6 +466,32 @@ LENSES: Final[dict[str, Lens]] = {
         ),
         prompt="lenses/task.md",
         ops_filter=_open_task_ops,
+    ),
+    "plan": Lens(
+        name="plan",
+        target_kind=AssistTargetKind.PLAN,
+        resolve=_resolve_plan,
+        context=_packet,
+        gaps=lambda s, p, i: plan_gaps(s, p, i.ref),
+        checks=_no_checks,
+        ops={
+            "discuss": (),
+            "generate": ("task_create", "task_add_dependency", "question_create"),
+            "check": (),
+        },
+        read_tools=("context_get", "task_get", "relations", "doc_get", "ctx_search"),
+        turn_access="writer",
+        actions=(
+            QuickAction(
+                "decomposition_gaps",
+                "Дыры в декомпозиции",
+                AssistMode.GENERATE,
+                "Найди дыры в декомпозиции плана: секции без задач, недостающие шаги и рёбра "
+                "зависимостей. Новые задачи — предложениями task_create в секции этого плана.",
+                op="task_create",
+            ),
+        ),
+        prompt="lenses/plan.md",
     ),
 }
 

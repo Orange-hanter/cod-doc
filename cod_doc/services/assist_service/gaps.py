@@ -17,20 +17,29 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import (
     Link,
     OpenQuestion,
+    Plan,
     QuestionLinkKind,
     QuestionOption,
     QuestionStatus,
     Task,
     canonical_task_status,
 )
-from cod_doc.infra.models import DocumentModel, FindingModel, ProjectModel, SectionModel
+from cod_doc.infra.models import (
+    DependencyModel,
+    DocumentModel,
+    FindingModel,
+    ProjectModel,
+    SectionModel,
+    TaskModel,
+)
 from cod_doc.services import (
     link_service,
+    plan_service,
     projection_service,
     question_service,
     relation_service,
@@ -52,6 +61,8 @@ __all__ = [
     "document_gaps",
     "find_section",
     "is_drifted",
+    "plan_facts",
+    "plan_gaps",
     "question_gaps",
     "section_gaps",
     "task_closed",
@@ -66,6 +77,8 @@ _MIN_OPTIONS: Final = 2
 #: Проверяемый критерий: пункт чеклиста, имя теста или число.
 CHECKABLE: Final = re.compile(r"^\s*[-*]\s*\[[ xX]\]|\btest_\w+|\d", re.MULTILINE)
 _CLOSED_TASK: Final = frozenset({"done", "cancelled"})
+#: Пробелы плана агрегированы: одна запись на правило, в тексте — первые идентификаторы.
+PLAN_GAP_HEAD: Final = 5
 _CLOSED_QUESTION: Final = frozenset({QuestionStatus.RESOLVED.value, QuestionStatus.DROPPED.value})
 _DRIFTED: Final = frozenset(
     {projection_service.DriftStatus.EDITED_IN_PLACE, projection_service.DriftStatus.CONFLICT}
@@ -395,9 +408,105 @@ def task_gaps(session: Session, project_id: int, task_id: str) -> list[Gap]:
     return _apply(_TASK_RULES, facts)
 
 
+# --- plan --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class PlanFacts:
+    plan: Plan
+    progress: plan_service.PlanProgress
+    critical_path: list[str]
+    cycles: list[list[str]]
+    done_with_unfinished: list[str]
+    open_tasks: list[tuple[str, str, str | None]]  # (task_id, title, acceptance) по task_id
+    isolated: list[str]  # открытые без рёбер blocks и вне критического пути
+
+
+def plan_facts(session: Session, project_id: int, scope: str) -> PlanFacts:
+    plan = plan_service.get_by_scope(session, scope, project_id=project_id)
+    assert plan is not None and plan.row_id is not None
+    pid = plan.row_id
+    cp = plan_service.critical_path(session, pid, project_id=project_id).task_ids
+    report = plan_service.audit(session, pid, project_id=project_id)
+    rows = session.execute(
+        select(TaskModel.row_id, TaskModel.task_id, TaskModel.title, TaskModel.acceptance,
+               TaskModel.status)
+        .where(TaskModel.plan_id == pid, TaskModel.project_id == project_id)
+        .order_by(TaskModel.task_id)
+    ).all()  # fmt: skip
+    open_rows = [r for r in rows if not task_closed(r.status)]
+    ids = [r.row_id for r in open_rows]
+    linked = {
+        rid
+        for edge in session.execute(
+            select(DependencyModel.from_task_id, DependencyModel.to_task_id).where(
+                DependencyModel.kind == "blocks",
+                or_(DependencyModel.from_task_id.in_(ids), DependencyModel.to_task_id.in_(ids)),
+            )
+        )
+        for rid in edge
+    }
+    return PlanFacts(
+        plan=plan,
+        progress=plan_service.recalc(session, pid, project_id=project_id),
+        critical_path=cp,
+        cycles=report.cycles,
+        done_with_unfinished=report.done_with_unfinished_blocks,
+        open_tasks=[(r.task_id, r.title, r.acceptance) for r in open_rows],
+        isolated=[r.task_id for r in open_rows if r.row_id not in linked and r.task_id not in cp],
+    )
+
+
+#: (правило, серьёзность, текст, находки: [(метка, ref)]).
+_PLAN_RULES: Final[
+    tuple[tuple[str, Severity, str, Callable[[PlanFacts], list[tuple[str, str]]]], ...]
+] = (
+    (
+        "plan.empty_section",
+        "warn",
+        "Секции без задач",
+        lambda f: [
+            (s.letter, f"plan_section:{f.plan.scope}#{s.letter}")
+            for s in f.progress.sections
+            if s.total == 0
+        ],
+    ),
+    (
+        "plan.task_without_acceptance",
+        "warn",
+        "Открытые задачи без критериев приёмки",
+        lambda f: [(t, f"task:{t}") for t, _, acc in f.open_tasks if not (acc or "").strip()],
+    ),
+    (
+        "plan.isolated_task",
+        "info",
+        "Открытые задачи без зависимостей вне критического пути",
+        lambda f: [(t, f"task:{t}") for t in f.isolated],
+    ),
+    (
+        "plan.cycle",
+        "warn",
+        "Циклы зависимостей",
+        lambda f: [(" → ".join(c), f"task:{c[0]}") for c in f.cycles if c],
+    ),
+)
+
+
+def plan_gaps(session: Session, project_id: int, scope: str) -> list[Gap]:
+    facts = plan_facts(session, project_id, scope)
+    out = []
+    for rule, severity, text, find in _PLAN_RULES:
+        if hits := find(facts):
+            head = ", ".join(label for label, _ in hits[:PLAN_GAP_HEAD])
+            more = f" и ещё {len(hits) - PLAN_GAP_HEAD}" if len(hits) > PLAN_GAP_HEAD else ""
+            out.append(Gap(rule, f"{text}: {len(hits)} — {head}{more}.", hits[0][1], severity))
+    return out
+
+
 RULE_IDS: Final[dict[str, tuple[str, ...]]] = {
     "question": tuple(r.id for r in _QUESTION_RULES),
     "document": tuple(r.id for r in _DOCUMENT_RULES),
     "section": tuple(r.id for r in _SECTION_RULES),
     "task": tuple(r.id for r in _TASK_RULES),
+    "plan": tuple(r[0] for r in _PLAN_RULES),
 }

@@ -21,9 +21,11 @@ from cod_doc.services import (
     activity_service,
     comment_service,
     context_service,
+    doc_service,
     entity_ref,
     link_service,
     llm_privacy,
+    plan_service,
     question_service,
     relation_service,
     revision_service,
@@ -33,7 +35,7 @@ from cod_doc.services import (
 
 from . import store
 from .errors import AssistPrivacyError
-from .gaps import find_section, is_drifted
+from .gaps import find_section, is_drifted, plan_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -49,6 +51,7 @@ __all__ = [
     "COMMENTS_TOKENS",
     "MIN_ITEM_TOKENS",
     "PER_ITEM_TOKENS",
+    "READY_MAX",
     "THREAD_TAIL",
     "ContextBudget",
     "ContextItem",
@@ -76,6 +79,9 @@ PREAMBLE_CHARS: Final = 600
 NEIGHBOUR_CHARS: Final = 800
 #: Журнал прогресса задачи: последние события.
 PROGRESS_EVENTS: Final = 10
+#: Готовая очередь плана в пакете.
+READY_MAX: Final = 10
+PARENT_DOC_CHARS: Final = 1500
 AGENT: Final = "agent:assist"
 _CHARS_PER_TOKEN: Final = 4  # как OpenAICompatAdapter.estimate_tokens и context_service
 _THREAD_KINDS: Final = ("text", "reply", "clarify")
@@ -332,7 +338,9 @@ def _link_ref(link: Link) -> str | None:
     return None
 
 
-def _section_cands(session: Session, project_id: int, info: TargetInfo) -> list[_Cand]:
+def _section_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
     """Шапка документа, соседние секции, исходящие ссылки секции, входящие на документ."""
     found = find_section(session, project_id, info.ref)
     if found is None:
@@ -362,7 +370,9 @@ def _section_cands(session: Session, project_id: int, info: TargetInfo) -> list[
     return out
 
 
-def _task_cands(session: Session, project_id: int, info: TargetInfo) -> list[_Cand]:
+def _task_cands(
+    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
     """Документы задачи, вопросы со связью на неё, журнал прогресса."""
     task = task_service.get(session, info.ref, project_id=project_id)
     if task is None or task.row_id is None:
@@ -390,10 +400,64 @@ def _task_cands(session: Session, project_id: int, info: TargetInfo) -> list[_Ca
     return out
 
 
+def _plan_cands(
+    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
+    """Родительский документ плана (RFC 30): заголовок и начало текста."""
+    plan = plan_service.get_by_scope(session, info.ref, project_id=project_id)
+    if plan is None or plan.parent_doc_id is None:
+        return []
+    doc = session.get(DocumentModel, plan.parent_doc_id)
+    if doc is None or doc.project_id != project_id:
+        return []
+    cand = _Cand(f"document:{doc.doc_key}", "lens", AGENT, doc.title, "документ плана")
+    if doc_refusal(session, project_id, doc.doc_key, policy) is not None:
+        return [cand]  # без тела: отказ запишет общий отбор
+    text = doc_service.render_body(session, doc.row_id, project_id=project_id) or doc.preamble
+    return [replace(cand, body=text[:PARENT_DOC_CHARS])]
+
+
+def _section_text(session: Session, project_id: int, info: TargetInfo) -> str:
+    found = find_section(session, project_id, info.ref)
+    return found[1].body if found is not None else ""
+
+
+def _plan_text(session: Session, project_id: int, info: TargetInfo) -> str:
+    """Секции с прогрессом, критический путь, очередь, аудит, задачи без acceptance — без тел."""
+    f = plan_facts(session, project_id, info.ref)
+    pr = f.progress
+    assert f.plan.row_id is not None
+    ready = plan_service.ready(session, f.plan.row_id, project_id=project_id, limit=READY_MAX)
+    lines = [
+        f"принцип: {f.plan.principle or '—'}",
+        f"прогресс: {pr.status}, всего {pr.total}, сделано {pr.done}, отменено {pr.cancelled}",
+        "секции:",
+        *(f"- {s.letter} {s.title}: всего {s.total}, сделано {s.done}" for s in pr.sections),
+        f"критический путь: {' → '.join(f.critical_path) or '—'}",
+        f"готовы: {', '.join(t.task_id or '' for t in ready) or '—'}",
+    ]
+    if f.cycles:
+        lines.append("циклы: " + "; ".join(" → ".join(c) for c in f.cycles))
+    if f.done_with_unfinished:
+        lines.append("закрыты при открытых блокерах: " + ", ".join(f.done_with_unfinished))
+    bare = [(t, title) for t, title, acc in f.open_tasks if not (acc or "").strip()]
+    if bare:
+        lines += ["без критериев приёмки:", *(f"- {t} {title}" for t, title in bare)]
+    return "\n".join(lines)
+
+
+#: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
+_TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo], str]]] = {
+    "section": _section_text,
+    "plan": _plan_text,
+}
 #: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
-_LENS_CANDS: Final[dict[str, Callable[[Session, int, TargetInfo], list[_Cand]]]] = {
+_LENS_CANDS: Final[
+    dict[str, Callable[[Session, int, TargetInfo, llm_privacy.PrivacyPolicy], list[_Cand]]]
+] = {
     "section": _section_cands,
     "task": _task_cands,
+    "plan": _plan_cands,
 }
 #: Глубина ``context_get`` предмета: у задачи — с цепочками зависимостей.
 _TARGET_DEPTH: Final = {"task": "L2"}
@@ -420,10 +484,9 @@ def _target_items(
     if closed == "llm-ignore" or closed == "restricted":
         raise AssistPrivacyError(target_ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _LENS_CANDS else budget.tokens
-    if info.kind == "section":
-        found = find_section(session, project_id, info.ref)
+    if (own := _TARGET_TEXT.get(info.kind)) is not None:
         data: dict[str, Any] = {"related": {}}
-        body = found[1].body if found is not None else ""
+        body = own(session, project_id, info)
     else:
         data = gated_context_get(
             session, project_id, info.kind, info.ref,
@@ -519,7 +582,7 @@ def build(
         cands += _comment_cands(session, project_id, info.ref)
     cands += related_cands(data)
     if (extra := _LENS_CANDS.get(lens.name)) is not None:
-        cands += extra(session, project_id, info)
+        cands += extra(session, project_id, info, policy)
     if lens.name == "document":
         cands += _relation_cands(session, project_id, info.graph_ref or "")
     elif (thread := _thread_cand(session, project_id, info)) is not None:
