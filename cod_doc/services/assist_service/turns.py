@@ -25,7 +25,13 @@ from cod_doc.domain.entities import (
     AssistStopped,
     AssistTurnStatus,
 )
-from cod_doc.infra.db import transactional
+from cod_doc.infra.db import (
+    assert_schema_head,
+    db_for_entry,
+    db_url_for_entry,
+    sqlite_file_path,
+    transactional,
+)
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel, ProjectModel
 from cod_doc.services import (
     llm_gateway,
@@ -35,6 +41,7 @@ from cod_doc.services import (
     question_service,
     request_identity,
 )
+from cod_doc.services.project_lookup import find_project_id
 
 from . import audit, background, lens_context, loop, policy, protocol, store
 from .errors import (
@@ -159,6 +166,29 @@ def recover_interrupted(
         _interrupt(session, row, turn, now)
     session.flush()
     return len(stale)
+
+
+def recover_registered(cfg: Config) -> int:
+    """``recover_interrupted`` во всех проектах реестра — старт веба и демона MCP.
+
+    Проект без файла БД или с отставшей схемой пропускается: ``db_for_entry`` создал бы
+    ``.cod-doc/state.db`` (ASI-088). Сбой одного проекта — запись в лог, не отказ старта.
+    """
+    total = 0
+    for entry in cfg.list_projects():
+        try:
+            path = sqlite_file_path(db_url_for_entry(entry))
+            if path is not None and not path.exists():
+                continue
+            factory, engine = db_for_entry(entry)
+            assert_schema_head(engine, entry.name)
+            with transactional(factory) as session:
+                pid = find_project_id(session, entry.name)
+                if pid is not None:
+                    total += recover_interrupted(session, cfg=cfg, project_id=pid)
+        except Exception:
+            logger.exception("Проект %s: восстановление ходов ассистента не удалось", entry.name)
+    return total
 
 
 def _limits(session: Session, project_id: int, cfg: Config, requester_role: str) -> policy.Limits:
