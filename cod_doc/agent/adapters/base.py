@@ -137,8 +137,9 @@ class AdapterCapabilities:
 
 
 # ASI-004: "off" — рассуждения выключены; "minimal" — наименьшее усилие
-# (для моделей, где выключить нельзя: 400 «Reasoning is mandatory»).
-Reasoning = Literal["off", "minimal"]
+# (для моделей, где выключить нельзя: 400 «Reasoning is mandatory»);
+# "low" / "medium" / "high" — усилие рассуждений (OpenRouter reasoning.effort).
+Reasoning = Literal["off", "minimal", "low", "medium", "high"]
 
 # --------------------------------------------------------------------------- #
 # Protocol                                                                      #

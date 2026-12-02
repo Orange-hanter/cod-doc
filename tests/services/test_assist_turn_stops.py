@@ -353,6 +353,12 @@ async def test_tier_ceilings_are_config_keys_and_both_tiers_ask_reasoning_off(
     await _turn(factory, pid, adapter, cfg=base._cfg(lite_max_tokens=300, main_max_tokens=700))
     assert [c["max_tokens"] for c in adapter.calls] == [300, 700]
 
+    # уровень рассуждений ярусов — из конфига (assist.main_reasoning / lite_reasoning)
+    adapter = _script(READY, ANSWER)
+    cfg = base._cfg(main_reasoning="medium", lite_reasoning="low")
+    await _turn(factory, pid, adapter, cfg=cfg)
+    assert [c["reasoning"] for c in adapter.calls] == ["low", "medium"]
+
 
 async def test_length_cut_empty_reply_is_retried_once_with_double_ceiling(
     factory: sessionmaker[Session], pid: int

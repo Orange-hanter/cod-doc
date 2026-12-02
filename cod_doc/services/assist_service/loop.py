@@ -739,12 +739,22 @@ async def _drive(state: TurnState, deps: LoopDeps) -> _End:
     last = ("propose", "answer") if ops else ("answer",)
 
     # "off": шлюз сам опустит до "minimal" там, где рассуждения обязательны
-    main = _Tier("main", state.model, min(cfg.max_tokens, cfg.assist.main_max_tokens), "off")
+    main = _Tier(
+        "main",
+        state.model,
+        min(cfg.max_tokens, cfg.assist.main_max_tokens),
+        cfg.assist.main_reasoning,
+    )
     single = state.lite_model == state.model  # lite не задан: ярус чтения сам отвечает
     lite = (
         replace(main, name="lite")
         if single
-        else _Tier("lite", state.lite_model, min(cfg.max_tokens, cfg.assist.lite_max_tokens), "off")
+        else _Tier(
+            "lite",
+            state.lite_model,
+            min(cfg.max_tokens, cfg.assist.lite_max_tokens),
+            cfg.assist.lite_reasoning,
+        )
     )
     reading = allowed("read", "ask", *last) if single else allowed("read", "ask", "ready")
     capped = True

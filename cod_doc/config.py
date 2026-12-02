@@ -205,6 +205,11 @@ class AssistSettings(BaseModel):
     # glm-5.3/minimax-m3.1 рассуждают и на "minimal", 1024/4096 обрывались (finish_reason=length).
     lite_max_tokens: int = 4_096
     main_max_tokens: int = 8_192
+    # Уровень рассуждений ярусов хода: off | minimal | low | medium | high. "off" шлюз сам
+    # поднимает до "minimal" у моделей, где рассуждения обязательны. Рассуждения тратят тот же
+    # потолок ответа — поднимая уровень, поднимай и *_max_tokens.
+    main_reasoning: Literal["off", "minimal", "low", "medium", "high"] = "off"
+    lite_reasoning: Literal["off", "minimal", "low", "medium", "high"] = "off"
     max_pending: int = 10
     proposal_ttl_hours: int = 48  # срок жизни предложения ассистента (RFC 37 §22, PQ-8)
     call_timeout_s: float = 90.0
