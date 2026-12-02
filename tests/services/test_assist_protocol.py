@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -173,3 +174,53 @@ def test_final_draft_outside_reading_step_stays_invalid() -> None:
     with pytest.raises(p.ActionParseError) as e:
         p.parse_json_reply(json.dumps(bad), allowed(READING))
     assert e.value.code == "schema"
+
+
+# Ответы DeepSeek родной разметкой вызова (замер node-diag, 2026-12-03), как есть.
+DSML = [
+    json.loads(line)
+    for line in (Path(__file__).parent / "fixtures" / "assist_dsml_replies.jsonl")
+    .read_text(encoding="utf-8")
+    .splitlines()
+]
+DSML_TOOLS = ("doc_get", "doc_section_get")
+_INVOKE = "<｜DSML｜ invoke"
+
+
+@pytest.mark.parametrize("rec", [r for r in DSML if not r["truncated"]])
+def test_dsml_read_invoke_maps_to_read(rec: dict[str, Any]) -> None:
+    out = p.parse_json_reply(rec["reply"], allowed(READING, tools=DSML_TOOLS))
+    assert isinstance(out.action, p.Read)
+    expected = json.loads(rec["reply"].split('string="false">', 1)[1].split("]", 1)[0] + "]")
+    assert [c.model_dump() for c in out.action.calls] == expected
+
+
+def test_dsml_tool_invokes_map_to_read_calls() -> None:
+    (rec,) = (r for r in DSML if r["truncated"])
+    reply = rec["reply"]
+    with pytest.raises(p.ActionParseError):  # обрезанная разметка — не итог и не чтение
+        p.parse_json_reply(reply, allowed(READING, tools=DSML_TOOLS))
+    whole = reply[: reply.index(_INVOKE, reply.index(_INVOKE, 30) + 1)] + "</｜DSML｜ calls>"
+    out = p.parse_json_reply(whole, allowed(READING, tools=DSML_TOOLS))
+    assert isinstance(out.action, p.Read)
+    key = "docs/system/roadmap/agent-tools-completion-task-plan"
+    assert [c.model_dump() for c in out.action.calls] == [
+        {"tool": "doc_section_get", "args": {"doc_key": key, "anchor": a}}
+        for a in ("next-batch-готовые-к-старту", "альтернативы-не-выбранные")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        (DSML[0]["reply"].replace('string="false">[', 'string="false">[{'), None),
+        (DSML[0]["reply"].replace("doc_section_get", "code_excerpt"), "unknown_tool"),
+        (DSML[0]["reply"].replace('name="calls"', 'name="tool"'), "ambiguous"),
+        (DSML[0]["reply"] + " " * 20_000, "ambiguous"),
+    ],
+    ids=["bad-json", "unknown-tool", "not-calls", "too-long"],
+)
+def test_dsml_that_does_not_map_stays_invalid(reply: str, code: str | None) -> None:
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(reply, allowed(READING, tools=DSML_TOOLS))
+    assert code is None or e.value.code == code
