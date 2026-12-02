@@ -10,6 +10,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.web.assist_ui import SCREEN_PLANS_LIST, assist_target
+from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.roadmap_chart import Chart, sections_chart
@@ -74,6 +76,7 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
         request,
         "project/plans_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_PLANS_LIST),
             "project": {"name": proj.entry.name},
             "plans": sort.apply(rows),
             "sort": sort,
@@ -205,6 +208,11 @@ def plan_show(
                 slug=proj.entry.name,
             ),
             "dependency_graph_html": render_markdown(exported.get("dependency_graph", "")),
+            # ASI-071: ref линзы — scope (row_id из адреса не совпадает на репликах)
+            "assist_target": assist_target("plan", plan_dom.scope, title=plan_dom.scope),
+            "assist_sessions": subject_sessions(
+                request, session, project_db_id, slug, "plan", plan_dom.scope
+            ),
             "nav": back_nav(
                 request,
                 proj.entry.name,

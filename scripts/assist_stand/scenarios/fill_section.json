@@ -1,0 +1,37 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "section_patch",
+            "args": {
+              "doc_key": "guide",
+              "anchor": "examples",
+              "new_body": "Выгрузка отчёта за месяц в CSV: «Отчёты → Экспорт → CSV»."
+            },
+            "rationale": "Секция «Примеры» пуста",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Предлагаю заполнить секцию «Примеры» [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

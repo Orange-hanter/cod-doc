@@ -140,7 +140,9 @@ _SCOPE_KINDS = {
 }
 
 
-def _scope(session: Session, project_id: int, kind: EntityKind, row_id: int) -> tuple[str, str]:
+def annotation_scope(
+    session: Session, project_id: int, kind: EntityKind, row_id: int
+) -> tuple[str, str]:
     """Область события — сущность ревизии: у области ``revision`` нет репликации и ленты."""
     if kind in (EntityKind.QUESTION, EntityKind.SCENARIO):
         model, column, scope = (
@@ -175,7 +177,9 @@ def _annotation(session: Session, project_id: int, args: Args) -> tuple[dict[str
     revision = revision_service.get(session, str(args["revision_id"]), project_id=project_id)
     if revision is None:
         raise CuratorOpError(f"ревизии {args['revision_id']!r} нет")
-    scope_kind, scope_id = _scope(session, project_id, revision.entity_kind, revision.entity_id)
+    scope_kind, scope_id = annotation_scope(
+        session, project_id, revision.entity_kind, revision.entity_id
+    )
     payload = {"revision_id": revision.revision_id, "summary": summary, "questions": questions}
     return payload, scope_kind, scope_id
 

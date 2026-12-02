@@ -23,6 +23,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import (
+    SCREEN_ADR_GRAPH,
+    SCREEN_ADR_LIST,
+    SCREEN_ADR_NEW,
+    SCREEN_ADR_SHELVES,
+    assist_target,
+)
+from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
 from cod_doc.api.web.markdown import (
     autolink_adr_refs,
@@ -520,6 +528,7 @@ def adr_list(
         request,
         "project/adr_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ADR_LIST),
             "project": proj.entry,
             "items": items,
             "shelves": _group_by_shelf(items, topics, sort),
@@ -557,6 +566,7 @@ def adr_new_form(
         request,
         "project/adr_new.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ADR_NEW),
             "project": proj.entry,
             "form_action": f"/p/{slug}/adr/new",
             "status_options": STATUS_OPTIONS,
@@ -711,6 +721,7 @@ def adr_graph_page(
         request,
         "project/adr_graph.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ADR_GRAPH),
             "project": proj.entry,
             "graph": graph,
             "mermaid": mermaid_src,
@@ -762,6 +773,7 @@ def adr_shelves_page(
         request,
         "project/adr_shelves.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ADR_SHELVES),
             "project": proj.entry,
             "shelves": [
                 {
@@ -951,6 +963,10 @@ def adr_show(
             "decide": decide,
             "author_is_agent": actor_kind_for_author(payload["author"]) == ActorKind.AGENT,
             "topics": adr_topic_service.names(session, project_id),
+            "assist_target": assist_target("adr", row.adr_id, title=payload["title"]),
+            "assist_sessions": subject_sessions(
+                request, session, project_id, slug, "adr", row.adr_id
+            ),
             # ADO-149: соседи — решения по номеру.
             "nav": back_nav(
                 request,

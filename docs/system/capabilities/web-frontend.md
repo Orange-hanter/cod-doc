@@ -138,12 +138,10 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/tasks/{task_id}/complete` | HTMX-завершение задачи | `task_service.complete` | ✅ | WEB-014 |
 | **User Stories**  | | | |
 | `GET /p/{slug}/stories` | Список user stories (group by section/persona/none) | `story_service.list_for_project` + `doc_service.list_for_project` | ✅ | COD-068 |
-| `GET /p/{slug}/stories/{story_id}` | Деталь story + acceptance + linked tasks | `story_service.get` + `list_acceptance` + `list_tasks` | ✅ | COD-069 |
+| `GET /p/{slug}/stories/{story_id}` | Деталь story + acceptance + linked tasks; «Задачи по истории» — быстрый ход ассистента `action=tasks` (ASI-071, заменил `/tasks/generate` и `/tasks/save`) | `story_service.get` + `list_acceptance` + `list_tasks` | ✅ | COD-069 |
 | `POST /p/{slug}/stories/generate` | AI-генерация draft-историй из MASTER.md | `ai_generate.generate_stories` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/save` | Сохранение выбранных story drafts | `story_service.create` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/{story_id}/status` | Продвижение story между статусами | `story_service.update_status` | ✅ | COD-069 |
-| `POST /p/{slug}/stories/{story_id}/tasks/generate` | AI-генерация задач для story | `ai_generate.generate_tasks_for_story` | ✅ | COD-069 |
-| `POST /p/{slug}/stories/{story_id}/tasks/save` | Сохранение сгенерированных задач + линковка к story | `task_service.create` + `story_service.link` | ✅ | COD-069 |
 | `POST /p/{slug}/stories/coverage/analyze` | AI-анализ покрытия документов для story-generation | `ai_text._call_lite_raw` + `doc_service.list_for_project` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/section/{section_key}/analyze` | AI-summary для одной секции stories | `section_summary_service.generate` | ✅ | COD-069 |
 | **ADR — Architecture Decision Records**  | | | |
@@ -167,6 +165,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/proposals` | Предложения куратора: ждущие `doc_patch` с операцией, обоснованием и diff; открытые вопросы автора `agent:curator` | `approval_service.list_approvals` + `question_service.list_for_project` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/approve` | Одобрить: правка применяется в той же транзакции (ACU-009) или approval истекает как устаревший → редирект с `?notice=` | `approval_service.resolve` | ✅ | ACU-011 |
 | `POST /p/{slug}/proposals/{approval_id}/deny` | Отклонить с причиной (`decision_comment`; куратор не повторит 30 дней) | `approval_service.resolve` | ✅ | ACU-011 |
+| `GET /p/{slug}/proposals/queue?limit=20` | Очередь куратора фрагментом (страница грузит её после загрузки, `hx-trigger="load"`): вид, ссылка на предмет, причина, команда; строки несут `data-assist-*` линз `curator_item` / `finding` при ассистенте не off; без рабочей копии на узле — баннер | `curator_service.next` | ✅ | ASI-073 |
 | `GET /p/{slug}/assist` | Сессии ассистента проекта: фильтр по предмету (`kind`, `ref`) и статусу со счётчиками, группы по статусу, последние 50 | `assist_service.list_sessions` | ✅ | ASI-050 |
 | `GET /p/{slug}/assist/new` | Первая реплика без JS: тело панели предмета на полной странице; у предмета есть открытая сессия — 303 на её страницу | `assist_service.gaps` + `list_sessions` | ✅ | ASI-050 |
 | `GET /p/{slug}/assist/{sid}` | Страница сессии: постоянная ссылка, цель хита поиска вида `assist`; пока ход активен — `<meta http-equiv="refresh" content="3">`; закрытая — итог, без композера | `assist_service.get` + `gaps` | ✅ | ASI-050 |
@@ -195,8 +194,9 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/questions/{qid}/verify` | Перепроверить ссылки вопроса | `question_service.verify_links` | ✅ | OQM-004 |
 | `POST /p/{slug}/relations` | Добавить связь из панели «Связи» (`from_ref`, `type`, `to_ref`, `note`, `back`) → редирект на страницу сущности; ошибка → 422 с подсказкой | `relation_service.relate` | ✅ | REL-012 |
 | **Ревизии, рутины, запуски агента**  | | | |
-| `GET /p/{slug}/revisions` | Лог ревизий (фильтр по entity) | `revision_service.list_for_project` | ✅ | WEB-021 |
-| `GET /p/{slug}/activity` | Лента activity_event за 7 дней: люди и агенты строками, рутины сводкой дня (`?who=people\|routines\|all`) | `activity_service.summarize` + `list_events` | ✅ | WUI-012 |
+| `GET /p/{slug}/revisions` | Лог ревизий (фильтр по entity); id строки — ссылка на страницу ревизии, строка несёт `data-assist-kind="revision"` при ассистенте не off (ASI-075) | `revision_service.list_for_project` | ✅ | WEB-021 |
+| `GET /p/{slug}/revisions/{revision_id}?full=1` | Одна ревизия: полный дифф (без `full` — первые 2000 строк с «Показать целиком»), автор, время, причина, сущность по публичному ключу, соседние ревизии сущности, «Пояснения» из `revision.annotated`; вход в линзу `revision`. Чужой проект общей БД — 404 | `revision_service.get` + `list_for_entity` + `activity_service.list_events` | ✅ | ASI-075 |
+| `GET /p/{slug}/activity` | Лента activity_event за 7 дней: люди и агенты строками, рутины сводкой дня (`?who=people\|routines\|all`); `revision.annotated` ссылается на страницу ревизии (ASI-075) | `activity_service.summarize` + `list_events` | ✅ | WUI-012 |
 | `GET /p/{slug}/routines` | Список routines + история запусков | `routine_service.list_routines` + `history` | ✅ | PCA-919 |
 | `POST /p/{slug}/routines/create` | Создание routine | `routine_service.create` | ✅ | PCA-919 |
 | `POST /p/{slug}/routines/{name}/toggle` | Включение/выключение routine | `routine_service.update_status` | ✅ | PCA-920 |

@@ -5,7 +5,8 @@
 {#- Строка вопроса (кит Ledger). Заголовок вопроса бывает до 468 знаков —
     режется до двух строк, целиком в title. -#}
 {%- macro question_row(r) -%}
-  {% call ui.row(id=r.question_id, href="/p/" ~ project.name ~ "/questions/" ~ r.question_id, title=r.title ~ ((" — " ~ r.excerpt) if r.excerpt else ""), attrs={"data-question-id": r.question_id}) %}
+  {%- set _on = assist_ui(project.name).enabled %}
+  {% call ui.row(id=r.question_id, href="/p/" ~ project.name ~ "/questions/" ~ r.question_id, title=r.title ~ ((" — " ~ r.excerpt) if r.excerpt else ""), attrs={"data-question-id": r.question_id, "data-assist-kind": "question" if _on else None, "data-assist-ref": r.question_id if _on else None}) %}
     <div class="l-row-body">
       <span class="l-row-text l-clamp-2">{{ r.title }}</span>
       <span class="l-row-meta">

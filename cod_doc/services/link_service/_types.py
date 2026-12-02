@@ -59,3 +59,4 @@ class IncomingLink:
     section_heading: str
     section_anchor: str
     label: str | None = None
+    target_anchor: str | None = None  # якорь секции цели (`guide.md#intro`); None — весь документ

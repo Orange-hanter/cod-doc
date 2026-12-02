@@ -61,7 +61,13 @@ def test_init_seeds_project(tmp_path: Path) -> None:
         db,
         "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
         " WHERE d.doc_key = 'guide'",
-    ) == [(2,)]
+    ) == [(3,)]
+    assert _rows(db, "SELECT status FROM document WHERE doc_key = 'guide'") == [("draft",)]
+    assert _rows(
+        db,
+        "SELECT section.anchor FROM section JOIN document d ON d.row_id = section.document_id"
+        " WHERE d.doc_key = 'guide' AND section.body = ''",
+    ) == [("examples",)]
     assert _rows(
         db,
         "SELECT count(*) FROM section JOIN document d ON d.row_id = section.document_id"
@@ -76,6 +82,15 @@ def test_init_seeds_project(tmp_path: Path) -> None:
     assert _rows(db, "SELECT count(*) FROM task WHERE coalesce(acceptance, '') = ''") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan") == [(1,)]
     assert _rows(db, "SELECT count(*) FROM plan_section") == [(1,)]
+    assert _rows(db, "SELECT story_id FROM user_story") == [("US-001",)]
+    assert _rows(db, "SELECT count(*) FROM story_acceptance") == [(1,)]
+    assert _rows(db, "SELECT adr_id, status FROM adr") == [("ADR-001", "proposed")]
+    assert _rows(db, "SELECT source, status FROM finding") == [("routine", "open")]
+    assert _rows(
+        db,
+        "SELECT section.anchor FROM section JOIN document d ON d.row_id = section.document_id"
+        " WHERE d.doc_key = 'faq' AND section.body LIKE '%(old-guide.md)%'",
+    ) == [("links",)]
 
     home = stand / "home"
     cfg = (home / "config.yaml").read_text()
@@ -173,6 +188,11 @@ async def test_scripted_adapter_from_config_reads_scenario(
     assert again.choices[0].message.content == "первый"
 
 
+#: Аргументы, которые ход дописывает из предмета сессии (``proposals._SUBJECT``): id ревизии
+#: в сценарии не записать — стенд создаёт её при каждом прогоне.
+_FROM_SUBJECT: dict[str, dict[str, str]] = {"revision_annotate": {"revision_id": "01J0REV"}}
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -185,6 +205,13 @@ async def test_scripted_adapter_from_config_reads_scenario(
         "expand",
         "apply_comments",
         "shorten",
+        "check_doc",
+        "fill_section",
+        "story_tasks",
+        "why_priority",
+        "close_draft",
+        "explain_revision",
+        "annotate",
     ],
 )
 def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,7 +223,8 @@ def test_scenarios_match_action_schema(name: str, monkeypatch: pytest.MonkeyPatc
         if "json" in step:
             protocol.validate_action(step["json"])
             for prop in step["json"].get("proposals", ()):  # аргументы — по params операции
-                CURATOR_OPS[prop["op"]].params.check(prop["args"])
+                pinned = _FROM_SUBJECT.get(prop["op"], {})
+                CURATOR_OPS[prop["op"]].params.check({**pinned, **prop["args"]})
     monkeypatch.setenv("COD_DOC_ASSIST_SCRIPT", str(path))
     assert ScriptedAdapter.from_config(Config()).remaining == len(steps)
 

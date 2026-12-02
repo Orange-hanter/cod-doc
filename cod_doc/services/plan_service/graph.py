@@ -35,12 +35,14 @@ if TYPE_CHECKING:
 # Каждый шаг рекурсии, а не только якорь, остаётся в проекте: ``task_service``
 # кросс-проектных блокеров не создаёт, но ребро из испорченной или слитой
 # hub-БД не должно выводить цепочку в чужой проект (STO-030).
+# UNION и потолок глубины (число задач проекта ≥ длины кратчайшего пути) —
+# чтобы цикл зависимостей не крутил рекурсию бесконечно.
 _FORWARD_CHAIN_SQL = text("""
 WITH RECURSIVE chain(row_id, depth) AS (
     SELECT t.row_id, 0
     FROM task t
     WHERE t.project_id = :project_id AND t.task_id = :task_id
-  UNION ALL
+  UNION
     SELECT d.to_task_id, chain.depth + 1
     FROM chain
     JOIN dependency d
@@ -49,6 +51,7 @@ WITH RECURSIVE chain(row_id, depth) AS (
     JOIN task nxt
       ON nxt.row_id = d.to_task_id
      AND nxt.project_id = :project_id
+    WHERE chain.depth < (SELECT COUNT(*) FROM task WHERE project_id = :project_id)
 )
 SELECT DISTINCT t.row_id, t.task_id, t.title, t.status, MIN(chain.depth) AS depth
 FROM chain
@@ -65,7 +68,7 @@ WITH RECURSIVE chain(row_id, depth) AS (
     SELECT t.row_id, 0
     FROM task t
     WHERE t.project_id = :project_id AND t.task_id = :task_id
-  UNION ALL
+  UNION
     SELECT d.from_task_id, chain.depth + 1
     FROM chain
     JOIN dependency d
@@ -74,6 +77,7 @@ WITH RECURSIVE chain(row_id, depth) AS (
     JOIN task nxt
       ON nxt.row_id = d.from_task_id
      AND nxt.project_id = :project_id
+    WHERE chain.depth < (SELECT COUNT(*) FROM task WHERE project_id = :project_id)
 )
 SELECT DISTINCT t.row_id, t.task_id, t.title, t.status, MIN(chain.depth) AS depth
 FROM chain
@@ -83,38 +87,6 @@ WHERE chain.row_id != (
 )
 GROUP BY t.row_id, t.task_id, t.title, t.status
 ORDER BY depth
-""")
-
-# CTE: longest prerequisite-chain depth for each task in a plan.
-# depth[T] = max number of edges from any source (no-prereq task) to T.
-_DEPTH_CTE_SQL = text("""
-WITH RECURSIVE depths(task_row_id, depth) AS (
-    -- Sources: tasks with no blocks-prerequisite within this plan.
-    SELECT t.row_id, 0
-    FROM task t
-    WHERE t.plan_id = :plan_id
-      AND t.project_id = :project_id
-      AND NOT EXISTS (
-          SELECT 1
-          FROM dependency d
-          JOIN task src ON src.row_id = d.to_task_id AND src.plan_id = :plan_id
-           AND src.project_id = :project_id
-          WHERE d.from_task_id = t.row_id AND d.kind = 'blocks'
-      )
-  UNION ALL
-    -- Extend: follow to→from edges (prerequisite → dependent).
-    SELECT d.from_task_id, depths.depth + 1
-    FROM depths
-    JOIN dependency d
-      ON d.to_task_id = depths.task_row_id
-     AND d.kind = 'blocks'
-    JOIN task dep_task ON dep_task.row_id = d.from_task_id AND dep_task.plan_id = :plan_id
-     AND dep_task.project_id = :project_id
-)
-SELECT task_row_id, MAX(depth) AS max_depth
-FROM depths
-GROUP BY task_row_id
-ORDER BY max_depth DESC
 """)
 
 
@@ -329,11 +301,36 @@ def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str
     }
 
 
+def _longest_depths(prereqs: dict[int, list[int]]) -> dict[int, int]:
+    """Глубина длиннейшей цепочки пререквизитов для каждой задачи — проходом Кана.
+
+    Задачи цикла и всё, что зависит от них, глубины не получают: прежний
+    рекурсивный CTE ходил по циклу бесконечно, а путь через цикл не конечен.
+    """
+    dependents: dict[int, list[int]] = {rid: [] for rid in prereqs}
+    for blocked, blockers in prereqs.items():
+        for blocker in blockers:
+            dependents[blocker].append(blocked)
+    pending = {rid: len(blockers) for rid, blockers in prereqs.items()}
+    best = dict.fromkeys(prereqs, 0)
+    queue = [rid for rid, n in pending.items() if n == 0]
+    depths: dict[int, int] = {}
+    while queue:
+        rid = queue.pop()
+        depths[rid] = best[rid]
+        for dep in dependents[rid]:
+            best[dep] = max(best[dep], best[rid] + 1)
+            pending[dep] -= 1
+            if pending[dep] == 0:
+                queue.append(dep)
+    return depths
+
+
 def critical_path(session: Session, plan_id: int, *, project_id: int) -> CriticalPathResult:
     """Longest sequential `blocks`-chain in the plan.
 
-    Uses a recursive CTE to compute the maximum prerequisite-chain depth for
-    every task, then backtracks from the deepest task through its highest-depth
+    Computes the maximum prerequisite-chain depth for every task (Kahn's
+    order, ``_longest_depths``), then backtracks from the deepest task through its highest-depth
     predecessor to reconstruct the critical path in execution order.
 
     Returns `CriticalPathResult` with `task_ids` (ordered source→sink),
@@ -343,15 +340,6 @@ def critical_path(session: Session, plan_id: int, *, project_id: int) -> Critica
     ``project_id`` обязателен (AFT-023): ``plan_id`` — row_id на всю hub-БД.
     """
     _require_plan(session, plan_id, project_id)
-
-    depth_rows = session.execute(
-        _DEPTH_CTE_SQL, {"plan_id": plan_id, "project_id": project_id}
-    ).all()
-    if not depth_rows:
-        return CriticalPathResult(plan_id=plan_id, task_ids=[], chain=[], length=0)
-
-    # Map row_id → max_depth.
-    depth_map: dict[int, int] = {r[0]: r[1] for r in depth_rows}
 
     # Load full task info for the plan — только задачи проекта плана: чужая
     # с plan_id нашего плана (легаси-данные) иначе выбиралась истоком в ветке
@@ -377,13 +365,17 @@ def critical_path(session: Session, plan_id: int, *, project_id: int) -> Critica
         for blocked, blocker in dep_rows:
             prereqs[blocked].append(blocker)
 
+    depth_map = _longest_depths(prereqs)
+    if not depth_map:
+        return CriticalPathResult(plan_id=plan_id, task_ids=[], chain=[], length=0)
+
     # The critical path endpoint: task with the greatest max_depth.
-    sink_rid = max(depth_map, key=lambda r: depth_map[r])
+    sink_rid = max(sorted(depth_map), key=depth_map.__getitem__)
     sink_depth = depth_map[sink_rid]
 
     if sink_depth == 0:
         # All tasks are independent sources; critical path is length-1 (pick first alphabetically).
-        source_rid = min(plan_rids, key=lambda r: info[r][0])
+        source_rid = min(depth_map, key=lambda r: info[r][0])
         task_id, title, status = info[source_rid]
         return CriticalPathResult(
             plan_id=plan_id,

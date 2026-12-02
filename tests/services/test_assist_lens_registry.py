@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 from cod_doc.domain.entities import AssistTargetKind
 from cod_doc.services.assist_service import prompts
 from cod_doc.services.assist_service.gaps import RULE_IDS
-from cod_doc.services.assist_service.lenses import LENSES, READ_TOOL_NAMES
+from cod_doc.services.assist_service.lenses import LENSES, READ_TOOL_NAMES, _no_remarks
 from cod_doc.services.curator_ops import CURATOR_OPS
 
 if TYPE_CHECKING:
@@ -27,6 +27,7 @@ def test_registry_invariants() -> None:
         assert lens.ops["check"] == ()
         assert prompts.lens_prompt_exists(lens.prompt)
         assert lens.target_kind in kinds
+        assert lens.target_kind.value == name  # ключ реестра — значение перечисления домена
         assert set(lens.read_tools) <= set(READ_TOOL_NAMES)
         for op in lens.ops["generate"]:
             assert op in CURATOR_OPS or op in PENDING_OPS, f"{name}: {op}"
@@ -44,6 +45,19 @@ def test_document_lens_expand_action() -> None:
     # ASI-063: «Применить комментарии» — generate с операцией section_patch
     assert by_name["apply_comments"].mode.value == "generate"
     assert by_name["apply_comments"].op == "section_patch"
+
+
+#: Линзы с детерминированными правилами режима check (ASI-078, ASI-079).
+CHECKED: Final = frozenset({"document", "question", "plan", "revision", "adr", "section"})
+
+
+def test_checks_registered() -> None:
+    for name, lens in LENSES.items():
+        if name in CHECKED:
+            assert lens.checks is not _no_remarks, name
+        else:
+            assert lens.checks is _no_remarks, name
+    assert _no_remarks(None, 0, None) == []  # type: ignore[arg-type]
 
 
 def test_pending_ops_only_shrink() -> None:

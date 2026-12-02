@@ -303,3 +303,44 @@ def test_critical_path_unknown_plan_raises(engine_with_schema) -> None:  # type:
         proj, _plan, _sec = _seed(session)
         with pytest.raises(plans.PlanNotFoundError):
             plans.critical_path(session, 9999, project_id=proj)
+
+
+def _seed_cycle(session: Session) -> tuple[int, int]:
+    """GR-001 — исток; GR-002 ↔ GR-003 — цикл, достижимый из него; GR-004 ← GR-001."""
+    p, pl, s = _seed(session)
+    a = _task(session, p, pl, s, "GR-001")
+    b = _task(session, p, pl, s, "GR-002")
+    c = _task(session, p, pl, s, "GR-003")
+    d = _task(session, p, pl, s, "GR-004")
+    _dep(session, b, a)
+    _dep(session, b, c)
+    _dep(session, c, b)
+    _dep(session, d, a)
+    return p, pl
+
+
+# thread: SIGALRM не прерывает зациклившийся sqlite3 внутри C-вызова.
+@pytest.mark.timeout(10, method="thread")
+def test_critical_path_terminates_on_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """Цикл зависимостей (его видит audit._find_cycles) не вешает critical_path."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        p, pl = _seed_cycle(session)
+        result = plans.critical_path(session, pl, project_id=p)
+        assert result.task_ids == ["GR-001", "GR-004"]
+        assert plans.chain_layout(session, pl, project_id=p)["critical_path"] == result.task_ids
+
+
+@pytest.mark.timeout(10, method="thread")
+def test_chains_terminate_on_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        p, _pl = _seed_cycle(session)
+        fwd = plans.forward_chain(session, "GR-003", project_id=p)
+        assert {(e.task_id, e.depth) for e in fwd} == {("GR-002", 1), ("GR-001", 2)}
+        rev = plans.reverse_chain(session, "GR-001", project_id=p)
+        assert {(e.task_id, e.depth) for e in rev} == {
+            ("GR-002", 1),
+            ("GR-004", 1),
+            ("GR-003", 2),
+        }

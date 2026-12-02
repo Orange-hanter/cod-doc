@@ -6,7 +6,8 @@
          data-peek-kind="doc"
          data-peek-title="{{ doc.title }}"
          data-peek-page-title="{{ doc.doc_key }} · {{ project.name }} — COD-DOC"
-         data-peek-url="/p/{{ project.name }}/docs/{{ doc.doc_key }}">
+         data-peek-url="/p/{{ project.name }}/docs/{{ doc.doc_key }}"
+         {%- if assist_ui(project.name).enabled %} data-assist-kind="document" data-assist-ref="{{ doc.doc_key }}"{% endif %}>
   {% include "_frag/doc_detail.html" %}
   {% include "_frag/linked_questions.html" %}
 </article>

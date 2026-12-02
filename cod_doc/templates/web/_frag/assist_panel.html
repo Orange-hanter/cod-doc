@@ -8,7 +8,8 @@
 {%- macro turn_form(label, mode, text, name) %}
   <form class="l-assist-action" method="post" action="/p/{{ slug }}/assist/turn" data-action="{{ name }}"
         hx-post="/p/{{ slug }}/assist/turn" hx-target="#assist-live" hx-swap="outerHTML" hx-include="#assist-live-after">
-    {%- for k, v in {"kind": target.kind, "ref": target.ref, "sid": sid, "mode": mode, "text": text}.items() %}
+    {%- for k, v in {"kind": target.kind, "ref": target.ref, "sid": sid, "mode": mode, "text": text,
+                     "screen": target.screen or "", "filters": target.filters or ""}.items() %}
     <input type="hidden" name="{{ k }}" value="{{ v }}">
     {%- endfor %}
     {{ ui.button(label, "secondary", size="sm", type="submit") }}
@@ -62,7 +63,8 @@
   {{ ui.composer("/p/" ~ slug ~ "/assist/turn", "Спросите о предмете…", modes, "discuss",
        disabled_reason=composer_reason or (budget and "Лимит " ~ budget[0] ~ " исчерпан, сброс в " ~ (budget[1] | short_datetime) ~ " UTC") or None,
        hidden_fields={"kind": target.kind, "ref": target.ref, "sid": sid, "anchor": target.anchor or "",
-                      "selection": target.selection or ""},
+                      "selection": target.selection or "", "screen": target.screen or "",
+                      "filters": target.filters or ""},
        attrs={"hx-post": "/p/" ~ slug ~ "/assist/turn", "hx-target": "#assist-live",
               "hx-swap": "outerHTML", "hx-include": "#assist-live-after",
               "hx-on::after-request": "if (event.detail.successful && !event.detail.xhr.getResponseHeader('X-Assist-State')) this.querySelector('textarea').value = ''"}) }}

@@ -16,6 +16,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_COSTS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import llm_spend, trace_service
 from cod_doc.services.assist_service import policy
@@ -69,6 +70,7 @@ def costs_dashboard(
         request,
         "project/costs.html",
         {
+            "assist_target": assist_target(screen=SCREEN_COSTS),
             "project": {"name": proj.entry.name},
             "rows": rows,
             "totals": totals,

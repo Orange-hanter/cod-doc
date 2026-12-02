@@ -276,6 +276,26 @@ def _clarify(s: Session, ticket: TurnTicket) -> None:
     )  # fmt: skip
 
 
+def test_reply_to_remark_is_plain_text_turn(s: Session, pid: int) -> None:
+    """ASI-080: «Сгенерировать правку» ссылается на замечание; реплика — text, повтор можно."""
+    first = _start(s, pid)
+    _finish(s, first)
+    row = s.scalars(select(AssistSessionModel)).one()
+    store.append_message(
+        s, row, turn=None, role="tool", kind="remark", author="agent:assist",
+        body="Пустая секция.", payload={"severity": "warn"}, now=NOW,
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="option"):
+        _start(s, pid, session_id=first.session_id, reply_to=2, option=0)
+    for _ in range(2):
+        ticket = _start(s, pid, "правка", session_id=first.session_id, reply_to=2)
+        msg = s.scalars(
+            select(AssistMessageModel).where(AssistMessageModel.seq == ticket.user_seq)
+        ).one()
+        assert (msg.kind, msg.payload_json["reply_to"]) == ("text", 2)
+        _finish(s, ticket)
+
+
 def test_reply_to_must_point_to_clarify(s: Session, pid: int) -> None:
     first = _start(s, pid)
     _clarify(s, first)  # seq 2 — clarify, seq 1 — text

@@ -64,6 +64,11 @@
   {% endfor %}
 {% endif %}
 
+{#- ASI-073: очередь — фрагментом после загрузки: curator_service.next обходит секции. #}
+<section id="curator-queue" class="l-queue-block" hx-get="/p/{{ project.name }}/proposals/queue" hx-trigger="load" hx-swap="innerHTML">
+  {{ ui.skeleton(4) }}
+</section>
+
 {% if curator_questions %}
   <h2>Вопросы куратора</h2>
   <p class="muted">Где куратору нужен выбор, а не одобрение готовой правки: документ или код.</p>

@@ -83,6 +83,7 @@
     </thead>
     {# ARG-009 (RFC 34 §3.4): строки разложены по полкам. Пока полок нет,
        группа одна и без заголовка — список выглядит плоским. #}
+    {%- set _assist_on = assist_ui(project.name).enabled %}
     {% for shelf in shelves %}
     <tbody data-filter-group>
       {% if shelf.name %}
@@ -105,7 +106,7 @@
         </tr>
       {% endif %}
       {% for it in shelf["items"] %}
-        <tr data-filter-row data-adr="{{ it.adr_id }}"{% if it.closed %} class="adr-row-closed"{% endif %}>
+        <tr data-filter-row data-adr="{{ it.adr_id }}"{% if it.closed %} class="adr-row-closed"{% endif %}{% if _assist_on %} data-assist-kind="adr" data-assist-ref="{{ it.adr_id }}"{% endif %}>
           {# Знак — единственный носитель статуса в строке; у действующего пусто,
              строка молчит. Для скринридера статус словом. #}
           <td class="adr-col-glyph {{ it.glyph_cls }}" title="{{ it.status }}">

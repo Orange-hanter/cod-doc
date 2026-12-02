@@ -973,3 +973,32 @@ def test_sparse_doc_offers_expand_quick_action(assist_demo: None) -> None:  # no
         page = client.get("/p/demo/docs/empty-doc").text
         assert _expand_block(page) == ""
         assert "Развернуть документ" not in page
+
+
+# --- ASI-080: «Проверить готовность» — быстрый ход check в сайдбаре документа ---------------
+
+
+def _readiness_block(html: str) -> str:
+    start = html.find('id="assist-readiness"')
+    return "" if start < 0 else html[start : html.index("</section>", start)]
+
+
+def test_doc_page_offers_readiness_check(assist_demo: None) -> None:  # noqa: F811
+    from cod_doc.api.server import app
+
+    with_db(_empty_doc)
+    with TestClient(app, follow_redirects=False) as client:
+        _assist_level(AssistAccessLevel.READ)  # check — без операций, уровня read хватает
+        block = _readiness_block(client.get("/p/demo/docs/empty-doc").text)
+        assert 'action="/p/demo/assist/turn"' in block
+        for name, value in (("kind", "document"), ("ref", "empty-doc"), ("mode", "check"),
+                            ("action", "check_readiness")):  # fmt: skip
+            assert f'name="{name}" value="{value}"' in block, name
+        assert "Проверить готовность" in block
+        assert "data-assist-open" in block
+
+        peek = client.get("/p/demo/docs/empty-doc", params={"peek": 1}).text
+        assert _readiness_block(peek) == ""
+
+        _assist_level(AssistAccessLevel.OFF)
+        assert _readiness_block(client.get("/p/demo/docs/empty-doc").text) == ""

@@ -103,12 +103,15 @@ def _seed(stand: Path) -> None:
     from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, TaskType
     from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services import (
+        adr_service,
         comment_service,
         doc_service,
         event_wiring,
+        finding_service,
         plan_service,
         project_service,
         question_service,
+        story_service,
         task_service,
     )
     from cod_doc.services.project_lookup import find_project_id
@@ -138,13 +141,16 @@ def _seed(stand: Path) -> None:
             )  # fmt: skip
             doc = doc_service.create(
                 s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
-                status=DocumentStatus.ACTIVE, title="Руководство по экспорту", author=AUTHOR, owner="stand",
+                status=DocumentStatus.DRAFT, title="Руководство по экспорту", author=AUTHOR, owner="stand",
             )  # fmt: skip
             assert doc.row_id is not None
+            # ASI-080: черновик с пустой секцией и числом без ссылки — замечания check
             sections = [
                 ("formats", "Форматы", "Поддерживается CSV. JSON — в планах."),
-                ("limits", "Ограничения", "Не больше 10 000 строк за один экспорт."),
-            ]
+                ("limits", "Ограничения",
+                 "Не больше 10 000 строк за один экспорт.\n\nВремя ответа — 200 мс."),
+                ("examples", "Примеры", ""),
+            ]  # fmt: skip
             for position, (anchor, heading, body) in enumerate(sections):
                 doc_service.add_section(
                     s, project_id=pid, document_id=doc.row_id, anchor=anchor, heading=heading,
@@ -174,6 +180,36 @@ def _seed(stand: Path) -> None:
                 s, project_id=pid, plan_id=plan.row_id, section_id=section.row_id,
                 title="Экспорт отчётов в CSV", type=TaskType.FEATURE, priority=Priority.MEDIUM,
                 author=AUTHOR,
+            )  # fmt: skip
+            # ASI-071: история с одним критерием («Задачи по истории») и ADR в proposed
+            story_service.create(
+                s, project_id=pid, story_id="US-001", persona="аналитик",
+                narrative="Хочу выгружать отчёт в CSV, чтобы считать его в таблице",
+                priority=Priority.MEDIUM, author=AUTHOR,
+                acceptance=["Выгруженный файл открывается в табличном редакторе"],
+            )  # fmt: skip
+            adr_service.create(
+                s, project_id=pid, adr_id="ADR-001", title="Формат экспорта отчётов",
+                status="proposed", context="Интеграциям и людям нужен один формат.",
+                decision="Экспортируем CSV.", author=AUTHOR,
+            )  # fmt: skip
+            # ASI-073: битая ссылка и открытая находка — строки очереди куратора
+            faq = doc_service.create(
+                s, project_id=pid, doc_key="faq", type=DocumentType.GUIDE,
+                status=DocumentStatus.DRAFT, title="Экспорт: вопросы", author=AUTHOR, owner="stand",
+            )  # fmt: skip
+            assert faq.row_id is not None
+            doc_service.add_section(
+                s, project_id=pid, document_id=faq.row_id, anchor="links", heading="Ссылки",
+                level=2, position=0, body="Подробнее — в [старом руководстве](old-guide.md).",
+                author=AUTHOR,
+            )  # fmt: skip
+            finding_service.ingest_findings(
+                s, project_id=pid, source_run_id="stand-seed",
+                seeds=[finding_service.FindingSeed(
+                    fingerprint="stand-empty-examples", source="routine", source_ref="stand",
+                    title="Секция «Примеры» руководства пустая", severity="minor", path="guide.md",
+                )],
             )  # fmt: skip
     finally:
         engine.dispose()

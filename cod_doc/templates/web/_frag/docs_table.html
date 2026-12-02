@@ -24,8 +24,9 @@
     </tr>
   </thead>
   <tbody>
+    {%- set _assist_on = assist_ui(project.name).enabled %}
     {% for d in documents %}
-      <tr data-filter-row>
+      <tr data-filter-row{% if _assist_on %} data-assist-kind="document" data-assist-ref="{{ d.doc_key }}"{% endif %}>
         <td class="docs-cell-title">
           <a href="/p/{{ project.name }}/docs/{{ d.doc_key }}" data-peek>{{ d.title }}</a>
           {%- if d.drift %} <span class="docs-drift" title="Проекция разошлась с БД — см. doc drift">⚠</span>{% endif %}

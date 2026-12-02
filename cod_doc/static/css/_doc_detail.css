@@ -164,6 +164,17 @@
   padding: 0 4px;
 }
 .section-comment-btn:hover { opacity: 1; color: var(--accent); }
+.section-assist-btn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: .5;
+  font-size: calc(12px * var(--text-scale, 1));
+  margin-left: 4px;
+  padding: 0 4px;
+}
+.section-assist-btn:hover, .section-assist-btn:focus-visible { opacity: 1; color: var(--accent); }
 
 /* Panel (links + suggestions) */
 .ds-panel {

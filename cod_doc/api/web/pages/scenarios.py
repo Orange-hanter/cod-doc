@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.web.assist_ui import SCREEN_SCENARIO_SHOW, SCREEN_SCENARIOS_LIST, assist_target
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, sort_state
 from cod_doc.api.web.templates_env import templates
@@ -273,6 +274,7 @@ def scenarios_list(
         request,
         "project/scenarios_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_SCENARIOS_LIST),
             "project": proj.entry,
             "db_available": db_available,
             "blocks": blocks,
@@ -320,6 +322,7 @@ def scenario_show(
         request,
         "project/scenario_show.html",
         {
+            "assist_target": assist_target(screen=SCREEN_SCENARIO_SHOW),
             "project": proj.entry,
             "scenario": _row(found),
             "preconditions": found.preconditions,

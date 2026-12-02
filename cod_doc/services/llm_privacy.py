@@ -36,6 +36,7 @@ _ENTITY_KINDS: Final = frozenset(
         "scenario",
         "plan",
         "plan_section",
+        "task_doc",
         "finding",
         "module",
         "url",

@@ -1,0 +1,33 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "answer",
+        "blocks": [
+          {
+            "text": "Документ не готов к принятию [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ],
+        "remarks": [
+          {
+            "severity": "warn",
+            "text": "Лимит в 10 000 строк не согласован с временем ответа 200 мс.",
+            "ref": "section:guide#limits",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

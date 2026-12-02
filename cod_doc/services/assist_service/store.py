@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select, update
@@ -47,6 +48,8 @@ _ID_RE = re.compile(r"^AS-(\d+)$")
 _ID_WIDTH = 3
 _ATTEMPTS = 2  # вставка и один повтор после гонки номера
 _PROJECT_KIND = AssistTargetKind.PROJECT.value
+#: Сессия project того же автора переиспользуется, если ею пользовались в этом окне.
+PROJECT_SESSION_REUSE = timedelta(days=1)
 
 
 def to_policy(m: AssistPolicyModel) -> AssistPolicy:
@@ -204,6 +207,22 @@ def open_session_for(
     ).first()
 
 
+def own_project_session(
+    session: Session, project_id: int, author: str, now: datetime
+) -> AssistSessionModel | None:
+    return session.scalars(
+        select(AssistSessionModel)
+        .where(
+            AssistSessionModel.project_id == project_id,
+            AssistSessionModel.target_kind == _PROJECT_KIND,
+            AssistSessionModel.author == author,
+            AssistSessionModel.status == AssistSessionStatus.OPEN.value,
+            AssistSessionModel.updated_at >= now - PROJECT_SESSION_REUSE,
+        )
+        .order_by(AssistSessionModel.row_id.desc())
+    ).first()
+
+
 def _next_session_id(session: Session, project_id: int) -> str:
     highest = 0
     for value in session.scalars(
@@ -281,8 +300,17 @@ def get_or_create_open_session(
     context: list[dict[str, Any]],
     now: datetime,
 ) -> tuple[AssistSessionModel, bool]:
-    """Открытая сессия предмета и признак «создана». У ``project`` — всегда новая."""
-    if kind != _PROJECT_KIND and (found := open_session_for(session, project_id, kind, ref)):
+    """Открытая сессия предмета и признак «создана».
+
+    У ``project`` уникального индекса нет: открытая сессия — своя у каждого автора, и
+    переиспользуется, пока ею пользовались в последние сутки (ASI-076).
+    """
+    found = (
+        own_project_session(session, project_id, author, now)
+        if kind == _PROJECT_KIND
+        else open_session_for(session, project_id, kind, ref)
+    )
+    if found is not None:
         return found, False
     try:
         created = create_session(

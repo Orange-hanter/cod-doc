@@ -12,4 +12,5 @@
 {% include "_frag/back_bar.html" %}
 
 {% include "_frag/task_detail.html" %}
+{% with sessions=assist_sessions, slug=project.name %}{% include "_frag/assist_sessions.html" %}{% endwith %}
 {% endblock %}

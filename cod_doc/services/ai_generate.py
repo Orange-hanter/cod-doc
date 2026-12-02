@@ -98,20 +98,6 @@ _STORY_SYSTEM_PROMPT = (
 )
 
 
-_TASK_SYSTEM_PROMPT = (
-    "You are a tech lead decomposing a user story into engineering tasks.\n\n"
-    "Reply with ONLY a JSON object of the shape:\n"
-    '  {"tasks": [{"title": str, "type": "feature"|"test"|"bug"|"refactor"|'
-    '"migration"|"docs"|"chore", "priority": "critical"|"high"|"medium"|"low", '
-    '"section_letter": str|null, "description": str|null}, ...]}\n\n'
-    "Rules:\n"
-    "- Each task is self-contained (2-4 hours of work).\n"
-    "- Include at least one test-type task per story.\n"
-    "- Pick section_letter from the provided plan layout when given; else leave null.\n"
-    "- Prefer imperative title in English: 'Implement X', 'Test Y', 'Migrate Z'."
-)
-
-
 _DOC_SYSTEM_PROMPT = (
     "You are a senior technical documentation author. The user gives you a set "
     "of existing project docs as context and an intent for the new doc to write. "
@@ -206,40 +192,6 @@ def generate_stories(
         drafts = [_coerce_story(item) for item in payload["stories"]]
     except (TypeError, AttributeError) as exc:  # COD-077: bad shape = bus-error
         raise AIBackendError(f"LLM stories payload malformed: {exc}") from exc
-    return drafts, meta
-
-
-def generate_tasks_for_story(
-    story_persona: str,
-    story_narrative: str,
-    *,
-    cfg: Config,
-    section_layout: list[tuple[str, str]] | None = None,
-    intent: str = "",
-) -> tuple[list[TaskDraft], GenerationMeta]:
-    """Produce TaskDraft list for a single user story.
-
-    section_layout is an optional list of (letter, title) pairs the model can
-    pick from when assigning section_letter.
-    """
-    layout_str = (
-        "Sections: " + ", ".join(f"{letter}={title}" for letter, title in (section_layout or []))
-        if section_layout
-        else "Sections: (none provided — leave section_letter null)"
-    )
-    user_msg = (
-        f"Intent: {intent.strip() or '(default)'}\n"
-        f"{layout_str}\n\n"
-        f"Story persona: {story_persona}\n"
-        f"Story narrative: {story_narrative}"
-    )
-    payload, meta = _chat_json(_TASK_SYSTEM_PROMPT, user_msg, cfg=cfg)
-    if "tasks" not in payload or not isinstance(payload["tasks"], list):
-        raise AIBackendError("LLM payload missing 'tasks' array.")
-    try:
-        drafts = [_coerce_task(item) for item in payload["tasks"]]
-    except (TypeError, AttributeError) as exc:
-        raise AIBackendError(f"LLM tasks payload malformed: {exc}") from exc
     return drafts, meta
 
 

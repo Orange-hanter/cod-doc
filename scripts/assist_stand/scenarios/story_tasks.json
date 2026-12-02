@@ -1,0 +1,57 @@
+{
+  "loop": true,
+  "steps": [
+    {
+      "json": {
+        "action": "ready"
+      }
+    },
+    {
+      "json": {
+        "action": "propose",
+        "proposals": [
+          {
+            "op": "task_create",
+            "args": {
+              "plan_scope": "stand",
+              "section_letter": "A",
+              "title": "Кнопка «Экспорт в CSV» в отчётах",
+              "type": "feature",
+              "priority": "medium",
+              "acceptance": "- [ ] файл скачивается\n- [ ] открывается в табличном редакторе",
+              "story_id": "US-001"
+            },
+            "rationale": "История не покрыта задачами",
+            "basis": [
+              "E1"
+            ]
+          },
+          {
+            "op": "task_create",
+            "args": {
+              "plan_scope": "stand",
+              "section_letter": "A",
+              "title": "Тест формата выгрузки CSV",
+              "type": "feature",
+              "priority": "medium",
+              "acceptance": "- [ ] заголовки колонок совпадают с отчётом",
+              "story_id": "US-001"
+            },
+            "rationale": "История не покрыта задачами",
+            "basis": [
+              "E1"
+            ]
+          }
+        ],
+        "answer": [
+          {
+            "text": "Предлагаю две задачи: выгрузку и тест формата [E1].",
+            "cites": [
+              "E1"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

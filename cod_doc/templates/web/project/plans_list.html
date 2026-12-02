@@ -31,8 +31,9 @@
     </tr>
   </thead>
   <tbody>
+    {%- set _assist_on = assist_ui(project.name).enabled %}
     {% for p in plans %}
-    <tr data-filter-row>
+    <tr data-filter-row{% if _assist_on %} data-assist-kind="plan" data-assist-ref="{{ p.scope }}"{% endif %}>
       <td><a href="/p/{{ project.name }}/plans/{{ p.plan_id }}" class="mono">{{ p.scope }}</a></td>
       <td class="muted">{{ p.principle }}</td>
       <td>{{ p.status }}</td>

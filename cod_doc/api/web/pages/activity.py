@@ -14,12 +14,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Final
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_ACTIVITY, assist_target
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ActorKind
@@ -62,6 +64,10 @@ def _with_links(slug: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]
         path_kind = _SCOPE_PATH.get(event.get("scope_kind") or "", event.get("scope_kind") or "")
         ref = event.get("scope_id")
         event["href"] = hit_url(slug, path_kind, ref) if ref else None
+        # ASI-075: пояснение пишется в области сущности, ссылка — на саму ревизию
+        rid = (event.get("payload") or {}).get("revision_id")
+        if event.get("kind") == "revision.annotated" and isinstance(rid, str) and rid:
+            event["href"] = f"/p/{slug}/revisions/{quote(rid, safe='')}"
     return events
 
 
@@ -127,6 +133,7 @@ def activity_feed(
         request,
         "project/activity.html",
         {
+            "assist_target": assist_target(screen=SCREEN_ACTIVITY),
             "project": proj.entry,
             "who": who,
             "days": _by_day(events, summary, show_noise_rows=who != "people"),

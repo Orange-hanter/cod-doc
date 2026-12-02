@@ -73,52 +73,6 @@ def test_generate_stories_validates_required_fields(monkeypatch) -> None:
         ai_generate.generate_stories("docs", cfg=_cfg())
 
 
-# ── generate_tasks_for_story ────────────────────────────────────────────
-
-
-def test_generate_tasks_parses_with_section_layout(monkeypatch) -> None:
-    _stub_chat_json(
-        {
-            "tasks": [
-                {
-                    "title": "Implement search",
-                    "type": "feature",
-                    "priority": "high",
-                    "section_letter": "d",
-                    "description": "details",
-                },
-                {
-                    "title": "Test search filter",
-                    "type": "test",
-                    "priority": "medium",
-                    "section_letter": None,
-                },
-            ]
-        },
-        monkeypatch,
-    )
-    drafts, _meta = ai_generate.generate_tasks_for_story(
-        "developer",
-        "I want search",
-        cfg=_cfg(),
-        section_layout=[("D", "Search & Tags")],
-    )
-    assert len(drafts) == 2
-    # section_letter is upper-cased
-    assert drafts[0].section_letter == "D"
-    assert drafts[0].type == "feature"
-    assert drafts[1].section_letter is None
-
-
-def test_generate_tasks_falls_back_on_bad_type(monkeypatch) -> None:
-    _stub_chat_json(
-        {"tasks": [{"title": "Do thing", "type": "weird", "priority": "low"}]},
-        monkeypatch,
-    )
-    drafts, _ = ai_generate.generate_tasks_for_story("u", "I want X", cfg=_cfg())
-    assert drafts[0].type == "feature"  # fallback
-
-
 # ── generate_master_from_folder ─────────────────────────────────────────
 
 

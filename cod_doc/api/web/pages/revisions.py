@@ -1,22 +1,34 @@
-"""Project-wide revisions log."""
+"""Журнал ревизий проекта и страница одной ревизии с полным диффом (ASI-075)."""
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, try_open_project_db
+from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.web.assist_ui import SCREEN_REVISIONS, assist_target
+from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
-from cod_doc.domain.entities import EntityKind
-from cod_doc.services import entity_ref_service
+from cod_doc.domain.entities import EntityKind, Revision
+from cod_doc.services import activity_service, entity_ref_service
 from cod_doc.services import revision_service as revisions
+from cod_doc.services.curator_ops import CuratorOpError
+from cod_doc.services.curator_ops.graph_ops import annotation_scope
 from cod_doc.services.entity_ref_service import EntityRef
 
 router = APIRouter()
 
 REVISIONS_PAGE_LIMIT = 50
+#: Потолок диффа на странице ревизии без ``?full=1``: строки и символы (одна строка
+#: тела секции размера не ограничена).
+REVISION_DIFF_MAX_LINES = 2000
+REVISION_DIFF_MAX_CHARS = 200_000
+#: Сколько событий ``revision.annotated`` сущности читать, чтобы найти пояснения ревизии.
+ANNOTATIONS_SCAN_LIMIT = 200
 
 
 def _as_kind(value: object) -> EntityKind | None:
@@ -141,6 +153,7 @@ def revisions_log(
         request,
         "project/revisions.html",
         {
+            "assist_target": assist_target(screen=SCREEN_REVISIONS),
             "project": {"name": proj.entry.name},
             "revisions": rows,
             "db_available": db_available,
@@ -149,5 +162,121 @@ def revisions_log(
             "kind_invalid": kind_invalid,
             "kind_options": [k.value for k in EntityKind],
             "limit": REVISIONS_PAGE_LIMIT,
+        },
+    )
+
+
+def _unglue(lines: list[str]) -> list[str]:
+    """Разлепить заголовки, склеенные хранением (``lineterm=""``, см. ``revert_service``).
+
+    ``--- a+++ b@@ -1 +1 @@<первая строка>`` → три строки заголовка и строка тела; у
+    следующих ханков ``@@ … @@`` склеен со своей первой строкой. Только ``str.find``:
+    тело секции размера не ограничено, регулярка с откатом здесь не нужна.
+    """
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        rest = line
+        if i == 0 and rest.startswith("--- ") and (plus := rest.find("+++ ", 4)) > 0:
+            out.append(rest[:plus])
+            rest = rest[plus:]
+            if (hunk := rest.find("@@ -")) > 0:
+                out.append(rest[:hunk])
+                rest = rest[hunk:]
+        if rest.startswith("@@ -") and (end := rest.find(" @@", 4)) > 0 and rest[end + 3 :]:
+            out.append(rest[: end + 3])
+            rest = rest[end + 3 :]
+        out.append(rest)
+    return out
+
+
+def _diff_view(diff: str, *, full: bool) -> dict[str, Any]:
+    """Дифф для страницы: unified — строки с видом, JSON полей — отформатированный текст.
+
+    Без ``full`` режется по ``REVISION_DIFF_MAX_CHARS`` и ``REVISION_DIFF_MAX_LINES``.
+    """
+    text = revisions.diff_text(diff)
+    is_json = False
+    if len(text) <= revisions.DIFF_PREVIEW_PARSE_MAX and text.lstrip()[:1] in ("{", "["):
+        try:
+            text = json.dumps(json.loads(text), ensure_ascii=False, indent=2)
+            is_json = True
+        except json.JSONDecodeError:
+            pass
+    truncated = not full and len(text) > REVISION_DIFF_MAX_CHARS
+    lines = (text[:REVISION_DIFF_MAX_CHARS] if truncated else text).splitlines()
+    if not is_json:
+        lines = _unglue(lines)
+    total = len(lines)
+    if not full and total > REVISION_DIFF_MAX_LINES:
+        lines, truncated = lines[:REVISION_DIFF_MAX_LINES], True
+    shown = "\n".join(lines)
+    return {
+        "is_json": is_json,
+        "json": shown if is_json else "",
+        "lines": [] if is_json else diff_lines(shown),
+        "truncated": truncated,
+        "total_lines": total,
+    }
+
+
+def _annotations(session: Session, project_id: int, rev: Revision) -> list[dict[str, Any]]:
+    """События ``revision.annotated`` этой ревизии: пишутся в области её сущности."""
+    try:
+        scope_kind, scope_id = annotation_scope(session, project_id, rev.entity_kind, rev.entity_id)
+    except CuratorOpError:  # сущность удалена — области нет, пояснений не найти
+        return []
+    page = activity_service.list_events(
+        session, project_id, kind="revision.annotated", scope_kind=scope_kind,
+        scope_id=scope_id, limit=ANNOTATIONS_SCAN_LIMIT,
+    )  # fmt: skip
+    return [
+        {
+            "author": e["actor_id"] or e["actor_kind"],
+            "ts": e["ts"],
+            "summary": str((e["payload"] or {}).get("summary") or ""),
+            "questions": [str(q) for q in (e["payload"] or {}).get("questions") or ()],
+        }
+        for e in page["items"]
+        if (e["payload"] or {}).get("revision_id") == rev.revision_id
+    ]
+
+
+@router.get("/p/{slug}/revisions/{revision_id}", response_class=HTMLResponse)
+def revision_show(
+    request: Request,
+    slug: str,
+    revision_id: str,
+    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    full: bool = False,
+) -> HTMLResponse:
+    """Одна ревизия: полный дифф, пояснения, соседние ревизии сущности."""
+    proj = get_project(slug)
+    session, project_id = db
+    rev = revisions.get(session, revision_id, project_id=project_id)
+    if rev is None:  # в том числе ревизия чужого проекта общей БД
+        raise HTTPException(404, f"Ревизия не найдена: {revision_id}")
+    kind = rev.entity_kind
+    refs = entity_ref_service.resolve(session, project_id, [(kind, rev.entity_id)])
+    entity = _entity_cell(proj.entry.name, kind.value, rev.entity_id, refs)
+    history = [
+        r.revision_id
+        for r in revisions.list_for_entity(session, kind, rev.entity_id, project_id=project_id)
+    ]
+    pos = history.index(rev.revision_id)
+    return templates.TemplateResponse(
+        request,
+        "project/revision_show.html",
+        {
+            "project": {"name": proj.entry.name},
+            "rev": rev,
+            "entity": entity,
+            "diff": _diff_view(rev.diff, full=full),
+            "max_lines": REVISION_DIFF_MAX_LINES,
+            "prev_id": history[pos - 1] if pos > 0 else None,
+            "next_id": history[pos + 1] if pos + 1 < len(history) else None,
+            "annotations": _annotations(session, project_id, rev),
+            "assist_target": assist_target(
+                "revision", rev.revision_id, title=f"{entity['label']} · {rev.revision_id}"
+            ),
         },
     )

@@ -544,6 +544,12 @@ a.l-ov-drift:hover { border-color: var(--border-strong); }
   .l-side-panel { top: auto; left: 0; width: 100%; height: 85vh; height: 85dvh;
     border-left: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; }
 }
+/* ASI-067: панель в шторке peek — в пределах <dialog> (модальный диалог сам fixed,
+   он и есть блок-контейнер), а не окна; ниже 900 px — нижние 85 % шторки. */
+#peek .l-side-panel { position: absolute; top: 0; bottom: 0; right: 0; }
+@media (max-width: 899px) {
+  #peek .l-side-panel { top: auto; height: 85%; }
+}
 
 .l-segmented { display: inline-flex; margin: 0; padding: 2px; min-width: 0; border: 1px solid var(--border-strong);
   border-radius: var(--radius-md); background: var(--bg-inset); }
@@ -635,6 +641,14 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-sessions { margin-top: var(--space-4); }
 .l-assist-thread { display: flex; flex-direction: column; min-width: 0; }
 .l-assist-live { margin: var(--space-2) 0; }
+/* Замечание check (ASI-080): текст во всю ширину с переводами строк, ниже — метка,
+   ссылка и цитаты, ещё ниже — «Сгенерировать правку». Узко — цель касания 44 px. */
+.l-remark { margin: 4px 0; }
+.l-remark .l-banner { flex-wrap: wrap; align-items: flex-start; }
+.l-remark .l-banner-text { flex-basis: 100%; white-space: pre-line; overflow-wrap: anywhere; }
+.l-remark-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.l-remark-action { margin: 0; }
+@media (max-width: 899px) { .l-remark-action .l-btn { min-height: 44px; } }
 /* Уровни и лимиты на странице настроек ассистента (ASI-059): подпись | значение, узко — в столбец. */
 .l-assist-levels { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--space-3); margin: 0 0 var(--space-3); }
 .l-assist-levels dt { color: var(--muted-strong); }
@@ -662,3 +676,16 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-assist-prop-field { display: flex; flex-direction: column; gap: 4px; }
 .l-assist-prop-field textarea { box-sizing: border-box; width: 100%; resize: vertical; }
 .l-assist-stale { margin: 0 0 var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* ── Очередь куратора на «Предложениях» (ASI-073) ─────────────────────── */
+.l-queue-block { margin: var(--space-4) 0; }
+.l-queue-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.l-queue .l-cmd { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.l-queue .l-id { overflow-wrap: anywhere; }
+/* кнопка ассистента на строке — цель касания не меньше 32×32 */
+.l-queue-ask { min-width: 32px; min-height: 32px; justify-content: center; }
+
+/* ── Страница ревизии (ASI-075) ───────────────────────────────────────── */
+.l-rev-nav { display: flex; justify-content: space-between; gap: var(--space-3); margin: var(--space-3) 0; }
+.l-rev-diff { min-width: 0; margin-bottom: var(--space-4); }
+.l-rev-questions { margin: 4px 0 0; padding-left: 1.2em; }

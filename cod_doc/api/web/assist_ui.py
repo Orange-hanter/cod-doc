@@ -21,6 +21,41 @@ from cod_doc.services.assist_service import policy
 TTL_SECONDS: Final = 5.0
 _clock = time.monotonic
 
+# Экраны линзы project (ASI-077): одно имя — одна страница; каждое описано в таблице
+# `cod_doc/skills/assist/lenses/project.md` (гейт tests/api/test_assist_target_on_pages.py).
+SCREEN_PROJECT_SHOW: Final = "project_show"
+SCREEN_TASKS_LIST: Final = "tasks_list"
+SCREEN_TASKS_LEGACY: Final = "tasks_legacy_list"
+SCREEN_DOCS_LIST: Final = "docs_list"
+SCREEN_DOC_NEW: Final = "doc_new"
+SCREEN_DOC_GENERATE: Final = "doc_generate"
+SCREEN_DOCS_IMPORT: Final = "docs_import"
+SCREEN_DOC_NAVIGATOR: Final = "doc_navigator"
+SCREEN_STORIES_LIST: Final = "stories_list"
+SCREEN_PLANS_LIST: Final = "plans_list"
+SCREEN_ROADMAP: Final = "roadmap_page"
+SCREEN_ADR_LIST: Final = "adr_list"
+SCREEN_ADR_NEW: Final = "adr_new"
+SCREEN_ADR_GRAPH: Final = "adr_graph"
+SCREEN_ADR_SHELVES: Final = "adr_shelves"
+SCREEN_SCENARIOS_LIST: Final = "scenarios_list"
+SCREEN_SCENARIO_SHOW: Final = "scenario_show"
+SCREEN_QUESTIONS_LIST: Final = "questions_list"
+SCREEN_QUESTION_NEW: Final = "question_new"
+SCREEN_PROPOSALS: Final = "proposals_list"
+SCREEN_METRICS: Final = "metrics_dashboard"
+SCREEN_COMMITS: Final = "commits_list"
+SCREEN_CODE_REFS: Final = "code_refs"
+SCREEN_SEARCH: Final = "search_page"
+SCREEN_ROUTINES: Final = "routines_list"
+SCREEN_COSTS: Final = "costs"
+SCREEN_REVISIONS: Final = "revisions_log"
+SCREEN_ACTIVITY: Final = "activity_feed"
+SCREEN_RUN: Final = "run_console"
+SCREEN_ASSIST: Final = "assist"
+SCREEN_ASSIST_LIST: Final = "assist_list"
+SCREEN_ASSIST_SETTINGS: Final = "assist_settings"
+
 
 @dataclass(frozen=True, slots=True)
 class AssistUi:

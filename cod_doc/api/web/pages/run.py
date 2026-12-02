@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_RUN, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.core.project import Project
 from cod_doc.services import activity_service, run_service
@@ -114,7 +115,8 @@ def run_console(
             active_run=active_run,
             selected_run=None,
             selected_events=[],
-        ),
+        )
+        | {"assist_target": assist_target(screen=SCREEN_RUN)},
     )
 
 
@@ -154,7 +156,8 @@ def run_detail(
             active_run=active_run,
             selected_run=_decorate_run(run),
             selected_events=events,
-        ),
+        )
+        | {"assist_target": assist_target(screen=SCREEN_RUN)},
     )
 
 

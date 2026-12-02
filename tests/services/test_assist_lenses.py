@@ -51,7 +51,7 @@ def test_resolve_target(engine_with_schema: Engine) -> None:
         with pytest.raises(AssistTargetError):
             resolve_target(s, p.row_id, TargetRef.parse("question:Q-404"))
         with pytest.raises(AssistTargetError) as exc:
-            resolve_target(s, p.row_id, TargetRef.parse("task:ADO-1"))
+            resolve_target(s, p.row_id, TargetRef("nope", "r1"))  # вид без линзы
         assert "question" in str(exc.value)
         assert "document" in str(exc.value)
 

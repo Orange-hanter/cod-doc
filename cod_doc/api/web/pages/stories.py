@@ -16,6 +16,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_STORIES_LIST, assist_target
+from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
 from cod_doc.api.web.markdown import render_inline
 from cod_doc.api.web.prose_links import ProseLinks
@@ -25,17 +27,12 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.domain.entities import (
     Priority,
-    StoryLinkKind,
-    StoryRelation,
-    TaskType,
     UserStoryStatus,
 )
 from cod_doc.services import ai_generate, trace_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
-from cod_doc.services import task_service as task_svc
 from cod_doc.services.ai_text import AIBackendError
-from cod_doc.services.task_service import id_prefix_from_scope
 
 router = APIRouter()
 
@@ -534,6 +531,7 @@ def stories_list(
         request,
         "project/stories_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_STORIES_LIST),
             "project": {"name": proj.entry.name},
             "stories": enriched,
             "groups": groups,
@@ -728,6 +726,19 @@ def story_show(
             "rel_panel": relations_panel(
                 session, project_db_id, proj.entry.name, f"story:{story.story_id}"
             ),
+            "assist_target": assist_target(
+                "story",
+                story.story_id,
+                title=story.narrative.splitlines()[0] if story.narrative else "",
+            ),
+            "assist_sessions": subject_sessions(
+                request, session, project_db_id, slug, "story", story.story_id
+            ),
+            # ASI-071: «Задачи по истории» — ход generate вместо прямой записи (ADO-147)
+            "assist_tasks": page_action(
+                request, session, project_db_id, slug, "story", story.story_id, "tasks"
+            ),
+            "plan_scopes": plans.plan_scopes(session, project_db_id),
             "linked_done": sum(1 for t in linked_tasks if t.status.value == "done"),
             "linked_total": len(linked_tasks),
             "nav": back_nav(
@@ -927,170 +938,3 @@ def story_update_status(
     )
     session.commit()
     return RedirectResponse(url=f"/p/{proj.entry.name}/stories/{story_id}", status_code=303)
-
-
-@router.post(
-    "/p/{slug}/stories/{story_id}/tasks/generate",
-    response_class=HTMLResponse,
-)
-def story_tasks_generate(
-    request: Request,
-    slug: str,
-    story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
-    plan_scope: str = Form(""),
-    intent: str = Form(""),
-) -> Response:
-    proj = get_project(slug)
-    session, project_db_id = db
-    cfg = get_config()
-    story = stories.get(session, story_id, project_id=project_db_id)
-    if story is None:
-        raise HTTPException(404, f"Story не найдена: {story_id}")
-
-    section_layout: list[tuple[str, str]] = []
-    plan_id: int | None = None
-    if plan_scope:
-        plan = plans.get_by_scope(session, plan_scope.strip(), project_id=project_db_id)
-        if plan and plan.row_id is not None:
-            plan_id = plan.row_id
-            section_layout = [
-                (s.letter.upper(), s.title)
-                for s in plans.list_sections(session, plan.row_id, project_id=project_db_id)
-            ]
-
-    try:
-        drafts, meta = ai_generate.generate_tasks_for_story(
-            story.persona,
-            story.narrative,
-            cfg=cfg,
-            section_layout=section_layout or None,
-            intent=intent,
-        )
-        notice = f"{len(drafts)} tasks proposed — review and save."
-        trace_service.record(
-            session,
-            model=meta.model,
-            task_id=None,
-            input_tokens=meta.input_tokens,
-            output_tokens=meta.output_tokens,
-            duration_ms=meta.duration_ms,
-            tool_calls=[{"name": f"generate_tasks_for_story:{story_id}"}],
-        )
-        session.commit()
-    except AIBackendError as exc:
-        drafts = []
-        notice = f"AI error: {exc}"
-        trace_service.record(session, model=cfg.model, error=str(exc))
-        session.commit()
-
-    return templates.TemplateResponse(
-        request,
-        "_frag/task_drafts.html",
-        {
-            "project": {"name": proj.entry.name},
-            "story": {"story_id": story.story_id},
-            "plan_scope": plan_scope,
-            "plan_id": plan_id,
-            "section_layout": section_layout,
-            "drafts": [
-                {
-                    "i": i,
-                    "title": d.title,
-                    "type": d.type,
-                    "priority": d.priority,
-                    "section_letter": d.section_letter,
-                    "description": d.description or "",
-                }
-                for i, d in enumerate(drafts)
-            ],
-            "intent": intent,
-            "notice": notice,
-        },
-    )
-
-
-@router.post(
-    "/p/{slug}/stories/{story_id}/tasks/save",
-    response_class=HTMLResponse,
-)
-async def story_tasks_save(
-    request: Request,
-    slug: str,
-    story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
-) -> Response:
-    proj = get_project(slug)
-    session, project_db_id = db
-    story = stories.get(session, story_id, project_id=project_db_id)
-    if story is None:
-        raise HTTPException(404, f"Story не найдена: {story_id}")
-    assert story.row_id is not None
-
-    form = await request.form()
-    plan_scope = str(form.get("plan_scope") or "").strip()
-    if not plan_scope:
-        raise HTTPException(400, "plan_scope is required to save tasks")
-    plan = plans.get_by_scope(session, plan_scope, project_id=project_db_id)
-    if plan is None or plan.row_id is None:
-        raise HTTPException(404, f"Plan '{plan_scope}' not found")
-
-    sections = plans.list_sections(session, plan.row_id, project_id=project_db_id)
-    section_by_letter = {s.letter.upper(): s for s in sections}
-
-    selected = set(form.getlist("selected"))
-    titles = form.getlist("title")
-    types = form.getlist("type")
-    priorities = form.getlist("priority")
-    section_letters = form.getlist("section_letter")
-    descriptions = form.getlist("description")
-
-    saved = 0
-    for i, title in enumerate(titles):
-        if str(i) not in selected:
-            continue
-        type_ = types[i] if i < len(types) else "feature"
-        priority = priorities[i] if i < len(priorities) else "medium"
-        letter = str(section_letters[i] if i < len(section_letters) else "").upper().strip()
-        description = str(descriptions[i] if i < len(descriptions) else "")
-        section = section_by_letter.get(letter)
-        if section is None or section.row_id is None:
-            section = sections[0] if sections else None
-        if section is None or section.row_id is None:
-            continue
-        # COD-071: task + link share one savepoint — either both land or
-        # neither does, and the rest of the batch survives a single failure.
-        try:
-            with session.begin_nested():
-                task = task_svc.create(
-                    session,
-                    project_id=project_db_id,
-                    plan_id=plan.row_id,
-                    section_id=section.row_id,
-                    title=str(title).strip(),
-                    type=TaskType(str(type_)),
-                    priority=Priority(str(priority)),
-                    author="human:web",
-                    description=description.strip() or None,
-                    id_prefix=id_prefix_from_scope(plan_scope),
-                    allow_duplicate=True,
-                    reason=f"story:{story_id}",
-                )
-                stories.link(
-                    session,
-                    project_id=project_db_id,
-                    story_id=story_id,
-                    to_kind=StoryLinkKind.TASK,
-                    to_ref=task.task_id,
-                    relation=StoryRelation.IMPLEMENTED_BY,
-                    author="human:web",
-                    reason=f"ai-generate:{story_id}",
-                )
-        except Exception:
-            continue
-        saved += 1
-    session.commit()
-    return RedirectResponse(
-        url=f"/p/{proj.entry.name}/stories/{story_id}?saved={saved}",
-        status_code=303,
-    )

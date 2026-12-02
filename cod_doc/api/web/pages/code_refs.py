@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.web.assist_ui import SCREEN_CODE_REFS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import link_service
 
@@ -68,6 +69,7 @@ def code_refs_index(
         request,
         "project/code_refs_list.html",
         {
+            "assist_target": assist_target(screen=SCREEN_CODE_REFS),
             "project": proj.entry,
             "grouped": grouped,
             "total": len(items),
