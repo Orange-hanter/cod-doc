@@ -254,8 +254,8 @@ def _request(
     # Ключ нестандартный; незнакомые поля тела совместимые серверы игнорируют.
     if reasoning == "off":
         kwargs["extra_body"] = {"reasoning": {"enabled": False}}
-    elif reasoning == "minimal":
-        kwargs["extra_body"] = {"reasoning": {"effort": "minimal"}}
+    elif reasoning is not None:
+        kwargs["extra_body"] = {"reasoning": {"effort": reasoning}}
     return kwargs
 
 

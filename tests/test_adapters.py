@@ -421,6 +421,13 @@ def test_openai_compat_reasoning_off_and_minimal() -> None:
     assert "extra_body" not in captured
 
 
+def test_openai_compat_reasoning_effort_levels() -> None:
+    adapter, captured = _openai_adapter_with_fake_client()
+    for effort in ("low", "medium", "high"):
+        run(adapter.chat([], [], model="m", max_tokens=10, reasoning=effort))
+        assert captured["extra_body"] == {"reasoning": {"effort": effort}}
+
+
 def test_openai_compat_response_format_json() -> None:
     adapter, captured = _openai_adapter_with_fake_client()
     run(adapter.chat([], [], model="m", max_tokens=10, response_format="json"))
