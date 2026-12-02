@@ -210,6 +210,8 @@ class AssistSettings(BaseModel):
     call_timeout_s: float = 90.0
     turn_deadline_s: float = 300.0
     heartbeat_stale_s: float = 120.0
+    # ASI-082: блоки финального ответа потоком в панель (SSE, ASI-083); включает владелец узла.
+    stream: bool = False
     budget: AssistBudget = Field(default_factory=AssistBudget)
     retention: AssistRetention = Field(default_factory=AssistRetention)
 

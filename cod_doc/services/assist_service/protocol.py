@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from pydantic_core import ErrorDetails
 
-    from cod_doc.agent.adapters.base import ChatMessage, LLMAdapter, ToolCall
+    from cod_doc.agent.adapters.base import ChatChunk, ChatMessage, LLMAdapter, ToolCall
 
 MAX_READ_CALLS: Final = 4
 MIN_OPTIONS: Final = 2
@@ -471,6 +471,154 @@ def tool_result_messages(
         message.model_dump(),
         *({"role": "tool", "tool_call_id": cid, "content": text} for cid, text in results),
     ]
+
+
+# --- поток ответа (ASI-082) --------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StreamEvent:
+    """Событие потока хода: ``block`` — блок ответа, ``reset`` — показанное отменяется."""
+
+    kind: Literal["block", "reset"]
+    index: int = 0
+    text: str = ""
+    cites: tuple[str, ...] = ()
+    #: Цитата проверена реестром evidence (``citations.validate_blocks``); ставит цикл хода.
+    confirmed: bool = False
+
+
+RESET: Final = StreamEvent("reset")
+
+
+class BlockStreamParser:
+    """Инкрементальный разбор действия answer: блоки — по мере закрытия объектов ``blocks``.
+
+    Вход — JSON по частям: ``content`` на транспорте json, аргументы функции на tools.
+    Автомат по глубине скобок и состоянию строки; закрытый объект массива ``blocks``
+    проходит ту же схему ``BlockIn``, что итоговое действие. Действие не ``answer`` или блок
+    не по схеме — одно ``reset`` и тишина. Текст без JSON (фолбэк §18) потоком не идёт:
+    что он станет ответом, а не прозой перед JSON, видно только в конце.
+    """
+
+    def __init__(self, transport: Transport) -> None:
+        self._tools = transport == "tools"
+        self._buf = ""
+        self._pos = 0
+        self._stack: list[str] = []
+        self._in_str = self._esc = self._colon = self._in_blocks = False
+        self._str_at = self._elem_at = 0
+        self._key: str | None = None
+        self._action: str | None = None
+        self._pending: list[BlockIn] = []  # блоки, пришедшие раньше поля action
+        self._sent = 0
+        self._muted = self._done = False
+        self._out: list[StreamEvent] = []
+
+    @property
+    def action(self) -> str | None:
+        return self._action
+
+    def feed_chunk(self, chunk: ChatChunk) -> list[StreamEvent]:
+        if not self._tools:
+            return self.feed(chunk.content_delta or "")
+        d = chunk.tool_call_delta
+        if d is None:  # текст на tools станет ответом, только если вызова не будет
+            return []
+        if chunk.tool_call_index:  # второй вызов: итог — ambiguous и починка
+            return self.reset()
+        if d.function.name:
+            self._set_action(_SERVICE_FN.get(d.function.name, "read"))
+        return self.feed(d.function.arguments)
+
+    def feed(self, fragment: str) -> list[StreamEvent]:
+        if not self._muted:
+            self._buf += fragment
+            while self._pos < len(self._buf) and not (self._muted or self._done):
+                ch = self._buf[self._pos]
+                if self._in_str:
+                    self._string(ch)
+                else:
+                    self._structure(ch)
+                self._pos += 1
+        out, self._out = self._out, []
+        return out
+
+    def reset(self) -> list[StreamEvent]:
+        self._mute()
+        return self.feed("")
+
+    def _mute(self) -> None:
+        if not self._muted:
+            self._muted = True
+            self._out.append(RESET)
+
+    def _string(self, ch: str) -> None:
+        if self._esc:
+            self._esc = False
+        elif ch == "\\":
+            self._esc = True
+        elif ch == '"':
+            self._in_str = False
+            if len(self._stack) == 1:  # ключ или строковое значение верхнего объекта
+                value = json.loads(self._buf[self._str_at : self._pos + 1])
+                if not self._colon:
+                    self._key = value
+                elif self._key == "action" and not self._tools:
+                    self._set_action(value)
+
+    def _structure(self, ch: str) -> None:
+        if not self._stack:
+            if ch == "{":  # текст до первого объекта пропускается
+                self._stack.append(ch)
+        elif ch == '"':
+            self._in_str, self._str_at = True, self._pos
+        elif ch in ":," and len(self._stack) == 1:
+            self._colon = ch == ":"
+        elif ch in "{[":
+            if ch == "[" and len(self._stack) == 1 and self._colon and self._key == "blocks":
+                self._in_blocks = True
+            self._stack.append(ch)
+            if ch == "{" and self._in_blocks and len(self._stack) == 3:  # noqa: PLR2004
+                self._elem_at = self._pos
+        elif ch in "}]":
+            self._close(ch)
+
+    def _close(self, ch: str) -> None:
+        self._stack.pop()
+        depth = len(self._stack)
+        if self._in_blocks and ch == "}" and depth == 2:  # noqa: PLR2004 — объект в blocks
+            self._block(self._buf[self._elem_at : self._pos + 1])
+        elif self._in_blocks and depth == 1:
+            self._in_blocks = False
+        elif depth == 0:
+            self._done = True
+            if self._action is None:  # объект без action: итог его не примет
+                self._mute()
+
+    def _block(self, raw: str) -> None:
+        try:
+            block = BlockIn.model_validate_json(raw)
+        except ValidationError:
+            self._mute()
+            return
+        if self._action is None:
+            self._pending.append(block)
+        else:
+            self._emit(block)
+
+    def _emit(self, block: BlockIn) -> None:
+        self._out.append(StreamEvent("block", self._sent, block.text, tuple(block.cites)))
+        self._sent += 1
+
+    def _set_action(self, name: str) -> None:
+        self._action = name
+        if name != "answer":
+            self._mute()
+            return
+        for block in self._pending:
+            self._emit(block)
+        self._pending.clear()
 
 
 # --- CLI ---------------------------------------------------------------------

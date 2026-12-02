@@ -12,9 +12,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import functools
 import inspect
+import json as stdlib_json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -24,9 +26,15 @@ from cod_doc.services import llm_privacy
 from cod_doc.services.llm_spend import Usage
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 
-    from cod_doc.agent.adapters.base import ChatMessage, ChatResponse, LLMAdapter, Reasoning
+    from cod_doc.agent.adapters.base import (
+        ChatChunk,
+        ChatMessage,
+        ChatResponse,
+        LLMAdapter,
+        Reasoning,
+    )
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -112,10 +120,10 @@ def _call_error(exc: Exception, status: int | None, retryable: bool) -> LLMCallE
 
 
 @functools.cache
-def _chat_params(adapter_type: type) -> frozenset[str] | None:
-    """Имена параметров ``chat`` класса адаптера; ``None`` — принимает ``**kwargs``."""
+def _chat_params(adapter_type: type, method: str = "chat") -> frozenset[str] | None:
+    """Имена параметров метода класса адаптера; ``None`` — принимает ``**kwargs``."""
     try:
-        params = inspect.signature(getattr(adapter_type, "chat")).parameters.values()  # noqa: B009
+        params = inspect.signature(getattr(adapter_type, method)).parameters.values()
     except TypeError, ValueError:
         return None
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
@@ -123,8 +131,8 @@ def _chat_params(adapter_type: type) -> frozenset[str] | None:
     return frozenset(p.name for p in params)
 
 
-def _accepts(adapter: LLMAdapter, name: str) -> bool:
-    names = _chat_params(type(adapter))
+def _accepts(adapter: LLMAdapter, name: str, method: str = "chat") -> bool:
+    names = _chat_params(type(adapter), method)
     return names is None or name in names
 
 
@@ -223,6 +231,17 @@ async def chat(
                 effective = "minimal"
                 continue
             raise _call_error(exc, exc.status_code, exc.retryable) from exc
+    return _reply(ctx, response, model, masked, effective)
+
+
+def _reply(
+    ctx: GatewayContext,
+    response: ChatResponse,
+    model: str,
+    masked: int,
+    effective: Reasoning | None,
+) -> LLMReply:
+    """Учесть расход вызова (и пустого ответа: он оплачен) и вернуть первый вариант."""
     usage = response.usage
     if ctx.spend is not None:
         ctx.spend(Usage(1, usage.prompt_tokens, usage.completion_tokens))
@@ -252,6 +271,94 @@ async def chat(
         masked=masked,
         reasoning=effective,
     )
+
+
+def _estimate(adapter: LLMAdapter, messages: list[dict[str, Any]], got: list[ChatChunk]) -> Usage:
+    """Расход потока без usage провайдера: оценка по промпту и полученному."""
+    out = "".join(
+        (c.content_delta or "")
+        + (c.tool_call_delta.function.arguments if c.tool_call_delta else "")
+        for c in got
+    )
+    prompt = adapter.estimate_tokens(stdlib_json.dumps(messages, ensure_ascii=False))
+    return Usage(1, prompt, adapter.estimate_tokens(out))
+
+
+async def stream(
+    adapter: LLMAdapter,
+    ctx: GatewayContext,
+    messages: Sequence[Mapping[str, Any]],
+    *,
+    model: str,
+    max_tokens: int,
+    on_chunk: Callable[[ChatChunk], Awaitable[None]],
+    tools: Sequence[Mapping[str, Any]] | None = None,
+    temperature: float | None = None,
+    reasoning: Reasoning | None = "off",
+) -> LLMReply:
+    """Потоковый вызов (ASI-082): итог — как у ``chat``, каждый чанк — в ``on_chunk``.
+
+    Маска та же. ``ctx.timeout_s`` — предел тишины между чанками; повтор (таймаут, фолбэк
+    рассуждений) — только пока не пришло ни одного чанка. Расход пишется один раз: по
+    ``usage`` финального чанка, а при обрыве (ошибка, таймаут, исключение ``on_chunk``,
+    отмена) — оценкой по полученному, чтобы оборванный поток не был бесплатным.
+    """
+    from cod_doc.agent.adapters.base import ChatUsage, accumulate_chunks
+    from cod_doc.agent.retry import LLMError
+
+    guarded, masked = llm_privacy.guard_messages(ctx.policy, messages)
+    with _MANDATORY_LOCK:
+        effective = "minimal" if reasoning == "off" and model in _REASONING_MANDATORY else reasoning
+    timeouts_left = ctx.retry_on_timeout
+    while True:
+        opt: dict[str, Any] = {}
+        if effective is not None and _accepts(adapter, "reasoning", "stream_chat"):
+            opt["reasoning"] = effective
+        got: list[ChatChunk] = []
+        done = False
+        try:
+            chunks = adapter.stream_chat(  # type: ignore[attr-defined]
+                guarded, [dict(t) for t in tools or ()], model=model, max_tokens=max_tokens,
+                temperature=temperature, **opt,
+            )  # fmt: skip
+            async with contextlib.aclosing(chunks):
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(anext(chunks), ctx.timeout_s)
+                    except StopAsyncIteration:
+                        break
+                    got.append(chunk)
+                    await on_chunk(chunk)
+            done = True
+            break
+        except TimeoutError as exc:
+            if got or timeouts_left <= 0:
+                raise LLMCallError(
+                    f"LLM молчит дольше {ctx.timeout_s:g} с", code="timeout", retryable=True
+                ) from exc
+            timeouts_left -= 1
+        except LLMError as exc:
+            if (
+                not got
+                and exc.status_code == _HTTP_BAD_REQUEST
+                and _REASONING_MANDATORY_TEXT in str(exc)
+                and effective == "off"
+            ):
+                with _MANDATORY_LOCK:
+                    _REASONING_MANDATORY.add(model)
+                effective = "minimal"
+                continue
+            raise _call_error(exc, exc.status_code, exc.retryable) from exc
+        finally:
+            if got and not done and ctx.spend is not None:
+                ctx.spend(_estimate(adapter, guarded, got))
+    response = accumulate_chunks(got)
+    if not any(c.usage for c in got):
+        used = _estimate(adapter, guarded, got)
+        response.usage = ChatUsage(
+            used.tokens_in, used.tokens_out, used.tokens_in + used.tokens_out
+        )
+    return _reply(ctx, response, model, masked, effective)
 
 
 def chat_sync(
