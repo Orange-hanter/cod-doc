@@ -36,6 +36,10 @@ SPEC = ServiceSpec(
         "emit_turn": _AUDIT,
         "emit_opened": _AUDIT,
         "emit_closed": _AUDIT,
+        "recover_registered": (
+            "восстановление прерванных ходов при старте процесса (ASI-047/088): зовут lifespan "
+            "веба и MCP-сервера, а не пользователь; команды в CLI у него нет и не нужно"
+        ),
         "turn_start": (
             "первая половина хода: поверхности зовут turn (CLI, MCP wait=True) или turn_start "
             "(MCP wait=False); выставленность проверяет test_explicit_mutations_are_exposed"
@@ -89,6 +93,7 @@ def test_discovered_mutations_exact() -> None:
         "policy_set",
         "turn_start",
         "recover_interrupted",
+        "recover_registered",
         "sweep",
         "abort",
         "emit",
