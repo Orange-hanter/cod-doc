@@ -16,10 +16,12 @@ import html
 import json
 import logging
 import re
+import time
 import traceback
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
+from cod_doc.agent.adapters.base import supports_streaming
 from cod_doc.domain.entities import (
     ASSIST_AUTHOR,
     AssistAccessLevel,
@@ -46,6 +48,7 @@ from . import (
     protocol,
     read_tools,
     store,
+    streaming,
 )
 from .errors import AssistError
 from .lenses import TargetRef, ops_for, resolve_target
@@ -56,7 +59,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
-    from cod_doc.agent.adapters.base import ChatMessage, LLMAdapter, Reasoning
+    from cod_doc.agent.adapters.base import ChatChunk, ChatMessage, LLMAdapter, Reasoning
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -69,6 +72,8 @@ TEMPERATURE: Final = 0.2
 PACKET_TOKENS: Final = 12_000
 MAX_READ_IN_EVENT: Final = 50
 MAX_ERROR_DETAIL: Final = 500
+#: Как часто поток перечитывает флаг отмены (первый чанк — всегда).
+CANCEL_CHECK_S: Final = 0.5
 _SKIPPED: Final = f"Пропущено: не больше {protocol.MAX_READ_CALLS} вызовов за шаг."
 _NO_PROPOSE: Final = "Предложения сейчас недоступны: ответь текстом, что и где стоит изменить."
 _OPS: Final = "Операции этого хода (args; в [скобках] — необязательные):\n"
@@ -607,19 +612,24 @@ async def _call(
         use_tools = transport.protocol == "tools"
         # один ответ не выводит ход за лимит больше чем на размер промпта
         sent = min(ceiling, left)
+        messages = [
+            {"role": "system", "content": _system(state, allowed, transport.protocol)},
+            *state.messages,
+        ]
+        call: dict[str, Any] = {
+            "model": tier.model,
+            "max_tokens": sent,
+            "tools": protocol.function_defs(allowed) if use_tools else None,
+            "temperature": TEMPERATURE,
+            "reasoning": tier.reasoning,
+        }
+        # ASI-082: потоком — только финальный ярус и первая попытка; починка — обычным вызовом.
+        streamed = tier.name == "main" and tier.failures == 0 and streams(deps)
         try:
-            reply = await gateway_chat(
-                deps.adapter,
-                deps.gateway,
-                [
-                    {"role": "system", "content": _system(state, allowed, transport.protocol)},
-                    *state.messages,
-                ],
-                model=tier.model,
-                max_tokens=sent,
-                tools=protocol.function_defs(allowed) if use_tools else None,
-                temperature=TEMPERATURE,
-                reasoning=tier.reasoning,
+            reply = await (
+                _stream(state, deps, transport.protocol, messages, call)
+                if streamed
+                else gateway_chat(deps.adapter, deps.gateway, messages, **call)
             )
         except llm_gateway.LLMCallError as exc:
             await _settle(state, deps)
@@ -647,6 +657,8 @@ async def _call(
                     ),
                 )  # fmt: skip
         except protocol.ActionParseError as err:
+            if streamed:  # показанные блоки итог не примет
+                streaming.publish((deps.project_id, state.turn_id), protocol.RESET)
             state.invalid_actions += 1
             tier.failures += 1
             if err.transport_failure:
@@ -659,6 +671,49 @@ async def _call(
             continue
         del state.messages[base:]
         return out.action, reply.message
+
+
+def streams(deps: LoopDeps) -> bool:
+    return deps.cfg.assist.stream and supports_streaming(deps.adapter)
+
+
+def _cancel_requested(s: Session, state: TurnState) -> bool:
+    return bool(_live(s, state)[0].cancel_requested)
+
+
+def _cited(state: TurnState, event: protocol.StreamEvent) -> protocol.StreamEvent:
+    """Цитаты блока — той же проверкой, что у итога: поток не показывает больше, чем запись."""
+    if event.kind != "block":
+        return event
+    (block,) = citations.validate_blocks(
+        state.registry, [{"text": event.text, "cites": list(event.cites)}]
+    )
+    return replace(event, cites=block.cites, confirmed=block.confirmed)
+
+
+async def _stream(
+    state: TurnState,
+    deps: LoopDeps,
+    transport: protocol.Transport,
+    messages: list[dict[str, Any]],
+    call: dict[str, Any],
+) -> llm_gateway.LLMReply:
+    """Вызов потоком: проверенные блоки — в концентратор хода, итог — как у ``chat``."""
+    key = (deps.project_id, state.turn_id)
+    parser = protocol.BlockStreamParser(transport)
+    checked: float | None = None
+
+    async def on_chunk(chunk: ChatChunk) -> None:
+        nonlocal checked
+        now = time.monotonic()
+        if checked is None or now - checked >= CANCEL_CHECK_S:  # флаг — короткой транзакцией
+            checked = now
+            if await _tx(deps, functools.partial(_cancel_requested, state=state)):
+                raise _Stop(_CANCELLED)  # шлюз учтёт полученное оценкой
+        for event in parser.feed_chunk(chunk):
+            streaming.publish(key, _cited(state, event))
+
+    return await llm_gateway.stream(deps.adapter, deps.gateway, messages, on_chunk=on_chunk, **call)
 
 
 async def _drive(state: TurnState, deps: LoopDeps) -> _End:

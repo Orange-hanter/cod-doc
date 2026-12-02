@@ -1,0 +1,7 @@
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": null, "reasoning": "думаю о вопросе"}, "finish_reason": null}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Решение "}, "finish_reason": null}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "принято "}, "finish_reason": null}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "в ADR-007 [E1]."}, "finish_reason": null}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": "stop"}], "usage": null}
+{"id": "gen-0", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [], "usage": {"prompt_tokens": 412, "completion_tokens": 9, "total_tokens": 421}}

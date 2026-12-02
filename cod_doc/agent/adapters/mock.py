@@ -95,12 +95,14 @@ class MockAdapter:
         model: str,
         max_tokens: int,
         temperature: float | None = None,
+        reasoning: Reasoning | None = None,
     ) -> AsyncIterator[ChatChunk]:
         """PCA-924: yield the next queued response as a sequence of chunks.
 
         For text responses, splits content into ~5-char chunks so tests
-        can assert incremental delivery.  For tool calls, yields the
-        whole tool_call as one chunk followed by a finish chunk.
+        can assert incremental delivery.  For tool calls, yields each call
+        as one fragment (id, name and the whole arguments string, ASI-081).
+        The final chunk carries ``finish_reason`` and ``usage``.
         """
         self.calls.append(
             {"messages": messages, "tools": tools, "model": model, "_streaming": True}
@@ -109,17 +111,13 @@ class MockAdapter:
         choice = resp.choices[0]
         msg = choice.message
 
-        if msg.tool_calls:
-            for tc in msg.tool_calls:
-                yield ChatChunk(tool_call_delta=tc)
-            yield ChatChunk(finish_reason=choice.finish_reason)
-            return
-
-        text = msg.content or ""
+        for i, tc in enumerate(msg.tool_calls or ()):
+            yield ChatChunk(tool_call_delta=tc, tool_call_index=i)
+        text = "" if msg.tool_calls else msg.content or ""
         # Stream in 5-char chunks for testability.
         for i in range(0, len(text), 5):
             yield ChatChunk(content_delta=text[i : i + 5])
-        yield ChatChunk(finish_reason=choice.finish_reason)
+        yield ChatChunk(finish_reason=choice.finish_reason, usage=resp.usage)
 
     def estimate_tokens(self, text: str) -> int:
         return len(text) // 4

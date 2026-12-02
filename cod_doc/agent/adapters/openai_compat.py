@@ -11,12 +11,14 @@ llama-cpp-python, etc.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
     ChatChoice,
+    ChatChunk,
     ChatMessage,
     ChatResponse,
     ChatUsage,
@@ -24,7 +26,12 @@ from cod_doc.agent.adapters.base import (
     Reasoning,
     ToolCall,
 )
-from cod_doc.agent.retry import with_retry
+from cod_doc.agent.retry import LLMError, with_retry
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterator
+
+_HTTP_BAD_REQUEST = 400
 
 
 class OpenAICompatAdapter:
@@ -38,7 +45,7 @@ class OpenAICompatAdapter:
     name: str = "openai_compat"
     capabilities: AdapterCapabilities = AdapterCapabilities(
         tool_use=True,
-        streaming=False,
+        streaming=True,
         json_mode=True,
         vision=False,
         parallel_tool_calls=False,
@@ -55,6 +62,8 @@ class OpenAICompatAdapter:
                 "X-Title": "COD-DOC Orchestrator",
             },
         )
+        # ASI-081: False — провайдер отклонил stream_options (usage в потоке тогда оценивается).
+        self._stream_usage = True
 
     async def chat(
         self,
@@ -68,29 +77,70 @@ class OpenAICompatAdapter:
         response_format: Literal["json"] | None = None,
     ) -> ChatResponse:
         """Call the OpenAI-compatible chat endpoint and normalise the response."""
-        kwargs: dict[str, Any] = dict(
-            model=model,
-            messages=messages,
-            max_tokens=max_tokens,
-        )
-        # OpenAI отклоняет `tools: []` — для вызова без тулов ключи опускаем.
-        if tools:
-            kwargs["tools"] = tools
-            kwargs["tool_choice"] = "auto"
-        if temperature is not None:
-            kwargs["temperature"] = temperature
-        # У reasoning-модели `max_tokens` — общий бюджет вывода: рассуждения
-        # тратят его до первого токена ответа (см. services/ai_text.call_lite).
-        # Ключ нестандартный; незнакомые поля тела совместимые серверы игнорируют.
-        if reasoning == "off":
-            kwargs["extra_body"] = {"reasoning": {"enabled": False}}
-        elif reasoning == "minimal":
-            kwargs["extra_body"] = {"reasoning": {"effort": "minimal"}}
+        kwargs = _request(messages, tools, model, max_tokens, temperature, reasoning)
         if response_format == "json":
             kwargs["response_format"] = {"type": "json_object"}
 
         raw = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
         return _from_openai(raw)
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        model: str,
+        max_tokens: int,
+        temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+    ) -> AsyncIterator[ChatChunk]:
+        """ASI-081: поток чанков; повтор (``with_retry``) — только при открытии потока.
+
+        Последний чанк несёт ``finish_reason`` и ``usage``; провайдер без usage —
+        оценка ``estimate_tokens`` с ``usage_estimated=True``. Поле рассуждений
+        (``delta.reasoning``) в поток не идёт.
+        """
+        kwargs = _request(messages, tools, model, max_tokens, temperature, reasoning)
+        kwargs["stream"] = True
+        if self._stream_usage:
+            kwargs["stream_options"] = {"include_usage": True}
+        try:
+            stream = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
+        except LLMError as exc:
+            if exc.status_code != _HTTP_BAD_REQUEST or "stream_options" not in str(exc):
+                raise
+            self._stream_usage = False  # провайдер параметра не знает: не тратить запрос впредь
+            kwargs.pop("stream_options")
+            stream = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
+        out: list[str] = []
+        finish, usage = "stop", None
+        try:
+            async for raw in stream:
+                if raw_usage := getattr(raw, "usage", None):
+                    usage = ChatUsage(
+                        prompt_tokens=raw_usage.prompt_tokens or 0,
+                        completion_tokens=raw_usage.completion_tokens or 0,
+                        total_tokens=raw_usage.total_tokens or 0,
+                    )
+                for ch in raw.choices or ():
+                    finish = ch.finish_reason or finish
+                    for chunk in _chunks(ch.delta):
+                        out.append(chunk.content_delta or "")
+                        if chunk.tool_call_delta is not None:
+                            out.append(chunk.tool_call_delta.function.arguments)
+                        yield chunk
+        except Exception as exc:  # после первого чанка не повторяем: часть ответа уже отдана
+            raise LLMError.from_openai(exc) from exc
+        if usage is None:
+            tokens_in = self.estimate_tokens(json.dumps(messages, ensure_ascii=False))
+            tokens_out = self.estimate_tokens("".join(out))
+            yield ChatChunk(
+                finish_reason=finish,
+                usage=ChatUsage(tokens_in, tokens_out, tokens_in + tokens_out),
+                usage_estimated=True,
+            )
+        else:
+            yield ChatChunk(finish_reason=finish, usage=usage)
 
     def estimate_tokens(self, text: str) -> int:
         return len(text) // 4
@@ -182,3 +232,44 @@ def _from_openai(raw: Any) -> ChatResponse:
             total_tokens=raw.usage.total_tokens or 0,
         )
     return ChatResponse(choices=choices, usage=usage, model=raw.model or "")
+
+
+def _request(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    model: str,
+    max_tokens: int,
+    temperature: float | None,
+    reasoning: Reasoning | None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = dict(model=model, messages=messages, max_tokens=max_tokens)
+    # OpenAI отклоняет `tools: []` — для вызова без тулов ключи опускаем.
+    if tools:
+        kwargs["tools"] = tools
+        kwargs["tool_choice"] = "auto"
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    # У reasoning-модели `max_tokens` — общий бюджет вывода: рассуждения
+    # тратят его до первого токена ответа (см. services/ai_text.call_lite).
+    # Ключ нестандартный; незнакомые поля тела совместимые серверы игнорируют.
+    if reasoning == "off":
+        kwargs["extra_body"] = {"reasoning": {"enabled": False}}
+    elif reasoning == "minimal":
+        kwargs["extra_body"] = {"reasoning": {"effort": "minimal"}}
+    return kwargs
+
+
+def _chunks(delta: Any) -> Iterator[ChatChunk]:
+    """Дельта чанка SDK → нейтральные чанки: текст, затем фрагменты вызовов."""
+    if content := getattr(delta, "content", None):
+        yield ChatChunk(content_delta=content)
+    for tc in getattr(delta, "tool_calls", None) or ():
+        fn = tc.function
+        yield ChatChunk(
+            tool_call_delta=ToolCall(
+                id=tc.id or "",
+                type="function",
+                function=FunctionCall(name=fn.name or "", arguments=fn.arguments or ""),
+            ),
+            tool_call_index=tc.index,
+        )

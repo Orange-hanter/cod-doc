@@ -5,7 +5,7 @@
 
 1. вызов `OpenAI`/`AsyncOpenAI`/`Anthropic`/`AsyncAnthropic`;
 2. цепочка `….chat.completions.create(…)` / `….messages.create(…)`;
-3. `.chat(…)` с ≥ 2 позиционными аргументами или ключами `model=` и `max_tokens=`
+3. `.chat(…)` с ≥ 2 позиционными аргументами или ключами `model=` и `max_tokens=`, любой `.stream_chat(…)`
    (`LLMAdapter.chat`);
 4. только в `api/`: импорт `_call_lite_raw`, `call_lite`, `improve_text*`, `_chat_json`,
    `_call_rewrite` — presentation зовёт LLM-хелперы мимо сервиса.
@@ -79,6 +79,8 @@ def _is_direct_call(call: ast.Call) -> bool:
         return True
     if not isinstance(func, ast.Attribute):
         return False
+    if func.attr == "stream_chat":  # ASI-082: потоковый вызов адаптера
+        return True
     chain = _chain(func.value)
     if func.attr == "create":
         return any(chain[-len(c) :] == c for c in _SDK_CHAINS)
@@ -196,3 +198,9 @@ def test_gateway_is_the_only_adapter_chat_caller() -> None:
             ):
                 callers.add(py.relative_to(REPO_ROOT).as_posix())
     assert callers == {GATEWAY}
+
+
+def test_detector_catches_stream_chat() -> None:
+    """ASI-082: поток идёт той же маской и учётом — `stream_chat(` только в шлюзе."""
+    src = "async def f(adapter):\n    return adapter.stream_chat(m, t, model='m', max_tokens=5)\n"
+    assert count_violations(src, is_api=False) == 1

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -380,7 +382,6 @@ class TestOrchestratorAdapterDI:
 
 
 def _openai_adapter_with_fake_client():  # type: ignore[no-untyped-def]
-    from types import SimpleNamespace
 
     from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
 
@@ -436,7 +437,6 @@ def test_mock_adapter_records_reasoning() -> None:
 
 
 def test_anthropic_adapter_accepts_reasoning_kwarg() -> None:
-    from types import SimpleNamespace
 
     pytest.importorskip("anthropic")
     from cod_doc.agent.adapters.anthropic import AnthropicAdapter
@@ -476,3 +476,173 @@ def test_bad_request_keeps_status_and_text() -> None:
         run(with_retry(boom))
     assert ei.value.status_code == 400
     assert "Reasoning is mandatory" in str(ei.value)
+
+
+# --------------------------------------------------------------------------- #
+# ASI-081: stream_chat у OpenAICompatAdapter                                     #
+# --------------------------------------------------------------------------- #
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _recorded(name: str) -> list[SimpleNamespace]:
+    lines = (_FIXTURES / name).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line, object_hook=lambda d: SimpleNamespace(**d)) for line in lines]
+
+
+class _FakeStream:
+    """Асинхронный итератор чанков SDK; ``fail_after`` — исключение после всех чанков."""
+
+    def __init__(self, chunks: list[SimpleNamespace], fail_after: Exception | None = None):
+        self._chunks = list(chunks)
+        self._fail = fail_after
+
+    def __aiter__(self) -> _FakeStream:
+        return self
+
+    async def __anext__(self) -> SimpleNamespace:
+        if self._chunks:
+            return self._chunks.pop(0)
+        if self._fail is not None:
+            raise self._fail
+        raise StopAsyncIteration
+
+
+def _status_error(status: int, message: str = "upstream"):  # type: ignore[no-untyped-def]
+    import httpx
+    from openai import APIStatusError
+
+    req = httpx.Request("POST", "http://x/v1/chat/completions")
+    return APIStatusError(message, response=httpx.Response(status, request=req), body=None)
+
+
+def _streaming_adapter(*replies: object):  # type: ignore[no-untyped-def]
+    """Адаптер с поддельным клиентом: ответ на вызов — исключение или ``_FakeStream``."""
+    from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
+
+    calls: list[dict[str, object]] = []
+    queue = list(replies)
+
+    async def create(**kwargs):  # type: ignore[no-untyped-def]
+        calls.append(kwargs)
+        reply = queue.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    adapter = OpenAICompatAdapter(api_key="k", base_url="http://localhost:1")
+    adapter._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return adapter, calls
+
+
+def _collect(adapter, **kw):  # type: ignore[no-untyped-def]
+    async def go():  # type: ignore[no-untyped-def]
+        messages = [{"role": "user", "content": "q"}]
+        return [c async for c in adapter.stream_chat(messages, [], model="m", max_tokens=50, **kw)]
+
+    return run(go())
+
+
+def test_openai_stream_text_from_recorded_fixture() -> None:
+    adapter, calls = _streaming_adapter(_FakeStream(_recorded("openai_stream_text.jsonl")))
+    chunks = _collect(adapter)
+    assert calls[0]["stream"] is True
+    assert calls[0]["stream_options"] == {"include_usage": True}
+    deltas = [c.content_delta for c in chunks if c.content_delta]
+    assert "".join(deltas) == "Решение принято в ADR-007 [E1]."
+    assert len(deltas) == 3  # поле reasoning в поток не идёт
+    last = chunks[-1]
+    assert last.finish_reason == "stop"
+    assert last.usage is not None
+    assert (last.usage.prompt_tokens, last.usage.completion_tokens) == (412, 9)
+    assert last.usage_estimated is False
+
+
+def test_openai_stream_tool_call_arguments_are_fragmented() -> None:
+    from cod_doc.agent.adapters.base import accumulate_chunks
+
+    adapter, _ = _streaming_adapter(_FakeStream(_recorded("openai_stream_tool_call.jsonl")))
+    chunks = _collect(adapter)
+    deltas = [(c.tool_call_index, c.tool_call_delta) for c in chunks if c.tool_call_delta]
+    first = deltas[0][1]
+    assert (first.id, first.function.name) == ("call_0", "answer")
+    assert len(deltas) > 1
+    assert all(not d.id and not d.function.name for _, d in deltas[1:])
+    args = "".join(d.function.arguments for i, d in deltas if i == 0)
+    assert json.loads(args) == {"blocks": [{"text": "Решено [E1].", "cites": ["E1"]}]}
+    assert chunks[-1].finish_reason == "tool_calls"
+    response = accumulate_chunks(chunks)
+    tc = response.choices[0].message.tool_calls
+    assert tc is not None
+    assert (tc[0].id, tc[0].function.name, tc[0].function.arguments) == ("call_0", "answer", args)
+    assert response.choices[0].finish_reason == "tool_calls"
+    assert (response.usage.prompt_tokens, response.usage.completion_tokens) == (530, 24)
+
+
+def test_openai_stream_without_usage_estimates() -> None:
+    recorded = [c for c in _recorded("openai_stream_text.jsonl") if c.choices]
+    adapter, _ = _streaming_adapter(_FakeStream(recorded))
+    last = _collect(adapter)[-1]
+    assert last.usage_estimated is True
+    assert last.usage is not None
+    out = adapter.estimate_tokens("Решение принято в ADR-007 [E1].")
+    assert last.usage.completion_tokens == out > 0
+    assert last.usage.prompt_tokens > 0
+    assert last.usage.total_tokens == last.usage.prompt_tokens + out
+
+
+def test_openai_stream_options_rejected_falls_back() -> None:
+    rejected = _status_error(400, "Unrecognized request argument supplied: stream_options")
+    adapter, calls = _streaming_adapter(
+        rejected,
+        _FakeStream(_recorded("openai_stream_text.jsonl")),
+        _FakeStream(_recorded("openai_stream_text.jsonl")),
+    )
+    assert "".join(c.content_delta or "" for c in _collect(adapter)).startswith("Решение")
+    assert [("stream_options" in c) for c in calls] == [True, False]
+    _collect(adapter)  # отказ запомнен: следующий вызов не тратит запрос на параметр
+    assert "stream_options" not in calls[2]
+
+
+def test_stream_error_before_first_chunk_is_retried_after_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cod_doc.agent import retry
+    from cod_doc.agent.retry import LLMError
+
+    async def no_sleep(_s: float) -> None:
+        return None
+
+    monkeypatch.setattr(retry.asyncio, "sleep", no_sleep)
+    adapter, calls = _streaming_adapter(
+        _status_error(500), _FakeStream(_recorded("openai_stream_text.jsonl"))
+    )
+    assert _collect(adapter)[-1].finish_reason == "stop"
+    assert len(calls) == 2
+
+    head = _recorded("openai_stream_text.jsonl")[:3]
+    adapter, calls = _streaming_adapter(
+        _FakeStream(head, fail_after=_status_error(500)),
+        _FakeStream(_recorded("openai_stream_text.jsonl")),
+    )
+    with pytest.raises(LLMError) as ei:
+        _collect(adapter)
+    assert ei.value.status_code == 500
+    assert len(calls) == 1
+
+
+def test_capabilities_streaming_true() -> None:
+    from cod_doc.agent.adapters.base import supports_streaming
+    from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
+
+    adapter = OpenAICompatAdapter(api_key="k", base_url="http://localhost:1")
+    assert adapter.capabilities.streaming is True
+    assert supports_streaming(adapter)
+    mock = MockAdapter([MockAdapter.tool_call_response("answer", {"blocks": []}, call_id="c1")])
+    chunks = _collect(mock)
+    assert chunks[0].tool_call_delta is not None
+    assert chunks[0].tool_call_index == 0
+    assert chunks[-1].usage is not None
+    assert chunks[-1].usage.total_tokens == 30

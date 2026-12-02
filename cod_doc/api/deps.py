@@ -416,20 +416,9 @@ def session_factory_for_slug(slug: str) -> sessionmaker[Session]:
 def recover_assist_turns() -> int:
     """Закрыть зависшие ходы ассистента во всех проектах реестра; вернуть их число.
 
-    БД открывается через ``try_open_project_db``: проект без БД или с отставшей
-    схемой пропускается, файл БД не создаётся. Сбой одного проекта — запись в лог.
+    Тот же путь, что у демона MCP (ASI-088): проект без БД или с отставшей схемой
+    пропускается, файл БД не создаётся.
     """
     from cod_doc.services import assist_service
 
-    cfg = get_config()
-    total = 0
-    for entry in cfg.list_projects():
-        try:
-            with try_open_project_db(entry.name) as (session, project_id):
-                if session is None or project_id is None:
-                    continue
-                total += assist_service.recover_interrupted(session, cfg=cfg, project_id=project_id)
-                session.commit()
-        except Exception:
-            logger.exception("Проект %s: восстановление ходов ассистента не удалось", entry.name)
-    return total
+    return assist_service.recover_registered(get_config())

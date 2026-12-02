@@ -25,6 +25,7 @@ from cod_doc.agent.adapters import registry
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
     ChatChoice,
+    ChatChunk,
     ChatMessage,
     ChatResponse,
     ChatUsage,
@@ -35,7 +36,7 @@ from cod_doc.agent.adapters.base import (
 from cod_doc.agent.retry import LLMError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 
     from cod_doc.config import Config
 
@@ -59,12 +60,17 @@ class ScriptedAdapter:
         name: str = "scripted",
         capabilities: AdapterCapabilities | None = None,
         loop: bool = False,
+        chunk_chars: int = 5,
+        delay_ms: int = 0,
     ) -> None:
         self._steps: list[Step] = list(steps)
         self._loop = loop  # отданный шаг уходит в конец очереди
         self.name = name
         self.capabilities = capabilities or AdapterCapabilities(json_mode=True)
         self.calls: list[dict[str, Any]] = []
+        # stream_chat (ASI-081): размер фрагмента текста и аргументов, пауза между чанками
+        self.chunk_chars = chunk_chars
+        self.delay_ms = delay_ms
 
     @classmethod
     def from_config(cls, cfg: Config) -> ScriptedAdapter:
@@ -73,6 +79,7 @@ class ScriptedAdapter:
         Шаг — ``{"json": {...}}``, ``{"text": "..."}``, ``{"tool_call": {"name", "arguments"}}``
         или ``{"error": {"status": 500}}``; необязательны ``usage: {prompt, completion}`` и
         ``delay_ms``. Новая версия файла (``assist_stand.py scenario``) начинает сценарий заново.
+        Верхние ``chunk_chars`` и ``delay_ms`` — нарезка и пауза между чанками ``stream_chat``.
         """
         raw = os.environ.get("COD_DOC_ASSIST_SCRIPT")
         if not raw:
@@ -83,7 +90,11 @@ class ScriptedAdapter:
         if key not in _FROM_FILE:
             data = json.loads(path.read_text(encoding="utf-8"))
             _FROM_FILE[key] = cls(
-                [_file_step(entry) for entry in data["steps"]], loop=bool(data.get("loop"))
+                [_file_step(entry) for entry in data["steps"]],
+                loop=bool(data.get("loop")),
+                capabilities=AdapterCapabilities(json_mode=True, streaming=True),
+                chunk_chars=int(data.get("chunk_chars", 5)),
+                delay_ms=int(data.get("delay_ms", 0)),
             )
         return _FROM_FILE[key]
 
@@ -101,6 +112,7 @@ class ScriptedAdapter:
         temperature: float | None = None,
         reasoning: Reasoning | None = None,
         response_format: Literal["json"] | None = None,
+        stream: bool = False,
     ) -> ChatResponse:
         self.calls.append(
             {
@@ -111,6 +123,7 @@ class ScriptedAdapter:
                 "temperature": temperature,
                 "reasoning": reasoning,
                 "response_format": response_format,
+                "stream": stream,
             }
         )
         if not self._steps:
@@ -124,6 +137,47 @@ class ScriptedAdapter:
             return step
         result = step()
         return await result if inspect.isawaitable(result) else result
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        model: str,
+        max_tokens: int,
+        temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+    ) -> AsyncIterator[ChatChunk]:
+        """Шаг сценария потоком: текст и аргументы по ``chunk_chars``, пауза ``delay_ms``.
+
+        Первый чанк вызова несёт id и имя с пустыми аргументами, как у OpenAI; последний —
+        ``finish_reason`` и ``usage``. Шаг-исключение бросается до первого чанка.
+        """
+        # Журнал — тот же, что у chat (с пометкой stream): ход виден в calls целиком.
+        resp = await self.chat(
+            messages, tools, model=model, max_tokens=max_tokens, temperature=temperature,
+            reasoning=reasoning, stream=True,
+        )  # fmt: skip
+        choice = resp.choices[0]
+        n = self.chunk_chars
+        text = choice.message.content or ""
+        chunks = [ChatChunk(content_delta=text[i : i + n]) for i in range(0, len(text), n)]
+        for k, tc in enumerate(choice.message.tool_calls or ()):
+            head = ToolCall(tc.id, "function", FunctionCall(tc.function.name, ""))
+            chunks.append(ChatChunk(tool_call_delta=head, tool_call_index=k))
+            args = tc.function.arguments
+            chunks += [
+                ChatChunk(
+                    tool_call_delta=ToolCall("", "function", FunctionCall("", args[i : i + n])),
+                    tool_call_index=k,
+                )
+                for i in range(0, len(args), n)
+            ]
+        chunks.append(ChatChunk(finish_reason=choice.finish_reason, usage=resp.usage))
+        for i, chunk in enumerate(chunks):
+            if i and self.delay_ms:
+                await asyncio.sleep(self.delay_ms / 1000)
+            yield chunk
 
     def estimate_tokens(self, text: str) -> int:
         return len(text) // 4

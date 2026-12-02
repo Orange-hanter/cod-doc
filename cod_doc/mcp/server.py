@@ -257,27 +257,12 @@ def recover_assist_turns() -> int:
     """Закрыть зависшие ходы ассистента во всех проектах реестра; вернуть их число.
 
     Порог heartbeat общий для процессов одной БД (``recover_interrupted``): живой ход
-    веба или CLI не трогается. Сбой одного проекта не мешает старту демона.
+    веба или CLI не трогается. Тот же путь, что у веба (ASI-088).
     """
     from cod_doc.config import Config
-    from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services import assist_service
 
-    cfg = Config.load()
-    total = 0
-    for raw in cfg.projects:
-        entry = cfg.get_project(str(raw.get("name")))
-        if entry is None:
-            continue
-        factory, engine = db_for_entry(entry)
-        try:
-            with transactional(factory) as session:
-                total += assist_service.recover_interrupted(session, cfg=cfg)
-        except Exception:
-            _log.exception("assist_recover_failed", extra={"project": entry.name})
-        finally:
-            engine.dispose()
-    return total
+    return assist_service.recover_registered(Config.load())
 
 
 def with_assist_lifecycle(app: Starlette) -> Starlette:

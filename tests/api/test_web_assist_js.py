@@ -162,3 +162,54 @@ def test_busy_turn_keeps_composer_text(client: TestClient) -> None:
     handler = re.search(r'hx-on::after-request="([^"]*)"', r.text)
     assert handler is not None
     assert "getResponseHeader(&#39;X-Assist-State&#39;)" in handler.group(1), handler.group(1)
+
+
+def test_panel_tab_order_follows_layout(client: TestClient) -> None:
+    """ASI-086: порядок Tab = порядок DOM = вёрстка: закрыть → чипы → инструменты →
+    пробелы → лента → композер (поле → режим → «Отправить»). Режим — часть композера:
+    Cmd/Ctrl+J ставит фокус в поле, режим в одном Tab от него."""
+    r = client.get("/p/demo/assist/panel", params={"kind": "question", "ref": "Q-001"}, headers=HX)
+    assert r.status_code == 200, r.text
+    assert "tabindex" not in r.text  # порядок задаёт только DOM
+    marks = [
+        "data-side-panel-close", 'id="assist-chips"', "l-assist-tools", "l-assist-gaps",
+        'id="assist-thread"', "<textarea", 'name="mode"', 'type="submit">Отправить',
+    ]  # fmt: skip
+    # Ищем по порядку: у быстрых действий и «Разобрать» тоже есть скрытое поле mode,
+    # поэтому каждую метку ищем после предыдущей и отдельно сверяем, что радио режима
+    # и «Отправить» — внутри композера, а не первые вхождения на странице.
+    at, pos = [], 0
+    for m in marks:
+        pos = r.text.find(m, pos)
+        at.append(pos)
+        pos = max(pos, 0)
+    radio = r.text.find('type="radio" name="mode"')
+    assert r.text.find("<textarea") < radio < r.text.find('type="submit">Отправить'), radio
+    assert -1 not in at, dict(zip(marks, at, strict=True))
+    assert at == sorted(at), dict(zip(marks, at, strict=True))
+
+
+def test_event_during_live_request_is_not_lost() -> None:
+    """ASI-087: событие хода, пришедшее, пока запрос #assist-live в полёте, htmx ставит в
+    очередь старого элемента и выбрасывает после outerHTML-замены (элемент вне DOM).
+    Мгновенный ход иначе оставлял «идёт ход» до страховочного опроса every 10s."""
+    listener = JS[JS.index("addEventListener('assist:refresh'") :]
+    listener = listener[: listener.index("\n  });\n")]
+    assert "live.classList.contains('htmx-request')" in listener
+    settle = JS[JS.index("function recheckLive()") :]
+    settle = settle[settle.index("'htmx:afterSettle'") :]
+    settle = settle[: settle.index("\n  });\n")]
+    assert "missed" in settle and "recheckLive()" in settle
+
+
+def test_first_turn_event_during_panel_reload_is_not_lost() -> None:
+    """ASI-087: у панели без сессии turn_started перезагружает панель целиком; turn_done,
+    пришедший до вставки (sid ещё пуст), запоминается, и вставка панели перезапрашивает
+    ленту — иначе первый ход новой сессии держал «идёт ход» до опроса every 10s."""
+    listener = JS[JS.index("addEventListener('assist:refresh'") :]
+    listener = listener[: listener.index("\n  });\n")]
+    assert "else if (reloadPending) missed = true;" in listener
+    settle = JS[JS.index("function recheckLive()") :]
+    settle = settle[settle.index("'htmx:afterSettle'") :]
+    settle = settle[: settle.index("\n  });\n")]
+    assert "reloadPending && ev.target.id === 'assist-dock'" in settle

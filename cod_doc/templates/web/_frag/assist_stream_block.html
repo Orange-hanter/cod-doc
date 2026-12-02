@@ -1,0 +1,10 @@
+{#- ASI-083: блок предварительной реплики (кадр SSE хода). Вид — блок ui.thread_message;
+    цитаты уже проверены реестром evidence хода (метка «не подтверждено» та же, что у
+    итога), но показываются идентификаторами без ссылок: ссылки несёт итоговая реплика.
+    `html` — очищенный render_markdown: единственное место с `| safe`. -#}
+{% import "_ui/ledger.html" as ui %}
+<div class="l-msg-block{{ ' l-msg-unconfirmed' if not confirmed }}">
+  <div class="doc-body">{{ html | safe }}</div>
+  {%- if not confirmed %}{{ ui.tag("не подтверждено", "warn") }}{% endif %}
+  {%- for c in cites %}<span class="l-cite"><span class="l-cite-id">{{ c }}</span></span>{% endfor %}
+</div>

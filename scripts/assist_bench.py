@@ -13,6 +13,9 @@
   выполнения; повторный запуск пропускает записанные ячейки;
 * ``report`` — Markdown с восемью метриками §19.3, порогами и вердиктом.
 
+``--stream-probe`` (ASI-081) — время до первого чанка и число чанков потока
+основной и lite-модели узла; ему, в отличие от команд, нужен пакет ``cod_doc``.
+
 Ходы ``generate`` создают approval, а одобрение пишет правки в корпус, поэтому
 ``run`` работает только на копии из ``prepare`` (маркер ``bench.json``). Каждый
 подпроцесс идёт с ``cwd=<workdir>`` (вне репозитория: иначе workspace discovery
@@ -714,12 +717,62 @@ def report(workdir: Path, labels: list[str], *, today: str | None = None) -> str
     return "\n".join(out) + "\n"
 
 
+# ── зонд потока (ASI-081) ────────────────────────────────────────────────────
+
+PROBE_PROMPT = "Перечисли пять причин документировать решения, по абзацу на каждую."
+PROBE_MAX_TOKENS = 1_024
+
+
+def stream_probe() -> int:
+    """Время до первого чанка и число чанков ``stream_chat`` основной и lite-модели узла.
+
+    Единственная команда, которой нужен пакет ``cod_doc``: адаптер и модели — из конфигурации.
+    """
+    import asyncio
+
+    from cod_doc.config import Config
+    from cod_doc.services import llm_gateway
+
+    cfg = Config()
+    adapter: Any = llm_gateway.adapter_from_config(cfg)
+
+    async def probe(model: str) -> dict[str, Any]:
+        started = time.monotonic()
+        first: float | None = None
+        chunks, usage, estimated = 0, None, False
+        messages = [{"role": "user", "content": PROBE_PROMPT}]
+        async for c in adapter.stream_chat(
+            messages, [], model=model, max_tokens=PROBE_MAX_TOKENS, reasoning="off"
+        ):
+            first = first if first is not None else time.monotonic() - started
+            chunks += 1
+            usage, estimated = c.usage or usage, c.usage_estimated or estimated
+        return {
+            "model": model,
+            "first_chunk_s": round(first or 0.0, 2),
+            "total_s": round(time.monotonic() - started, 2),
+            "chunks": chunks,
+            "tokens_out": usage.completion_tokens if usage else None,
+            "usage_estimated": estimated,
+        }
+
+    async def both() -> None:
+        for model in dict.fromkeys((cfg.model, llm_gateway.lite_model(cfg))):
+            print(json.dumps(await probe(model), ensure_ascii=False))
+
+    asyncio.run(both())
+    return 0
+
+
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    p.add_argument(
+        "--stream-probe", action="store_true", help="время до первого чанка потока (ASI-081)"
+    )
+    sub = p.add_subparsers(dest="cmd")
 
     def add(name: str, text: str) -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=text)
@@ -759,7 +812,12 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    a = _parser().parse_args(argv)
+    parser = _parser()
+    a = parser.parse_args(argv)
+    if a.stream_probe:
+        return stream_probe()
+    if a.cmd is None:
+        parser.error("нужна команда или --stream-probe")
     if a.cmd == "prepare":
         return prepare(
             source_db=a.source_db, source_home=a.source_home, workdir=a.workdir,

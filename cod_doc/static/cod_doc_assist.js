@@ -292,6 +292,7 @@
     const reloadable = d.contains(panel) && !form.elements.text.value.trim();
     const reload = () => {
       focusOnOpen = false;
+      reloadPending = true;
       const params = new URLSearchParams();
       ['kind', 'ref', 'anchor', 'selection'].forEach((k) => {
         if (form.elements[k] && form.elements[k].value) params.set(k, form.elements[k].value);
@@ -303,9 +304,13 @@
     if (!sid) {
       // Сессии у панели нет: её мог открыть другой участник на этом же предмете.
       if (reloadable && msg.kind === 'assist.turn_started') reload();
+      // Первый ход новой сессии: turn_done может прийти, пока перезагрузка панели ещё не
+      // вставлена (sid пуст) — запоминаем, вставка панели перезапросит ленту.
+      else if (reloadPending) missed = true;
       return;
     }
     if (sid !== msg.session_id) return;
+    if (live.classList.contains('htmx-request')) missed = true;
     if (msg.kind === 'assist.turn_started' && !live.hasAttribute('hx-get')) {
       const after = document.getElementById('assist-live-after');
       const url = '/p/' + encodeURIComponent(slug) + '/assist/' + encodeURIComponent(sid)
@@ -319,6 +324,11 @@
   // Индикатор хода не должен зависнуть: turn_done мог прийти до вставки #assist-live
   // ответом POST хода (быстрый ход) или во время обрыва WS. Один перезапрос ленты после
   // такой вставки и после переподключения; страховочный опрос every 10s — в шаблоне.
+  // ASI-087: событие, пришедшее, пока запрос #assist-live в полёте, htmx ставит в очередь
+  // старого элемента и после outerHTML-замены выбрасывает (элемента нет в DOM) — `missed`
+  // запоминает его, и вставка перезапрашивает ленту.
+  let missed = false;
+  let reloadPending = false;
   function recheckLive() {
     const live = document.getElementById('assist-live');
     const url = live && live.getAttribute('hx-get');
@@ -327,8 +337,14 @@
   document.body.addEventListener('assist:resync', recheckLive);
   document.body.addEventListener('htmx:afterSettle', (ev) => {
     const cfg = ev.detail && ev.detail.requestConfig;
-    // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём только #assist-live.
-    if (cfg && cfg.verb === 'post' && ev.target.id === 'assist-live') recheckLive();
+    // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём #assist-live и
+    // перезагрузку панели целиком в доке (внутри неё новый #assist-live).
+    const panelReload = reloadPending && ev.target.id === 'assist-dock';
+    if (panelReload) reloadPending = false;
+    if (!(ev.target.id === 'assist-live' || panelReload)) return;
+    if (!(missed || (cfg && cfg.verb === 'post'))) return;
+    missed = false;
+    recheckLive();
   });
 
   // ASI-055: предложение применено (заголовок HX-Trigger) — страница под панелью
@@ -357,6 +373,84 @@
       peekDock.replaceChildren(); // новая карточка в шторке — предмет сменился
     }
   });
+  // ASI-083: блоки ответа потоком (SSE) — предварительная реплика #assist-draft в конце
+  // #assist-thread. Блок отрисован и очищен сервером (тот же вид, что у итоговой реплики) и
+  // вставляется через htmx.swap. Итог по-прежнему приходит лентой: черновик убирается, когда
+  // #assist-live больше не показывает идущий ход (итоговая реплика уже вставлена тем же
+  // ответом). Авто-переподключения нет: обрыв — закрыть, дальше WS/опрос; адрес, по которому
+  // поток уже был, повторно не открывается (иначе done → refresh → тот же адрес → цикл).
+  const streamed = new Set();
+  let stream = null;
+
+  function draftBody() {
+    const thread = document.getElementById('assist-thread');
+    if (!thread) return null;
+    let draft = document.getElementById('assist-draft');
+    if (!draft) {
+      draft = document.createElement('article');
+      draft.id = 'assist-draft';
+      draft.className = 'l-msg l-msg-agent';
+      draft.dataset.kind = 'draft';
+      const head = document.createElement('header');
+      head.className = 'l-msg-head';
+      const author = document.createElement('span');
+      author.className = 'l-msg-author';
+      author.textContent = 'assistant';
+      const mark = document.createElement('span');
+      mark.className = 'l-tag l-tag-info';
+      mark.setAttribute('role', 'status');
+      mark.textContent = 'ответ формируется';
+      head.append(author, ' ', mark);
+      const body = document.createElement('div');
+      body.className = 'l-msg-draft-blocks';
+      draft.append(head, body);
+      thread.append(draft);
+    }
+    return draft.querySelector('.l-msg-draft-blocks');
+  }
+
+  function removeDraft() {
+    const draft = document.getElementById('assist-draft');
+    if (draft) draft.remove();
+  }
+
+  function closeStream() {
+    if (stream) stream.close();
+    stream = null;
+    window.codDocAssistStream = null;
+  }
+
+  function syncStream() {
+    const live = document.getElementById('assist-live');
+    if (!live || !live.hasAttribute('hx-get')) {
+      removeDraft(); // ход завершён: итоговая реплика уже в ленте
+      closeStream();
+      return;
+    }
+    const url = live.dataset.streamUrl;
+    if (!url || !window.EventSource || streamed.has(url)) return;
+    closeStream();
+    streamed.add(url);
+    const sid = url.split('/')[4];
+    const es = new EventSource(url);
+    stream = es;
+    window.codDocAssistStream = es; // для проверки и закрытия
+    es.addEventListener('block', (e) => {
+      const body = draftBody();
+      if (!body) return;
+      window.htmx.swap(body, JSON.parse(e.data).html, { swapStyle: 'beforeend' });
+      const last = body.lastElementChild;
+      if (last) last.scrollIntoView({ block: 'nearest' });
+    });
+    es.addEventListener('reset', removeDraft);
+    es.addEventListener('done', () => {
+      closeStream();
+      window.htmx.trigger(document.body, 'assist:refresh', { session_id: sid, kind: 'assist.stream_done' });
+    });
+    es.onerror = closeStream;
+  }
+
+  document.body.addEventListener('htmx:afterSettle', syncStream);
   document.body.addEventListener('htmx:afterSettle', syncMode);
   // Открытие, перезагрузка и очистка дока (в том числе OOB «ассистент выключен»).
   document.body.addEventListener('htmx:afterSettle', syncSheet);
@@ -385,5 +479,6 @@
   }
 
   syncMode();
+  syncStream();
   if (remembered() && !pagePanel() && !peekOpen()) open(currentTarget(false), false);
 })();
