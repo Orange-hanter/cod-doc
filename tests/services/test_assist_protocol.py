@@ -9,6 +9,7 @@ import pytest
 
 from cod_doc.domain.entities import AssistMode
 from cod_doc.services.assist_service import protocol as p
+from tests._scripted_adapter import tool_call
 
 BLOCK = {"text": "Факт.", "cites": ["E1"]}
 VALID: dict[str, dict[str, Any]] = {
@@ -102,9 +103,6 @@ def test_allowed_actions_filter() -> None:
     assert "ask" in e.value.repair_text
     assert "answer" in e.value.repair_text
     assert '"ready"' not in e.value.repair_text
-    with pytest.raises(p.ActionParseError) as e:  # шаг чтения ответил сам: подсказка ready
-        p.parse_json_reply(json.dumps(VALID["answer"]), allowed(("read", "ask", "ready")))
-    assert '{"action":"ready"}' in e.value.repair_text
     bad = _with("read", calls=[{"tool": "ctx_search", "args": {}}])
     with pytest.raises(p.ActionParseError) as e:
         p.parse_json_reply(json.dumps(bad), allowed())
@@ -130,3 +128,48 @@ def test_remarks_only_in_check_mode() -> None:
     assert isinstance(kept.action, p.Answer)
     assert len(kept.action.remarks) == 1
     assert kept.dropped == ()
+
+
+READING = ("read", "ask", "ready")
+# Шаблоны из замера node-diag (2026-12-03): ярус чтения сразу пишет итог.
+DRAFTS = {
+    "not_allowed propose": json.dumps(VALID["propose"]),
+    "check remarks": json.dumps(
+        _with("answer", remarks=[{"severity": "warn", "text": "t", "cites": ["E1"]}])
+    ),
+    "schema propose": json.dumps(
+        {
+            "action": "propose",
+            "op": "question_answer",
+            "args": {"question_id": "Q-022", "chosen_option": 1},
+            "rationale": "RFC 37 §21 прямо рекомендует вариант (а) для V1",
+        },
+        ensure_ascii=False,
+    ),
+    "ready+answer": json.dumps({"action": "ready", "answer": [BLOCK]}, ensure_ascii=False),
+    "prose": "## Находки по убыванию важности\n\n1. **§4 «Фазы»** — заменён дважды.",
+}
+
+
+@pytest.mark.parametrize("raw", DRAFTS.values(), ids=DRAFTS.keys())
+def test_reading_step_final_draft_becomes_ready(raw: str) -> None:
+    out = p.parse_json_reply(raw, allowed(READING))
+    assert isinstance(out.action, p.Ready)
+    assert out.dropped  # черновик яруса чтения отброшен
+
+
+def test_reading_step_final_tool_call_becomes_ready() -> None:
+    message = tool_call("answer", {"blocks": [BLOCK]}).choices[0].message
+    assert isinstance(p.parse_tool_reply(message, allowed(READING)).action, p.Ready)
+
+
+def test_final_draft_outside_reading_step_stays_invalid() -> None:
+    # single (lite == main): итог разрешён самому шагу чтения, ready нет
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(DRAFTS["ready+answer"], allowed(("read", "ask", "answer")))
+    assert e.value.code == "schema"
+    # read с неверными аргументами на шаге чтения — по-прежнему починка
+    bad = {"action": "read", "calls": [{"tool": "doc_get", "query": "x"}]}
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(json.dumps(bad), allowed(READING))
+    assert e.value.code == "schema"

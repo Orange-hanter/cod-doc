@@ -59,6 +59,8 @@ READY = {"action": "ready"}
 ASK = {"action": "ask", "ask": "Какой вариант?", "why": "От него зависит ответ", "options": ["Первый", "Второй"]}  # fmt: skip
 ANSWER = {"action": "answer", "blocks": [{"text": "Решено [E2].", "cites": []}]}
 BAD = {"action": "answer"}  # нет blocks: ошибка схемы и в основном ярусе
+# аргументы вне args — шаблон замера node-diag: ошибка схемы, а не итог
+BAD_READ = {"action": "read", "calls": [{"tool": "ctx_search", "query": "x"}]}
 
 
 def _cfg(**assist: Any) -> Config:
@@ -210,15 +212,15 @@ async def test_max_steps_forces_answer_only(factory: sessionmaker[Session], pid:
 
 
 async def test_invalid_action_repaired_once(factory: sessionmaker[Session], pid: int) -> None:
-    adapter = _script("мусор", READY, ANSWER)
+    adapter = _script(BAD_READ, READY, ANSWER)
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "answered"
-    assert adapter.calls[1]["messages"][-1]["content"].startswith("В ответе нет JSON-объекта")
+    assert adapter.calls[1]["messages"][-1]["content"].startswith("Действие не принято по схеме")
     assert adapter.calls[1]["model"] == LITE
     row = _row(factory)
     assert (row.invalid_actions, row.repairs) == (1, 1)
 
-    adapter = _script("мусор", "снова мусор", ANSWER)  # вторая неудача lite → основная модель
+    adapter = _script(BAD_READ, BAD_READ, ANSWER)  # вторая неудача lite → основная модель
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "answered"
     assert [c["model"] for c in adapter.calls] == [LITE, LITE, MAIN]
@@ -230,6 +232,32 @@ async def test_invalid_action_repaired_once(factory: sessionmaker[Session], pid:
     error = res.messages[-1]
     assert (error.kind, error.payload) == ("error", {"code": "protocol", "retryable": True})
     assert _row(factory, 3).error_code == "protocol"
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        {**ANSWER, "action": "propose"},  # итог не по схеме propose
+        {
+            "action": "propose",
+            "proposals": [{"op": "doc_edit", "args": {}, "rationale": "r", "basis": ["E1"]}],
+            "answer": ANSWER["blocks"],
+        },
+        {**READY, "answer": ANSWER["blocks"]},
+        "## Находки\n\n1. Ответ прозой.",
+    ],
+    ids=["schema-propose", "not-allowed-propose", "ready+answer", "prose"],
+)
+async def test_reading_step_draft_hands_over_to_main(
+    factory: sessionmaker[Session], pid: int, draft: Any
+) -> None:
+    adapter = _script(draft, ANSWER)
+    res = await _turn(factory, pid, adapter)
+    assert res.stopped == "answered"
+    assert [c["model"] for c in adapter.calls] == [LITE, MAIN]
+    assert res.messages[-1].payload["blocks"][0]["text"] == "Решено [E2]."  # итог — от main
+    row = _row(factory)
+    assert (row.invalid_actions, row.repairs) == (0, 0)
 
 
 async def test_plain_text_answer_is_unconfirmed(factory: sessionmaker[Session], pid: int) -> None:
