@@ -357,7 +357,7 @@ def _turn_stats(workdir: Path, session_id: str, turn_no: int) -> dict[str, Any]:
     """Поля, которых нет в ``--json`` хода: из ``assist_turn`` и события ``assist.turn``."""
     empty: dict[str, Any] = dict.fromkeys(
         ("protocol", "model", "lite_model", "llm_calls", "steps", "invalid_actions", "repairs",
-         "error_code", "duration_ms", "masked", "refused"),
+         "error_code", "duration_ms", "masked", "masked_guard", "refused"),
         None,
     )  # fmt: skip
     try:
@@ -388,7 +388,8 @@ def _turn_stats(workdir: Path, session_id: str, turn_no: int) -> dict[str, Any]:
         empty.update(out)
     if ev is not None:
         payload = json.loads(ev["payload"])
-        empty["masked"], empty["refused"] = payload.get("masked"), payload.get("refused")
+        for key in ("masked", "masked_guard", "refused"):
+            empty[key] = payload.get(key)
     return empty
 
 
@@ -441,7 +442,7 @@ def run_cell(
         "session_id": None, "turn_no": None, "exit_code": None, "wall_ms": None, "stopped": None,
         "protocol": None, "model": None, "lite_model": None, "llm_calls": None, "steps": None,
         "invalid_actions": None, "repairs": None, "tokens_in": None, "tokens_out": None,
-        "masked": None, "refused": None, "blocks": None, "blocks_confirmed": None,
+        "masked": None, "masked_guard": None, "refused": None, "blocks": None, "blocks_confirmed": None,
         "error_code": None, "duration_ms": None, "proposals": [], "error": None,
     }  # fmt: skip
     t0 = time.monotonic()
@@ -565,7 +566,13 @@ def compute(rows: list[dict]) -> dict[str, Any]:
     answered = [r for r in rows if r.get("stopped") == "answered"]
     blocks = sum(r.get("blocks") or 0 for r in answered)
     props = [p for r in rows if r.get("mode") == "generate" for p in r.get("proposals") or []]
-    masked = [r["masked"] for r in rows if r.get("masked") is not None]
+    # второй рубеж — шлюз; payload до masked_guard — «нет данных», а не сумма обоих рубежей
+    guard = [r["masked_guard"] for r in rows if r.get("masked_guard") is not None]
+    first = [
+        r["masked"] - r["masked_guard"]
+        for r in rows
+        if r.get("masked") is not None and r.get("masked_guard") is not None
+    ]
     return {
         "first_try": _ratio(sum(r["invalid_actions"] == 0 for r in ok), len(ok)),
         "after_repair": _ratio(
@@ -578,7 +585,8 @@ def compute(rows: list[dict]) -> dict[str, Any]:
         "tokens": statistics.median(tokens) if tokens else None,
         "citations": _ratio(sum(r.get("blocks_confirmed") or 0 for r in answered), blocks),
         "applicable": _ratio(sum(p.get("apply") == "approved" for p in props), len(props)),
-        "masking": sum(masked) if masked else None,
+        "masking": sum(guard) if guard else None,
+        "masking_first": sum(first) if first else None,
         "cells": len(rows),
     }
 
@@ -658,6 +666,12 @@ def report(workdir: Path, labels: list[str], *, today: str | None = None) -> str
     for key, (name, thr) in THRESHOLDS.items():
         cols = " | ".join(f"{fmt(key, metrics[lb][key])} | {verdicts[lb][key]}" for lb in labels)
         out.append(f"| {name} | {thr} | {cols} |")
+    out.append("")  # первый рубеж (пакет, чтение, замечания) — обычная работа, не порог
+    out += [
+        f"- маскировка первого рубежа (информационно), {lb}: "
+        f"{fmt('masking', metrics[lb]['masking_first'])}"
+        for lb in labels
+    ]
     out += ["", "## Разрез по режимам и видам"]
     for lb in labels:
         out += ["", f"### {lb}", "",

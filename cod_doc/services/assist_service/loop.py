@@ -121,7 +121,9 @@ class TurnState:
     tokens_out: int = 0
     invalid_actions: int = 0
     repairs: int = 0
-    masked: int = 0
+    masked: int = 0  # оба рубежа: первый (пакет, чтение, замечания) и шлюз
+    #: Только второй рубеж — ``llm_gateway.guard_messages``: первый не оставил секрет.
+    masked_guard: int = 0
     refused: int = 0
     #: Детерминированные замечания режима check, записанные до LLM.
     remarks: int = 0
@@ -642,6 +644,7 @@ async def _call(
         finally:
             await _settle(state, deps)  # и при ошибке `empty`: вызов оплачен
         state.masked += reply.masked
+        state.masked_guard += reply.masked
         try:
             out = (
                 protocol.parse_tool_reply(reply.message, allowed)
@@ -885,6 +888,7 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[in
         remarks=remarks,
         unconfirmed=unconfirmed,
         masked=state.masked,
+        masked_guard=state.masked_guard,
         refused=state.refused,
     )
     s.flush()

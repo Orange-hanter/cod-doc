@@ -16,7 +16,12 @@ from cod_doc.domain.entities import (
     Sensitivity,
 )
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import AssistPolicyModel, AssistTurnModel, ProjectModel
+from cod_doc.infra.models import (
+    ActivityEventModel,
+    AssistPolicyModel,
+    AssistTurnModel,
+    ProjectModel,
+)
 from cod_doc.services import activity_service, approval_service, doc_service
 from cod_doc.services.assist_service import TargetRef, TurnResult, checks, turn
 from cod_doc.services.assist_service.checks import Remark
@@ -180,3 +185,10 @@ async def test_remarks_reach_model_through_privacy(
     assert "x.mentions" not in sent and "secret#a" not in sent
     rules = {m.payload["rule"] for m in _remarks(res)[:3]}  # type: ignore[index]
     assert rules == {"x.closed", "x.masked", "x.mentions"}  # лента — человеку, не модели
+    with transactional(factory, commit=False) as s:
+        payload = s.scalars(
+            select(ActivityEventModel.payload).where(ActivityEventModel.kind == "assist.turn")
+        ).one()
+    # замечание замаскировал первый рубеж: второй рубеж шлюза не сработал
+    assert payload["masked"] >= 1
+    assert payload["masked_guard"] == 0

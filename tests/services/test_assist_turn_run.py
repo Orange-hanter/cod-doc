@@ -307,7 +307,21 @@ async def test_secret_from_fixture_never_reaches_adapter(
     assert res.stopped == "answered"
     sent = json.dumps([c["messages"] for c in adapter.calls], ensure_ascii=False)
     assert "token = " in sent and SECRET not in sent
-    assert _events(factory)[0].payload["masked"] >= 1
+    payload = _events(factory)[0].payload
+    # секрет снял первый рубеж (результат чтения): второму рубежу шлюза снимать нечего
+    assert (payload["masked"] >= 1, payload["masked_guard"]) == (True, 0)
+
+
+async def test_gateway_guard_masking_counted_separately(
+    factory: sessionmaker[Session], pid: int
+) -> None:
+    # реплика пользователя первым рубежом не маскируется: секрет снимает шлюз
+    adapter = _script(READY, ANSWER)
+    await _turn(factory, pid, adapter, text=f"Что решено? token = {SECRET}")
+    assert SECRET not in json.dumps([c["messages"] for c in adapter.calls])
+    payload = _events(factory)[0].payload
+    assert payload["masked_guard"] == 2  # по разу на каждый из двух вызовов
+    assert payload["masked"] == payload["masked_guard"]  # masked — по-прежнему сумма
 
 
 async def test_prompt_order(factory: sessionmaker[Session], pid: int) -> None:
@@ -373,6 +387,7 @@ async def test_assist_turn_event_once_per_turn(factory: sessionmaker[Session], p
         "tokens_in": 300,
         "tokens_out": 60,
         "masked": 0,
+        "masked_guard": 0,
         "refused": 0,
     }
 

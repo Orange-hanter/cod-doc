@@ -106,6 +106,7 @@ def emit_turn(
     remarks: int = 0,
     unconfirmed: int = 0,
     masked: int = 0,
+    masked_guard: int = 0,
     refused: int = 0,
 ) -> None:
     """Событие ``assist.turn`` завершённого хода — одно на ход, в том числе прерванный."""
@@ -131,6 +132,7 @@ def emit_turn(
             "tokens_in": turn.tokens_in,
             "tokens_out": turn.tokens_out,
             "masked": masked,
+            "masked_guard": masked_guard,
             "refused": refused,
             "node": socket.gethostname(),
         },
