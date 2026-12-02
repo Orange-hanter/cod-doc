@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from decimal import Decimal
 
 # --------------------------------------------------------------------------- #
@@ -88,11 +89,37 @@ class ChatResponse:
 # PCA-924: streaming chunk type — emitted by adapter.stream_chat() during
 # incremental decoding of an LLM response. ``content_delta`` carries the
 # new text fragment; ``finish_reason`` is set on the final chunk only.
+# ASI-081: ``tool_call_delta`` is a fragment of call ``tool_call_index``: id/name are
+# set in the call's first chunk, ``function.arguments`` is the next piece of the
+# arguments string. ``usage`` comes in the last chunk only.
 @dataclass
 class ChatChunk:
     content_delta: str | None = None
     tool_call_delta: ToolCall | None = None
-    finish_reason: str | None = None  # "stop" | "tool_calls" | None
+    tool_call_index: int = 0
+    finish_reason: str | None = None  # "stop" | "tool_calls" | "length" | None
+    usage: ChatUsage | None = None
+    usage_estimated: bool = False
+
+
+def accumulate_chunks(chunks: Iterable[ChatChunk]) -> ChatResponse:
+    """Свернуть поток в ChatResponse: текст, вызовы по индексу, usage (ASI-081)."""
+    text: list[str] = []
+    calls: dict[int, ToolCall] = {}
+    finish, usage = "stop", ChatUsage()
+    for c in chunks:
+        text.append(c.content_delta or "")
+        if (d := c.tool_call_delta) is not None:
+            tc = calls.setdefault(c.tool_call_index, ToolCall("", "function", FunctionCall("", "")))
+            tc.id = tc.id or d.id
+            tc.function.name = tc.function.name or d.function.name
+            tc.function.arguments += d.function.arguments
+        finish = c.finish_reason or finish
+        usage = c.usage or usage
+    message = ChatMessage(
+        content="".join(text) or None, tool_calls=[calls[i] for i in sorted(calls)] or None
+    )
+    return ChatResponse(choices=[ChatChoice(message, finish)], usage=usage)
 
 
 # --------------------------------------------------------------------------- #
