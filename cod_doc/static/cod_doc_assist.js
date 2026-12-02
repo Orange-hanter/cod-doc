@@ -373,6 +373,84 @@
       peekDock.replaceChildren(); // новая карточка в шторке — предмет сменился
     }
   });
+  // ASI-083: блоки ответа потоком (SSE) — предварительная реплика #assist-draft в конце
+  // #assist-thread. Блок отрисован и очищен сервером (тот же вид, что у итоговой реплики) и
+  // вставляется через htmx.swap. Итог по-прежнему приходит лентой: черновик убирается, когда
+  // #assist-live больше не показывает идущий ход (итоговая реплика уже вставлена тем же
+  // ответом). Авто-переподключения нет: обрыв — закрыть, дальше WS/опрос; адрес, по которому
+  // поток уже был, повторно не открывается (иначе done → refresh → тот же адрес → цикл).
+  const streamed = new Set();
+  let stream = null;
+
+  function draftBody() {
+    const thread = document.getElementById('assist-thread');
+    if (!thread) return null;
+    let draft = document.getElementById('assist-draft');
+    if (!draft) {
+      draft = document.createElement('article');
+      draft.id = 'assist-draft';
+      draft.className = 'l-msg l-msg-agent';
+      draft.dataset.kind = 'draft';
+      const head = document.createElement('header');
+      head.className = 'l-msg-head';
+      const author = document.createElement('span');
+      author.className = 'l-msg-author';
+      author.textContent = 'assistant';
+      const mark = document.createElement('span');
+      mark.className = 'l-tag l-tag-info';
+      mark.setAttribute('role', 'status');
+      mark.textContent = 'ответ формируется';
+      head.append(author, ' ', mark);
+      const body = document.createElement('div');
+      body.className = 'l-msg-draft-blocks';
+      draft.append(head, body);
+      thread.append(draft);
+    }
+    return draft.querySelector('.l-msg-draft-blocks');
+  }
+
+  function removeDraft() {
+    const draft = document.getElementById('assist-draft');
+    if (draft) draft.remove();
+  }
+
+  function closeStream() {
+    if (stream) stream.close();
+    stream = null;
+    window.codDocAssistStream = null;
+  }
+
+  function syncStream() {
+    const live = document.getElementById('assist-live');
+    if (!live || !live.hasAttribute('hx-get')) {
+      removeDraft(); // ход завершён: итоговая реплика уже в ленте
+      closeStream();
+      return;
+    }
+    const url = live.dataset.streamUrl;
+    if (!url || !window.EventSource || streamed.has(url)) return;
+    closeStream();
+    streamed.add(url);
+    const sid = url.split('/')[4];
+    const es = new EventSource(url);
+    stream = es;
+    window.codDocAssistStream = es; // для проверки и закрытия
+    es.addEventListener('block', (e) => {
+      const body = draftBody();
+      if (!body) return;
+      window.htmx.swap(body, JSON.parse(e.data).html, { swapStyle: 'beforeend' });
+      const last = body.lastElementChild;
+      if (last) last.scrollIntoView({ block: 'nearest' });
+    });
+    es.addEventListener('reset', removeDraft);
+    es.addEventListener('done', () => {
+      closeStream();
+      window.htmx.trigger(document.body, 'assist:refresh', { session_id: sid, kind: 'assist.stream_done' });
+    });
+    es.onerror = closeStream;
+  }
+
+  document.body.addEventListener('htmx:afterSettle', syncStream);
   document.body.addEventListener('htmx:afterSettle', syncMode);
   // Открытие, перезагрузка и очистка дока (в том числе OOB «ассистент выключен»).
   document.body.addEventListener('htmx:afterSettle', syncSheet);
@@ -401,5 +479,6 @@
   }
 
   syncMode();
+  syncStream();
   if (remembered() && !pagePanel() && !peekOpen()) open(currentTarget(false), false);
 })();

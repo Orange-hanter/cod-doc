@@ -197,6 +197,7 @@ _FROM_SUBJECT: dict[str, dict[str, str]] = {"revision_annotate": {"revision_id":
     "name",
     [
         "answer",
+        "stream_answer",
         "clarify",
         "propose",
         "adr_draft",

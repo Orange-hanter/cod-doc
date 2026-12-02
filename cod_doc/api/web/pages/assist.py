@@ -9,6 +9,7 @@ Routes:
 - ``POST /p/{slug}/assist/turn``                              — ход; без HTMX — 303 на страницу сессии.
 - ``GET  /p/{slug}/assist/{sid}/messages?after=``             — новые реплики (OOB) + ``#assist-live``.
 - ``POST /p/{slug}/assist/{sid}/turns/{turn_no}/cancel``      — флаг отмены + ``#assist-live``.
+- ``GET  /p/{slug}/assist/{sid}/turns/{turn_no}/stream``      — блоки ответа хода, SSE (ASI-083).
 - ``POST /p/{slug}/assist/{sid}/context`` (``add``, ``remove``) — чипы контекста (ASI-051).
 - ``GET  /p/{slug}/assist/attach?q=&sid=``                    — поиск «приложить» (ASI-051).
 - ``POST /p/{slug}/assist/{sid}/close``                       — итог и закрытие → панель (ASI-051).
@@ -32,7 +33,7 @@ from urllib.parse import urlencode
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
@@ -48,6 +49,7 @@ from cod_doc.api.web.assist_view import (
     ref_href,
 )
 from cod_doc.api.web.errors import ValidationWebError, WebError
+from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.pages.palette import search_groups
 from cod_doc.api.web.pages.proposals import ProposalOutcome, resolve_proposal
 from cod_doc.api.web.snippets import diff_lines
@@ -73,6 +75,7 @@ from cod_doc.services.assist_service import (
     TargetRef,
     background,
     policy,
+    streaming,
 )
 from cod_doc.services.assist_service.lenses import (
     LENSES,
@@ -88,11 +91,12 @@ from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import AsyncIterator, Callable, Coroutine
 
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistSession
     from cod_doc.services.assist_service import SessionView
+    from cod_doc.services.assist_service.protocol import StreamEvent
 
 #: Ответ HTMX-запросу при выключенном ассистенте: htmx не вставляет 4xx, опрос
 #: ``#assist-live`` шёл бы вечно; ``HX-Reswap: none`` + OOB очищает док (cod_doc_app.js).
@@ -129,6 +133,8 @@ _MODES = (("discuss", "Обсудить"), ("generate", "Сгенерирова�
 _HIDDEN_KINDS = frozenset({"evidence"})
 _EXPECTED = (AssistError, llm_gateway.LLMUnavailableError, AccessDeniedError, ValueError)
 LIST_LIMIT: Final = 50
+#: Тишина потока хода, после которой уходит пинг и проверяется разрыв клиента (ASI-083).
+SSE_PING_S: Final = 15.0
 # shortcut: счётчики фильтров считаются по 1000 последних сессий; точный счёт — отдельным
 # запросом сервиса, когда у проекта их станет больше.
 _COUNT_CAP: Final = 1000
@@ -231,6 +237,7 @@ def _feed_context(
         "messages": new,
         "last_seq": max([after, *(m.seq for m in messages)]),
         "active": view.active_turn if view is not None else None,
+        "stream": get_config().assist.stream,  # ASI-083: data-stream-url у #assist-live
         "steps": steps,
         "notice": None,
     }
@@ -748,6 +755,74 @@ def assist_cancel(
     if not _htmx(request):
         return RedirectResponse(f"/p/{slug}/assist/{sid}", status_code=303)
     return _fragment(request, "_frag/assist_messages.html", ctx)
+
+
+def _sse(event: StreamEvent) -> str:
+    """Кадр SSE; HTML блока — партиал с очищенным ``render_markdown``, остальное — автоэскейп."""
+    data: dict[str, Any] = {"index": event.index}
+    if event.kind == "block":
+        data["html"] = templates.get_template("_frag/assist_stream_block.html").render(
+            html=render_markdown(event.text), cites=event.cites, confirmed=event.confirmed
+        )
+    return f"event: {event.kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _sse_events(request: Request, key: streaming.TurnKey | None) -> AsyncIterator[str]:
+    """Блоки хода до его завершения, затем ``done``.
+
+    Ждать только событие нельзя (урок ADO-194): ход идёт минутами, а разрыв клиента
+    при ASGI 2.4 сюда не доходит. Тишина ``SSE_PING_S`` — комментарий-пинг и проверка
+    разрыва; ушедший клиент снимает подписку сам, не дожидаясь конца хода.
+    """
+    if key is not None:
+        async with streaming.subscribe(key) as sub:
+            while not await request.is_disconnected():
+                try:
+                    event = await asyncio.wait_for(anext(sub), SSE_PING_S)
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                yield _sse(event)
+    yield "event: done\ndata: {}\n\n"
+
+
+@router.get("/p/{slug}/assist/{sid}/turns/{turn_no}/stream")
+async def assist_turn_stream(request: Request, slug: str, sid: str, turn_no: int) -> Response:
+    """ASI-083: блоки ответа идущего хода (SSE). Доступ — тот же ``_view``, что у ленты.
+
+    Поток — только автору хода; прочим, ходу без концентратора в этом процессе (MCP, CLI)
+    и завершённому ходу — сразу ``done``: итог приходит лентой (WS, опрос).
+    """
+    cfg = get_config()
+    if not cfg.assist.stream:
+        return Response(status_code=204)
+
+    def find() -> Response | streaming.TurnKey | None:
+        with session_factory_for_slug(slug)() as s:
+            pid = find_project_id(s, slug)
+            if pid is None:
+                raise HTTPException(404, f"Проект не найден в БД: {slug}")
+            try:
+                with identity_scope(request, slug):
+                    view = _view(s, pid, cfg, sid=sid)
+                    author = web_author(request)
+            except _EXPECTED as exc:
+                return _state_response(request, exc)
+        active = view.active_turn if view is not None else None
+        if active is None or active.turn_no != turn_no or active.requested_by != author:
+            return None
+        return pid, active.row_id
+
+    found = await anyio.to_thread.run_sync(find)
+    if isinstance(found, Response):
+        return found
+    return StreamingResponse(
+        _sse_events(request, found),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/p/{slug}/assist/{sid}/context", response_class=HTMLResponse)
