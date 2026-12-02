@@ -200,3 +200,16 @@ def test_event_during_live_request_is_not_lost() -> None:
     settle = settle[settle.index("'htmx:afterSettle'") :]
     settle = settle[: settle.index("\n  });\n")]
     assert "missed" in settle and "recheckLive()" in settle
+
+
+def test_first_turn_event_during_panel_reload_is_not_lost() -> None:
+    """ASI-087: у панели без сессии turn_started перезагружает панель целиком; turn_done,
+    пришедший до вставки (sid ещё пуст), запоминается, и вставка панели перезапрашивает
+    ленту — иначе первый ход новой сессии держал «идёт ход» до опроса every 10s."""
+    listener = JS[JS.index("addEventListener('assist:refresh'") :]
+    listener = listener[: listener.index("\n  });\n")]
+    assert "else if (reloadPending) missed = true;" in listener
+    settle = JS[JS.index("function recheckLive()") :]
+    settle = settle[settle.index("'htmx:afterSettle'") :]
+    settle = settle[: settle.index("\n  });\n")]
+    assert "reloadPending && ev.target.id === 'assist-dock'" in settle

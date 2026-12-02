@@ -292,6 +292,7 @@
     const reloadable = d.contains(panel) && !form.elements.text.value.trim();
     const reload = () => {
       focusOnOpen = false;
+      reloadPending = true;
       const params = new URLSearchParams();
       ['kind', 'ref', 'anchor', 'selection'].forEach((k) => {
         if (form.elements[k] && form.elements[k].value) params.set(k, form.elements[k].value);
@@ -303,6 +304,9 @@
     if (!sid) {
       // Сессии у панели нет: её мог открыть другой участник на этом же предмете.
       if (reloadable && msg.kind === 'assist.turn_started') reload();
+      // Первый ход новой сессии: turn_done может прийти, пока перезагрузка панели ещё не
+      // вставлена (sid пуст) — запоминаем, вставка панели перезапросит ленту.
+      else if (reloadPending) missed = true;
       return;
     }
     if (sid !== msg.session_id) return;
@@ -324,6 +328,7 @@
   // старого элемента и после outerHTML-замены выбрасывает (элемента нет в DOM) — `missed`
   // запоминает его, и вставка перезапрашивает ленту.
   let missed = false;
+  let reloadPending = false;
   function recheckLive() {
     const live = document.getElementById('assist-live');
     const url = live && live.getAttribute('hx-get');
@@ -332,8 +337,12 @@
   document.body.addEventListener('assist:resync', recheckLive);
   document.body.addEventListener('htmx:afterSettle', (ev) => {
     const cfg = ev.detail && ev.detail.requestConfig;
-    // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём только #assist-live.
-    if (ev.target.id !== 'assist-live' || !(missed || (cfg && cfg.verb === 'post'))) return;
+    // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём #assist-live и
+    // перезагрузку панели целиком в доке (внутри неё новый #assist-live).
+    const panelReload = reloadPending && ev.target.id === 'assist-dock';
+    if (panelReload) reloadPending = false;
+    if (!(ev.target.id === 'assist-live' || panelReload)) return;
+    if (!(missed || (cfg && cfg.verb === 'post'))) return;
     missed = false;
     recheckLive();
   });
