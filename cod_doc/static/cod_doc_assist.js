@@ -306,6 +306,7 @@
       return;
     }
     if (sid !== msg.session_id) return;
+    if (live.classList.contains('htmx-request')) missed = true;
     if (msg.kind === 'assist.turn_started' && !live.hasAttribute('hx-get')) {
       const after = document.getElementById('assist-live-after');
       const url = '/p/' + encodeURIComponent(slug) + '/assist/' + encodeURIComponent(sid)
@@ -319,6 +320,10 @@
   // Индикатор хода не должен зависнуть: turn_done мог прийти до вставки #assist-live
   // ответом POST хода (быстрый ход) или во время обрыва WS. Один перезапрос ленты после
   // такой вставки и после переподключения; страховочный опрос every 10s — в шаблоне.
+  // ASI-087: событие, пришедшее, пока запрос #assist-live в полёте, htmx ставит в очередь
+  // старого элемента и после outerHTML-замены выбрасывает (элемента нет в DOM) — `missed`
+  // запоминает его, и вставка перезапрашивает ленту.
+  let missed = false;
   function recheckLive() {
     const live = document.getElementById('assist-live');
     const url = live && live.getAttribute('hx-get');
@@ -328,7 +333,9 @@
   document.body.addEventListener('htmx:afterSettle', (ev) => {
     const cfg = ev.detail && ev.detail.requestConfig;
     // afterSettle приходит на каждый вставленный элемент (OOB тоже) — берём только #assist-live.
-    if (cfg && cfg.verb === 'post' && ev.target.id === 'assist-live') recheckLive();
+    if (ev.target.id !== 'assist-live' || !(missed || (cfg && cfg.verb === 'post'))) return;
+    missed = false;
+    recheckLive();
   });
 
   // ASI-055: предложение применено (заголовок HX-Trigger) — страница под панелью
