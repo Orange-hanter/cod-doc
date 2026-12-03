@@ -7,10 +7,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from cod_doc.domain.entities import EntityKind, StoryAcceptance
 from cod_doc.domain.relations import RefKind
@@ -27,6 +28,34 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
+def next_position(session: Session, story_row_id: int, *, project_id: int) -> int:
+    """Следующий свободный адрес критерия: больше любого когда-либо выданного.
+
+    Удалённый номер не выдаётся повторно: иначе строковая ссылка сценария
+    ``<story_id>#<position>`` на удалённый критерий молча перевесилась бы на
+    новый. Отдельного счётчика в схеме нет, поэтому удалённые номера берутся из
+    ревизий ``remove_criterion`` той же истории — там они и записаны.
+    """
+    live = session.execute(
+        select(func.max(StoryAcceptanceModel.position)).where(
+            StoryAcceptanceModel.story_id == story_row_id
+        )
+    ).scalar_one_or_none()
+    highest = -1 if live is None else live
+    for revision in rev.list_for_entity(
+        session, EntityKind.STORY, story_row_id, project_id=project_id
+    ):
+        if '"remove_criterion"' not in revision.diff:
+            continue
+        try:
+            diff = json.loads(revision.diff)
+        except ValueError:
+            continue
+        if diff.get("op") == "remove_criterion" and isinstance(diff.get("position"), int):
+            highest = max(highest, diff["position"])
+    return highest + 1
+
+
 def add_criterion(
     session: Session,
     *,
@@ -38,12 +67,12 @@ def add_criterion(
 ) -> StoryAcceptance:
     model = _require_story(session, story_id, project_id=project_id)
     repo = StoryAcceptanceRepository(session)
-    existing = repo.list_for_story(model.row_id)
-    next_pos = (max((a.position for a in existing), default=-1)) + 1
+    next_pos = next_position(session, model.row_id, project_id=model.project_id)
 
     # CLO-004: ранг после последнего критерия, остальные не трогаются.
     # ``position`` — адрес критерия (``set_criterion_met``, ``<story_id>#<position>``
-    # в ссылках сценариев), поэтому остаётся append-счётчиком, а не индексом.
+    # в ссылках сценариев), поэтому остаётся append-счётчиком, а не индексом,
+    # и удалённый номер не переиспользуется (``next_position``).
     ac = repo.add(
         StoryAcceptance(
             story_id=model.row_id,
@@ -177,7 +206,6 @@ def remove_criterion(
     session.delete(ac_model)
     model.last_updated = datetime.now(UTC)
     session.flush()
-    session.expire(model, ["acceptance"])
 
     rev.write(
         session,

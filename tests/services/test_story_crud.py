@@ -380,3 +380,25 @@ def test_remove_criterion_keeps_neighbour_positions(engine_with_schema) -> None:
             stories.remove_criterion(
                 session, project_id=proj, story_id="US-001", position=1, author="human:test"
             )
+
+
+def test_removed_last_position_is_not_reissued(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """Ссылка сценария ``US-001#2`` на удалённый критерий не должна перевеситься на новый."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj = _seed_project(session)
+        _make_story(session, proj, acceptance=["A.", "B.", "C."])
+        stories.remove_criterion(
+            session, project_id=proj, story_id="US-001", position=2, author="human:test"
+        )
+        stories.remove_criterion(
+            session, project_id=proj, story_id="US-001", position=1, author="human:test"
+        )
+
+        added = stories.add_criterion(
+            session, project_id=proj, story_id="US-001", criterion="D.", author="human:test"
+        )
+        assert added.position == 3
+
+        items = stories.list_acceptance(session, "US-001", project_id=proj)
+        assert [(a.position, a.criterion) for a in items] == [(0, "A."), (3, "D.")]

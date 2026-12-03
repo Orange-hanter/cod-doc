@@ -32,7 +32,13 @@ from ._types import (
     StoryCoverage,
     StoryNotFoundError,
 )
-from .acceptance import add_criterion, remove_criterion, set_criterion_met, update_criterion
+from .acceptance import (
+    add_criterion,
+    next_position,
+    remove_criterion,
+    set_criterion_met,
+    update_criterion,
+)
 from .coverage import coverage
 from .crud import (
     create,
@@ -78,6 +84,7 @@ __all__ = [
     "list_links",
     "list_sections",
     "list_tasks",
+    "next_position",
     "next_story_id",
     "remove_criterion",
     "section_keys",

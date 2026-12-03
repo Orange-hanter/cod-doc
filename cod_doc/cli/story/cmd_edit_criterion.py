@@ -10,6 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import click
+from rich.markup import escape
 
 from cod_doc.cli._common import require_project_id as _require_project_id
 
@@ -66,8 +67,8 @@ def story_update_criterion(
         console.print(f"[red]{exc}[/red]")
         sys.exit(1)
 
-    console.print(f"[green]✅ {story_id}[{ac.position}] updated[/green]")
-    console.print(f"   {ac.criterion}")
+    console.print(f"[green]✅ {escape(story_id)}\\[{ac.position}] updated[/green]")
+    console.print(f"   {ac.criterion}", markup=False)
 
 
 @story.command("remove-criterion")
@@ -110,4 +111,5 @@ def story_remove_criterion(
         console.print(f"[red]Story '{story_id}' has no criterion at position {position}.[/red]")
         sys.exit(1)
 
-    console.print(f"[green]✅ Removed {story_id}[{ac.position}]: {ac.criterion}[/green]")
+    console.print(f"[green]✅ Removed {escape(story_id)}\\[{ac.position}]:[/green]")
+    console.print(f"   {ac.criterion}", markup=False)
