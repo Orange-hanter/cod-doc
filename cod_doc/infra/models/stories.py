@@ -89,6 +89,9 @@ class StoryAcceptanceModel(RankMixin, SyncUidMixin, Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     criterion: Mapped[str] = mapped_column(Text, nullable=False)
     met: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: DEBT-022: адрес замены (``<story_id>#<position>`` или ``<story_id>``);
+    #: ``None`` — критерий действует и входит в покрытие.
+    superseded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     story: Mapped[UserStoryModel] = relationship(back_populates="acceptance")
 

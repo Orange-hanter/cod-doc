@@ -1,4 +1,4 @@
-"""Acceptance criteria — append, edit text, remove, toggle met.
+"""Acceptance criteria — append, edit text, remove, supersede, toggle met.
 
 ``position`` — адрес критерия (``<story_id>#<position>`` в ссылках сценариев и
 в CLI/MCP), а не индекс: правка текста его не трогает, удаление не
@@ -236,6 +236,92 @@ def remove_criterion(
     )
     search_service.index_story(session, model)
     return removed
+
+
+def _validate_replacement(
+    session: Session, *, project_id: int, story_id: str, position: int, ref: str
+) -> str:
+    """Проверить адрес замены: ``<story_id>#<position>`` или ``<story_id>`` того же проекта.
+
+    Ссылка на несуществующую историю или критерий отвергается — иначе
+    «заменён» указывало бы в пустоту, и проверить замену было бы нечем.
+    Замена критерия самим собой — ошибка, а не no-op.
+    """
+    ref = ref.strip()
+    target_story, sep, pos_text = ref.partition("#")
+    if not target_story or (sep and not pos_text.isdigit()):
+        raise ValueError(
+            f"superseded_by must be '<story_id>' or '<story_id>#<position>', got {ref!r}"
+        )
+    target = _require_story(session, target_story, project_id=project_id)
+    if not sep:
+        return target.story_id
+    target_pos = int(pos_text)
+    if target.story_id == story_id and target_pos == position:
+        raise ValueError(f"criterion {story_id}#{position} cannot supersede itself")
+    _require_criterion(session, target.row_id, target.story_id, target_pos)
+    return f"{target.story_id}#{target_pos}"
+
+
+def set_criterion_superseded(
+    session: Session,
+    *,
+    project_id: int,
+    story_id: str,
+    position: int,
+    superseded_by: str | None,
+    author: str,
+    reason: str | None = None,
+) -> StoryAcceptance:
+    """Снять критерий с заменой (DEBT-022) или вернуть его в силу (``superseded_by=None``).
+
+    Снятый критерий остаётся в истории как след решения, но не входит в
+    знаменатель ``coverage`` и не держит историю вне ``delivered``; отметка
+    ``met`` не трогается. Адрес замены проверяется на существование
+    (``StoryNotFoundError`` / ``AcceptanceNotFoundError``). Та же замена
+    повторно — no-op без ревизии.
+    """
+    model = _require_story(session, story_id, project_id=project_id)
+    ac_model = _require_criterion(session, model.row_id, story_id, position)
+    new = (
+        None
+        if superseded_by is None
+        else _validate_replacement(
+            session, project_id=project_id, story_id=story_id, position=position, ref=superseded_by
+        )
+    )
+    old = ac_model.superseded_by
+    if old == new:
+        return StoryAcceptanceRepository(session)._to_domain(ac_model)
+
+    ac_model.superseded_by = new
+    model.last_updated = datetime.now(UTC)
+    session.flush()
+
+    rev.write(
+        session,
+        project_id=model.project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff("criterion_superseded", position=position, old=old, new=new),
+        reason=reason,
+    )
+    activity_service.emit_for_write(
+        session,
+        model.project_id,
+        "story.criterion_superseded" if new else "story.criterion_reinstated",
+        author,
+        scope_kind="story",
+        scope_id=story_id,
+        payload={"position": position, "superseded_by": new, "old_superseded_by": old},
+        summary=(
+            f"Story {story_id}: criterion {position} superseded by {new}"
+            if new
+            else f"Story {story_id}: criterion {position} back in force"
+        ),
+    )
+    return StoryAcceptanceRepository(session)._to_domain(ac_model)
 
 
 def set_criterion_met(

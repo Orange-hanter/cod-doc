@@ -75,6 +75,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0059_llm_spend": False,
         # таблицы ассистента local, уезжающих колонок нет.
         "0060_assist": False,
+        # story_acceptance.superseded_by — новая колонка authored-таблицы (DEBT-022).
+        "0061_story_acceptance_superseded": True,
     }
 )
 

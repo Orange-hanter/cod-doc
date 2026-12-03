@@ -1260,7 +1260,7 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
         "scenario_link": frozenset({"scenario_row_id", "to_kind", "to_ref", "relation"}),
         "scenario_step": frozenset({"scenario_row_id", "text"}),
         "section": frozenset({"document_id", "anchor", "heading", "level", "body", "content_hash"}),
-        "story_acceptance": frozenset({"story_id", "criterion", "met"}),
+        "story_acceptance": frozenset({"story_id", "criterion", "met", "superseded_by"}),
         "story_link": frozenset({"story_id", "to_kind", "to_ref", "relation"}),
         "story_section": frozenset({"project_id", "key", "title"}),
         "story_tag": frozenset({"story_id", "tag_id"}),

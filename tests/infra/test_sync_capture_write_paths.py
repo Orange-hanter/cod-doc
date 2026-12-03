@@ -567,6 +567,19 @@ def _(w: World) -> Expect:
     return [("story_acceptance", uid)]
 
 
+@case("story_service.set_criterion_superseded")
+def _(w: World) -> Expect:
+    story_service.set_criterion_superseded(
+        w.session,
+        project_id=w.pid,
+        story_id="US-001",
+        position=0,
+        superseded_by="US-001",
+        author=AUTHOR,
+    )
+    return [("story_acceptance", w.now(StoryAcceptanceModel, criterion="first"))]
+
+
 @case("story_service.link")
 def _(w: World) -> Expect:
     story_service.link(
