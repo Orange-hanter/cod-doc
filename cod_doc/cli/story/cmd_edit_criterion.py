@@ -58,10 +58,12 @@ def story_update_criterion(
                 reason=reason,
             )
     except StoryNotFoundError:
-        console.print(f"[red]Story '{story_id}' not found.[/red]")
+        console.print(f"[red]Story '{escape(story_id)}' not found.[/red]")
         sys.exit(1)
     except AcceptanceNotFoundError:
-        console.print(f"[red]Story '{story_id}' has no criterion at position {position}.[/red]")
+        console.print(
+            f"[red]Story '{escape(story_id)}' has no criterion at position {position}.[/red]"
+        )
         sys.exit(1)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
@@ -105,10 +107,12 @@ def story_remove_criterion(
                 reason=reason,
             )
     except StoryNotFoundError:
-        console.print(f"[red]Story '{story_id}' not found.[/red]")
+        console.print(f"[red]Story '{escape(story_id)}' not found.[/red]")
         sys.exit(1)
     except AcceptanceNotFoundError:
-        console.print(f"[red]Story '{story_id}' has no criterion at position {position}.[/red]")
+        console.print(
+            f"[red]Story '{escape(story_id)}' has no criterion at position {position}.[/red]"
+        )
         sys.exit(1)
 
     console.print(f"[green]✅ Removed {escape(story_id)}\\[{ac.position}]:[/green]")

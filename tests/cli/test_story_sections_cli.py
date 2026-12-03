@@ -183,6 +183,15 @@ def test_update_and_remove_criterion_print_text_verbatim(tmp_path: Path) -> None
     assert "position 1" in r.output
 
 
+def test_criterion_errors_print_story_id_verbatim(tmp_path: Path) -> None:
+    runner = _init_project(tmp_path)
+    bad = "US-[bold]9[/bold]"
+    for args in (["update-criterion", bad, "0", "x"], ["remove-criterion", bad, "0"]):
+        r = runner.invoke(main, ["story", *args, "-p", PROJECT])
+        assert r.exit_code == 1
+        assert f"Story '{bad}' not found." in r.output
+
+
 def test_story_show_resolves_section_pointwise() -> None:
     """ADO-159: `story show` берёт секцию точечно, а не выгрузкой всего проекта.
 

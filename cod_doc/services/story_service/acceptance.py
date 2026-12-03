@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from cod_doc.domain.entities import EntityKind, StoryAcceptance
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
-from cod_doc.infra.models import StoryAcceptanceModel
+from cod_doc.infra.models import RevisionModel, StoryAcceptanceModel
 from cod_doc.infra.repositories import StoryAcceptanceRepository
 from cod_doc.services import activity_service, entity_events, search_service
 from cod_doc.services import revision_service as rev
@@ -42,13 +42,19 @@ def next_position(session: Session, story_row_id: int, *, project_id: int) -> in
         )
     ).scalar_one_or_none()
     highest = -1 if live is None else live
-    for revision in rev.list_for_entity(
-        session, EntityKind.STORY, story_row_id, project_id=project_id
-    ):
-        if '"remove_criterion"' not in revision.diff:
-            continue
+    # Фильтр по тексту diff в SQL: читаются только ревизии удаления, а не вся
+    # история истории (её правки статуса и нарратива сюда не нужны).
+    removed_diffs = session.execute(
+        select(RevisionModel.diff).where(
+            RevisionModel.project_id == project_id,
+            RevisionModel.entity_kind == EntityKind.STORY.value,
+            RevisionModel.entity_id == story_row_id,
+            RevisionModel.diff.contains('"remove_criterion"'),
+        )
+    ).scalars()
+    for raw in removed_diffs:
         try:
-            diff = json.loads(revision.diff)
+            diff = json.loads(raw)
         except ValueError:
             continue
         if diff.get("op") == "remove_criterion" and isinstance(diff.get("position"), int):
