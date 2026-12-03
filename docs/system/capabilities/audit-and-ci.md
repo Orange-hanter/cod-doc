@@ -111,6 +111,8 @@ related_docs:
   `.md` и строки 🔴 STALE/BROKEN в `MASTER.md`;
 - `pre-push` — `scripts/gate.sh` (обойти — `SKIP_GATE=1`); гейт идёт ~5–6
   минут (почти всё — pytest): пушить в фоне или с таймаутом от 10 минут.
+  Шаг pytest идёт на arch через `test-remote`, если тот есть в PATH; на CI,
+  при `GATE_LOCAL=1`/`TEST_LOCAL=1` и при недоступном arch — локально.
 
 Снятый ранее `post-merge` (`cod-doc hash update MASTER.md` + авто-коммит)
 удалён по DEBT-001 — хэши в ссылках `MASTER.md` больше не хранятся;
