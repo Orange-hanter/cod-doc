@@ -191,11 +191,16 @@ async def test_agent_capabilities_payload_under_4kb(
     (``1.5.0.post1.dev265+g27f68637f.d20261203``) давала 4096 при 2971
     байтах настоящего ответа, CI с короткой версией — проходил.
     """
+    from mcp.types import TextContent
+
     monkeypatch.setenv("COD_DOC_ACTIVE_PROFILE", profile)
 
     result = await live_mcp.call_tool("agent_capabilities", {})
     blocks = result[0] if isinstance(result, tuple) else result
-    size = len("".join(getattr(b, "text", "") for b in blocks).encode("utf-8"))
+    texts = [b.text for b in blocks if isinstance(b, TextContent)]
+    # Иначе смена формы ответа дала бы size == 0, и бюджет проходил бы всегда.
+    assert texts and len(texts) == len(blocks), f"ожидались только TextContent: {blocks!r}"
+    size = len("".join(texts).encode("utf-8"))
     assert size < 4096, (
         f"agent_capabilities payload is {size} bytes (>4096). "
         f"Trim something or move to agent_get(what=...)."
