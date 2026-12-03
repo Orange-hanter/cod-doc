@@ -97,7 +97,7 @@ FILTER_VALUE_MAX_CHARS: Final = 100
 #: Ключи строки запроса, которые читает страница экрана (параметры её обработчика без
 #: служебных error/notice/limit/offset); прочие ключи и экраны без фильтров — отбрасываются.
 SCREEN_FILTERS: Final[Mapping[str, frozenset[str]]] = {
-    "tasks_list": frozenset({"plan", "status", "view", "hide_closed"}),
+    "tasks_list": frozenset({"plan", "status", "view", "closed"}),
     "tasks_legacy_list": frozenset({"status"}),
     "docs_list": frozenset({"q", "type", "status", "node", "group", "view"}),
     "docs_import": frozenset({"doc_key", "type"}),

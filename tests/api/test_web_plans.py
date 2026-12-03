@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -26,7 +27,7 @@ from cod_doc.infra.repositories import (
     ProjectRepository,
 )
 from cod_doc.services import task_service as tasks
-from tests._task_scope import sole_project_id
+from tests._task_scope import add_plan, sole_project_id
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -127,6 +128,23 @@ def test_plans_list_renders_seed_plan(plans_client) -> None:
     # 1 done out of 3 = 33%
     assert 'style="width: 33%"' in r.text
     assert 'class="active" href="/p/demo/plans"' in r.text
+
+
+def test_plans_list_archives_done_and_empty_plans(plans_client) -> None:
+    """TSR-019: завершённые и пустые планы — в свёрнутом «Архиве» под активными."""
+    client, entry, _ = plans_client
+    db_path = f"{entry.path}/.cod-doc/state.db"
+    add_plan(db_path, "old-done", closed_tasks=1)
+    add_plan(db_path, "blank", closed_tasks=0)
+    body = client.get(f"/p/{entry.name}/plans").text
+    archive = re.search(r'<details class="plans-archive">(.*?)</details>', body, re.DOTALL)
+    assert archive is not None
+    assert "Архив · 2" in archive.group(1)
+    assert ">old-done<" in archive.group(1)
+    assert ">blank<" in archive.group(1)
+    assert ">payments<" not in archive.group(1)
+    assert body.index(">payments<") < archive.start()
+    assert "3 plans." in body
 
 
 def test_plans_list_db_absent_warning(tmp_path: Path) -> None:

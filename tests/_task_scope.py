@@ -22,3 +22,35 @@ def sole_project_id(session: Session) -> int:
     ids = list(session.execute(select(ProjectModel.row_id)).scalars())
     assert len(ids) == 1, f"ожидался один проект в БД, найдено {len(ids)}: назови проект явно"
     return ids[0]
+
+
+def add_plan(db_path: str, scope: str, *, closed_tasks: int) -> None:
+    """План ``scope`` с ``closed_tasks`` закрытыми задачами (0 — пустой план), TSR-019."""
+    from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType
+    from cod_doc.infra.db import make_engine, make_session_factory, transactional
+    from cod_doc.infra.repositories import PlanRepository, PlanSectionRepository
+    from cod_doc.services import task_service
+
+    engine = make_engine(f"sqlite:///{db_path}")
+    with transactional(make_session_factory(engine)) as session:
+        pid = sole_project_id(session)
+        plan = PlanRepository(session).add(Plan(project_id=pid, scope=scope, principle="x"))
+        session.flush()
+        section = PlanSectionRepository(session).add(
+            PlanSection(plan_id=plan.row_id, letter="A", title="A", slug="a", position=0)
+        )
+        session.flush()
+        for i in range(closed_tasks):
+            t = task_service.create(
+                session,
+                project_id=pid,
+                plan_id=plan.row_id,
+                section_id=section.row_id,
+                title=f"{scope} task {i}",
+                type=TaskType.FEATURE,
+                priority=Priority.MEDIUM,
+                author="human:test",
+                id_prefix="OLD",
+            )
+            task_service.complete(session, task_id=t.task_id, author="human:test", project_id=pid)
+    engine.dispose()
