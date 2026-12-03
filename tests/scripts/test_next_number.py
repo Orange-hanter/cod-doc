@@ -71,7 +71,11 @@ def repo(tmp_path: Path) -> Path:
 
     _git("clone", "-q", str(origin), str(tmp_path / "work"), cwd=tmp_path)
     work = tmp_path / "work"
-    for key, value in (("user.email", "t@example.com"), ("user.name", "t")):
+    for key, value in (
+        ("user.email", "t@example.com"),
+        ("user.name", "t"),
+        ("commit.gpgsign", "false"),
+    ):
         _git("config", key, value, cwd=work)
     _git("checkout", "-q", "-b", "local-branch", cwd=work)
     _commit_file(work, "proposals/03-local.md")
@@ -116,3 +120,16 @@ def test_new_rejects_bad_slug(repo: Path) -> None:
     result = _run(repo, "--new", "Bad Slug")
     assert result.returncode == 2
     assert not list((repo / "proposals").glob("08-*"))
+
+
+def test_folder_outside_repo_is_rejected(repo: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "../escape", "--no-fetch", "--new", "x"],
+        cwd=repo,
+        env=_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert not (repo.parent / "escape").exists()

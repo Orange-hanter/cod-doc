@@ -101,11 +101,8 @@ def _numbers_in_readme(text: str, where: str) -> list[Taken]:
 
 
 def _worktrees(repo: Path) -> list[Path]:
-    paths = []
-    for line in _git("worktree", "list", "--porcelain", cwd=repo).splitlines():
-        if line.startswith("worktree "):
-            paths.append(Path(line.removeprefix("worktree ")))
-    return paths
+    lines = _git("worktree", "list", "--porcelain", cwd=repo).splitlines()
+    return [Path(ln.removeprefix("worktree ")) for ln in lines if ln.startswith("worktree ")]
 
 
 def _refs(repo: Path) -> list[str]:
@@ -169,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
 
     repo = Path(_git("rev-parse", "--show-toplevel", cwd=Path.cwd()).strip())
     folder = args.folder.strip("/")
+    if not (repo / folder).resolve().is_relative_to(repo.resolve()) or not folder:
+        print(f"папка {args.folder!r} вне репозитория {repo}", file=sys.stderr)
+        return 2
     if not args.no_fetch:
         _fetch(repo)
     number, top = next_number(repo, folder)
@@ -187,8 +187,12 @@ def main(argv: list[str] | None = None) -> int:
     target = repo / folder / f"{label}-{slug}.md"
     template = RFC_TEMPLATE if Path(folder).name == "proposals" else PLAIN_TEMPLATE
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("x", encoding="utf-8") as fh:
-        fh.write(template.format(number=label, title=args.title))
+    try:
+        with target.open("x", encoding="utf-8") as fh:
+            fh.write(template.format(number=label, title=args.title))
+    except FileExistsError:
+        print(f"{target.relative_to(repo)} уже есть — запусти скрипт ещё раз", file=sys.stderr)
+        return 1
     print(target.relative_to(repo))
     return 0
 

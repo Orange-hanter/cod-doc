@@ -33,7 +33,8 @@ def test_readme_rows_link_to_their_own_file() -> None:
         match = _ROW.match(line)
         if match is None:
             continue
-        number, link = int(match.group(1)), match.group(2)
+        number = int(match.group(1))
+        link = re.split(r"[#?]", match.group(2), maxsplit=1)[0]
         file_match = _FILE.match(link)
         if not (PROPOSALS / link).is_file() or file_match is None:
             bad.append(f"{number}: {link} — файла нет")
