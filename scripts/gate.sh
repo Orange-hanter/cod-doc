@@ -20,6 +20,19 @@
 # `git push` (вывод хука) показывают текст только по завершении; в фоновом
 # же логе строки «→ шаг…» появляются по мере продвижения.
 #
+# Где идёт pytest. На машине владельца (Mac, 8 ГБ) полный прогон с `-n auto`
+# троттлит систему: тот же гейт шёл 28 минут вместо 5 и падал таймаутами в
+# несвязанных тестах. Поэтому, если в PATH есть `test-remote`, шаг pytest
+# уезжает на arch: дерево синкается туда, окружение ставится из `uv.lock`
+# (`uv run --frozen --extra dev`, как `uv sync --frozen` в CI), код возврата
+# возвращается обратно. ruff/format/mypy остаются локальными — секунды.
+# Локально pytest идёт, если:
+#   - задан `CI` (GitHub Actions, там нет ни arch, ни test-remote);
+#   - задан `GATE_LOCAL=1` или `TEST_LOCAL=1` (тест требует самого macOS);
+#   - `test-remote` нет в PATH (чужая машина);
+#   - arch недоступен: `test-remote` вернул 255 — тогда прогон повторяется
+#     локально, а в итоговой строке остаётся примечание.
+#
 # Использование:
 #   scripts/gate.sh          # весь гейт
 #   scripts/gate.sh --log    # плюс путь к логу даже на зелёном
@@ -30,6 +43,10 @@ set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT" || exit 1
+# Корень основного чекаута: у linked worktree своего .venv обычно нет, а
+# `uv sync` на каждый worktree — сотни мегабайт. Считаем до сброса GIT_DIR
+# ниже: из хука worktree git-common-dir находится только через него.
+MAIN_ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 # rich красит вывод CLI внутри CliRunner, и строковые ассерты падают на
 # ANSI-кодах — см. CLAUDE.md §«Конвенции».
@@ -62,11 +79,14 @@ EXCERPT_LINES=60
 FAILED=()
 NOTES=()
 
-# Бинарь из .venv, если он есть, иначе из PATH: на CI никакого .venv нет.
+# Бинарь из .venv worktree, затем из .venv основного чекаута, иначе из PATH:
+# на CI никакого .venv нет.
 bin() {
   local name="$1"
   if [[ -x "$REPO_ROOT/.venv/bin/$name" ]]; then
     echo "$REPO_ROOT/.venv/bin/$name"
+  elif [[ -x "$MAIN_ROOT/.venv/bin/$name" ]]; then
+    echo "$MAIN_ROOT/.venv/bin/$name"
   elif command -v "$name" >/dev/null 2>&1; then
     command -v "$name"
   else
@@ -88,7 +108,7 @@ run_step() {
   # зависания. Строка на старт — минимальный сигнал: в фоновом логе видно
   # продвижение с первой секунды. pytest помечен как долгий шаг.
   if [[ "$label" == "pytest" ]]; then
-    echo "→ pytest… (самый долгий шаг, ~5 минут)"
+    echo "→ pytest${PYTEST_WHERE}… (самый долгий шаг, ~5 минут)"
   else
     echo "→ ${label}…"
   fi
@@ -102,33 +122,76 @@ run_step() {
   return $status
 }
 
-# --- шаг 4 собирается отдельно: набор флагов зависит от того, стоит ли xdist ---
+# --- шаг 4: где и с какими флагами гонять pytest ---
 pytest_args=(tests/ -q --tb=short --timeout=120)
-PY="$(bin python)"
-if [[ -n "$PY" ]] && "$PY" -c "import xdist" >/dev/null 2>&1; then
-  # `loadfile`, а не дефолтный `load`: тесты делят внутрипроцессные глобалы,
-  # и файл целиком на одном воркере сохраняет порядок обычного прогона.
-  pytest_args+=(-n auto --dist loadfile)
-else
-  NOTES+=("без xdist — venv отстал от pyproject, почини: uv sync --extra dev")
+# `loadfile`, а не дефолтный `load`: тесты делят внутрипроцессные глобалы,
+# и файл целиком на одном воркере сохраняет порядок обычного прогона.
+XDIST_ARGS=(-n auto --dist loadfile)
+
+REMOTE=0
+if [[ -z "${CI:-}" && "${GATE_LOCAL:-}" != "1" && "${TEST_LOCAL:-}" != "1" ]] \
+  && command -v test-remote >/dev/null 2>&1; then
+  REMOTE=1
 fi
+PYTEST_WHERE=""
+[[ $REMOTE -eq 1 ]] && PYTEST_WHERE=" на arch"
+
+# Локальная команда pytest: собирается и для запасного пути, когда arch недоступен.
+local_pytest_cmd() {
+  local py pytest
+  pytest="$(bin pytest)"
+  [[ -z "$pytest" ]] && return 1
+  LOCAL_PYTEST=("$pytest" "${pytest_args[@]}")
+  py="$(bin python)"
+  if [[ -n "$py" ]] && "$py" -c "import xdist" >/dev/null 2>&1; then
+    LOCAL_PYTEST+=("${XDIST_ARGS[@]}")
+  else
+    NOTES+=("без xdist — venv отстал от pyproject, почини: uv sync --extra dev")
+  fi
+}
+
+# Удалённый pytest: окружение на arch ставится из uv.lock, xdist в нём есть всегда.
+# 255 — код test-remote «arch недоступен» (pytest таких кодов не возвращает):
+# тогда тот же шаг повторяется локально, лог сохраняет обе попытки.
+remote_pytest() {
+  test-remote uv run --frozen --extra dev pytest "${pytest_args[@]}" "${XDIST_ARGS[@]}"
+  local rc=$?
+  if [[ $rc -eq 255 ]]; then
+    echo "test-remote: arch недоступен (255) — pytest локально"
+    NOTES+=("arch недоступен — pytest шёл локально")
+    if ! local_pytest_cmd; then
+      echo "нет pytest ни в .venv, ни в PATH"
+      return 127
+    fi
+    "${LOCAL_PYTEST[@]}"
+    return $?
+  fi
+  return $rc
+}
 
 RUFF="$(bin ruff)"
 MYPY="$(bin mypy)"
-PYTEST="$(bin pytest)"
-for tool in "$RUFF" "$MYPY" "$PYTEST"; do
-  if [[ -z "$tool" ]]; then
-    echo "GATE НЕ ЗАПУЩЕН: нет ruff/mypy/pytest ни в .venv, ни в PATH." >&2
-    echo "Поставь окружение: uv sync --extra dev" >&2
-    exit 127
-  fi
-done
+missing=""
+[[ -z "$RUFF" ]] && missing+=" ruff"
+[[ -z "$MYPY" ]] && missing+=" mypy"
+if [[ $REMOTE -eq 0 ]] && ! local_pytest_cmd; then
+  missing+=" pytest"
+fi
+if [[ -n "$missing" ]]; then
+  echo "GATE НЕ ЗАПУЩЕН: нет${missing} ни в .venv (worktree и основного чекаута), ни в PATH." >&2
+  echo "Поставь окружение: uv sync --extra dev" >&2
+  exit 127
+fi
 
 TOTAL_START=$SECONDS
 run_step "ruff"   "$RUFF" check cod_doc/ tests/
 run_step "format" "$RUFF" format --check cod_doc/ tests/
 run_step "mypy"   "$MYPY" cod_doc/
-run_step "pytest" "$PYTEST" "${pytest_args[@]}"
+if [[ $REMOTE -eq 1 ]]; then
+  run_step "pytest" remote_pytest
+else
+  run_step "pytest" "${LOCAL_PYTEST[@]}"
+fi
 TOTAL=$((SECONDS - TOTAL_START))
 
 # Из хвоста pytest — только счётчики: «2419 passed, 1 skipped». Время шага
