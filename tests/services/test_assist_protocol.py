@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from cod_doc.domain.entities import AssistMode
 from cod_doc.services.assist_service import protocol as p
+from tests._scripted_adapter import tool_call
 
 BLOCK = {"text": "Факт.", "cites": ["E1"]}
 VALID: dict[str, dict[str, Any]] = {
@@ -102,9 +104,6 @@ def test_allowed_actions_filter() -> None:
     assert "ask" in e.value.repair_text
     assert "answer" in e.value.repair_text
     assert '"ready"' not in e.value.repair_text
-    with pytest.raises(p.ActionParseError) as e:  # шаг чтения ответил сам: подсказка ready
-        p.parse_json_reply(json.dumps(VALID["answer"]), allowed(("read", "ask", "ready")))
-    assert '{"action":"ready"}' in e.value.repair_text
     bad = _with("read", calls=[{"tool": "ctx_search", "args": {}}])
     with pytest.raises(p.ActionParseError) as e:
         p.parse_json_reply(json.dumps(bad), allowed())
@@ -130,3 +129,98 @@ def test_remarks_only_in_check_mode() -> None:
     assert isinstance(kept.action, p.Answer)
     assert len(kept.action.remarks) == 1
     assert kept.dropped == ()
+
+
+READING = ("read", "ask", "ready")
+# Шаблоны из замера node-diag (2026-12-03): ярус чтения сразу пишет итог.
+DRAFTS = {
+    "not_allowed propose": json.dumps(VALID["propose"]),
+    "check remarks": json.dumps(
+        _with("answer", remarks=[{"severity": "warn", "text": "t", "cites": ["E1"]}])
+    ),
+    "schema propose": json.dumps(
+        {
+            "action": "propose",
+            "op": "question_answer",
+            "args": {"question_id": "Q-022", "chosen_option": 1},
+            "rationale": "RFC 37 §21 прямо рекомендует вариант (а) для V1",
+        },
+        ensure_ascii=False,
+    ),
+    "ready+answer": json.dumps({"action": "ready", "answer": [BLOCK]}, ensure_ascii=False),
+    "prose": "## Находки по убыванию важности\n\n1. **§4 «Фазы»** — заменён дважды.",
+}
+
+
+@pytest.mark.parametrize("raw", DRAFTS.values(), ids=DRAFTS.keys())
+def test_reading_step_final_draft_becomes_ready(raw: str) -> None:
+    out = p.parse_json_reply(raw, allowed(READING))
+    assert isinstance(out.action, p.Ready)
+    assert out.dropped  # черновик яруса чтения отброшен
+
+
+def test_reading_step_final_tool_call_becomes_ready() -> None:
+    message = tool_call("answer", {"blocks": [BLOCK]}).choices[0].message
+    assert isinstance(p.parse_tool_reply(message, allowed(READING)).action, p.Ready)
+
+
+def test_final_draft_outside_reading_step_stays_invalid() -> None:
+    # single (lite == main): итог разрешён самому шагу чтения, ready нет
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(DRAFTS["ready+answer"], allowed(("read", "ask", "answer")))
+    assert e.value.code == "schema"
+    # read с неверными аргументами на шаге чтения — по-прежнему починка
+    bad = {"action": "read", "calls": [{"tool": "doc_get", "query": "x"}]}
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(json.dumps(bad), allowed(READING))
+    assert e.value.code == "schema"
+
+
+# Ответы DeepSeek родной разметкой вызова (замер node-diag, 2026-12-03), как есть.
+DSML = [
+    json.loads(line)
+    for line in (Path(__file__).parent / "fixtures" / "assist_dsml_replies.jsonl")
+    .read_text(encoding="utf-8")
+    .splitlines()
+]
+DSML_TOOLS = ("doc_get", "doc_section_get")
+_INVOKE = "<｜DSML｜ invoke"
+
+
+@pytest.mark.parametrize("rec", [r for r in DSML if not r["truncated"]])
+def test_dsml_read_invoke_maps_to_read(rec: dict[str, Any]) -> None:
+    out = p.parse_json_reply(rec["reply"], allowed(READING, tools=DSML_TOOLS))
+    assert isinstance(out.action, p.Read)
+    expected = json.loads(rec["reply"].split('string="false">', 1)[1].split("]", 1)[0] + "]")
+    assert [c.model_dump() for c in out.action.calls] == expected
+
+
+def test_dsml_tool_invokes_map_to_read_calls() -> None:
+    (rec,) = (r for r in DSML if r["truncated"])
+    reply = rec["reply"]
+    with pytest.raises(p.ActionParseError):  # обрезанная разметка — не итог и не чтение
+        p.parse_json_reply(reply, allowed(READING, tools=DSML_TOOLS))
+    whole = reply[: reply.index(_INVOKE, reply.index(_INVOKE, 30) + 1)] + "</｜DSML｜ calls>"
+    out = p.parse_json_reply(whole, allowed(READING, tools=DSML_TOOLS))
+    assert isinstance(out.action, p.Read)
+    key = "docs/system/roadmap/agent-tools-completion-task-plan"
+    assert [c.model_dump() for c in out.action.calls] == [
+        {"tool": "doc_section_get", "args": {"doc_key": key, "anchor": a}}
+        for a in ("next-batch-готовые-к-старту", "альтернативы-не-выбранные")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        (DSML[0]["reply"].replace('string="false">[', 'string="false">[{'), None),
+        (DSML[0]["reply"].replace("doc_section_get", "code_excerpt"), "unknown_tool"),
+        (DSML[0]["reply"].replace('name="calls"', 'name="tool"'), "ambiguous"),
+        (DSML[0]["reply"] + " " * 20_000, "ambiguous"),
+    ],
+    ids=["bad-json", "unknown-tool", "not-calls", "too-long"],
+)
+def test_dsml_that_does_not_map_stays_invalid(reply: str, code: str | None) -> None:
+    with pytest.raises(p.ActionParseError) as e:
+        p.parse_json_reply(reply, allowed(READING, tools=DSML_TOOLS))
+    assert code is None or e.value.code == code

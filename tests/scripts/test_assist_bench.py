@@ -208,12 +208,26 @@ def test_turn_stats_are_read_from_db(workdir: Path) -> None:
         protocol="json", llm_calls=4, steps=2, invalid_actions=1, repairs=1,
         started_at="2026-01-01 10:00:00.000000", finished_at="2026-01-01 10:00:12.500000",
     )  # fmt: skip
+    _insert(
+        con, "activity_event", project_id=pid, kind="assist.turn",
+        payload=json.dumps({"session_id": "AS-1", "turn_no": 1, "masked": 3, "masked_guard": 1}),
+    )  # fmt: skip
     con.commit()
     con.close()
     got = bench._turn_stats(workdir, "AS-1", 1)
     assert (got["protocol"], got["llm_calls"], got["invalid_actions"], got["duration_ms"]) == (
         "json", 4, 1, 12500,
     )  # fmt: skip
+    assert (got["masked"], got["masked_guard"]) == (3, 1)
+
+
+def test_masking_threshold_counts_gateway_guard_only() -> None:
+    # первый рубеж (пакет, чтение, замечания) — обычная работа, порог его не считает
+    m = bench.compute([{"masked": 4, "masked_guard": 0}, {"masked": 2, "masked_guard": 1}])
+    assert (m["masking"], m["masking_first"]) == (1, 5)
+    old = bench.compute([{"masked": 4}])  # payload до masked_guard: не подменяется суммой
+    assert (old["masking"], old["masking_first"]) == (None, None)
+    assert bench.verdict("masking", old["masking"]) == "нет данных"
 
 
 def test_report_matches_fixture(workdir: Path) -> None:
@@ -228,6 +242,7 @@ def test_report_matches_fixture(workdir: Path) -> None:
         assert expected in md, expected
     assert md.count("не выполнен") == 5
     assert "| tools-a | task:T-1:generate | timeout | timeout |" in md
+    assert "- маскировка первого рубежа (информационно), tools-a: 3" in md
 
 
 def test_report_marks_missing_data(workdir: Path) -> None:

@@ -223,10 +223,100 @@ def validate_action(data: object) -> AnyAction:
         raise _schema_error(exc) from None
 
 
+_FINAL_ACTIONS: Final = frozenset({"answer", "propose"})
+_FINAL_FIELDS: Final = frozenset({"answer", "blocks", "proposals", "remarks", "assumptions"})
+_DRAFT_READY: Final = ParseOutcome(
+    Ready(action="ready"), dropped=("итог яруса чтения отброшен: ответ пишет основной ярус",)
+)
+
+
+def _is_draft(cands: Sequence[dict[str, Any]], content: str, allowed: Allowed) -> bool:
+    """Ответ шага чтения — итог: answer/propose (любой формы), ready с ответом или проза.
+
+    Шаг чтения — ready разрешён, итоговые действия нет: так только у отдельного lite-яруса.
+    """
+    if "ready" not in allowed.actions or not allowed.actions.isdisjoint(_FINAL_ACTIONS):
+        return False
+    if not cands:  # обрезанная разметка вызова — не итог
+        return bool(content.strip()) and _DSML not in content
+    if len(cands) > 1:
+        return False
+    action = cands[0].get("action")
+    return action in _FINAL_ACTIONS or (
+        action == "ready" and not _FINAL_FIELDS.isdisjoint(cands[0])
+    )
+
+
+# Родная разметка вызова DeepSeek вместо JSON (замер node-diag, 2026-12-03).
+MAX_DSML_CHARS: Final = 16_000
+_DSML: Final = "｜DSML｜"
+_DSML_INVOKE: Final = f'<{_DSML} invoke name="'
+_DSML_INVOKE_END: Final = f"</{_DSML} invoke>"
+_DSML_PARAM: Final = f'<{_DSML} parameter name="'
+_DSML_PARAM_END: Final = f"</{_DSML} parameter>"
+_ZERO_WIDTH: Final = dict.fromkeys(map(ord, "​‌‍⁠﻿"))
+
+
+def _dsml_params(body: str) -> dict[str, Any] | None:
+    """``parameter``-теги тела invoke: ``string="true"`` — строка как есть, иначе JSON."""
+    params: dict[str, Any] = {}
+    pos = 0
+    while (start := body.find(_DSML_PARAM, pos)) != -1:
+        head_end = body.find(">", start)
+        end = body.find(_DSML_PARAM_END, head_end) if head_end != -1 else -1
+        if end == -1:
+            return None
+        name, _, attrs = body[start + len(_DSML_PARAM) : head_end].partition('"')
+        raw = body[head_end + 1 : end]
+        if 'string="true"' in attrs:
+            params[name] = raw
+        else:
+            try:
+                params[name] = json.loads(raw)
+            except ValueError:
+                return None
+        pos = end + len(_DSML_PARAM_END)
+    return params
+
+
+def _dsml_read(content: str) -> dict[str, Any] | None:
+    """Разметка DSML -> действие read; ``None`` — не DSML или не ложится на read чисто.
+
+    ``invoke name="read"`` с единственным параметром ``calls`` — список вызовов;
+    ``invoke name=<тул>`` — один вызов, параметры — его args. Разбор линейный (``find``).
+    """
+    if _DSML not in content or len(content) > MAX_DSML_CHARS:
+        return None
+    text = content.translate(_ZERO_WIDTH)
+    calls: list[Any] = []
+    pos = 0
+    while (start := text.find(_DSML_INVOKE, pos)) != -1:
+        name_end = text.find('">', start)
+        end = text.find(_DSML_INVOKE_END, name_end) if name_end != -1 else -1
+        if end == -1:
+            return None
+        name = text[start + len(_DSML_INVOKE) : name_end]
+        params = _dsml_params(text[name_end + 2 : end])
+        if params is None:
+            return None
+        if name != "read":
+            calls.append({"tool": name, "args": params})
+        elif params.keys() == {"calls"} and isinstance(params["calls"], list):
+            calls += params["calls"]
+        else:
+            return None
+        pos = end + len(_DSML_INVOKE_END)
+    return {"action": "read", "calls": calls} if calls else None
+
+
 def parse_json_reply(content: str, allowed: Allowed) -> ParseOutcome:
+    if (dsml := _dsml_read(content)) is not None:
+        return check(validate_action(dsml), allowed)
     objs = _scan_objects(content)
     with_action = [o for o in objs if "action" in o]
     cands = with_action or objs
+    if _is_draft(cands, content, allowed):  # итог пишет основной ярус
+        return _DRAFT_READY
     if len(cands) > 1:
         raise ActionParseError(
             "ambiguous", "В ответе несколько JSON-объектов. Верни ровно одно действие."
@@ -242,17 +332,10 @@ def parse_json_reply(content: str, allowed: Allowed) -> ParseOutcome:
 def check(action: AnyAction, allowed: Allowed) -> ParseOutcome:
     """Права: действие, тулы чтения, операции; remarks только в check."""
     if action.action not in allowed.actions:
-        # шаг чтения, ответивший сам: самая частая ошибка двухъярусного хода
-        early = "ready" in allowed.actions and action.action in ("answer", "propose")
         raise ActionParseError(
             "not_allowed",
             f"Действие {action.action!r} сейчас недоступно; разрешены: "
-            f"{', '.join(sorted(allowed.actions))}."
-            + (
-                ' Ответ пишет следующий шаг: прочитанного хватает — верни {"action":"ready"}.'
-                if early
-                else ""
-            ),
+            f"{', '.join(sorted(allowed.actions))}.",
         )
     if isinstance(action, Read):
         for c in action.calls:
@@ -444,6 +527,8 @@ def _parse_calls(calls: Sequence[ToolCall], allowed: Allowed) -> ParseOutcome:
             )
         c = service[0]
         data = {**_load_args(c), "action": _SERVICE_FN[c.function.name]}
+        if _is_draft([data], "", allowed):
+            return _DRAFT_READY
         return check(validate_action(data), allowed)
     read = [ReadCall(tool=c.function.name, args=_load_args(c)) for c in calls]
     dropped: tuple[str, ...] = ()
