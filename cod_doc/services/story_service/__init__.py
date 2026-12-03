@@ -6,7 +6,8 @@ Public API:
 - `create` — story + optional initial acceptance criteria; STORY revision.
 - `get` / `list_for_project` / `list_acceptance` / `list_links` / `list_tasks`.
 - `update_status` — set story.status; supports optimistic concurrency.
-- `add_criterion` / `set_criterion_met` — manage acceptance criteria.
+- `add_criterion` / `update_criterion` / `remove_criterion` / `set_criterion_met` —
+  manage acceptance criteria.
 - `create_section` / `list_sections` / `get_section` / `assign_section` —
   реестр продуктовых модулей и привязка истории к секции (ADO-143).
 - `link` — attach story to task / document / module with a relation kind;
@@ -31,7 +32,7 @@ from ._types import (
     StoryCoverage,
     StoryNotFoundError,
 )
-from .acceptance import add_criterion, set_criterion_met
+from .acceptance import add_criterion, remove_criterion, set_criterion_met, update_criterion
 from .coverage import coverage
 from .crud import (
     create,
@@ -78,8 +79,10 @@ __all__ = [
     "list_sections",
     "list_tasks",
     "next_story_id",
+    "remove_criterion",
     "section_keys",
     "sections_by_id",
     "set_criterion_met",
+    "update_criterion",
     "update_status",
 ]

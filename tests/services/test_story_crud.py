@@ -298,3 +298,85 @@ def test_set_criterion_met_unknown_position_raises(engine_with_schema) -> None: 
                 met=True,
                 author="human:test",
             )
+
+
+def test_update_criterion_rewords_in_place_and_keeps_met(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj = _seed_project(session)
+        story = _make_story(session, proj, acceptance=["AC1.", "AC2."])
+        stories.set_criterion_met(
+            session, project_id=proj, story_id="US-001", position=1, met=True, author="human:test"
+        )
+
+        updated = stories.update_criterion(
+            session,
+            project_id=proj,
+            story_id="US-001",
+            position=1,
+            criterion="  AC2 reworded.  ",
+            author="human:test",
+        )
+        assert (updated.position, updated.criterion, updated.met) == (1, "AC2 reworded.", True)
+
+        items = stories.list_acceptance(session, "US-001", project_id=proj)
+        assert [(a.position, a.criterion) for a in items] == [(0, "AC1."), (1, "AC2 reworded.")]
+
+        history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj)
+        diffs = [json.loads(r.diff) for r in history]
+        assert {"op": "update_criterion", "position": 1, "old": "AC2.", "new": "AC2 reworded."} in (
+            diffs
+        )
+
+
+def test_update_criterion_same_text_writes_no_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj = _seed_project(session)
+        story = _make_story(session, proj, acceptance=["Only."])
+        before = len(rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj))
+        stories.update_criterion(
+            session, project_id=proj, story_id="US-001", position=0, criterion="Only.", author="h"
+        )
+        after = len(rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj))
+        assert after == before
+
+
+def test_update_criterion_rejects_blank_and_unknown_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj = _seed_project(session)
+        _make_story(session, proj, acceptance=["Only."])
+        with pytest.raises(ValueError, match="non-empty"):
+            stories.update_criterion(
+                session, project_id=proj, story_id="US-001", position=0, criterion=" ", author="h"
+            )
+        with pytest.raises(stories.AcceptanceNotFoundError):
+            stories.update_criterion(
+                session, project_id=proj, story_id="US-001", position=9, criterion="x", author="h"
+            )
+
+
+def test_remove_criterion_keeps_neighbour_positions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj = _seed_project(session)
+        story = _make_story(session, proj, acceptance=["A.", "B.", "C."])
+
+        removed = stories.remove_criterion(
+            session, project_id=proj, story_id="US-001", position=1, author="human:test"
+        )
+        assert (removed.position, removed.criterion) == (1, "B.")
+
+        items = stories.list_acceptance(session, "US-001", project_id=proj)
+        assert [(a.position, a.criterion) for a in items] == [(0, "A."), (2, "C.")]
+
+        history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj)
+        removed_diff = {"op": "remove_criterion", "position": 1, "criterion": "B.", "met": False}
+        assert removed_diff in [json.loads(r.diff) for r in history]
+        assert stories.coverage(session, "US-001", project_id=proj).acceptance_total == 2
+
+        with pytest.raises(stories.AcceptanceNotFoundError):
+            stories.remove_criterion(
+                session, project_id=proj, story_id="US-001", position=1, author="human:test"
+            )

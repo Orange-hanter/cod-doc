@@ -290,6 +290,91 @@ def register(mcp: FastMCP) -> None:
             "met": ac.met,
         }
 
+    @mcp.tool(name="story_update_criterion")
+    def story_update_criterion(
+        project: str,
+        story_id: str,
+        position: int,
+        criterion: str,
+        author: str = "mcp",
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Reword an acceptance criterion in place, addressed by its position.
+
+        Position and `met` are kept: rewording does not revoke acceptance; if the
+        meaning changed, unmark it with story_set_criterion_met(met=false).
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import AcceptanceNotFoundError, StoryNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                ac = story_service.update_criterion(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    position=position,
+                    criterion=criterion,
+                    author=author,
+                    reason=reason,
+                )
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
+        except AcceptanceNotFoundError:
+            raise ValueError(
+                f"Story '{story_id}' has no acceptance criterion at position {position}."
+            ) from None
+        return {
+            "story_id": story_id,
+            "position": ac.position,
+            "criterion": ac.criterion,
+            "met": ac.met,
+        }
+
+    @mcp.tool(name="story_remove_criterion")
+    def story_remove_criterion(
+        project: str,
+        story_id: str,
+        position: int,
+        author: str = "mcp",
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Remove an acceptance criterion by its position; returns it as it was.
+
+        Other criteria keep their positions (a position is an address that
+        scenarios reference as `<story_id>#<position>`), so gaps are expected.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import AcceptanceNotFoundError, StoryNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                ac = story_service.remove_criterion(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    position=position,
+                    author=author,
+                    reason=reason,
+                )
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
+        except AcceptanceNotFoundError:
+            raise ValueError(
+                f"Story '{story_id}' has no acceptance criterion at position {position}."
+            ) from None
+        return {
+            "story_id": story_id,
+            "position": ac.position,
+            "criterion": ac.criterion,
+            "met": ac.met,
+            "removed": True,
+        }
+
     @mcp.tool(name="story_section_list")
     def story_section_list(project: str) -> list[dict[str, Any]]:
         """List story sections (product modules) with how many stories each holds."""
