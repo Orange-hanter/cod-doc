@@ -364,6 +364,7 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
 | `test_tool_naming_style.py` | только `name="snake_case"`, никаких `name="doc.list"` |
 | `test_task_status_docstring_alignment.py` | docstring'и task-тулов и скилл `task-standard` перечисляют все 7 статусов |
 | `test_orchestrator_skill_refs.py` | orchestrator SKILL.md не зовёт несуществующие тулы |
+| `test_proposals_numbering.py` | номер RFC в `proposals/` занят одним файлом, строка README ведёт на файл со своим номером; новый номер — `scripts/next_number.py proposals` (видит все worktree и ветки) |
 | `test_mcp_integration_doc.py` | числа в `docs/mcp-integration.md` = реальный `len(list_tools())` |
 | `test_web_routes_audit.py` | живые web-роуты задокументированы |
 | `test_server_profiles.py` | состав профилей: allowlist'ы `agent`/`minimal`, legacy вне `standard` |
