@@ -37,4 +37,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE story_acceptance DROP COLUMN superseded_by")
+    op.drop_column("story_acceptance", "superseded_by")

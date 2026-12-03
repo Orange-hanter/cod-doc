@@ -569,12 +569,15 @@ def _(w: World) -> Expect:
 
 @case("story_service.set_criterion_superseded")
 def _(w: World) -> Expect:
+    story_service.add_criterion(
+        w.session, project_id=w.pid, story_id="US-001", criterion="second", author=AUTHOR
+    )
     story_service.set_criterion_superseded(
         w.session,
         project_id=w.pid,
         story_id="US-001",
         position=0,
-        superseded_by="US-001",
+        superseded_by="US-001#1",
         author=AUTHOR,
     )
     return [("story_acceptance", w.now(StoryAcceptanceModel, criterion="first"))]

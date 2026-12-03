@@ -146,6 +146,7 @@ def test_supersede_by_criterion_is_normalised_recorded_and_idempotent(
     ("by", "error"),
     [
         ("US-404", stories.StoryNotFoundError),
+        ("US-001", ValueError),  # своя же история — выход из покрытия без замены
         ("US-001#9", stories.AcceptanceNotFoundError),
         ("US-001#0", ValueError),  # сам себя
         ("US-001#x", ValueError),

@@ -267,6 +267,13 @@ def _validate_replacement(
         )
     target = _require_story(session, target_story, project_id=project_id)
     if not sep:
+        # «Перенесён в свою же историю» — не замена, а выход из покрытия без
+        # следа: так критерий тихо снимался бы, никуда не переехав.
+        if target.story_id == story_id:
+            raise ValueError(
+                f"{story_id}#{position} cannot be superseded by its own story; "
+                f"point at the replacing criterion ({story_id}#<position>) or another story"
+            )
         return target.story_id
     target_pos = int(pos_text)
     if target.story_id == story_id and target_pos == position:
