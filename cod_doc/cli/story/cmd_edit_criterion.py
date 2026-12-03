@@ -114,6 +114,9 @@ def story_remove_criterion(
             f"[red]Story '{escape(story_id)}' has no criterion at position {position}.[/red]"
         )
         sys.exit(1)
+    except ValueError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        sys.exit(1)
 
     console.print(f"[green]✅ Removed {escape(story_id)}\\[{ac.position}]:[/green]")
     console.print(f"   {ac.criterion}", markup=False)

@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from cod_doc.domain.entities import EntityKind, StoryAcceptance
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
-from cod_doc.infra.models import RevisionModel, StoryAcceptanceModel
+from cod_doc.infra.models import RevisionModel, StoryAcceptanceModel, UserStoryModel
 from cod_doc.infra.repositories import StoryAcceptanceRepository
 from cod_doc.services import activity_service, entity_events, search_service
 from cod_doc.services import revision_service as rev
@@ -199,6 +199,14 @@ def remove_criterion(
     """
     model = _require_story(session, story_id, project_id=project_id)
     ac_model = _require_criterion(session, model.row_id, story_id, position)
+    # DEBT-022: критерий, который заменяет снятые, не удаляется молча — их
+    # ``superseded_by`` повис бы на пустом адресе. Сначала перевесить или вернуть в силу.
+    referrers = _superseded_referrers(session, project_id, f"{story_id}#{position}")
+    if referrers:
+        raise ValueError(
+            f"{story_id}#{position} replaces superseded criteria {', '.join(referrers)}; "
+            "re-point or reinstate them first"
+        )
     removed = StoryAcceptanceRepository(session)._to_domain(ac_model)
 
     entity_events.publish_deleted(
@@ -245,11 +253,15 @@ def _validate_replacement(
 
     Ссылка на несуществующую историю или критерий отвергается — иначе
     «заменён» указывало бы в пустоту, и проверить замену было бы нечем.
-    Замена критерия самим собой — ошибка, а не no-op.
+    Замена критерия самим собой — ошибка, а не no-op. Целью может быть только
+    действующий критерий: иначе два критерия, снятые друг другом, оба выпали
+    бы из покрытия, и история стала бы ``delivered`` без единого обязательства.
+    Раз цель всегда действующая, цикл замен собрать нельзя.
     """
     ref = ref.strip()
     target_story, sep, pos_text = ref.partition("#")
-    if not target_story or (sep and not pos_text.isdigit()):
+    # isdecimal + isascii: ``isdigit`` пропускает «²», на котором падает ``int``.
+    if not target_story or (sep and not (pos_text.isascii() and pos_text.isdecimal())):
         raise ValueError(
             f"superseded_by must be '<story_id>' or '<story_id>#<position>', got {ref!r}"
         )
@@ -259,8 +271,27 @@ def _validate_replacement(
     target_pos = int(pos_text)
     if target.story_id == story_id and target_pos == position:
         raise ValueError(f"criterion {story_id}#{position} cannot supersede itself")
-    _require_criterion(session, target.row_id, target.story_id, target_pos)
+    target_ac = _require_criterion(session, target.row_id, target.story_id, target_pos)
+    if target_ac.superseded_by is not None:
+        raise ValueError(
+            f"{target.story_id}#{target_pos} is itself superseded by "
+            f"{target_ac.superseded_by}: point at the criterion in force"
+        )
     return f"{target.story_id}#{target_pos}"
+
+
+def _superseded_referrers(session: Session, project_id: int, ref: str) -> list[str]:
+    """Критерии проекта, снятые с заменой на ``ref`` (``<story_id>#<position>``)."""
+    rows = session.execute(
+        select(UserStoryModel.story_id, StoryAcceptanceModel.position)
+        .join(UserStoryModel, UserStoryModel.row_id == StoryAcceptanceModel.story_id)
+        .where(
+            UserStoryModel.project_id == project_id,
+            StoryAcceptanceModel.superseded_by == ref,
+        )
+        .order_by(UserStoryModel.story_id, StoryAcceptanceModel.position)
+    ).all()
+    return [f"{sid}#{pos}" for sid, pos in rows]
 
 
 def set_criterion_superseded(

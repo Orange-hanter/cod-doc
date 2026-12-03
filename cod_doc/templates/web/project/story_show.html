@@ -55,7 +55,8 @@
            нуля и могут иметь дыры (story_service/acceptance.py). На него
            ссылаются сценарии связью `criterion` — `<STORY-ID>#<position>`. #}
         <li id="crit-{{ a.position }}">
-          {% if a.met %}<span class="badge badge-done">met</span>{% endif %}
+          {#- Снятый критерий показывает замену, а не «met»: он вне покрытия. #}
+          {% if a.met and not a.superseded_by %}<span class="badge badge-done">met</span>{% endif %}
           {#- DEBT-022: снятый критерий в покрытие не входит. #}
           {% if a.superseded_by %}<span class="badge badge-muted">заменён → {{ a.superseded_by }}</span>{% endif %}
           {#- ADO-142: инлайн-разметка и проверенные ссылки (prose_links). #}

@@ -139,7 +139,7 @@ def test_supersede_by_criterion_is_normalised_recorded_and_idempotent(
 
         _supersede(session, pid, 0, "US-001#1")
         again = rev.list_for_entity(session, EntityKind.STORY, row_id, project_id=pid)
-        assert len(again) == len(history)
+        assert [r.revision_id for r in again] == [r.revision_id for r in history]
 
 
 @pytest.mark.parametrize(
@@ -149,6 +149,7 @@ def test_supersede_by_criterion_is_normalised_recorded_and_idempotent(
         ("US-001#9", stories.AcceptanceNotFoundError),
         ("US-001#0", ValueError),  # сам себя
         ("US-001#x", ValueError),
+        ("US-001#²", ValueError),  # isdigit() его пропустил бы, int() — нет
         ("#1", ValueError),
     ],
 )
@@ -208,3 +209,42 @@ def test_mcp_story_get_shows_replacement_and_rejects_other_project(
         tool["story_supersede_criterion"](
             project="beta", story_id=STORY, position=0, superseded_by="US-002"
         )
+    beta = tool["story_get"](project="beta", story_id=STORY)
+    assert beta["acceptance"][0]["superseded_by"] is None
+
+
+def test_target_must_be_in_force_so_no_cycle_empties_coverage(
+    engine_with_schema: Engine,
+) -> None:
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        pid = seed_project(session)
+        _story(session, pid, "US-001", ["A.", "B.", "C."])
+        _supersede(session, pid, 0, "US-001#1")
+        with pytest.raises(ValueError, match="itself superseded"):
+            _supersede(session, pid, 1, "US-001#0")
+        # Цепочка к действующему — можно: 0 → 1 → 2.
+        _supersede(session, pid, 1, "US-001#2")
+        cov = stories.coverage(session, "US-001", project_id=pid)
+        assert (cov.acceptance_total, cov.acceptance_superseded) == (1, 2)
+
+
+def test_remove_refuses_criterion_that_replaces_others(engine_with_schema: Engine) -> None:
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        pid = seed_project(session)
+        _story(session, pid, "US-001", ["Старый.", "Новый."])
+        _supersede(session, pid, 0, "US-001#1")
+        with pytest.raises(ValueError, match="US-001#0"):
+            stories.remove_criterion(
+                session, project_id=pid, story_id="US-001", position=1, author=AUTHOR
+            )
+        assert len(stories.list_acceptance(session, "US-001", project_id=pid)) == 2
+
+        _supersede(session, pid, 0, None)
+        stories.remove_criterion(
+            session, project_id=pid, story_id="US-001", position=1, author=AUTHOR
+        )
+        assert [a.position for a in stories.list_acceptance(session, "US-001", project_id=pid)] == [
+            0
+        ]
