@@ -41,7 +41,7 @@ paperclip-adoption (Section C) закрыта 2026-05-08. См. `MASTER.md` →
 4. [`docs/system/DATA_MODEL.md`](docs/system/DATA_MODEL.md) — схема БД.
 5. [`cod_doc/skills/orchestrator/SKILL.md`](cod_doc/skills/orchestrator/SKILL.md) —
    heartbeat-протокол агента (proposal 01).
-6. Если работаешь с RFC — [`proposals/README.md`](proposals/README.md).
+6. Если работаешь с RFC — [`proposals/README.md`](proposals/README.md); номер нового RFC — `scripts/next_number.py proposals --new <slug>`.
 
 ## 3. Карта репо
 
