@@ -4470,17 +4470,19 @@ _cod-doc() {
     (cod_doc_story_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-story-$words[1]:"
       case $words[1] in
-        (add-criterion) _cod_doc_story_add_criterion && ret=0 ;;
-        (coverage)      _cod_doc_story_coverage && ret=0 ;;
-        (create)        _cod_doc_story_create && ret=0 ;;
-        (link)          _cod_doc_story_link && ret=0 ;;
-        (list)          _cod_doc_story_list && ret=0 ;;
-        (section)       _cod_doc_story_section && ret=0 ;;
-        (set-criterion) _cod_doc_story_set_criterion && ret=0 ;;
-        (set-section)   _cod_doc_story_set_section && ret=0 ;;
-        (show)          _cod_doc_story_show && ret=0 ;;
-        (status)        _cod_doc_story_status && ret=0 ;;
-        (*)             _default && ret=0 ;;
+        (add-criterion)    _cod_doc_story_add_criterion && ret=0 ;;
+        (coverage)         _cod_doc_story_coverage && ret=0 ;;
+        (create)           _cod_doc_story_create && ret=0 ;;
+        (link)             _cod_doc_story_link && ret=0 ;;
+        (list)             _cod_doc_story_list && ret=0 ;;
+        (remove-criterion) _cod_doc_story_remove_criterion && ret=0 ;;
+        (section)          _cod_doc_story_section && ret=0 ;;
+        (set-criterion)    _cod_doc_story_set_criterion && ret=0 ;;
+        (set-section)      _cod_doc_story_set_section && ret=0 ;;
+        (show)             _cod_doc_story_show && ret=0 ;;
+        (status)           _cod_doc_story_status && ret=0 ;;
+        (update-criterion) _cod_doc_story_update_criterion && ret=0 ;;
+        (*)                _default && ret=0 ;;
       esac
       ;;
   esac
@@ -4495,11 +4497,13 @@ _cod-doc() {
     'create:Create a new user story.'
     'link:Link a story to a task, document, or module.'
     'list:List all user stories for a project.'
+    'remove-criterion:Remove acceptance criterion POSITION of STORY_ID (others keep posit…'
     'section:Manage story sections (product modules).'
     'set-criterion:Mark acceptance criterion POSITION of STORY_ID as met (or --not-met…'
     'set-section:Assign STORY_ID to section KEY (or --clear to detach).'
     'show:Show details of a single story, including acceptance criteria and l…'
     'status:Update a story'\''s status.'
+    'update-criterion:Reword acceptance criterion POSITION of STORY_ID (met flag is kept).'
   )
   _describe -t cod-doc-story-commands 'cod-doc story command' cmds
 }
@@ -4571,6 +4575,20 @@ _cod-doc() {
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_remove_criterion] )) || _cod_doc_story_remove_criterion() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--reason)--reason=:reason' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' \
+    '2:position' && ret=0
   return ret
 }
 
@@ -4682,6 +4700,21 @@ _cod-doc() {
     '(- *)--help[Show this message and exit.]' \
     '1:story-id:_cod_doc_stories' \
     '2:status:(draft accepted delivered deferred)' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_update_criterion] )) || _cod_doc_story_update_criterion() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--reason)--reason=:reason' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' \
+    '2:position' \
+    '3:criterion' && ret=0
   return ret
 }
 

@@ -92,6 +92,8 @@ SPECS = (
                 "create_section",
                 "assign_section",
                 "add_criterion",
+                "update_criterion",
+                "remove_criterion",
                 "set_criterion_met",
             }
         ),

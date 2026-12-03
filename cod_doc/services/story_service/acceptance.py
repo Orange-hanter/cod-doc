@@ -1,17 +1,24 @@
-"""Acceptance criteria — append + toggle met."""
+"""Acceptance criteria — append, edit text, remove, toggle met.
+
+``position`` — адрес критерия (``<story_id>#<position>`` в ссылках сценариев и
+в CLI/MCP), а не индекс: правка текста его не трогает, удаление не
+перенумеровывает соседей.
+"""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from cod_doc.domain.entities import EntityKind, StoryAcceptance
+from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
-from cod_doc.infra.models import StoryAcceptanceModel
+from cod_doc.infra.models import RevisionModel, StoryAcceptanceModel
 from cod_doc.infra.repositories import StoryAcceptanceRepository
-from cod_doc.services import activity_service, search_service
+from cod_doc.services import activity_service, entity_events, search_service
 from cod_doc.services import revision_service as rev
 
 from ._internals import _diff, _require_story
@@ -19,6 +26,40 @@ from ._types import AcceptanceNotFoundError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+
+def next_position(session: Session, story_row_id: int, *, project_id: int) -> int:
+    """Следующий свободный адрес критерия: больше любого когда-либо выданного.
+
+    Удалённый номер не выдаётся повторно: иначе строковая ссылка сценария
+    ``<story_id>#<position>`` на удалённый критерий молча перевесилась бы на
+    новый. Отдельного счётчика в схеме нет, поэтому удалённые номера берутся из
+    ревизий ``remove_criterion`` той же истории — там они и записаны.
+    """
+    live = session.execute(
+        select(func.max(StoryAcceptanceModel.position)).where(
+            StoryAcceptanceModel.story_id == story_row_id
+        )
+    ).scalar_one_or_none()
+    highest = -1 if live is None else live
+    # Фильтр по тексту diff в SQL: читаются только ревизии удаления, а не вся
+    # история истории (её правки статуса и нарратива сюда не нужны).
+    removed_diffs = session.execute(
+        select(RevisionModel.diff).where(
+            RevisionModel.project_id == project_id,
+            RevisionModel.entity_kind == EntityKind.STORY.value,
+            RevisionModel.entity_id == story_row_id,
+            RevisionModel.diff.contains('"remove_criterion"'),
+        )
+    ).scalars()
+    for raw in removed_diffs:
+        try:
+            diff = json.loads(raw)
+        except ValueError:
+            continue
+        if diff.get("op") == "remove_criterion" and isinstance(diff.get("position"), int):
+            highest = max(highest, diff["position"])
+    return highest + 1
 
 
 def add_criterion(
@@ -32,12 +73,12 @@ def add_criterion(
 ) -> StoryAcceptance:
     model = _require_story(session, story_id, project_id=project_id)
     repo = StoryAcceptanceRepository(session)
-    existing = repo.list_for_story(model.row_id)
-    next_pos = (max((a.position for a in existing), default=-1)) + 1
+    next_pos = next_position(session, model.row_id, project_id=model.project_id)
 
     # CLO-004: ранг после последнего критерия, остальные не трогаются.
     # ``position`` — адрес критерия (``set_criterion_met``, ``<story_id>#<position>``
-    # в ссылках сценариев), поэтому остаётся append-счётчиком, а не индексом.
+    # в ссылках сценариев), поэтому остаётся append-счётчиком, а не индексом,
+    # и удалённый номер не переиспользуется (``next_position``).
     ac = repo.add(
         StoryAcceptance(
             story_id=model.row_id,
@@ -74,6 +115,129 @@ def add_criterion(
     return ac
 
 
+def _require_criterion(
+    session: Session, story_row_id: int, story_id: str, position: int
+) -> StoryAcceptanceModel:
+    stmt = select(StoryAcceptanceModel).where(
+        StoryAcceptanceModel.story_id == story_row_id,
+        StoryAcceptanceModel.position == position,
+    )
+    ac_model = session.execute(stmt).scalar_one_or_none()
+    if ac_model is None:
+        raise AcceptanceNotFoundError(f"{story_id} position={position}")
+    return ac_model
+
+
+def update_criterion(
+    session: Session,
+    *,
+    project_id: int,
+    story_id: str,
+    position: int,
+    criterion: str,
+    author: str,
+    reason: str | None = None,
+) -> StoryAcceptance:
+    """Заменить текст критерия на месте: ``position`` и ``met`` сохраняются.
+
+    Отметка ``met`` не сбрасывается: переформулировка не отменяет приёмку сама по
+    себе; если смысл поменялся, отметку снимают ``set_criterion_met(met=False)``.
+    Тот же текст — no-op без ревизии, как повторный ``set_criterion_met``.
+    """
+    text = criterion.strip()
+    if not text:
+        raise ValueError("criterion must be a non-empty string")
+    model = _require_story(session, story_id, project_id=project_id)
+    ac_model = _require_criterion(session, model.row_id, story_id, position)
+    if ac_model.criterion == text:
+        return StoryAcceptanceRepository(session)._to_domain(ac_model)
+
+    old = ac_model.criterion
+    ac_model.criterion = text
+    model.last_updated = datetime.now(UTC)
+    session.flush()
+
+    rev.write(
+        session,
+        project_id=model.project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff("update_criterion", position=position, old=old, new=text),
+        reason=reason,
+    )
+    activity_service.emit_for_write(
+        session,
+        model.project_id,
+        "story.criterion_updated",
+        author,
+        scope_kind="story",
+        scope_id=story_id,
+        payload={"position": position, "old": old, "criterion": text},
+        summary=f"Story {story_id}: criterion {position} reworded",
+    )
+    search_service.index_story(session, model)
+    return StoryAcceptanceRepository(session)._to_domain(ac_model)
+
+
+def remove_criterion(
+    session: Session,
+    *,
+    project_id: int,
+    story_id: str,
+    position: int,
+    author: str,
+    reason: str | None = None,
+) -> StoryAcceptance:
+    """Удалить критерий; возвращает его состояние до удаления.
+
+    Соседи не перенумеровываются: ``position`` — адрес, на него ссылаются
+    сценарии (``<story_id>#<position>``), и сдвиг молча перевесил бы их на
+    чужой критерий. Рёбра ``relation`` на критерий снимает подписчик
+    ``EntityDeleted``. Ревизия висит на истории (живой владелец) и несёт
+    удалённый текст в diff — содержимое восстановимо руками.
+    """
+    model = _require_story(session, story_id, project_id=project_id)
+    ac_model = _require_criterion(session, model.row_id, story_id, position)
+    removed = StoryAcceptanceRepository(session)._to_domain(ac_model)
+
+    entity_events.publish_deleted(
+        session,
+        project_id,
+        RefKind.CRITERION,
+        ac_model.uid,
+        key=f"{story_id}#{position}",
+        author=author,
+    )
+    session.delete(ac_model)
+    model.last_updated = datetime.now(UTC)
+    session.flush()
+
+    rev.write(
+        session,
+        project_id=model.project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff(
+            "remove_criterion", position=position, criterion=removed.criterion, met=removed.met
+        ),
+        reason=reason,
+    )
+    activity_service.emit_for_write(
+        session,
+        model.project_id,
+        "story.criterion_removed",
+        author,
+        scope_kind="story",
+        scope_id=story_id,
+        payload={"position": position, "criterion": removed.criterion, "met": removed.met},
+        summary=f"Story {story_id}: criterion {position} removed",
+    )
+    search_service.index_story(session, model)
+    return removed
+
+
 def set_criterion_met(
     session: Session,
     *,
@@ -85,13 +249,7 @@ def set_criterion_met(
     reason: str | None = None,
 ) -> StoryAcceptance:
     model = _require_story(session, story_id, project_id=project_id)
-    stmt = select(StoryAcceptanceModel).where(
-        StoryAcceptanceModel.story_id == model.row_id,
-        StoryAcceptanceModel.position == position,
-    )
-    ac_model = session.execute(stmt).scalar_one_or_none()
-    if ac_model is None:
-        raise AcceptanceNotFoundError(f"{story_id} position={position}")
+    ac_model = _require_criterion(session, model.row_id, story_id, position)
 
     if bool(ac_model.met) == met:
         # Idempotent — return without writing a revision.

@@ -545,6 +545,28 @@ def _(w: World) -> Expect:
     return [("story_acceptance", w.now(StoryAcceptanceModel, criterion="first"))]
 
 
+@case("story_service.update_criterion")
+def _(w: World) -> Expect:
+    story_service.update_criterion(
+        w.session,
+        project_id=w.pid,
+        story_id="US-001",
+        position=0,
+        criterion="reworded",
+        author=AUTHOR,
+    )
+    return [("story_acceptance", w.later(StoryAcceptanceModel, criterion="reworded"))]
+
+
+@case("story_service.remove_criterion")
+def _(w: World) -> Expect:
+    uid = w.now(StoryAcceptanceModel, criterion="first")
+    story_service.remove_criterion(
+        w.session, project_id=w.pid, story_id="US-001", position=0, author=AUTHOR
+    )
+    return [("story_acceptance", uid)]
+
+
 @case("story_service.link")
 def _(w: World) -> Expect:
     story_service.link(

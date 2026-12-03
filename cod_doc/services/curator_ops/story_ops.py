@@ -18,7 +18,6 @@ from cod_doc.domain.entities import (
     ScenarioStatus,
 )
 from cod_doc.infra.models import SectionModel
-from cod_doc.infra.repositories import StoryAcceptanceRepository
 from cod_doc.services import (
     doc_service,
     revision_service,
@@ -72,8 +71,7 @@ def _criterion(session: Session, project_id: int, args: Args) -> tuple[UserStory
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CRITERION_CHARS:
         raise CuratorOpError(f"criterion — непустая строка до {MAX_CRITERION_CHARS} символов")
     assert story.row_id is not None
-    existing = StoryAcceptanceRepository(session).list_for_story(story.row_id)
-    return story, text, max((a.position for a in existing), default=-1) + 1
+    return story, text, story_service.next_position(session, story.row_id, project_id=project_id)
 
 
 def _criterion_preview(session: Session, project_id: int, args: Args) -> str:

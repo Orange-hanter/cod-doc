@@ -158,6 +158,40 @@ def test_set_criterion_unknown_position_fails(tmp_path: Path) -> None:
     assert "position 7" in r.output
 
 
+def test_update_and_remove_criterion_print_text_verbatim(tmp_path: Path) -> None:
+    """Текст критерия — данные: квадратные скобки не съедаются разметкой rich."""
+    runner = _init_project(tmp_path)
+    _make_story(runner, "US-001", "-a", "Первый", "-a", "Второй")
+    text = "Ответ [bold]200[/bold] и [link=https://x.example]ссылка[/link]"
+
+    r = runner.invoke(
+        main, ["story", "update-criterion", "US-001", "1", text, "-p", PROJECT], color=False
+    )
+    assert r.exit_code == 0, r.output
+    assert text in r.output
+    _, acceptance = _read("US-001")
+    assert [(a.position, a.criterion) for a in acceptance] == [(0, "Первый"), (1, text)]
+
+    r = runner.invoke(main, ["story", "remove-criterion", "US-001", "1", "-p", PROJECT])
+    assert r.exit_code == 0, r.output
+    assert text in r.output
+    _, acceptance = _read("US-001")
+    assert [a.position for a in acceptance] == [0]
+
+    r = runner.invoke(main, ["story", "remove-criterion", "US-001", "1", "-p", PROJECT])
+    assert r.exit_code == 1
+    assert "position 1" in r.output
+
+
+def test_criterion_errors_print_story_id_verbatim(tmp_path: Path) -> None:
+    runner = _init_project(tmp_path)
+    bad = "US-[bold]9[/bold]"
+    for args in (["update-criterion", bad, "0", "x"], ["remove-criterion", bad, "0"]):
+        r = runner.invoke(main, ["story", *args, "-p", PROJECT])
+        assert r.exit_code == 1
+        assert f"Story '{bad}' not found." in r.output
+
+
 def test_story_show_resolves_section_pointwise() -> None:
     """ADO-159: `story show` берёт секцию точечно, а не выгрузкой всего проекта.
 

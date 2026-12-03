@@ -7,6 +7,7 @@ from . import (  # noqa: F401 — registration side-effects
     cmd_add_criterion,
     cmd_coverage,
     cmd_create,
+    cmd_edit_criterion,
     cmd_link,
     cmd_list,
     cmd_section,
