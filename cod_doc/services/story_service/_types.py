@@ -50,5 +50,8 @@ class StoryCoverage:
     #: ADO-078: отменённые реализующие задачи не держат стори открытой, но и
     #: не притворяются сделанными — число видно отдельно.
     tasks_cancelled: int
+    #: DEBT-022: только действующие критерии; снятые (``superseded_by``)
+    #: считаются отдельно и в знаменатель не входят.
     acceptance_total: int
     acceptance_met: int
+    acceptance_superseded: int = 0

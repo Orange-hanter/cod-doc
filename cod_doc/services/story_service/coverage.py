@@ -19,7 +19,11 @@ def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCovera
     """Derive a coverage snapshot for a story. See [user-stories-graph.md §4]."""
     model = _require_story(session, story_id, project_id=project_id)
 
-    acceptance = StoryAcceptanceRepository(session).list_for_story(model.row_id)
+    all_acceptance = StoryAcceptanceRepository(session).list_for_story(model.row_id)
+    # DEBT-022: снятый критерий — след решения, не обязательство: в знаменатель
+    # не входит, иначе заменённый и невыполнимый критерий держал бы историю
+    # вне DELIVERED навсегда.
+    acceptance = [a for a in all_acceptance if a.superseded_by is None]
     acceptance_total = len(acceptance)
     acceptance_met = sum(1 for a in acceptance if a.met)
 
@@ -67,4 +71,5 @@ def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCovera
         tasks_cancelled=tasks_cancelled,
         acceptance_total=acceptance_total,
         acceptance_met=acceptance_met,
+        acceptance_superseded=len(all_acceptance) - acceptance_total,
     )

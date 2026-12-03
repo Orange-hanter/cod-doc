@@ -52,6 +52,7 @@ def story_coverage(ctx: click.Context, story_id: str, project: str, as_json: boo
                     "tasks_cancelled": cov.tasks_cancelled,
                     "acceptance_total": cov.acceptance_total,
                     "acceptance_met": cov.acceptance_met,
+                    "acceptance_superseded": cov.acceptance_superseded,
                 },
                 indent=2,
             )
@@ -66,4 +67,7 @@ def story_coverage(ctx: click.Context, story_id: str, project: str, as_json: boo
         + (f", {cov.tasks_in_progress} in-progress" if cov.tasks_in_progress else "")
         + (f", {cov.tasks_cancelled} cancelled" if cov.tasks_cancelled else "")
     )
-    console.print(f"  Acceptance:  {cov.acceptance_met}/{cov.acceptance_total} met")
+    console.print(
+        f"  Acceptance:  {cov.acceptance_met}/{cov.acceptance_total} met"
+        + (f", {cov.acceptance_superseded} superseded" if cov.acceptance_superseded else "")
+    )

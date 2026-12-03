@@ -654,6 +654,9 @@ class StoryAcceptance:
     row_id: int | None = None
     #: Дробный ранг (RFC 29 §3.2, CLO-004); ``None`` — поставит ``ordering``.
     rank: str | None = None
+    #: DEBT-022: чем заменён (``<story_id>#<position>`` или ``<story_id>``);
+    #: снятый критерий не входит в покрытие истории.
+    superseded_by: str | None = None
 
 
 @dataclass(slots=True)

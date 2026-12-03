@@ -712,6 +712,7 @@ def story_show(
                     "criterion": a.criterion,
                     "criterion_html": prose.apply(render_inline(a.criterion)),
                     "met": a.met,
+                    "superseded_by": a.superseded_by,
                 }
                 for a in acceptance
             ],

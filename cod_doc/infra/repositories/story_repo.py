@@ -92,6 +92,7 @@ class StoryAcceptanceRepository(BaseRepository[StoryAcceptance, StoryAcceptanceM
             rank=model.rank,
             criterion=model.criterion,
             met=bool(model.met),
+            superseded_by=model.superseded_by,
         )
 
     def _to_model(self, entity: StoryAcceptance) -> StoryAcceptanceModel:
@@ -101,6 +102,7 @@ class StoryAcceptanceRepository(BaseRepository[StoryAcceptance, StoryAcceptanceM
             "rank": entity.rank,
             "criterion": entity.criterion,
             "met": entity.met,
+            "superseded_by": entity.superseded_by,
         }
         if entity.row_id is not None:
             kwargs["row_id"] = entity.row_id

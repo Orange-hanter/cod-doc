@@ -53,7 +53,13 @@ def register(mcp: FastMCP) -> None:
 
         result = story_to_dict(s, section_key)
         result["acceptance"] = [
-            {"position": a.position, "criterion": a.criterion, "met": a.met} for a in acceptance
+            {
+                "position": a.position,
+                "criterion": a.criterion,
+                "met": a.met,
+                "superseded_by": a.superseded_by,
+            }
+            for a in acceptance
         ]
         result["links"] = [
             {"to_kind": lk.to_kind.value, "to_ref": lk.to_ref, "relation": lk.relation.value}
@@ -247,6 +253,7 @@ def register(mcp: FastMCP) -> None:
             "tasks_cancelled": cov.tasks_cancelled,
             "acceptance_total": cov.acceptance_total,
             "acceptance_met": cov.acceptance_met,
+            "acceptance_superseded": cov.acceptance_superseded,
         }
 
     @mcp.tool(name="story_set_criterion_met")
@@ -373,6 +380,51 @@ def register(mcp: FastMCP) -> None:
             "criterion": ac.criterion,
             "met": ac.met,
             "removed": True,
+        }
+
+    @mcp.tool(name="story_supersede_criterion")
+    def story_supersede_criterion(
+        project: str,
+        story_id: str,
+        position: int,
+        superseded_by: str | None,
+        author: str = "mcp",
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Mark an acceptance criterion superseded, or put it back in force.
+
+        superseded_by: `<story_id>#<position>` (the replacing criterion) or
+        `<story_id>` (the story it moved to); it must exist in the project.
+        null reinstates the criterion. A superseded criterion stays visible in
+        story_get but leaves the story_coverage denominator, so it no longer
+        blocks `delivered`; its `met` flag is kept.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import AcceptanceNotFoundError, StoryNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                ac = story_service.set_criterion_superseded(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    position=position,
+                    superseded_by=superseded_by,
+                    author=author,
+                    reason=reason,
+                )
+        except StoryNotFoundError as exc:
+            raise ValueError(f"Story '{exc.args[0]}' not found.") from None
+        except AcceptanceNotFoundError as exc:
+            raise ValueError(f"No acceptance criterion {exc.args[0]}.") from None
+        return {
+            "story_id": story_id,
+            "position": ac.position,
+            "criterion": ac.criterion,
+            "met": ac.met,
+            "superseded_by": ac.superseded_by,
         }
 
     @mcp.tool(name="story_section_list")

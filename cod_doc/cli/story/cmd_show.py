@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import click
+from rich.markup import escape
 
 from cod_doc.cli._common import require_project_id as _require_project_id
 
@@ -62,7 +63,12 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
                     "priority": s.priority.value,
                     "section": section_key,
                     "acceptance": [
-                        {"position": a.position, "criterion": a.criterion, "met": a.met}
+                        {
+                            "position": a.position,
+                            "criterion": a.criterion,
+                            "met": a.met,
+                            "superseded_by": a.superseded_by,
+                        }
                         for a in acceptance
                     ],
                     "links": [
@@ -93,7 +99,9 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
         console.print("\n[bold]Acceptance criteria:[/bold]")
         for a in acceptance:
             mark = "[green]✓[/green]" if a.met else "[dim]○[/dim]"
-            console.print(f"  {mark} [{a.position}] {a.criterion}")
+            if a.superseded_by:
+                mark = f"[dim]⤳ {escape(a.superseded_by)}[/dim]"
+            console.print(f"  {mark} \\[{a.position}] {escape(a.criterion)}")
 
     if links:
         console.print("\n[bold]Links:[/bold]")

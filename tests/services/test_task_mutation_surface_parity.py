@@ -95,6 +95,7 @@ SPECS = (
                 "update_criterion",
                 "remove_criterion",
                 "set_criterion_met",
+                "set_criterion_superseded",
             }
         ),
         known_reads=frozenset({"get", "list_sections", "list_acceptance", "coverage"}),
