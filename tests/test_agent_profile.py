@@ -179,16 +179,23 @@ def test_agent_capabilities_returns_slim_l0_payload(
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_agent_capabilities_payload_under_4kb(
+async def test_agent_capabilities_payload_under_4kb(
     profile: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """L0 must stay small — tight context budgets are the whole point."""
-    import json
+    """L0 must stay small — tight context budgets are the whole point.
 
+    Меряется то, что получает клиент: текст ответа ``call_tool`` в UTF-8.
+    Раньше мерили ``json.dumps(...)`` с ``ensure_ascii`` — кириллица там
+    стоит 6 байт против 2 на проводе, и размер зависел от длины
+    ``server_version``: dev-сборка с грязным деревом
+    (``1.5.0.post1.dev265+g27f68637f.d20261203``) давала 4096 при 2971
+    байтах настоящего ответа, CI с короткой версией — проходил.
+    """
     monkeypatch.setenv("COD_DOC_ACTIVE_PROFILE", profile)
 
-    capabilities = live_mcp._tool_manager._tools["agent_capabilities"].fn
-    size = len(json.dumps(capabilities()).encode("utf-8"))
+    result = await live_mcp.call_tool("agent_capabilities", {})
+    blocks = result[0] if isinstance(result, tuple) else result
+    size = len("".join(getattr(b, "text", "") for b in blocks).encode("utf-8"))
     assert size < 4096, (
         f"agent_capabilities payload is {size} bytes (>4096). "
         f"Trim something or move to agent_get(what=...)."
