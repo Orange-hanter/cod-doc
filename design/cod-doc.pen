@@ -74534,7 +74534,7 @@
           "id": "UjOnr",
           "type": "ref",
           "ref": "s4GRq",
-          "name": "Redesign · Задачи · Релиз",
+          "name": "Redesign · Задачи · Цикл",
           "x": -1800,
           "y": 12533,
           "height": 1100,
@@ -74547,14 +74547,14 @@
               "fontWeight": "600"
             },
             "VMYLK/dDGgl/Spyqd": {
-              "content": "Релизы"
+              "content": "Планы"
             },
             "hmlwC/uqRQ3": {
               "enabled": true,
               "content": "ЗАДАЧИ"
             },
             "hmlwC/Z0ZJO/p5TOV": {
-              "content": "Релиз"
+              "content": "Цикл"
             },
             "hmlwC/Z0ZJO/BwG5L": {
               "content": "9"
@@ -74606,7 +74606,7 @@
                               "id": "sM8dO",
                               "name": "Switcher Label",
                               "fill": "$r-ink-3",
-                              "content": "РЕЛИЗ",
+                              "content": "ЦИКЛ",
                               "fontFamily": "$r-font-mono",
                               "fontSize": "$r-text-xs",
                               "fontWeight": "normal",
@@ -74645,7 +74645,7 @@
                                   "id": "rM5zm",
                                   "name": "Chip Label",
                                   "fill": "$r-on-ink",
-                                  "content": "rfc-lifecycle-2026-10",
+                                  "content": "CY-004 · отсечка 15.12",
                                   "fontFamily": "$r-font-ui",
                                   "fontSize": "$r-text-sm",
                                   "fontWeight": "600"
@@ -74690,7 +74690,7 @@
                                   "id": "f22Kht",
                                   "name": "Chip Label",
                                   "fill": "$r-ink",
-                                  "content": "cloud-remote-2026-10",
+                                  "content": "CY-005 · с 22.12",
                                   "fontFamily": "$r-font-ui",
                                   "fontSize": "$r-text-sm",
                                   "fontWeight": "normal"
@@ -74700,89 +74700,7 @@
                                   "id": "jdKEy",
                                   "name": "Chip Count",
                                   "fill": "$r-ink-3",
-                                  "content": "12",
-                                  "fontFamily": "$r-font-mono",
-                                  "fontSize": "$r-text-xs",
-                                  "fontWeight": "normal"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "Mq9Wp",
-                              "name": "Release Backlog",
-                              "fill": "$r-surface",
-                              "cornerRadius": "$r-radius",
-                              "stroke": "$r-line",
-                              "strokeWidth": 1,
-                              "gap": 6,
-                              "padding": [
-                                5,
-                                10
-                              ],
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "Up8jz",
-                                  "name": "Chip Label",
-                                  "fill": "$r-ink",
-                                  "content": "Бэклог",
-                                  "fontFamily": "$r-font-ui",
-                                  "fontSize": "$r-text-sm",
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "TDHep",
-                                  "name": "Chip Count",
-                                  "fill": "$r-ink-3",
-                                  "content": "112",
-                                  "fontFamily": "$r-font-mono",
-                                  "fontSize": "$r-text-xs",
-                                  "fontWeight": "normal"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "B2Ow0",
-                              "name": "Release planned",
-                              "fill": "$r-surface",
-                              "cornerRadius": "$r-radius",
-                              "stroke": "$r-line",
-                              "strokeWidth": 1,
-                              "gap": 6,
-                              "padding": [
-                                5,
-                                10
-                              ],
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "ellipse",
-                                  "id": "Frwmp",
-                                  "name": "State Dot",
-                                  "fill": "$r-ink-3",
-                                  "width": 7,
-                                  "height": 7
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "hzROd",
-                                  "name": "Chip Label",
-                                  "fill": "$r-ink",
-                                  "content": "Запланировано",
-                                  "fontFamily": "$r-font-ui",
-                                  "fontSize": "$r-text-sm",
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "X5b1Vi",
-                                  "name": "Chip Count",
-                                  "fill": "$r-ink-3",
-                                  "content": "2",
+                                  "content": "план",
                                   "fontFamily": "$r-font-mono",
                                   "fontSize": "$r-text-xs",
                                   "fontWeight": "normal"
@@ -74818,7 +74736,7 @@
                                   "id": "Udpkc",
                                   "name": "Archive Label",
                                   "fill": "$r-ink-3",
-                                  "content": "Архив · 14 релизов",
+                                  "content": "Архив · 3 цикла",
                                   "fontFamily": "$r-font-ui",
                                   "fontSize": "$r-text-sm",
                                   "fontWeight": "normal"
@@ -74840,7 +74758,7 @@
                               "id": "OEZcA",
                               "name": "Release Title",
                               "fill": "$r-ink",
-                              "content": "Жизненный цикл RFC",
+                              "content": "Цикл CY-004 · Жизненный цикл RFC",
                               "fontFamily": "$r-font-display",
                               "fontSize": 30,
                               "fontWeight": "500"
@@ -74870,10 +74788,10 @@
                               "name": "Close Release",
                               "descendants": {
                                 "h0Hdy": {
-                                  "icon": "archive"
+                                  "icon": "external-link"
                                 },
                                 "qEukW": {
-                                  "content": "Закрыть релиз"
+                                  "content": "Ставки и QA"
                                 }
                               }
                             },
@@ -74887,7 +74805,7 @@
                                   "icon": "plus"
                                 },
                                 "R28EXB": {
-                                  "content": "Задача"
+                                  "content": "Задача ставки"
                                 }
                               }
                             }
@@ -74906,7 +74824,7 @@
                               "id": "H6LHF",
                               "name": "Due",
                               "fill": "$r-ink-2",
-                              "content": "срок 15 декабря · осталось 14 дн",
+                              "content": "работа до 15 декабря · cool-down до 22 декабря",
                               "fontFamily": "$r-font-ui",
                               "fontSize": "$r-text-sm",
                               "fontWeight": "normal"
@@ -75970,7 +75888,7 @@
                               "id": "ATjHE",
                               "name": "Section Title",
                               "fill": "$r-ink-3",
-                              "content": "ЭПИКИ В РЕЛИЗЕ",
+                              "content": "ЭПИКИ В ЦИКЛЕ",
                               "fontFamily": "$r-font-mono",
                               "fontSize": "$r-text-xs",
                               "fontWeight": "normal",
@@ -76468,7 +76386,7 @@
                           "name": "Cmd",
                           "descendants": {
                             "S6MLfL": {
-                              "content": "cod-doc plan ready rfc-lifecycle-2026-10"
+                              "content": "cod-doc cycle board CY-004"
                             }
                           }
                         }
@@ -76662,7 +76580,7 @@
               "fontWeight": "600"
             },
             "VMYLK/dDGgl/Spyqd": {
-              "content": "Релизы"
+              "content": "Планы"
             },
             "hmlwC/uqRQ3": {
               "enabled": true,
@@ -76675,7 +76593,7 @@
               "name": "Tab 1",
               "descendants": {
                 "Em2Eb": {
-                  "content": "Релиз"
+                  "content": "Цикл"
                 },
                 "C0D9o": {
                   "content": "9"
@@ -76757,7 +76675,7 @@
                               "name": "Scope All",
                               "descendants": {
                                 "X50ZF": {
-                                  "content": "Все релизы"
+                                  "content": "Все циклы"
                                 }
                               }
                             },
@@ -76771,7 +76689,7 @@
                                   "fill": "$r-ok"
                                 },
                                 "SnQyg": {
-                                  "content": "rfc-lifecycle-2026-10"
+                                  "content": "CY-004"
                                 }
                               }
                             },
@@ -76785,7 +76703,7 @@
                                   "enabled": false
                                 },
                                 "SnQyg": {
-                                  "content": "Бэклог"
+                                  "content": "Без цикла"
                                 }
                               }
                             }
@@ -77453,7 +77371,7 @@
                           "id": "dp8cG",
                           "name": "Section Title",
                           "fill": "$r-ink-3",
-                          "content": "РЕЛИЗЫ ЭПИКА",
+                          "content": "СТАВКИ ЭПИКА",
                           "fontFamily": "$r-font-mono",
                           "fontSize": "$r-text-xs",
                           "fontWeight": "normal",
@@ -77480,7 +77398,7 @@
                               "id": "poXsc",
                               "name": "Release Name",
                               "fill": "$r-ink",
-                              "content": "rfc-lifecycle-2026-10",
+                              "content": "CY-004 · ставка US-214",
                               "fontFamily": "$r-font-ui",
                               "fontSize": "$r-text-sm",
                               "fontWeight": "normal"
@@ -77497,7 +77415,7 @@
                               "id": "ifEcw",
                               "name": "Release Value",
                               "fill": "$r-ink-3",
-                              "content": "9 открыто",
+                              "content": "в работе",
                               "fontFamily": "$r-font-mono",
                               "fontSize": "$r-text-xs",
                               "fontWeight": "normal"
@@ -77525,7 +77443,7 @@
                               "id": "rBh3T",
                               "name": "Release Name",
                               "fill": "$r-ink",
-                              "content": "Бэклог",
+                              "content": "CY-003 · ставка US-201",
                               "fontFamily": "$r-font-ui",
                               "fontSize": "$r-text-sm",
                               "fontWeight": "normal"
@@ -77542,7 +77460,7 @@
                               "id": "KcnKi",
                               "name": "Release Value",
                               "fill": "$r-ink-3",
-                              "content": "0 открыто",
+                              "content": "принята",
                               "fontFamily": "$r-font-mono",
                               "fontSize": "$r-text-xs",
                               "fontWeight": "normal"
