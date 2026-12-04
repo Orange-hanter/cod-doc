@@ -1,32 +1,27 @@
-# Version control
-.git/
-.gitignore
+# Белый список: в контекст сборки попадает только то, что читает Dockerfile.
+#
+# Раньше был чёрный список, и он протекал. `__pycache__/` и `.mypy_cache/`
+# в .dockerignore совпадают только в корне контекста, а внутри `cod_doc/`
+# их сотни: любой запуск python, pytest или mypy на хосте менял хэш
+# `COPY cod_doc/`, слой приложения пересобирался, `docker compose up --build`
+# получал новый образ и пересоздавал контейнеры без единой правки кода.
+# Заодно в контекст уезжали `.venv/` (~0.5 ГБ) и `.claude/` с worktree'ами.
+#
+# Новый файл, нужный образу, — добавь сюда исключение `!путь` и COPY в Dockerfile.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!alembic.ini
+!entrypoint.sh
+!cod_doc/
 
-# Python artifacts
-__pycache__/
-*.py[cod]
-*.egg-info/
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-dist/
-build/
-
-# Dev / local state
-.env
-.env.*
-.cod-doc/
-session-log.md
-
-# Tests & docs (not needed at runtime)
-tests/
-docs/
-arch/
-specs/
-
-# Root-level template/hook scripts (not used inside the container)
-templates/
-hooks/
-
-# macOS
-.DS_Store
+# Мусор внутри разрешённого — на любой глубине.
+**/__pycache__
+**/*.py[cod]
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+**/*.egg-info
+**/.DS_Store
