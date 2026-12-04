@@ -24,8 +24,11 @@ def sole_project_id(session: Session) -> int:
     return ids[0]
 
 
-def add_plan(db_path: str, scope: str, *, closed_tasks: int) -> None:
-    """План ``scope`` с ``closed_tasks`` закрытыми задачами (0 — пустой план), TSR-019."""
+def add_plan(db_path: str, scope: str, *, closed_tasks: int, open_tasks: int = 0) -> None:
+    """План ``scope`` с ``closed_tasks`` закрытыми и ``open_tasks`` todo-задачами (TSR-019, TSR-029).
+
+    Без задач вовсе — пустой план.
+    """
     from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType
     from cod_doc.infra.db import make_engine, make_session_factory, transactional
     from cod_doc.infra.repositories import PlanRepository, PlanSectionRepository
@@ -53,4 +56,16 @@ def add_plan(db_path: str, scope: str, *, closed_tasks: int) -> None:
                 id_prefix="OLD",
             )
             task_service.complete(session, task_id=t.task_id, author="human:test", project_id=pid)
+        for i in range(open_tasks):
+            task_service.create(
+                session,
+                project_id=pid,
+                plan_id=plan.row_id,
+                section_id=section.row_id,
+                title=f"{scope} open task {i}",
+                type=TaskType.FEATURE,
+                priority=Priority.MEDIUM,
+                author="human:test",
+                id_prefix="IDLE",
+            )
     engine.dispose()

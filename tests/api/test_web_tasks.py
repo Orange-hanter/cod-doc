@@ -787,3 +787,91 @@ def test_finished_and_empty_plans_go_to_chip_archive(tasks_client) -> None:
     assert "Архив · 1" in archive.group(1)
     assert "Открытых задач нет, закрыто: 2." in picked
     assert "OLD-" in client.get(f"/p/{entry.name}/tasks?plan=old-done&closed=1").text
+
+
+# ── TSR-029: в ряду только планы с активной работой ──────────────────────────
+
+_PLAN_MORE = re.compile(r'<details class="tasks-plan-more">(.*?)</details>', re.DOTALL)
+
+
+def test_plan_chips_split_active_idle_archived(tasks_client) -> None:
+    """auth-bootstrap (есть in_progress) — в ряду; idle (только todo) — в «Ещё»; old-done — в архиве."""
+    client, entry = tasks_client
+    db_path = f"{entry.path}/.cod-doc/state.db"
+    add_plan(db_path, "idle", closed_tasks=0, open_tasks=2)
+    add_plan(db_path, "old-done", closed_tasks=1)
+
+    body = client.get(f"/p/{entry.name}/tasks?closed=1&sort=title").text
+    row = _PLAN_ROW.search(body)
+    more = _PLAN_MORE.search(body)
+    archive = _PLAN_ARCHIVE.search(body)
+    assert row is not None
+    assert more is not None
+    assert archive is not None
+    assert "plan=auth-bootstrap" in row.group(1)
+    assert "plan=idle" not in row.group(1)
+    assert "plan=old-done" not in row.group(1)
+    assert "Ещё планов: 1" in more.group(1)
+    assert "plan=idle" in more.group(1)
+    assert "plan=old-done" not in more.group(1)
+    assert "plan=old-done" in archive.group(1)
+    assert "plan=idle" not in archive.group(1)
+    # Чипы «Ещё» несут состояние страницы, как и остальные.
+    idle_href = re.search(r'href="([^"]*plan=idle[^"]*)"', more.group(1))
+    assert idle_href is not None
+    assert "closed=1" in idle_href.group(1)
+    assert "sort=title" in idle_href.group(1)
+
+    # Выбранный план из «Ещё» — активный чип в ряду, в «Ещё» не дублируется.
+    picked = client.get(f"/p/{entry.name}/tasks?plan=idle").text
+    row = _PLAN_ROW.search(picked)
+    assert row is not None
+    assert re.search(r'l-filter-active" href="[^"]*plan=idle', row.group(1))
+    assert _PLAN_MORE.search(picked) is None
+
+
+def test_no_active_plans_keeps_open_plans_in_row(tasks_client) -> None:
+    client, entry = tasks_client
+    factory = make_session_factory(make_engine(f"sqlite:///{entry.path}/.cod-doc/state.db"))
+    with transactional(factory) as session:
+        tasks.complete(
+            session, task_id="AUTH-002", author="human:test", project_id=sole_project_id(session)
+        )
+    add_plan(f"{entry.path}/.cod-doc/state.db", "idle", closed_tasks=0, open_tasks=1)
+
+    body = client.get(f"/p/{entry.name}/tasks").text
+    row = _PLAN_ROW.search(body)
+    assert row is not None
+    assert "plan=auth-bootstrap" in row.group(1)
+    assert "plan=idle" in row.group(1)
+    assert _PLAN_MORE.search(body) is None
+
+
+# ── TSR-028: довески к TSR-019 ───────────────────────────────────────────────
+
+
+def test_rows_endpoint_closed_group_keeps_closed_in_more_button(tasks_client) -> None:
+    client, entry = tasks_client
+    add_plan(f"{entry.path}/.cod-doc/state.db", "old-done", closed_tasks=BOARD_PAGE_ROWS)
+    rows = client.get(f"/p/{entry.name}/tasks/rows?group=done&offset=0").text
+    assert "l-more-btn" in rows
+    assert "&amp;closed=1" in rows
+
+
+def test_closed_toggle_keeps_status(tasks_client) -> None:
+    client, entry = tasks_client
+    body = client.get(f"/p/{entry.name}/tasks?status=blocked").text
+    show = _SHOW_CLOSED.findall(body)
+    assert show
+    assert all("status=blocked" in href and "closed=1" in href for href, _n in show)
+    hide = _HIDE_CLOSED.search(client.get(f"/p/{entry.name}/tasks?status=blocked&closed=1").text)
+    assert hide is not None
+    assert "status=blocked" in hide.group(1)
+    # Невалидный status в ссылку не едет.
+    bad = _SHOW_CLOSED.findall(client.get(f"/p/{entry.name}/tasks?status=bogus").text)
+    assert bad
+    assert all("status=" not in href for href, _n in bad)
+    # Закрытый бакет в status сам включает закрытые: «Скрыть» его не несёт, иначе не сработает.
+    done_hide = _HIDE_CLOSED.search(client.get(f"/p/{entry.name}/tasks?status=done").text)
+    assert done_hide is not None
+    assert "status=" not in done_hide.group(1)

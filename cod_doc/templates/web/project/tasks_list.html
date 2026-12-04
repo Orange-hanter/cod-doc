@@ -49,8 +49,9 @@
     {# Смена вида и плана сохраняет сортировку (WUI-006) и показ закрытых (TSR-019).
        Адрес собирается из списка параметров: без плана и вида ссылка не начинается с `?&`.
        closed=none — текущее состояние страницы, True/False — переключить. #}
-    {% macro tasks_url(chains=False, plan='', closed=none) -%}
+    {% macro tasks_url(chains=False, plan='', closed=none, status='') -%}
       {%- set parts = [] -%}
+      {%- if status %}{% set _ = parts.append('status=' ~ (status | urlencode)) %}{% endif -%}
       {%- if chains %}{% set _ = parts.append('view=chains') %}{% endif -%}
       {%- if plan %}{% set _ = parts.append('plan=' ~ (plan | urlencode)) %}{% endif -%}
       {%- if sort.query %}{% set _ = parts.append(sort.query) %}{% endif -%}
@@ -58,8 +59,8 @@
       /p/{{ project.name }}/tasks{% if parts %}?{{ parts | join('&') }}{% endif %}
     {%- endmacro %}
     {% macro closed_toggle() -%}
-      {%- if show_closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=False) }}">Скрыть закрытые</a>
-      {%- elif stats.closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=True) }}">Показать {{ stats.closed }} закрытых</a>{% endif -%}
+      {%- if show_closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=False, status=toggle_status) }}">Скрыть закрытые</a>
+      {%- elif stats.closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=True, status=toggle_status) }}">Показать {{ stats.closed }} закрытых</a>{% endif -%}
     {%- endmacro %}
     <div class="tasks-view-row">
       <nav class="tasks-view-toggle" aria-label="Choose task layout">
@@ -75,9 +76,10 @@
         </a>
       </nav>
 
-      {# TSR-019: в ряду — планы с открытой работой; завершённые и пустые — в «Архиве».
-         Выбранный архивный план сервер кладёт в ряд, чтобы активный чип был виден. #}
-      {%- set _plan_count = plans | length + archived_plans | length %}
+      {# TSR-029: в ряду — планы с задачами в работе, прочие открытые — в «Ещё»,
+         завершённые и пустые — в «Архиве» (TSR-019). Выбранный план сервер
+         кладёт в ряд, чтобы активный чип был виден. #}
+      {%- set _plan_count = plans | length + more_plans | length + archived_plans | length %}
       {% if _plan_count and (_plan_count > 1 or selected_plan) %}
         <nav class="l-filters l-filters-scroll" style="margin:0" aria-label="Filter tasks by plan">
           {{ ui.filter_chip("All", href=tasks_url(chains=(view == 'chains')), active=not selected_plan) }}
@@ -85,6 +87,16 @@
             {{ ui.filter_chip(p.scope, (p.done ~ "/" ~ p.total) if p.total > 0 else none, href=tasks_url(chains=(view == 'chains'), plan=p.scope), active=(selected_plan == p.scope)) }}
           {% endfor %}
         </nav>
+        {% if more_plans %}
+          <details class="tasks-plan-more">
+            <summary class="muted">Ещё планов: {{ more_plans | length }}</summary>
+            <nav class="l-filters" style="margin:0" aria-label="Other open plans">
+              {% for p in more_plans %}
+                {{ ui.filter_chip(p.scope, (p.done ~ "/" ~ p.total) if p.total > 0 else none, href=tasks_url(chains=(view == 'chains'), plan=p.scope)) }}
+              {% endfor %}
+            </nav>
+          </details>
+        {% endif %}
         {% if archived_plans %}
           <details class="tasks-plan-archive">
             <summary class="muted">Архив · {{ archived_plans | length }}</summary>
