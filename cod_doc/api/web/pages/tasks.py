@@ -65,6 +65,9 @@ _BOARD_ORDER: tuple[str, ...] = (
 # их свёрнутыми. Старый `?hide_closed=1` совпадает с умолчанием и не читается.
 _CLOSED_COLS: frozenset[str] = frozenset({"done", "cancelled"})
 
+# TSR-029: бакеты «идёт работа» — план с такой задачей стоит в основном ряду чипов.
+_ACTIVE_COLS: frozenset[str] = frozenset({"in_progress", "in_review", "blocked"})
+
 # WUI-013: сколько строк группы сервер кладёт в страницу (в orakul одна группа
 # `done` — сотни задач, и рендерить их все ради свёрнутого списка незачем), и
 # сколько отдаёт одной догрузкой `/tasks/rows`. Остальное — кнопка «ещё».
@@ -238,6 +241,28 @@ def _enrich_chain(
     }
 
 
+def _plan_chip_groups(
+    plan_list: list[dict[str, Any]], rows: list[dict[str, Any]], selected: str | None
+) -> dict[str, list[dict[str, Any]]]:
+    """TSR-029: чипы планов по группам — ряд, «Ещё», «Архив».
+
+    В ряду планы с задачей в работе; нет таких вовсе — все открытые. Выбранный
+    `?plan=` стоит в ряду из любой группы, в своей не дублируется.
+    """
+    open_plans = [p for p in plan_list if not p["archived"]]
+    active = {r["plan_scope"] for r in rows if _column_for(r["status"]) in _ACTIVE_COLS}
+    in_row = {p["scope"] for p in open_plans if p["scope"] in active} or {
+        p["scope"] for p in open_plans
+    }
+    if selected:
+        in_row.add(selected)
+    return {
+        "plans": [p for p in plan_list if p["scope"] in in_row],
+        "more_plans": [p for p in open_plans if p["scope"] not in in_row],
+        "archived_plans": [p for p in plan_list if p["archived"] and p["scope"] not in in_row],
+    }
+
+
 @router.get("/p/{slug}/tasks", response_class=HTMLResponse)
 def tasks_list(
     request: Request,
@@ -257,7 +282,9 @@ def tasks_list(
     in board mode highlights the matching column. TSR-019: done/cancelled tasks
     are hidden from both layouts unless ``?closed=1`` (or ``?status=`` names a
     closed bucket); header stats count open tasks. Plans with no work left
-    (derived ``done``/``empty``) go to the «Архив» chip group.
+    (derived ``done``/``empty``) go to the «Архив» chip group. TSR-029: the chip
+    row holds plans with in_progress/in_review/blocked tasks; other open plans
+    go to the «Ещё» group (the row falls back to all open plans when none is active).
     """
     proj = get_project(slug)
     if view not in ("board", "chains"):
@@ -387,14 +414,17 @@ def tasks_list(
             "chains": chains,
             "view": view,
             "stats": stats,
-            # Выбранный архивный план (старый `?plan=`) остаётся в основном ряду.
-            "plans": [p for p in plan_list if not p["archived"] or p["scope"] == plan],
-            "archived_plans": [p for p in plan_list if p["archived"] and p["scope"] != plan],
+            **_plan_chip_groups(plan_list, all_rows, plan),
             "selected_plan": plan or "",
             "show_closed": show_closed,
             "db_available": db_available,
             "status_filter": status_filter.value if status_filter else "",
             "status_invalid": status_invalid,
+            # TSR-028: переключатель закрытых держит подсветку колонки. Закрытый
+            # бакет в `?status=` сам включает показ закрытых — «Скрыть» с ним не сработал бы.
+            "toggle_status": (
+                status_filter.value if status_filter and not _is_closed(status_filter.value) else ""
+            ),
             "legacy_count": legacy_count,
             "sort": sort,
         },
@@ -442,7 +472,8 @@ def tasks_rows(
             "next_offset": next_offset,
             "remaining": len(bucket) - next_offset,
             "selected_plan": plan or "",
-            "show_closed": closed == "1",
+            # TSR-028: закрытая группа видна только при показе закрытых — её «ещё» несёт closed=1.
+            "show_closed": closed == "1" or group in _CLOSED_COLS,
             "sort": sort,
         },
     )
