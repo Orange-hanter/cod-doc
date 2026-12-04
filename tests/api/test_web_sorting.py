@@ -37,6 +37,7 @@ from cod_doc.services import (
 )
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service as tasks
+from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -278,6 +279,25 @@ def test_scenarios_default_rank_and_title_sort(sort_client: SimpleNamespace) -> 
 
 def test_plans_default_rank_and_scope_sort(sort_client: SimpleNamespace) -> None:
     c = sort_client.client
+    # TSR-019: пустой план уходит в «Архив»; открытая задача держит alpha в
+    # активных, иначе сортировка сравнивала бы строки из разных групп.
+    with transactional(make_session_factory(make_engine(f"sqlite:///{sort_client.db_path}"))) as s:
+        pid = sole_project_id(s)
+        section = plans.create_section(
+            s, project_id=pid, plan_scope="alpha", letter="A", title="S", author=AUTHOR
+        )
+        alpha = next(p for p in plans.list_for_project(s, pid) if p.scope == "alpha")
+        tasks.create(
+            s,
+            project_id=pid,
+            plan_id=alpha.row_id,
+            section_id=section.row_id,
+            task_id="ALP-001",
+            title="open alpha task",
+            type=TaskType.FEATURE,
+            priority=Priority.LOW,
+            author=AUTHOR,
+        )
     names = (">zeta</a>", ">alpha</a>")
     assert _order(c.get("/p/demo/plans").text, *names) == list(names)
     by_scope = c.get("/p/demo/plans?sort=scope").text

@@ -31,7 +31,7 @@ from cod_doc.infra.repositories import (
 )
 from cod_doc.services import task_service as tasks
 from cod_doc.services.project_lookup import require_project_id
-from tests._task_scope import sole_project_id
+from tests._task_scope import add_plan, sole_project_id
 
 
 @pytest.fixture
@@ -134,9 +134,9 @@ def tasks_client(tmp_path: Path, migrate_db):
 
 
 def test_tasks_list_renders_all(tasks_client) -> None:
-    """Default landing page shows every task on the kanban board."""
+    """`?closed=1` shows every task on the kanban board (TSR-019)."""
     client, entry = tasks_client
-    r = client.get(f"/p/{entry.name}/tasks")
+    r = client.get(f"/p/{entry.name}/tasks?closed=1")
     assert r.status_code == 200
     # All three tasks present, each as a kanban card with anchor id.
     assert 'id="card-AUTH-001"' in r.text
@@ -160,9 +160,9 @@ def test_tasks_list_renders_all(tasks_client) -> None:
 
 
 def test_tasks_list_done_column_collapsed_by_default(tasks_client) -> None:
-    """Done/Cancelled lanes are pre-collapsed so the eye lands on open work."""
+    """Shown Done/Cancelled lanes are pre-collapsed so the eye lands on open work."""
     client, entry = tasks_client
-    r = client.get(f"/p/{entry.name}/tasks")
+    r = client.get(f"/p/{entry.name}/tasks?closed=1")
     assert r.status_code == 200
 
     # Find the Done column markup and confirm it has no `open` attribute.
@@ -223,7 +223,7 @@ def test_tasks_list_plan_filter(tasks_client) -> None:
 def test_tasks_list_chains_view(tasks_client) -> None:
     """`?view=chains` renders the dependency-graph layout per plan."""
     client, entry = tasks_client
-    r = client.get(f"/p/{entry.name}/tasks?view=chains")
+    r = client.get(f"/p/{entry.name}/tasks?view=chains&closed=1")
     assert r.status_code == 200
     # View toggle present and chains tab active.
     assert "tasks-view-toggle" in r.text
@@ -241,7 +241,7 @@ def test_tasks_list_chains_view(tasks_client) -> None:
 
 def test_tasks_list_invalid_status_warns(tasks_client) -> None:
     client, entry = tasks_client
-    r = client.get(f"/p/{entry.name}/tasks?status=garbage&view=all")
+    r = client.get(f"/p/{entry.name}/tasks?status=garbage&view=all&closed=1")
     assert r.status_code == 200
     assert "Неизвестное значение status" in r.text
     # falls back to the requested view — `view=all` shows every task.
@@ -573,7 +573,8 @@ def test_board_renders_only_first_rows_of_big_group(tasks_client) -> None:
     assert 'hx-swap="outerHTML"' in todo
     # Счётчик группы — полный размер бакета, а не число отрендеренных строк.
     assert '<span class="l-group-count" data-filter-count>60</span>' in todo
-    assert "Показано 27 из 62" in body
+    # TSR-019: закрытая AUTH-003 по умолчанию скрыта и в счёт не входит.
+    assert "Показано 26 из 61" in body
 
 
 def test_board_rows_endpoint_continues_page_order(tasks_client) -> None:
@@ -630,47 +631,78 @@ def test_board_rows_endpoint_unknown_group_404(tasks_client) -> None:
     assert client.get("/p/nope/tasks/rows?group=todo").status_code == 404
 
 
-_HIDE_BOX = re.compile(r'<input type="checkbox" name="hide_closed" value="1"( checked)?')
+# ── TSR-019: закрытое скрыто по умолчанию, `?closed=1` его показывает ────────
+
+_SHOW_CLOSED = re.compile(r'<a class="list-check" href="([^"]*)">Показать (\d+) закрытых</a>')
+_HIDE_CLOSED = re.compile(r'<a class="list-check" href="([^"]*)">Скрыть закрытые</a>')
 
 
-def test_board_hide_closed_drops_closed_group(tasks_client) -> None:
+def test_board_hides_closed_by_default(tasks_client) -> None:
     client, entry = tasks_client
-    plain = client.get(f"/p/{entry.name}/tasks").text
-    box = _HIDE_BOX.search(plain)
-    assert box is not None
-    assert box.group(1) is None
-    assert "Скрыть закрытые (1)" in plain
-    assert 'data-status-group="done"' in plain
+    body = client.get(f"/p/{entry.name}/tasks").text
+    assert 'data-status-group="done"' not in body
+    assert 'id="card-AUTH-003"' not in body
+    assert 'id="card-AUTH-001"' in body
+    assert "Показано 2 из 2" in body
+    # Шапка — только открытые; закрытые — отдельным «закрыто X из Y».
+    assert "2 открытых задач · закрыто 1 из 3" in body
+    assert "% готово" not in body
+    show = _SHOW_CLOSED.findall(body)
+    assert show, "ссылка «Показать N закрытых» должна быть"
+    assert all(n == "1" and "closed=1" in href for href, n in show)
+    assert _HIDE_CLOSED.search(body) is None
+    # Старый `?hide_closed=1` — то же умолчание.
+    legacy = client.get(f"/p/{entry.name}/tasks?hide_closed=1").text
+    assert 'id="card-AUTH-003"' not in legacy
+    assert 'id="card-AUTH-001"' in legacy
 
-    hidden = client.get(f"/p/{entry.name}/tasks?hide_closed=1").text
-    box = _HIDE_BOX.search(hidden)
-    assert box is not None
-    assert box.group(1) == " checked"
-    assert 'data-status-group="done"' not in hidden
-    assert 'id="card-AUTH-003"' not in hidden
-    assert 'id="card-AUTH-001"' in hidden
-    assert "Показано 2 из 2 · скрыто закрытых: 1" in hidden
-    # Счётчик шапки по-прежнему считает все задачи.
-    assert "3 задач" in hidden
 
-
-def test_hide_closed_survives_other_controls(tasks_client) -> None:
-    """Сортировка, вид и план не сбрасывают чекбокс, чекбокс не сбрасывает их."""
+def test_board_closed_param_shows_closed_group(tasks_client) -> None:
     client, entry = tasks_client
-    url = f"/p/{entry.name}/tasks?plan=auth-bootstrap&sort=title&status=blocked&hide_closed=1"
+    body = client.get(f"/p/{entry.name}/tasks?closed=1").text
+    assert 'data-status-group="done"' in body
+    assert 'id="card-AUTH-003"' in body
+    assert "Показано 3 из 3" in body
+    hide = _HIDE_CLOSED.search(body)
+    assert hide is not None
+    assert "closed=1" not in hide.group(1)
+    assert _SHOW_CLOSED.search(body) is None
+
+
+def test_closed_survives_other_controls(tasks_client) -> None:
+    """Вид, план, статус-фильтры и сортировка не теряют `closed=1`."""
+    client, entry = tasks_client
+    url = f"/p/{entry.name}/tasks?plan=auth-bootstrap&sort=title&status=blocked&closed=1"
     body = client.get(url).text
-    for name, value in (("plan", "auth-bootstrap"), ("sort", "title"), ("status", "blocked")):
-        assert f'<input type="hidden" name="{name}" value="{value}">' in body
-    assert '<input type="hidden" name="hide_closed"' not in body
     chains_href = re.search(r'href="([^"]*view=chains[^"]*)"', body)
     assert chains_href is not None
-    assert "hide_closed=1" in chains_href.group(1)
+    assert "closed=1" in chains_href.group(1)
     sort_href = re.search(r'href="([^"]*sort=updated[^"]*)"', body)
     assert sort_href is not None
-    assert "hide_closed=1" in sort_href.group(1)
+    assert "closed=1" in sort_href.group(1)
+    status_href = re.search(r'href="(\?status=in_progress[^"]*)"', body)
+    assert status_href is not None
+    assert "closed=1" in status_href.group(1)
+    plan_href = re.search(r'href="([^"]*plan=auth-bootstrap[^"]*)"', body)
+    assert plan_href is not None
+    assert "closed=1" in plan_href.group(1)
+    all_chip = re.search(r'href="([^"]*)"[^>]*>All', body)
+    assert all_chip is not None
+    assert "closed=1" in all_chip.group(1)
 
 
-def test_chains_hide_closed_drops_cards_and_dangling_refs(tasks_client) -> None:
+def test_more_button_and_rows_carry_closed(tasks_client) -> None:
+    client, entry = tasks_client
+    _seed_todo(entry, extra=BOARD_VISIBLE_ROWS + BOARD_PAGE_ROWS)
+    page = client.get(f"/p/{entry.name}/tasks?closed=1").text
+    assert "closed=1" in _group_block(page, "todo")
+    default = client.get(f"/p/{entry.name}/tasks").text
+    assert "closed=1" not in _group_block(default, "todo")
+    rows = client.get(f"/p/{entry.name}/tasks/rows?group=todo&offset=0&closed=1").text
+    assert "&amp;closed=1" in rows
+
+
+def test_chains_hide_closed_by_default_drops_cards_and_dangling_refs(tasks_client) -> None:
     client, entry = tasks_client
     factory = make_session_factory(make_engine(f"sqlite:///{entry.path}/.cod-doc/state.db"))
     with transactional(factory) as session:
@@ -682,21 +714,27 @@ def test_chains_hide_closed_drops_cards_and_dangling_refs(tasks_client) -> None:
             author="human:test",
             project_id=sole_project_id(session),
         )
-    full = client.get(f"/p/{entry.name}/tasks?view=chains").text
+    full = client.get(f"/p/{entry.name}/tasks?view=chains&closed=1").text
     assert 'id="card-AUTH-003"' in full
     assert "#card-AUTH-003" in full
+    assert _HIDE_CLOSED.search(full) is not None
 
-    hidden = client.get(f"/p/{entry.name}/tasks?view=chains&hide_closed=1").text
-    assert 'id="card-AUTH-003"' not in hidden
-    assert "#card-AUTH-003" not in hidden
-    assert 'id="card-AUTH-001"' in hidden
-    # Шапка цепочки считает закрытые, пустых колонок нет.
-    assert "<strong>1</strong> done" in hidden
-    lanes = hidden.count('class="chain-lane"')
-    assert f"repeat({lanes}," in hidden
+    for url in ("?view=chains", "?view=chains&hide_closed=1"):
+        hidden = client.get(f"/p/{entry.name}/tasks{url}").text
+        assert 'id="card-AUTH-003"' not in hidden
+        assert "#card-AUTH-003" not in hidden
+        assert 'id="card-AUTH-001"' in hidden
+        # Шапка цепочки считает закрытые, пустых колонок нет.
+        assert "<strong>1</strong> done" in hidden
+        lanes = hidden.count('class="chain-lane"')
+        assert f"repeat({lanes}," in hidden
+        show = _SHOW_CLOSED.search(hidden)
+        assert show is not None
+        assert "view=chains" in show.group(1)
+        assert "closed=1" in show.group(1)
 
 
-def test_hide_closed_when_everything_is_closed(tasks_client) -> None:
+def test_everything_closed_offers_to_show(tasks_client) -> None:
     client, entry = tasks_client
     factory = make_session_factory(make_engine(f"sqlite:///{entry.path}/.cod-doc/state.db"))
     with transactional(factory) as session:
@@ -708,6 +746,44 @@ def test_hide_closed_when_everything_is_closed(tasks_client) -> None:
                 project_id=sole_project_id(session),
             )
     for view in ("board", "chains"):
-        body = client.get(f"/p/{entry.name}/tasks?view={view}&hide_closed=1").text
-        assert "Открытых задач нет, закрытые скрыты: 3." in body
+        body = client.get(f"/p/{entry.name}/tasks?view={view}").text
+        assert "Открытых задач нет, закрыто: 3." in body
         assert 'id="card-' not in body
+        show = re.search(r'<a href="([^"]*)">Показать</a>', body)
+        assert show is not None
+        assert "closed=1" in show.group(1)
+
+
+_PLAN_ROW = re.compile(r'aria-label="Filter tasks by plan">(.*?)</nav>', re.DOTALL)
+_PLAN_ARCHIVE = re.compile(r'<details class="tasks-plan-archive">(.*?)</details>', re.DOTALL)
+
+
+def test_finished_and_empty_plans_go_to_chip_archive(tasks_client) -> None:
+    client, entry = tasks_client
+    db_path = f"{entry.path}/.cod-doc/state.db"
+    add_plan(db_path, "old-done", closed_tasks=2)
+    add_plan(db_path, "blank", closed_tasks=0)
+
+    body = client.get(f"/p/{entry.name}/tasks").text
+    row = _PLAN_ROW.search(body)
+    archive = _PLAN_ARCHIVE.search(body)
+    assert row is not None
+    assert archive is not None
+    assert "plan=auth-bootstrap" in row.group(1)
+    assert "old-done" not in row.group(1)
+    assert "blank" not in row.group(1)
+    assert "Архив · 2" in archive.group(1)
+    assert "plan=old-done" in archive.group(1)
+    assert "plan=blank" in archive.group(1)
+
+    # Старый URL на архивный план: чип активен и стоит в ряду.
+    picked = client.get(f"/p/{entry.name}/tasks?plan=old-done").text
+    row = _PLAN_ROW.search(picked)
+    archive = _PLAN_ARCHIVE.search(picked)
+    assert row is not None
+    assert archive is not None
+    assert re.search(r'l-filter-active" href="[^"]*plan=old-done', row.group(1))
+    assert "old-done" not in archive.group(1)
+    assert "Архив · 1" in archive.group(1)
+    assert "Открытых задач нет, закрыто: 2." in picked
+    assert "OLD-" in client.get(f"/p/{entry.name}/tasks?plan=old-done&closed=1").text

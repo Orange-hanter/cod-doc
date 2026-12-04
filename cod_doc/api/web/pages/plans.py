@@ -25,6 +25,12 @@ router = APIRouter()
 
 PLAN_READY_LIMIT = 7
 
+# TSR-019: план без открытой работы (вычисляемый статус) — в «Архиве» списка
+# планов и чипов экрана задач.
+ARCHIVED_PLAN_STATUSES: frozenset[str] = frozenset(
+    {plans.DerivedStatus.DONE, plans.DerivedStatus.EMPTY}
+)
+
 # WUI-006: дефолт — ранг плана (порядок — контракт, RFC 36); статус — от
 # живого к закрытому.
 _PLAN_STATUS_RANK: dict[str, int] = {"in-progress": 0, "pending": 1, "empty": 2, "done": 3}
@@ -72,13 +78,15 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
                     }
                 )
     sort = sort_state(request, PLAN_SORT)
+    ordered = sort.apply(rows)
     return templates.TemplateResponse(
         request,
         "project/plans_list.html",
         {
             "assist_target": assist_target(screen=SCREEN_PLANS_LIST),
             "project": {"name": proj.entry.name},
-            "plans": sort.apply(rows),
+            "plans": [p for p in ordered if p["status"] not in ARCHIVED_PLAN_STATUSES],
+            "archived_plans": [p for p in ordered if p["status"] in ARCHIVED_PLAN_STATUSES],
             "sort": sort,
             "db_available": db_available,
         },

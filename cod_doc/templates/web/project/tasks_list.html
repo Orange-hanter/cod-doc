@@ -27,9 +27,9 @@
 
     {# ── Шапка на ките Ledger. Метрики — чипы со счётчиками: три ссылаются на
        `?status=`, «no AC» и «critical» — метки без ссылки. ─────────────────── #}
-    {%- set _q = (("&plan=" ~ (selected_plan | urlencode)) if selected_plan else "") ~ (("&" ~ sort.query) if sort.query else "") ~ ("&hide_closed=1" if hide_closed else "") %}
+    {%- set _q = (("&plan=" ~ (selected_plan | urlencode)) if selected_plan else "") ~ (("&" ~ sort.query) if sort.query else "") ~ ("&closed=1" if show_closed else "") %}
     <div id="tasks-stats" data-peek-refresh>
-      {% call ui.page_header("Задачи", eyebrow="tasks · " ~ project.name, lead=stats.total ~ " задач · " ~ stats.pct_done ~ "% готово") %}
+      {% call ui.page_header("Задачи", eyebrow="tasks · " ~ project.name, lead=stats.open ~ " открытых задач" ~ ((" · закрыто " ~ stats.closed ~ " из " ~ stats.total) if stats.closed else "")) %}
         <form hx-post="/p/{{ project.name }}/tasks/audit"
               hx-target="#task-audit-panel"
               hx-swap="innerHTML">
@@ -46,15 +46,20 @@
     </div>
 
     {# ── View toggle: Board (kanban) | Chains (dependency graph) ────────── #}
-    {# Смена вида и плана сохраняет сортировку (WUI-006) и «Скрыть закрытые».
-       Адрес собирается из списка параметров: без плана и вида ссылка не начинается с `?&`. #}
-    {% macro tasks_url(chains=False, plan='') -%}
+    {# Смена вида и плана сохраняет сортировку (WUI-006) и показ закрытых (TSR-019).
+       Адрес собирается из списка параметров: без плана и вида ссылка не начинается с `?&`.
+       closed=none — текущее состояние страницы, True/False — переключить. #}
+    {% macro tasks_url(chains=False, plan='', closed=none) -%}
       {%- set parts = [] -%}
       {%- if chains %}{% set _ = parts.append('view=chains') %}{% endif -%}
       {%- if plan %}{% set _ = parts.append('plan=' ~ (plan | urlencode)) %}{% endif -%}
       {%- if sort.query %}{% set _ = parts.append(sort.query) %}{% endif -%}
-      {%- if hide_closed %}{% set _ = parts.append('hide_closed=1') %}{% endif -%}
+      {%- if (show_closed if closed is none else closed) %}{% set _ = parts.append('closed=1') %}{% endif -%}
       /p/{{ project.name }}/tasks{% if parts %}?{{ parts | join('&') }}{% endif %}
+    {%- endmacro %}
+    {% macro closed_toggle() -%}
+      {%- if show_closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=False) }}">Скрыть закрытые</a>
+      {%- elif stats.closed %}<a class="list-check" href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=True) }}">Показать {{ stats.closed }} закрытых</a>{% endif -%}
     {%- endmacro %}
     <div class="tasks-view-row">
       <nav class="tasks-view-toggle" aria-label="Choose task layout">
@@ -70,29 +75,33 @@
         </a>
       </nav>
 
-      {% if plans and (plans | length > 1 or selected_plan) %}
+      {# TSR-019: в ряду — планы с открытой работой; завершённые и пустые — в «Архиве».
+         Выбранный архивный план сервер кладёт в ряд, чтобы активный чип был виден. #}
+      {%- set _plan_count = plans | length + archived_plans | length %}
+      {% if _plan_count and (_plan_count > 1 or selected_plan) %}
         <nav class="l-filters l-filters-scroll" style="margin:0" aria-label="Filter tasks by plan">
           {{ ui.filter_chip("All", href=tasks_url(chains=(view == 'chains')), active=not selected_plan) }}
           {% for p in plans %}
             {{ ui.filter_chip(p.scope, (p.done ~ "/" ~ p.total) if p.total > 0 else none, href=tasks_url(chains=(view == 'chains'), plan=p.scope), active=(selected_plan == p.scope)) }}
           {% endfor %}
         </nav>
+        {% if archived_plans %}
+          <details class="tasks-plan-archive">
+            <summary class="muted">Архив · {{ archived_plans | length }}</summary>
+            <nav class="l-filters" style="margin:0" aria-label="Archived plans">
+              {% for p in archived_plans %}
+                {{ ui.filter_chip(p.scope, (p.done ~ "/" ~ p.total) if p.total > 0 else none, href=tasks_url(chains=(view == 'chains'), plan=p.scope)) }}
+              {% endfor %}
+            </nav>
+          </details>
+        {% endif %}
       {% endif %}
     </div>
 
     <div class="list-controls">
       {{ sorting.toggle(sort) }}
       {% if view == 'board' %}{{ sorting.filter("#tasks-body", "Фильтр по загруженным задачам… (/)") }}{% endif %}
-      {# Остальные параметры запроса (план, вид, сортировка, status) форма несёт
-         скрытыми полями; снятый чекбокс не отправляется — параметр исчезает. #}
-      <form method="get" action="/p/{{ project.name }}/tasks">
-        {% for k, v in sort.params.items() if k != 'hide_closed' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-        <label class="list-check">
-          <input type="checkbox" name="hide_closed" value="1"{% if hide_closed %} checked{% endif %}
-                 autocomplete="off" onchange="this.form.submit()">
-          Скрыть закрытые ({{ stats.closed }})
-        </label>
-      </form>
+      {{ closed_toggle() }}
     </div>
 
     {% if status_invalid %}
@@ -125,9 +134,10 @@
           {% endif %}
         </p>
       </div>
-    {% elif hide_closed and stats.closed == stats.total %}
+    {% elif not show_closed and stats.open == 0 %}
       <div class="tasks-empty">
-        <p class="muted">Открытых задач нет, закрытые скрыты: {{ stats.closed }}.</p>
+        <p class="muted">Открытых задач нет, закрыто: {{ stats.closed }}.
+          <a href="{{ tasks_url(chains=(view == 'chains'), plan=selected_plan, closed=True) }}">Показать</a>.</p>
       </div>
     {% elif view == 'chains' %}
       {% if not chains %}
@@ -145,17 +155,18 @@
         {% for chain in chains %}
           {% include "_frag/plan_chain.html" %}
         {% endfor %}
+        {% if stats.closed %}<p class="muted" style="margin-top:var(--space-2);">{{ closed_toggle() }}</p>{% endif %}
       {% endif %}
     {% else %}
       {% for col in columns %}
         {% call ui.group(col.label, count=col.count, open=col.open, highlighted=col.highlighted, attrs={"data-status-group": col.key}) %}
           {% for t in col.tasks %}{{ task_row(t, project.name) }}{% endfor %}
-          {% if col.remaining > 0 %}{{ more_button(project.name, col.key, col.tasks | length, col.remaining, col.count, selected_plan, sort.query) }}{% endif %}
+          {% if col.remaining > 0 %}{{ more_button(project.name, col.key, col.tasks | length, col.remaining, col.count, selected_plan, sort.query, show_closed) }}{% endif %}
         {% endcall %}
       {% endfor %}
       <p class="muted" style="margin-top:var(--space-2); font-size:calc(12px * var(--text-scale, 1));">
-        Показано {{ shown }} из {{ stats.total - (stats.closed if hide_closed else 0) }}
-        {%- if hide_closed and stats.closed %} · скрыто закрытых: {{ stats.closed }}{% endif %}
+        Показано {{ shown }} из {{ stats.total if show_closed else stats.open }}
+        {%- if stats.closed %} · {{ closed_toggle() }}{% endif %}
       </p>
     {% endif %}
     </div>

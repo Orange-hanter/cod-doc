@@ -13,6 +13,7 @@ from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_p
 from cod_doc.api.web.assist_ui import SCREEN_TASKS_LEGACY, SCREEN_TASKS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
+from cod_doc.api.web.pages.plans import ARCHIVED_PLAN_STATUSES
 from cod_doc.api.web.peek import is_peek, peek_not_found
 from cod_doc.api.web.sorting import (
     PRIORITY_RANK,
@@ -60,8 +61,8 @@ _BOARD_ORDER: tuple[str, ...] = (
     "cancelled",
 )
 
-# Бакеты закрытых задач: свёрнуты по умолчанию, чекбокс «Скрыть закрытые»
-# (`?hide_closed=1`) убирает их со страницы совсем.
+# Бакеты закрытых задач: скрыты по умолчанию (TSR-019), `?closed=1` показывает
+# их свёрнутыми. Старый `?hide_closed=1` совпадает с умолчанием и не читается.
 _CLOSED_COLS: frozenset[str] = frozenset({"done", "cancelled"})
 
 # WUI-013: сколько строк группы сервер кладёт в страницу (в orakul одна группа
@@ -244,7 +245,7 @@ def tasks_list(
     plan: str | None = None,
     status: str | None = None,
     view: str = "board",
-    hide_closed: str = "",
+    closed: str = "",
 ) -> HTMLResponse:
     """Task list with two layout modes:
 
@@ -253,10 +254,11 @@ def tasks_list(
       levels per plan, critical path highlighted, ready set marked.
 
     ``?plan=<scope>`` restricts the rendering to one plan. ``?status=<value>``
-    in board mode highlights the matching column. ``?hide_closed=1`` drops
-    done/cancelled tasks from both layouts; header stats still count them.
+    in board mode highlights the matching column. TSR-019: done/cancelled tasks
+    are hidden from both layouts unless ``?closed=1`` (or ``?status=`` names a
+    closed bucket); header stats count open tasks. Plans with no work left
+    (derived ``done``/``empty``) go to the «Архив» chip group.
     """
-    hide = hide_closed == "1"
     proj = get_project(slug)
     if view not in ("board", "chains"):
         view = "board"
@@ -269,6 +271,8 @@ def tasks_list(
             status_filter = TaskStatus(status)
         except ValueError:
             status_invalid = True
+    show_closed = closed == "1" or (status_filter is not None and _is_closed(status_filter.value))
+    hide = not show_closed
 
     all_rows: list[dict[str, Any]] = []
     plan_list: list[dict[str, Any]] = []
@@ -290,6 +294,8 @@ def tasks_list(
                         "scope": p.scope,
                         "done": prog.done if prog else 0,
                         "total": prog.total if prog else 0,
+                        # Работы в плане не осталось — чип уходит в «Архив».
+                        "archived": prog is None or prog.status in ARCHIVED_PLAN_STATUSES,
                     }
                 )
 
@@ -322,22 +328,23 @@ def tasks_list(
     if plan:
         rows = [r for r in rows if r["plan_scope"] == plan]
 
-    # Stats are computed on the (plan-filtered) row set so they match what's
-    # visible on the board.
-    total = len(rows)
+    # Stats are computed on the (plan-filtered) row set; TSR-019: the header
+    # counts open tasks, closed ones are only «закрыто X из Y».
+    closed_count = sum(1 for r in rows if _is_closed(r["status"]))
     stats = {
-        "total": total,
-        "done": sum(1 for r in rows if r["status"] == "done"),
+        "total": len(rows),
+        "open": len(rows) - closed_count,
+        "closed": closed_count,
         "in_progress": sum(1 for r in rows if r["status"] in ("in_progress", "in-progress")),
-        "closed": sum(1 for r in rows if _is_closed(r["status"])),
         "blocked": sum(1 for r in rows if r["status"] == "blocked"),
         "in_review": sum(1 for r in rows if r["status"] == "in_review"),
-        "missing_ac": sum(1 for r in rows if not r["has_acceptance"] and r["status"] != "done"),
+        "missing_ac": sum(
+            1 for r in rows if not r["has_acceptance"] and not _is_closed(r["status"])
+        ),
         "critical_open": sum(
-            1 for r in rows if r["priority"] == "critical" and r["status"] != "done"
+            1 for r in rows if r["priority"] == "critical" and not _is_closed(r["status"])
         ),
     }
-    stats["pct_done"] = int(stats["done"] / total * 100) if total else 0
 
     # Группы доски в порядке `_BOARD_ORDER`; пустые не показываем. Счётчик —
     # полный размер бакета, строк в странице — не больше BOARD_VISIBLE_ROWS.
@@ -367,6 +374,7 @@ def tasks_list(
             }
         )
 
+    plan_list.sort(key=lambda p: p["scope"])
     legacy_count = len(proj.get_tasks())
     return templates.TemplateResponse(
         request,
@@ -379,9 +387,11 @@ def tasks_list(
             "chains": chains,
             "view": view,
             "stats": stats,
-            "plans": sorted(plan_list, key=lambda p: p["scope"]),
+            # Выбранный архивный план (старый `?plan=`) остаётся в основном ряду.
+            "plans": [p for p in plan_list if not p["archived"] or p["scope"] == plan],
+            "archived_plans": [p for p in plan_list if p["archived"] and p["scope"] != plan],
             "selected_plan": plan or "",
-            "hide_closed": hide,
+            "show_closed": show_closed,
             "db_available": db_available,
             "status_filter": status_filter.value if status_filter else "",
             "status_invalid": status_invalid,
@@ -398,6 +408,7 @@ def tasks_rows(
     group: str,
     offset: int = 0,
     plan: str | None = None,
+    closed: str = "",
 ) -> HTMLResponse:
     """WUI-013: следующая порция строк группы доски (htmx, `hx-swap="outerHTML"` кнопки «ещё»).
 
@@ -431,6 +442,7 @@ def tasks_rows(
             "next_offset": next_offset,
             "remaining": len(bucket) - next_offset,
             "selected_plan": plan or "",
+            "show_closed": closed == "1",
             "sort": sort,
         },
     )

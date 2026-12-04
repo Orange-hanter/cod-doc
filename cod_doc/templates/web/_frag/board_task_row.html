@@ -20,9 +20,10 @@
 {%- endmacro -%}
 
 {#- Кнопка «Показать ещё N из M»: htmx берёт следующую порцию строк группы и
-    заменяет собой кнопку. plan и sort_query переносят фильтр и порядок. -#}
-{%- macro more_button(slug, group, offset, remaining, total, plan="", sort_query="") -%}
+    заменяет собой кнопку. plan, sort_query и closed переносят фильтр, порядок
+    и показ закрытых (TSR-019). -#}
+{%- macro more_button(slug, group, offset, remaining, total, plan="", sort_query="", closed=False) -%}
   <button type="button" class="l-more-btn"
-          hx-get="/p/{{ slug }}/tasks/rows?group={{ group }}&amp;offset={{ offset }}{% if plan %}&amp;plan={{ plan | urlencode }}{% endif %}{% if sort_query %}&amp;{{ sort_query }}{% endif %}"
+          hx-get="/p/{{ slug }}/tasks/rows?group={{ group }}&amp;offset={{ offset }}{% if plan %}&amp;plan={{ plan | urlencode }}{% endif %}{% if sort_query %}&amp;{{ sort_query }}{% endif %}{% if closed %}&amp;closed=1{% endif %}"
           hx-swap="outerHTML" hx-target="this">Показать ещё {{ remaining }} из {{ total }}</button>
 {%- endmacro -%}
