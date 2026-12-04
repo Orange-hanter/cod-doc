@@ -209,6 +209,29 @@ def _persona_hue(persona: str) -> str:
     return _PERSONA_HUES[sum(ord(c) for c in persona) % len(_PERSONA_HUES)]
 
 
+# «Управляющий / Сотрудник» — две роли в одной строке `user_story.persona`.
+# Разделитель — слэш с пробелами: слитный слэш бывает частью имени роли
+# («владелец агентства РФ-ИП на НПД/УСН»), его не режем.
+_PERSONA_SPLIT = re.compile(r"\s+/\s+")
+
+
+def _persona_roles(persona: str) -> list[str]:
+    """Роли истории для группировки по персоне: каждая — своя группа.
+
+    История с несколькими ролями показывается в группе каждой из них. Роли
+    сравниваются без регистра, чтобы «Сотрудник» из составной строки попал в
+    одну группу с отдельным «сотрудник».
+    """
+    roles: list[str] = []
+    seen: set[str] = set()
+    for part in _PERSONA_SPLIT.split(persona.strip()):
+        role = part.strip()
+        if role and role.casefold() not in seen:
+            seen.add(role.casefold())
+            roles.append(role)
+    return roles or [persona]
+
+
 # ── Stories list ───────────────────────────────────────────────────────
 
 
@@ -275,7 +298,8 @@ def stories_list(
     """Stories list with parsed narratives, task counts, plan chips, grouping.
 
     ``group_by`` ∈ {section, persona, none}: section groups by the story's
-    stored section (ADO-143), persona by literal persona name, none shows a
+    stored section (ADO-143), persona by role — a story whose persona lists
+    several roles (``A / B``) appears in each role's group; none shows a
     single flat grid.
 
     ``sort`` ∈ {id, priority, status, updated} (+ ``dir``) orders cards
@@ -454,14 +478,19 @@ def stories_list(
     sort = sort_state(request, STORY_SORT)
     groups: list[dict[str, Any]] = []
     if group_by == "persona":
+        # Ключ — роль без регистра, подпись — первое встреченное написание.
         persona_bucket: dict[str, list[dict[str, Any]]] = {}
+        persona_label: dict[str, str] = {}
         for st in enriched:
-            persona_bucket.setdefault(st["persona"], []).append(st)
+            for role in _persona_roles(st["persona"]):
+                key = role.casefold()
+                persona_label.setdefault(key, role)
+                persona_bucket.setdefault(key, []).append(st)
         for key in sorted(persona_bucket.keys()):
             groups.append(
                 {
                     "key": key,
-                    "label": key,
+                    "label": persona_label[key],
                     "hue": _persona_hue(key),
                     "stories": sort.apply(persona_bucket[key]),
                     "summary": None,

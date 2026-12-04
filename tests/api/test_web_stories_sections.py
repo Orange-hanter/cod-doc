@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from cod_doc.domain.entities import Priority, UserStoryStatus
@@ -149,6 +151,32 @@ def test_unknown_sort_falls_back_to_id(stories_client) -> None:  # noqa: F811
     r = client.get(f"/p/{entry.name}/stories?group_by=none&sort=nonsense")
     assert r.status_code == 200
     assert r.text.index("US-001") < r.text.index("US-002")
+
+
+def test_persona_group_splits_composite_roles(stories_client) -> None:  # noqa: F811
+    """«Управляющий / Сотрудник» — две роли: история в группе каждой из них.
+
+    Раньше составная строка давала свою группу «Управляющий / Сотрудник»
+    рядом с «сотрудник». Слитный слэш — часть имени роли, его не режем.
+    """
+    client, entry, pid, _ = stories_client
+    _seed(
+        entry,
+        pid,
+        [
+            ("US-001", "Управляющий / Сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+            ("US-002", "сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+            ("US-003", "агентство НПД/УСН", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+        ],
+    )
+    r = client.get(f"/p/{entry.name}/stories?group_by=persona")
+    assert r.status_code == 200
+    html = r.text
+    labels = re.findall(r'class="l-group-title"[^>]*>([^<]+)<', html)
+    # «Сотрудник» и «сотрудник» — одна группа; подпись — первое написание.
+    assert [x.casefold() for x in labels] == ["агентство нпд/усн", "сотрудник", "управляющий"]
+    assert html.count('data-story-id="US-001"') == 2
+    assert html.count('data-story-id="US-002"') == 1
 
 
 def test_group_toggle_keeps_sort_and_vice_versa(stories_client) -> None:  # noqa: F811
