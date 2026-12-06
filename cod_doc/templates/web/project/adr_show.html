@@ -40,7 +40,7 @@
     {{ ui.copy_chip(adr.adr_id, [
          adr.adr_id ~ " — " ~ adr.title,
          "Проект: " ~ project.name ~ " · статус: " ~ adr.status
-           ~ (" · решено: " ~ adr.decided_at[:10] if adr.decided_at else "")
+           ~ (" · решено: " ~ (adr.decided_at | short_date) if adr.decided_at else "")
            ~ (" · тема: " ~ adr.topic if adr.topic else ""),
          ("Файл: " ~ adr_file if adr_file else ""),
          "Ссылка: {origin}/p/" ~ project.name ~ "/adr/" ~ adr.adr_id,
