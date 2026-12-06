@@ -742,6 +742,24 @@ def test_stray_closing_details_is_escaped() -> None:
     assert "</details>" not in out
 
 
+def test_lead_paragraph_skips_details_content() -> None:
+    """Текст внутри спойлера — подробности, не суть: во вводный абзац он не идёт."""
+    from cod_doc.api.web.markdown import lead_paragraph
+
+    md = "<details><summary>s</summary>\n\nскрытое\n\n</details>\n\nСуть решения."
+    assert lead_paragraph(md, before_heading=True) == "Суть решения."
+    assert lead_paragraph("<details><summary>s</summary>\n\nскрытое\n</details>") == ""
+
+
+def test_nested_details_close_in_order() -> None:
+    out = render_markdown(
+        "<details><summary>a</summary>\n<details><summary>b</summary>\nв\n</details>\n"
+        "</details>\n\nпосле"
+    )
+    assert out.count("<details>") == out.count("</details>") == 2
+    assert out.index("</details>\n</details>") < out.index("<p>после</p>")
+
+
 def test_details_inside_code_fence_stays_literal() -> None:
     out = render_markdown("```\n<details><summary>x</summary>\n```")
     assert "<details>" not in out

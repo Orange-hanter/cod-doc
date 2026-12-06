@@ -574,8 +574,17 @@ def lead_paragraph(text: str, *, before_heading: bool = False) -> str:
     суть документа (ADR-049: «Decision in brief»).
     """
     para: list[str] = []
+    # Содержимое сворачиваемого блока — подробности, а не суть: пропускается.
+    details_depth = 0
     for line in _prose_lines(text or ""):
         stripped = line.strip()
+        if _DETAILS_OPEN.match(line) or (details_depth and _DETAILS_CLOSE.match(line)):
+            if para:
+                break
+            details_depth += 1 if _DETAILS_OPEN.match(line) else -1
+            continue
+        if details_depth:
+            continue
         if not stripped:
             if para:
                 break
@@ -584,12 +593,7 @@ def lead_paragraph(text: str, *, before_heading: bool = False) -> str:
             if para or before_heading:
                 break
             continue
-        if (
-            stripped.startswith(("|", ">", "- ", "* "))
-            or _DETAILS_OPEN.match(line)
-            or _SUMMARY.match(line)
-            or _DETAILS_CLOSE.match(line)
-        ):
+        if stripped.startswith(("|", ">", "- ", "* ")):
             if para:
                 break
             continue

@@ -48,10 +48,12 @@ _ALLOWED = (
     "div",
     "aside",
     "hr",
-    "details",
-    "summary",
 )
-_TAG_RE = re.compile(r"</?(?:" + "|".join(_ALLOWED) + r")\b[^>]*/?>")
+# details/summary — только точные литералы рендерера: любой атрибут, кроме
+# `open`, не матчится и оставит `<` в остатке.
+_TAG_RE = re.compile(
+    r"</?(?:" + "|".join(_ALLOWED) + r")\b[^>]*/?>|<details(?: open)?>|</details>|</?summary>"
+)
 
 HOSTILE = [
     "<!-- <script>alert(1)</script> -->",
