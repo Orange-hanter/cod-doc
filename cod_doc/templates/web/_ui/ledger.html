@@ -61,6 +61,17 @@
   {%- else -%}<span class="l-id{{ ' l-id-soft' if soft }}">{{ text }}</span>{%- endif -%}
 {%- endmacro -%}
 
+{#- Чип-ключ, который копирует сводку в буфер (обработчик — cod_doc_app.js,
+    `[data-copy]`). `lines` — строки сводки, пустые выпадают; `{origin}` в них
+    JS заменяет на location.origin: за прокси сервер своего внешнего адреса не
+    знает. Alt-клик копирует один `text`. `cls` — классы самого чипа: на
+    карточке ADR это `task-hero-id`, не `l-id`. -#}
+{%- macro copy_chip(text, lines, cls="l-id") -%}
+  <button type="button" class="{{ cls }} l-copy"
+          data-copy="{{ lines | select | join('\n') }}" data-copy-short="{{ text }}"
+          title="Скопировать: ключ, название, ссылку, команду CLI (Alt — только ключ)">{{ text }}</button>
+{%- endmacro -%}
+
 {%- macro label(text, count=None) -%}
   <span class="l-label">{{ text }}{% if count is not none and count != "" %}<span class="l-label-count">{{ count }}</span>{% endif %}</span>
 {%- endmacro -%}

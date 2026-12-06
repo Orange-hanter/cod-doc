@@ -161,12 +161,37 @@ def test_task_detail_renders_header_and_badges(task_detail_client) -> None:
     assert "DET-001" in body
     assert "Set up DB schema" in body
     # Шапка на ките: id-чип, метка статуса, приоритета и типа
-    assert '<span class="l-id">DET-001</span>' in body
+    assert '<button type="button" class="l-id l-copy"' in body
     assert '<span class="l-tag l-tag-signal">in_progress</span>' in body
     assert '<span class="l-tag l-tag-warn" title="priority">high</span>' in body
     assert "type: feature" in body
     # План — ссылкой с меткой
     assert 'class="task-head-link" href="/p/demo/plans/' in body
+
+
+def _copy_payload(body: str) -> str:
+    """Сводка из `data-copy` чипа-ключа, с раскрытыми HTML-сущностями."""
+    import html
+
+    m = re.search(r'data-copy="([^"]*)"', body)
+    assert m, "чипа-ключа с data-copy нет"
+    return html.unescape(m.group(1))
+
+
+def test_task_id_chip_copies_summary(task_detail_client) -> None:
+    """Клик по ключу задачи кладёт в буфер всё нужное для чата и агента.
+
+    `{origin}` раскрывает JS: за прокси сервер своего внешнего адреса не знает.
+    """
+    client, entry = task_detail_client
+    body = client.get(f"/p/{entry.name}/tasks/DET-001").text
+    assert _copy_payload(body).split("\n") == [
+        "DET-001 — Set up DB schema",
+        "Проект: demo · статус: in_progress · приоритет: high · тип: feature · план: payments",
+        "Ссылка: {origin}/p/demo/tasks/DET-001",
+        "CLI: cod-doc task show DET-001 -p demo",
+    ]
+    assert 'data-copy-short="DET-001"' in body
 
 
 def test_task_detail_renders_description_markdown(task_detail_client) -> None:

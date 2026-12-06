@@ -127,6 +127,48 @@
     history.back();
   });
 
+  // ── Копирование по клику на чип-ключ ─────────────────────────────────
+  // `[data-copy]` (макрос `copy_chip`, _ui/ledger.html): клик кладёт в буфер
+  // сводку, Alt-клик — только ключ из `data-copy-short`. `{origin}` в сводке —
+  // адрес, по которому открыта страница: за прокси сервер его не знает.
+  // navigator.clipboard есть только в secure context (https, localhost); по
+  // голому http через LAN — запасной путь через выделенную textarea.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('copy failed'));
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    const chip = ev.target.closest && ev.target.closest('[data-copy]');
+    if (!chip || ev.button !== 0) return;
+    ev.preventDefault();
+    const short = chip.getAttribute('data-copy-short');
+    const text = ev.altKey && short
+      ? short
+      : chip.getAttribute('data-copy').split('{origin}').join(location.origin);
+    copyText(text).then(
+      () => { chip.dataset.copied = ev.altKey && short ? 'key' : 'all'; },
+      () => { chip.dataset.copied = 'fail'; },
+    ).then(() => {
+      clearTimeout(chip._copyTimer);
+      chip._copyTimer = setTimeout(() => { delete chip.dataset.copied; }, 1400);
+    });
+  });
+
   // ── Agent console ────────────────────────────────────────────────────
   // Only wires up if the page has the console container. Listens for
   // cod_doc:event events emitted by cod_doc_ws.js and renders a live
