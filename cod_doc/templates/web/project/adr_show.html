@@ -35,7 +35,17 @@
    задач и ни одним именем не пересекается с ADRStatus — статус несёт бейдж. #}
 <header class="task-hero">
   <div class="task-hero-row">
-    <span class="task-hero-id mono">{{ adr.adr_id }}</span>
+    {#- Клик по ключу копирует сводку решения (макрос — _ui/ledger.html). #}
+    {%- import "_ui/ledger.html" as ui %}
+    {{ ui.copy_chip(adr.adr_id, [
+         adr.adr_id ~ " — " ~ adr.title,
+         "Проект: " ~ project.name ~ " · статус: " ~ adr.status
+           ~ (" · решено: " ~ adr.decided_at[:10] if adr.decided_at else "")
+           ~ (" · тема: " ~ adr.topic if adr.topic else ""),
+         ("Файл: " ~ adr_file if adr_file else ""),
+         "Ссылка: {origin}/p/" ~ project.name ~ "/adr/" ~ adr.adr_id,
+         "CLI: cod-doc adr show " ~ adr.adr_id ~ " -p " ~ project.name,
+       ], cls="task-hero-id mono") }}
     <span class="task-hero-title{% if adr.title | length > 120 %} l-title-long{% endif %}">{{ adr.title }}</span>
     <span class="task-hero-meta">
       <span class="badge badge-lg badge-{{ adr.status }}">{{ adr.status_icon }} {{ adr.status }}</span>

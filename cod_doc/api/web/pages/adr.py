@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -941,12 +942,16 @@ def adr_show(
             "today": today.isoformat(),
         }
 
+    # Путь проекции для сводки в буфере: только если `adr export` её написал,
+    # иначе путь в буфере вёл бы в никуда.
+    adr_file = Path("docs") / "adr" / f"{row.adr_id}.md"
     return templates.TemplateResponse(
         request,
         "project/adr_show.html",
         {
             "project": proj.entry,
             "adr": payload,
+            "adr_file": adr_file.as_posix() if (proj.entry.root / adr_file).is_file() else None,
             "sections": sections,
             "brief": _decision_brief(payload.get("decision"), slug),
             "supersedes": rel["supersedes"],

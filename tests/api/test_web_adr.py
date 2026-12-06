@@ -143,6 +143,40 @@ def test_adr_show_renders_full_record(adr_client) -> None:  # type: ignore[no-un
     assert "ADR-002" in r.text
 
 
+def _adr_copy_payload(body: str) -> list[str]:
+    import html
+    import re
+
+    m = re.search(r'data-copy="([^"]*)"', body)
+    assert m, "чипа-ключа с data-copy нет"
+    return html.unescape(m.group(1)).split("\n")
+
+
+def test_adr_id_chip_copies_summary(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """Клик по ключу ADR: название, статус, дата, ссылка, команда CLI.
+
+    Строки «Файл» нет, пока `adr export` не написал проекцию.
+    """
+    client, entry = adr_client
+    body = client.get(f"/p/{entry.name}/adr/ADR-001").text
+    assert _adr_copy_payload(body) == [
+        "ADR-001 — Layered architecture with DIP",
+        "Проект: adr-demo · статус: accepted · решено: 2026-04-05",
+        "Ссылка: {origin}/p/adr-demo/adr/ADR-001",
+        "CLI: cod-doc adr show ADR-001 -p adr-demo",
+    ]
+    assert 'data-copy-short="ADR-001"' in body
+
+
+def test_adr_id_chip_copies_projection_path(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    adr_dir = entry.root / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "ADR-001.md").write_text("# ADR-001\n", encoding="utf-8")
+    body = client.get(f"/p/{entry.name}/adr/ADR-001").text
+    assert "Файл: docs/adr/ADR-001.md" in _adr_copy_payload(body)
+
+
 def test_adr_show_edit_form_for_proposed(adr_client) -> None:  # type: ignore[no-untyped-def]
     """PROPOSED ADRs surface the full edit form."""
     client, entry = adr_client

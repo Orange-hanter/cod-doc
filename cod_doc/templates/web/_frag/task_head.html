@@ -12,7 +12,18 @@ and an id target would hit the page behind. #}
 <header class="l-page-header task-head-hero">
   <div class="l-page-header-titles">
     <div class="task-head-meta">
-      {{ ui.id_chip(task.task_id) }}
+      {#- Клик по ключу копирует сводку задачи — для чата, коммита, агента. #}
+      {{ ui.copy_chip(task.task_id, [
+           task.task_id ~ " — " ~ task.title,
+           "Проект: " ~ project.name ~ " · статус: " ~ task.status ~ " · приоритет: "
+             ~ task.priority ~ " · тип: " ~ task.type
+             ~ (" · план: " ~ plan.scope if plan else ""),
+           ("Коммит: " ~ task.completed_commit if task.completed_commit else "")
+             ~ (" · " if task.completed_commit and links.pr else "")
+             ~ ("PR #" ~ links.pr if links.pr else ""),
+           "Ссылка: {origin}/p/" ~ project.name ~ "/tasks/" ~ task.task_id,
+           "CLI: cod-doc task show " ~ task.task_id ~ " -p " ~ project.name,
+         ]) }}
       {{ ui.status(task.status) }}
       {{ ui.tag(task.priority, _prio_tone, title="priority") }}
       {{ ui.tag("type: " ~ task.type, "neutral", title="type") }}
