@@ -424,21 +424,15 @@ def _render_prose(text: str | None, slug: str) -> str:
 def _decision_brief(decision: str | None, slug: str) -> dict[str, Any] | None:
     """ADO-229: суть решения для начала карточки, без нового поля в модели.
 
-    Заголовки внутри Decision — это и есть пункты решения (ADR-012: «1.
-    audit_log — снять контракт…»), их список короче любого абзаца. Нет
-    заголовков — первый абзац. Пустой Decision — карточки нет вовсе.
+    Суть — вводный абзац Decision, стоящий до первого заголовка. Список
+    заголовков сутью не считается: это оглавление, и оно уже есть в боковой
+    навигации («On this page»). Decision начинается с заголовка или пуст —
+    карточки нет.
     """
-    if not decision:
-        return None
-    # Пункт — сам ссылка на свой заголовок; автоссылка ADR-NNN внутри дала
-    # бы вложенный <a>.
-    points = [{"html": html, "anchor": anchor} for html, anchor in outline(decision)]
-    if points:
-        return {"points": points, "lead": ""}
-    lead = lead_paragraph(decision)
+    lead = lead_paragraph(decision or "", before_heading=True)
     if not lead:
         return None
-    return {"points": [], "lead": autolink_adr_refs(lead, slug=slug)}
+    return {"lead": autolink_adr_refs(lead, slug=slug)}
 
 
 def _parse_date(s: str | None) -> date | None:
@@ -869,8 +863,14 @@ def adr_show(
     payload = adr_service.adr_to_dict(session, row, include_backlinks=True)
     payload["status_icon"] = _STATUS_ICON.get(payload["status"], "•")
     payload["closed"] = payload["status"] in _CLOSED_STATUSES
+    # ADR-049: заголовки внутри раздела — подпункты навигации «On this page».
     sections = [
-        {"anchor": anchor, "title": title, "html": _render_prose(payload.get(key), slug)}
+        {
+            "anchor": anchor,
+            "title": title,
+            "html": _render_prose(payload.get(key), slug),
+            "subs": [{"html": h, "anchor": a} for h, a in outline(payload.get(key) or "")],
+        }
         for key, anchor, title in _BODY_FIELDS
         if payload.get(key)
     ]

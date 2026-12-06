@@ -13,6 +13,12 @@ to section bodies. Block-level features:
   ними допустимы) → `<hr />` (ADO-112)
 - HTML-комментарии вырезаются; `<!-- @REVIEW: … -->` остаётся видимым как
   отдельный callout (ADO-111)
+- Сворачиваемый блок: строка `<details>` / `<details open>` (можно сразу с
+  `<summary>…</summary>` на той же строке), строка `<summary>…</summary>`,
+  строка `</details>`. Это единственный «сырой» HTML, который проходит, и
+  только целой строкой, без атрибутов, кроме `open`: рендерер выпускает
+  собственные литералы тегов, текст summary идёт через `_render_inline`.
+  Содержимое между тегами — обычный markdown.
 
 What we still DO NOT render: footnotes, images, nested lists, GFM task-lists,
 **setext-заголовки**. Последнее — сознательно: строка из дефисов под текстом
@@ -54,6 +60,14 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _OL_ITEM = re.compile(r"^(\d+)[.)]\s+(.+)$")
 # GFM table delimiter cell: optional leading/trailing colon (alignment), 1+ dashes.
 _TABLE_DELIM_CELL = re.compile(r"^\s*:?-{3,}:?\s*$")
+# ADR-049: сворачиваемый блок — только целой строкой. Атрибут допускается
+# один — `open`; всё остальное (`onclick=…`) строку не матчит и уходит в escape.
+_DETAILS_OPEN = re.compile(
+    r"^\s*<details(?P<open>\s+open)?\s*>\s*(?:<summary>(?P<summary>.*?)</summary>)?\s*$",
+    re.IGNORECASE,
+)
+_SUMMARY = re.compile(r"^\s*<summary>(?P<summary>.*?)</summary>\s*$", re.IGNORECASE)
+_DETAILS_CLOSE = re.compile(r"^\s*</details>\s*$", re.IGNORECASE)
 
 
 def _shield_inline_code(match: re.Match[str]) -> str:
@@ -326,6 +340,7 @@ def render_markdown(text: str) -> str:
     ol_items: list[str] = []
     ol_start: list[int] = [1]  # mutable so inner closures can write without nonlocal
     blockquote_lines: list[str] = []
+    details_depth = 0
 
     def flush_paragraph() -> None:
         if paragraph_lines:
@@ -421,6 +436,31 @@ def render_markdown(text: str) -> str:
             blocks.append("<hr />")
             i += 1
             continue
+        # ADR-049: сворачиваемый блок. Теги — литералы рендерера, summary —
+        # через `_render_inline` (escape-first). `</details>` без открытого
+        # блока и `<summary>` вне блока остаются экранированным текстом.
+        m_det = _DETAILS_OPEN.match(line)
+        if m_det:
+            flush_all()
+            blocks.append("<details open>" if m_det.group("open") else "<details>")
+            if m_det.group("summary") is not None:
+                blocks.append(f"<summary>{_render_inline(m_det.group('summary'))}</summary>")
+            details_depth += 1
+            i += 1
+            continue
+        if details_depth:
+            m_sum = _SUMMARY.match(line)
+            if m_sum:
+                flush_all()
+                blocks.append(f"<summary>{_render_inline(m_sum.group('summary'))}</summary>")
+                i += 1
+                continue
+            if _DETAILS_CLOSE.match(line):
+                flush_all()
+                blocks.append("</details>")
+                details_depth -= 1
+                i += 1
+                continue
         # Heading? Slugify into id-attribute so anchor scroll works on TOC links.
         m = _HEADING.match(line)
         if m:
@@ -487,6 +527,9 @@ def render_markdown(text: str) -> str:
         else:
             lang_attr = f' class="language-{html_escape(fence_lang)}"' if fence_lang else ""
             blocks.append(f"<pre><code{lang_attr}>{html_escape(content)}</code></pre>")
+    # Незакрытый блок закрываем, как и незакрытую ограду: разметка страницы
+    # после тела не должна уехать внутрь чужого <details>.
+    blocks.extend(["</details>"] * details_depth)
 
     return "\n".join(blocks)
 
@@ -523,8 +566,13 @@ def outline(text: str, *, levels: tuple[int, ...] = (2, 3)) -> list[tuple[str, s
     return items
 
 
-def lead_paragraph(text: str) -> str:
-    """Первый абзац прозы (не заголовок, не список, не таблица) как HTML."""
+def lead_paragraph(text: str, *, before_heading: bool = False) -> str:
+    """Первый абзац прозы (не заголовок, не список, не таблица) как HTML.
+
+    ``before_heading=True`` — только вводный абзац: если первым идёт
+    заголовок, абзаца нет. Текст под заголовком — содержание раздела, а не
+    суть документа (ADR-049: «Decision in brief»).
+    """
     para: list[str] = []
     for line in _prose_lines(text or ""):
         stripped = line.strip()
@@ -532,7 +580,16 @@ def lead_paragraph(text: str) -> str:
             if para:
                 break
             continue
-        if _HEADING.match(line) or stripped.startswith(("|", ">", "- ", "* ")):
+        if _HEADING.match(line):
+            if para or before_heading:
+                break
+            continue
+        if (
+            stripped.startswith(("|", ">", "- ", "* "))
+            or _DETAILS_OPEN.match(line)
+            or _SUMMARY.match(line)
+            or _DETAILS_CLOSE.match(line)
+        ):
             if para:
                 break
             continue

@@ -553,25 +553,6 @@ def _set_decision(entry: ProjectEntry, adr_id: str, decision: str) -> None:
     engine.dispose()
 
 
-def test_adr_brief_lists_decision_headings(adr_client) -> None:  # type: ignore[no-untyped-def]
-    client, entry = adr_client
-    _set_decision(
-        entry,
-        "ADR-002",
-        "### 1. `audit_log` — снять\n\nтело\n\n```\n### не заголовок\n```\n\n### 2. run_id — оставить\n",
-    )
-    r = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    assert "Decision in brief" in r
-    brief = r.split('class="adr-brief-points"', 1)[1].split("</ol>", 1)[0]
-    assert brief.count("<li>") == 2, "заголовок внутри code fence пунктом не считается"
-    assert "<code>audit_log</code> — снять" in brief
-    assert "1. " not in brief, "ведущий номер срезан — нумерует <ol>"
-    # Ссылка пункта ведёт на якорь отрисованного заголовка.
-    anchor = brief.split('href="#', 1)[1].split('"', 1)[0]
-    assert f'id="{anchor}"' in r
-    assert brief.index('<li><a href="#') >= 0
-
-
 def test_adr_brief_falls_back_to_first_paragraph(adr_client) -> None:  # type: ignore[no-untyped-def]
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr/ADR-001").text
@@ -1132,3 +1113,44 @@ def test_new_form_puts_adr_on_shelf(adr_client) -> None:  # type: ignore[no-unty
     assert resp.status_code == 303
     card = client.get(resp.headers["location"]).text
     assert '<option value="Storage" selected>Storage</option>' in card
+
+
+# ── ADR-049: brief = вводный абзац решения, пункты — в навигации ─────────
+
+
+def test_adr_brief_is_lead_paragraph_not_heading_list(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    _set_decision(
+        entry,
+        "ADR-002",
+        "Один код на позицию, из него — все идентификаторы.\n\n### 1. Код позиции\n\nтело\n\n"
+        "### 2. Реестр\n\nтело\n",
+    )
+    r = client.get(f"/p/{entry.name}/adr/ADR-002").text
+    assert 'class="adr-brief-lead">Один код на позицию, из него — все идентификаторы.</p>' in r
+    assert "adr-brief-points" not in r
+
+
+def test_adr_brief_absent_when_decision_opens_with_heading(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """Абзац под первым заголовком — содержание пункта, а не суть решения."""
+    client, entry = adr_client
+    _set_decision(entry, "ADR-002", "### 1. Код позиции\n\nтело пункта\n\n### 2. Реестр\n")
+    r = client.get(f"/p/{entry.name}/adr/ADR-002").text
+    assert "adr-brief" not in r
+
+
+def test_adr_side_nav_lists_decision_headings(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    _set_decision(
+        entry,
+        "ADR-002",
+        "Суть.\n\n### 1. `audit_log` — снять\n\nтело\n\n```\n### не заголовок\n```\n\n"
+        "### 2. run_id — оставить\n",
+    )
+    r = client.get(f"/p/{entry.name}/adr/ADR-002").text
+    nav = r.split("On this page", 1)[1].split("</nav>", 1)[0]
+    sub = nav.split('class="adr-side-toc"', 1)[1].split("</ul>", 1)[0]
+    assert sub.count("<li>") == 2, "заголовок внутри code fence пунктом не считается"
+    assert "<code>audit_log</code> — снять" in sub
+    anchor = sub.split('href="#', 1)[1].split('"', 1)[0]
+    assert f'id="{anchor}"' in r

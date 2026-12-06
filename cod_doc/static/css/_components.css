@@ -3857,6 +3857,11 @@ main:has(> .back-bar) .sections-nav {
 .adr-side-list { margin: 0; padding: 0; list-style: none; font-size: calc(13px * var(--text-scale, 1)); line-height: 1.5; }
 .adr-side-list li + li { margin-top: var(--space-2); }
 .adr-side-sub { font-size: calc(12px * var(--text-scale, 1)); line-height: 1.4; }
+/* ADR-049: заголовки внутри раздела — вложенные пункты «On this page». */
+.adr-side-toc { margin: var(--space-1) 0 0; padding-left: var(--space-3); list-style: none; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.4; }
+.adr-side-toc li + li { margin-top: var(--space-1); }
+.adr-side-toc a { color: var(--muted); }
+.adr-side-toc a:hover { color: var(--accent); }
 
 /* Секции тела — одна карточка с заголовками, а не четыре карточки подряд. */
 .adr-section-title {
@@ -3870,9 +3875,6 @@ main:has(> .back-bar) .sections-nav {
 
 /* ADO-229: суть решения над телом. Акцентная полоса отличает её от секций. */
 .adr-brief { border-left: 3px solid var(--accent); }
-.adr-brief-points { margin: 0 0 var(--space-2); padding-left: var(--space-5); line-height: 1.6; }
-.adr-brief-points a { color: var(--fg); }
-.adr-brief-points a:hover { color: var(--accent); }
 .adr-brief-lead { margin: 0 0 var(--space-2); }
 .adr-brief-more { font-size: calc(13px * var(--text-scale, 1)); }
 
