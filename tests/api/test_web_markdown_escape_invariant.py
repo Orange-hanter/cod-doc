@@ -49,7 +49,11 @@ _ALLOWED = (
     "aside",
     "hr",
 )
-_TAG_RE = re.compile(r"</?(?:" + "|".join(_ALLOWED) + r")\b[^>]*/?>")
+# details/summary — только точные литералы рендерера: любой атрибут, кроме
+# `open`, не матчится и оставит `<` в остатке.
+_TAG_RE = re.compile(
+    r"</?(?:" + "|".join(_ALLOWED) + r")\b[^>]*/?>|<details(?: open)?>|</details>|</?summary>"
+)
 
 HOSTILE = [
     "<!-- <script>alert(1)</script> -->",
@@ -64,6 +68,10 @@ HOSTILE = [
     "текст <!-- x --> <b>жирный</b> хвост",
     "<!--\n# <script>alert(9)</script>\n-->",
     "---\n<script>alert(10)</script>\n---",
+    "<details onclick=alert(11)>\nтело\n</details>",
+    "<details><summary><script>alert(12)</script></summary>\nтело\n</details>",
+    "<details open><summary>x</summary><img src=x onerror=alert(13)>\n</details>",
+    "<summary onclick=alert(14)>x</summary>",
 ]
 
 

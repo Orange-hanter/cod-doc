@@ -190,13 +190,7 @@
     {% if brief %}
       <section class="task-card adr-brief">
         <div class="task-card-header"><h2>Decision in brief</h2></div>
-        {% if brief.points %}
-          <ol class="adr-brief-points">
-            {% for p in brief.points %}<li><a href="#{{ p.anchor }}">{{ p.html | safe }}</a></li>{% endfor %}
-          </ol>
-        {% else %}
-          <p class="adr-brief-lead">{{ brief.lead | safe }}</p>
-        {% endif %}
+        <p class="adr-brief-lead">{{ brief.lead | safe }}</p>
         <a class="adr-brief-more" href="#decision">Read full decision ↓</a>
       </section>
     {% endif %}
@@ -350,7 +344,10 @@
     <nav class="adr-side-block">
       <div class="adr-side-label">On this page</div>
       <ul class="adr-side-list">
-        {% for s in sections %}<li><a href="#{{ s.anchor }}">{{ s.title }}</a></li>{% endfor %}
+        {% for s in sections %}<li><a href="#{{ s.anchor }}">{{ s.title }}</a>
+          {%- if s.subs %}<ul class="adr-side-toc">
+            {%- for h in s.subs %}<li><a href="#{{ h.anchor }}">{{ h.html | safe }}</a></li>{% endfor -%}
+          </ul>{% endif %}</li>{% endfor %}
         {% if adr.diagrams %}<li><a href="#diagrams">Diagrams</a></li>{% endif %}
       </ul>
     </nav>

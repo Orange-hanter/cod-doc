@@ -697,3 +697,70 @@ def test_link_with_leading_space_in_url_is_not_a_link() -> None:
     """Браузер срезал бы ведущий пробел URL; шаблон ссылки пробел в URL не пускает вовсе."""
     out = render_markdown("[x]( javascript:alert(1))")
     assert "<a " not in out
+
+
+# ── ADR-049: <details>/<summary> — сворачиваемый блок ─────────────────────
+
+
+def test_details_block_renders_markdown_inside() -> None:
+    """Спойлер — разрешённая пара тегов; содержимое внутри — обычный markdown."""
+    md = (
+        "До\n\n<details><summary>Формат **кода**</summary>\n\n"
+        "| a | b |\n|---|---|\n| 1 | 2 |\n\n- пункт\n\n</details>\n\nПосле"
+    )
+    out = render_markdown(md)
+    assert "<details>" in out
+    assert "<summary>Формат <strong>кода</strong></summary>" in out
+    inner = out.split("<details>", 1)[1].split("</details>", 1)[0]
+    assert "<table" in inner and "<li>пункт</li>" in inner
+    assert out.index("<p>До</p>") < out.index("<details>")
+    assert out.index("</details>") < out.index("<p>После</p>")
+    assert "&lt;details" not in out and "&lt;summary" not in out
+
+
+def test_details_summary_on_own_line_and_open_attribute() -> None:
+    out = render_markdown("<details open>\n<summary>Шаблоны</summary>\n\nтело\n</details>")
+    assert "<details open>" in out
+    assert "<summary>Шаблоны</summary>" in out
+    assert "<p>тело</p>" in out
+
+
+def test_details_closes_open_paragraph_and_list() -> None:
+    """`</details>` сразу под текстом не уезжает внутрь абзаца или пункта."""
+    out = render_markdown("<details><summary>s</summary>\n\n- a\n- b\n</details>")
+    assert "<ul><li>a</li><li>b</li></ul>" in out
+    assert out.rstrip().endswith("</details>")
+
+
+def test_unclosed_details_is_closed() -> None:
+    out = render_markdown("<details><summary>s</summary>\n\nтело")
+    assert out.count("<details>") == out.count("</details>") == 1
+
+
+def test_stray_closing_details_is_escaped() -> None:
+    out = render_markdown("текст\n\n</details>")
+    assert "</details>" not in out
+
+
+def test_lead_paragraph_skips_details_content() -> None:
+    """Текст внутри спойлера — подробности, не суть: во вводный абзац он не идёт."""
+    from cod_doc.api.web.markdown import lead_paragraph
+
+    md = "<details><summary>s</summary>\n\nскрытое\n\n</details>\n\nСуть решения."
+    assert lead_paragraph(md, before_heading=True) == "Суть решения."
+    assert lead_paragraph("<details><summary>s</summary>\n\nскрытое\n</details>") == ""
+
+
+def test_nested_details_close_in_order() -> None:
+    out = render_markdown(
+        "<details><summary>a</summary>\n<details><summary>b</summary>\nв\n</details>\n"
+        "</details>\n\nпосле"
+    )
+    assert out.count("<details>") == out.count("</details>") == 2
+    assert out.index("</details>\n</details>") < out.index("<p>после</p>")
+
+
+def test_details_inside_code_fence_stays_literal() -> None:
+    out = render_markdown("```\n<details><summary>x</summary>\n```")
+    assert "<details>" not in out
+    assert "&lt;details&gt;" in out
