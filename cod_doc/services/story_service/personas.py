@@ -71,6 +71,27 @@ def _view(p: PersonaModel) -> dict[str, str]:
     return {"key": p.key, "title": p.title, "kind": p.kind}
 
 
+def get_personas(
+    session: Session, *, project_id: int, story_id: str
+) -> dict[str, list[dict[str, str]]]:
+    """Исполнители и адресаты истории в порядке рёбер: ``{"acted_by": [...], "concerns": [...]}``."""
+    model = _require_story(session, story_id, project_id=project_id)
+    rows = session.execute(
+        select(RelationModel.type, PersonaModel)
+        .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
+        .where(
+            RelationModel.project_id == project_id,
+            RelationModel.from_uid == model.uid,
+            RelationModel.type.in_(PERSONA_EDGE_TYPES),
+        )
+        .order_by(RelationModel.row_id)
+    )
+    out: dict[str, list[dict[str, str]]] = {"acted_by": [], "concerns": []}
+    for type_name, persona in rows:
+        out[type_name].append(_view(persona))
+    return out
+
+
 def check_sets(
     story_id: str, actors: Sequence[PersonaModel], addressees: Sequence[PersonaModel]
 ) -> None:

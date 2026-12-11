@@ -99,13 +99,6 @@ SPECS = (
             }
         ),
         known_reads=frozenset({"get", "list_sections", "list_acceptance", "coverage"}),
-        surface_debt={
-            "set_personas": (
-                frozenset({"mcp", "cli"}),
-                "поверхности — PER-005: тул story_set_personas и команда CLI идут отдельной "
-                "задачей плана RFC 42.",
-            ),
-        },
     ),
 )
 

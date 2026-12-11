@@ -34,6 +34,7 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
     acceptance = []
     links = []
     tags: list[str] = []
+    roles: dict[str, list[dict[str, str]]] = {"acted_by": [], "concerns": []}
     section_key: str | None = None
     section_title: str | None = None
     with transactional(sf) as session:
@@ -43,6 +44,7 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
             tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
+            roles = story_service.get_personas(session, project_id=project_id, story_id=story_id)
             if s.section_id is not None:
                 # Одна история — одна секция: точечное чтение, а не выгрузка
                 # всех секций проекта (ADO-159).
@@ -65,6 +67,7 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
                     "priority": s.priority.value,
                     "section": section_key,
                     "tags": tags,
+                    **roles,
                     "acceptance": [
                         {
                             "position": a.position,
@@ -96,6 +99,10 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
     console.print(f"  Persona:  {s.persona}")
     if section_key:
         console.print(f"  Section:  {section_key} «{section_title}»")
+    for label, items in (("Acted by", roles["acted_by"]), ("Concerns", roles["concerns"])):
+        if items:
+            names = ", ".join(f"{r['title']} ({r['key']})" for r in items)
+            console.print(f"  {label + ':':<10}{escape(names)}")
     if tags:
         console.print(f"  Tags:     {escape(', '.join(tags))}")
     console.print(f"\n[bold]Narrative:[/bold]\n  {s.narrative}")

@@ -17,6 +17,21 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.entities import Task
     from cod_doc.domain.roadmap import Roadmap
+    from cod_doc.infra.models import PersonaModel
+
+
+def persona_to_dict(p: PersonaModel, story_count: int | None = None) -> dict[str, Any]:
+    """Роль справочника (RFC 42 §3.4); ``story_count`` — только там, где его посчитали."""
+    out: dict[str, Any] = {
+        "key": p.key,
+        "title": p.title,
+        "kind": p.kind,
+        "aliases": list(p.aliases),
+        "description": p.description,
+    }
+    if story_count is not None:
+        out["story_count"] = story_count
+    return out
 
 
 def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:

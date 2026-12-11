@@ -399,6 +399,7 @@ _cod-doc() {
         (member)     _cod_doc_member && ret=0 ;;
         (obligation) _cod_doc_obligation && ret=0 ;;
         (oidc)       _cod_doc_oidc && ret=0 ;;
+        (persona)    _cod_doc_persona && ret=0 ;;
         (plan)       _cod_doc_plan && ret=0 ;;
         (project)    _cod_doc_project && ret=0 ;;
         (pull)       _cod_doc_pull && ret=0 ;;
@@ -459,6 +460,7 @@ _cod-doc() {
     'member:Участники проектов и их роли (reader / responder / writer / admin).'
     'obligation:Documented obligations for the structure protocol.'
     'oidc:OIDC-привязки веб-логина (Pocket ID); sub → human-actor.'
+    'persona:Справочник ролей; исполнители и адресаты историй.'
     'plan:Inspect and query plans (progress, ready tasks, audit, export).'
     'project:Управление проектами.'
     'pull:Fetch + fast-forward; применить чужие changeset'\''ы.'
@@ -2837,6 +2839,128 @@ _cod-doc() {
   return ret
 }
 
+(( $+functions[_cod_doc_persona] )) || _cod_doc_persona() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_persona_commands' \
+    '*:: :->cod_doc_persona_cmd' && ret=0
+
+  case $state in
+    (cod_doc_persona_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-persona-$words[1]:"
+      case $words[1] in
+        (create) _cod_doc_persona_create && ret=0 ;;
+        (delete) _cod_doc_persona_delete && ret=0 ;;
+        (list)   _cod_doc_persona_list && ret=0 ;;
+        (merge)  _cod_doc_persona_merge && ret=0 ;;
+        (show)   _cod_doc_persona_show && ret=0 ;;
+        (update) _cod_doc_persona_update && ret=0 ;;
+        (*)      _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_commands] )) || _cod_doc_persona_commands() {
+  local -a cmds
+  cmds=(
+    'create:Завести роль KEY ((a-z0-9-)).'
+    'delete:Удалить роль KEY без рёбер; роль с историями сливают (merge).'
+    'list:Роли проекта по названию с числом историй.'
+    'merge:Слить роль SRC в DST; рёбра и имена SRC переходят к DST, SRC удаляе…'
+    'show:Роль KEY; название, вид, алиасы, описание, число историй.'
+    'update:Поменять переданные поля роли KEY.'
+  )
+  _describe -t cod-doc-persona-commands 'cod-doc persona command' cmds
+}
+
+(( $+functions[_cod_doc_persona_create] )) || _cod_doc_persona_create() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--title)--title=:title' \
+    '(--kind)--kind=:kind:(human internal system everyone)' \
+    '*--alias=[Другое написание (повторяемая)]:aliases' \
+    '(--description)--description=:description' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_delete] )) || _cod_doc_persona_delete() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_list] )) || _cod_doc_persona_list() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_merge] )) || _cod_doc_persona_merge() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:src' \
+    '2:dst' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_show] )) || _cod_doc_persona_show() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_persona_update] )) || _cod_doc_persona_update() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--title)--title=:title' \
+    '(--kind)--kind=:kind:(human internal system everyone)' \
+    '*--alias=[Заменяет список алиасов (повторяемая)]:aliases' \
+    '(--description)--description=["" стирает описание]:description' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
 (( $+functions[_cod_doc_plan] )) || _cod_doc_plan() {
   local curcontext="$curcontext" state line ret=1
   typeset -A opt_args
@@ -4475,6 +4599,7 @@ _cod-doc() {
         (create)              _cod_doc_story_create && ret=0 ;;
         (link)                _cod_doc_story_link && ret=0 ;;
         (list)                _cod_doc_story_list && ret=0 ;;
+        (personas)            _cod_doc_story_personas && ret=0 ;;
         (remove-criterion)    _cod_doc_story_remove_criterion && ret=0 ;;
         (section)             _cod_doc_story_section && ret=0 ;;
         (set-criterion)       _cod_doc_story_set_criterion && ret=0 ;;
@@ -4499,6 +4624,7 @@ _cod-doc() {
     'create:Create a new user story.'
     'link:Link a story to a task, document, or module.'
     'list:List all user stories for a project.'
+    'personas:Replace STORY_ID'\''s roles; --acted-by (at least one) and --concerns.'
     'remove-criterion:Remove acceptance criterion POSITION of STORY_ID (others keep posit…'
     'section:Manage story sections (product modules).'
     'set-criterion:Mark acceptance criterion POSITION of STORY_ID as met (or --not-met…'
@@ -4544,7 +4670,9 @@ _cod-doc() {
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--id)--id=[Story ID (e.g. US-001)]:story-id' \
-    '(--persona)--persona=[User persona]:persona' \
+    '*--acted-by=[Acting role; key, title or alias (repeatable)]:acted-by' \
+    '*--concerns=[Role in whose interest; key, title or alias (repeatable)]:concerns' \
+    '(--persona)--persona=[Legacy free-text persona (used only without --acted-by)]:persona' \
     '(--narrative)--narrative=[Story narrative (as a ... I want ... so that ...)]:narrative' \
     '(--priority)--priority=:priority:(critical high medium low)' \
     '(--status)--status=:status:(draft accepted delivered deferred)' \
@@ -4579,6 +4707,21 @@ _cod-doc() {
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_personas] )) || _cod_doc_story_personas() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '*--acted-by=[Acting role; key, title or alias (repeatable)]:acted-by' \
+    '*--concerns=[Role in whose interest; key, title or alias (repeatable)]:concerns' \
+    '(--author)--author=:author' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' && ret=0
   return ret
 }
 

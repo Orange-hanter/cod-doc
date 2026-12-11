@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import click
+from rich.markup import escape
 
 from cod_doc.cli._common import require_project_id as _require_project_id
 
@@ -19,7 +20,15 @@ if TYPE_CHECKING:
 @story.command("create")
 @click.option("--project", "-p", required=True, help="Project slug")
 @click.option("--id", "story_id", required=True, help="Story ID (e.g. US-001)")
-@click.option("--persona", required=True, help="User persona")
+@click.option(
+    "--acted-by", "acted_by", multiple=True, help="Acting role: key, title or alias (repeatable)"
+)
+@click.option(
+    "--concerns", multiple=True, help="Role in whose interest: key, title or alias (repeatable)"
+)
+@click.option(
+    "--persona", default=None, help="Legacy free-text persona (used only without --acted-by)"
+)
 @click.option(
     "--narrative", required=True, help="Story narrative (as a ... I want ... so that ...)"
 )
@@ -49,7 +58,9 @@ def story_create(
     ctx: click.Context,
     project: str,
     story_id: str,
-    persona: str,
+    acted_by: tuple[str, ...],
+    concerns: tuple[str, ...],
+    persona: str | None,
     narrative: str,
     priority: str,
     status: str,
@@ -62,7 +73,11 @@ def story_create(
     from cod_doc.domain.entities import Priority, UserStoryStatus
     from cod_doc.infra.db import transactional
     from cod_doc.services import story_service
-    from cod_doc.services.story_service import SectionNotFoundError, StoryAlreadyExistsError
+    from cod_doc.services.story_service import (
+        SectionNotFoundError,
+        StoryAlreadyExistsError,
+        StoryPersonasError,
+    )
     from cod_doc.services.validation import ValidationError
 
     cfg: Config = ctx.obj["config"]
@@ -76,6 +91,8 @@ def story_create(
                 project_id=project_id,
                 story_id=story_id,
                 persona=persona,
+                acted_by=list(acted_by),
+                concerns=list(concerns),
                 narrative=narrative,
                 priority=Priority(priority),
                 author=author,
@@ -86,6 +103,9 @@ def story_create(
             )
     except ValidationError as exc:
         console.print(f"[red]Validation error: {exc}[/red]")
+        sys.exit(1)
+    except StoryPersonasError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
         sys.exit(1)
     except StoryAlreadyExistsError:
         console.print(f"[red]Story '{story_id}' already exists.[/red]")

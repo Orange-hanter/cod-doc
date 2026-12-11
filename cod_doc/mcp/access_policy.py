@@ -68,6 +68,8 @@ READER_TOOLS: Final = frozenset(
         "finding_list",
         "link_list",
         "link_verify",
+        "persona_get",
+        "persona_list",
         "plan_critical_path",
         "plan_forward_chain",
         "plan_list",

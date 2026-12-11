@@ -37,6 +37,7 @@ from cod_doc.mcp.tools import (
     flow_tools,
     legacy_agent_tools,
     link_tools,
+    persona_tools,
     plan_tools,
     question_tools,
     relation_tools,
@@ -83,6 +84,8 @@ for _module in (
     task_tools,
     plan_tools,
     story_tools,
+    # RFC 42 §3.4 / PER-005 persona_* (справочник ролей историй)
+    persona_tools,
     link_tools,
     revision_tools,
     # COD-033 context.get

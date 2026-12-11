@@ -40,6 +40,7 @@ cod-doc story section add|list — секции (продуктовые моду
 cod-doc story set-section — привязать историю к секции
 cod-doc story link       — связать историю с задачей/документом
 cod-doc story coverage   — покрытие истории
+cod-doc story personas   — исполнители и адресаты истории
 cod-doc doc list         — список документов
 cod-doc doc show         — детали документа
 cod-doc doc create       — создать документ
@@ -62,6 +63,7 @@ cod-doc structure latest|get|drift|triage|entities|contracts|scenarios
 cod-doc ctx structure     — pinned SHA structure_context
 cod-doc scenario new|list|show|update|retire|steps|link|unlink|export|coverage
 cod-doc question new|list|show|edit|resolve|drop|reopen|option|link|unlink|verify|import
+cod-doc persona list|show|create|update|merge|delete — справочник ролей (RFC 42)
 cod-doc rel add|rm|ls|types|type define|type deprecate|verify — граф связей (RFC 39)
 cod-doc approval list|show|approve|deny|cancel
 cod-doc remote add|list|remove — remotes проекта (RFC 29 §10.8)
@@ -127,6 +129,7 @@ from cod_doc.cli.completion.cmd import completion
 from cod_doc.cli.doc import doc
 from cod_doc.cli.link import link
 from cod_doc.cli.obligation import obligation
+from cod_doc.cli.persona import persona
 from cod_doc.cli.plan import plan
 from cod_doc.cli.question import question
 from cod_doc.cli.rel import rel
@@ -195,6 +198,7 @@ main.add_command(plan)
 main.add_command(roadmap)
 main.add_command(flow)
 main.add_command(story)
+main.add_command(persona)
 main.add_command(scenario)
 main.add_command(question)
 main.add_command(rel)

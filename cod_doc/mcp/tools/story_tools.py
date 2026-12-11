@@ -35,7 +35,8 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="story_get")
     def story_get(project: str, story_id: str) -> dict[str, Any] | None:
-        """Get a story with its acceptance criteria and links. Returns null if not found."""
+        """Get a story with its acceptance criteria, links, tags and roles
+        (acted_by/concerns: [{key, title, kind}]). Returns null if not found."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
 
@@ -48,12 +49,14 @@ def register(mcp: FastMCP) -> None:
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
             tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
+            roles = story_service.get_personas(session, project_id=project_id, story_id=story_id)
             section_key = None
             if s.section_id is not None:
                 section_key = story_service.section_keys(session, project_id).get(s.section_id)
 
         result = story_to_dict(s, section_key)
         result["tags"] = tags
+        result.update(roles)
         result["acceptance"] = [
             {
                 "position": a.position,
@@ -73,9 +76,11 @@ def register(mcp: FastMCP) -> None:
     def story_create(
         project: str,
         story_id: str,
-        persona: str,
         narrative: str,
         priority: str,
+        acted_by: list[str] | None = None,
+        concerns: list[str] | None = None,
+        persona: str | None = None,
         status: str = "draft",
         acceptance: list[str] | None = None,
         section: str | None = None,
@@ -88,6 +93,11 @@ def register(mcp: FastMCP) -> None:
         acceptance: optional list of acceptance criteria strings.
         section: optional story-section key (see story_section_list); unknown
             key is an error, not a silently unsorted story.
+        acted_by / concerns: roles (key, title or alias from persona_list) — who
+            acts and in whose interest; unknown role is an error with suggestions,
+            roles are not created here. A system-kind actor needs concerns.
+        persona: legacy free text; used only without acted_by — becomes the actor
+            when it names a known role, otherwise stays text without role edges.
         """
         from cod_doc.domain.entities import Priority, UserStoryStatus
         from cod_doc.infra.db import transactional
@@ -104,6 +114,8 @@ def register(mcp: FastMCP) -> None:
                     project_id=project_id,
                     story_id=story_id,
                     persona=persona,
+                    acted_by=acted_by,
+                    concerns=concerns,
                     narrative=narrative,
                     priority=Priority(priority),
                     author=author,
@@ -553,3 +565,33 @@ def register(mcp: FastMCP) -> None:
         except StoryNotFoundError:
             raise ValueError(f"Story '{story_id}' not found.") from None
         return {"story_id": story_id, "tags": result}
+
+    @mcp.tool(name="story_set_personas")
+    def story_set_personas(
+        project: str,
+        story_id: str,
+        acted_by: list[str],
+        concerns: list[str] | None = None,
+        author: str = "mcp",
+    ) -> dict[str, Any]:
+        """Replace a story's roles (RFC 42 §3.2): acted_by — who acts (at least one),
+        concerns — in whose interest. Names are keys, titles or aliases from persona_list;
+        unknown name is an error with suggestions. A role can't be in both sets; a
+        system-kind actor needs concerns. Same sets again write nothing (changed=false)."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import StoryNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                return story_service.set_personas(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    acted_by=acted_by,
+                    concerns=concerns or [],
+                    author=author,
+                )
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
