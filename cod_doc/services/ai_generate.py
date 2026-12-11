@@ -20,10 +20,17 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from cod_doc.domain.entities import PersonaKind
+from cod_doc.services import persona_lookup
 from cod_doc.services.ai_text import AIBackendError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
     from cod_doc.config import Config
+    from cod_doc.infra.models import PersonaModel
 
 
 # ── Draft DTOs ─────────────────────────────────────────────────────────────
@@ -35,6 +42,11 @@ class StoryDraft:
     narrative: str  # "I want X so that Y"
     priority: str = "medium"  # critical | high | medium | low
     acceptance: list[str] = field(default_factory=list)
+    # PER-014: роли справочника (ключи после resolve_story_roles) и пометки о том,
+    # что в них не так — черновик показывается с пометкой, а не отбрасывается.
+    acted_by: list[str] = field(default_factory=list)
+    concerns: list[str] = field(default_factory=list)
+    marks: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -92,6 +104,29 @@ _STORY_SYSTEM_PROMPT = (
     '"critical"|"high"|"medium"|"low", "acceptance": [str, ...]}, ...]}\n\n'
     "Rules:\n"
     "- narrative MUST follow the form 'I want X so that Y'.\n"
+    "- 1-5 acceptance criteria per story (testable, concrete).\n"
+    "- 3-8 stories total — quality over quantity.\n"
+    "- Preserve the original language of the documentation."
+)
+
+# PER-014 (RFC 42 §3.4, §3.6): с непустым справочником роли — его ключи.
+_STORY_CATALOG_SYSTEM_PROMPT = (
+    "You are a product analyst. Given documentation excerpts and the project's "
+    "persona catalog, produce a list of user stories that would cover the "
+    "functionality described.\n\n"
+    "Reply with ONLY a JSON object of the shape:\n"
+    '  {"stories": [{"acted_by": [str, ...], "concerns": [str, ...], "narrative": str, '
+    '"priority": "critical"|"high"|"medium"|"low", "acceptance": [str, ...]}, ...]}\n\n'
+    "Rules:\n"
+    "- acted_by: keys of the catalog personas who perform the story (at least one).\n"
+    "- concerns: keys of the catalog personas who see, approve or control the result "
+    "(zero or more; never the same persona as in acted_by).\n"
+    "- Use ONLY keys from the catalog; do not invent personas.\n"
+    "- For a persona of kind 'human', 'internal' or 'everyone' the narrative MUST "
+    "follow the form 'I want X so that Y'.\n"
+    "- When acted_by is a persona of kind 'system', the narrative is a requirement in "
+    "the form 'Система должна <что делает> [при <условии>], чтобы <выгода>' and "
+    "concerns MUST name at least one persona in whose interest the rule exists.\n"
     "- 1-5 acceptance criteria per story (testable, concrete).\n"
     "- 3-8 stories total — quality over quantity.\n"
     "- Preserve the original language of the documentation."
@@ -180,12 +215,22 @@ def generate_stories(
     *,
     cfg: Config,
     intent: str = "",
+    personas: Sequence[tuple[str, str, str]] = (),
 ) -> tuple[list[StoryDraft], GenerationMeta]:
-    """Produce StoryDraft list from concatenated documentation excerpts."""
+    """Produce StoryDraft list from concatenated documentation excerpts.
+
+    ``personas`` — справочник ролей проекта ``(key, title, kind)``; пустой —
+    прежний промпт со свободной строкой ``persona``.
+    """
     if not docs_text.strip():
         raise AIBackendError("Nothing to read — docs are empty.")
     user_msg = f"Intent: {intent.strip() or '(default)'}\n\nDocs:\n{docs_text[:60_000]}"
-    payload, meta = _chat_json(_STORY_SYSTEM_PROMPT, user_msg, cfg=cfg)
+    system_prompt = _STORY_SYSTEM_PROMPT
+    if personas:
+        system_prompt = _STORY_CATALOG_SYSTEM_PROMPT
+        catalog = "\n".join(f"- {key} — {title} (kind: {kind})" for key, title, kind in personas)
+        user_msg = f"Persona catalog:\n{catalog}\n\n{user_msg}"
+    payload, meta = _chat_json(system_prompt, user_msg, cfg=cfg)
     if "stories" not in payload or not isinstance(payload["stories"], list):
         raise AIBackendError("LLM payload missing 'stories' array.")
     try:
@@ -296,6 +341,34 @@ def generate_master_from_folder(
     )
 
 
+def resolve_story_roles(session: Session, project_id: int, drafts: Sequence[StoryDraft]) -> None:
+    """PER-014: имена ролей черновиков → ключи справочника (ключ, название, алиас).
+
+    Нерезолвленное имя и правило системы без адресата становятся пометкой
+    черновика (``marks``), а не ошибкой набора: роль выбирает человек в форме.
+    """
+    for draft in drafts:
+        actors = _resolve_names(session, project_id, draft.acted_by or [draft.persona], draft.marks)
+        addressees = _resolve_names(session, project_id, draft.concerns, draft.marks)
+        draft.acted_by = [p.key for p in actors]
+        draft.concerns = [p.key for p in addressees]
+        if not addressees and any(p.kind == PersonaKind.SYSTEM.value for p in actors):
+            draft.marks.append("правило системы без адресата: укажите concerns")
+
+
+def _resolve_names(
+    session: Session, project_id: int, names: Sequence[str], marks: list[str]
+) -> list[PersonaModel]:
+    found: list[PersonaModel] = []
+    for name in names:
+        persona = persona_lookup.resolve(session, project_id, name)
+        if persona is None:
+            marks.append(f"роль не из справочника: {name}")
+        elif persona not in found:
+            found.append(persona)
+    return found
+
+
 # ── Internal helpers ───────────────────────────────────────────────────────
 
 
@@ -358,7 +431,8 @@ def _coerce_story(item: Any) -> StoryDraft:
         raise AIBackendError(f"Bad story item: {item!r}")
     persona = str(item.get("persona") or "").strip()
     narrative = str(item.get("narrative") or "").strip()
-    if not persona or not narrative:
+    acted_by = _names(item.get("acted_by"))
+    if not (persona or acted_by) or not narrative:
         raise AIBackendError("Story is missing persona or narrative.")
     priority = str(item.get("priority") or "medium").lower()
     if priority not in _VALID_PRIORITIES:
@@ -366,8 +440,19 @@ def _coerce_story(item: Any) -> StoryDraft:
     raw_acc = item.get("acceptance") or []
     acceptance = [str(a).strip() for a in raw_acc if str(a).strip()]
     return StoryDraft(
-        persona=persona, narrative=narrative, priority=priority, acceptance=acceptance
+        persona=persona,
+        narrative=narrative,
+        priority=priority,
+        acceptance=acceptance,
+        acted_by=acted_by,
+        concerns=_names(item.get("concerns")),
     )
+
+
+def _names(raw: Any) -> list[str]:
+    """Список имён ролей из ответа модели: строка или массив строк."""
+    items = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    return [str(n).strip() for n in items if str(n).strip()]
 
 
 def _coerce_task(item: Any) -> TaskDraft:

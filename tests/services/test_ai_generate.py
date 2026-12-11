@@ -73,6 +73,29 @@ def test_generate_stories_validates_required_fields(monkeypatch) -> None:
         ai_generate.generate_stories("docs", cfg=_cfg())
 
 
+def test_generate_stories_catalog_only_when_non_empty(monkeypatch) -> None:
+    """PER-014: справочник и правила ролей уходят в промпт, только если он не пуст."""
+    calls: list[tuple[str, str]] = []
+
+    def fake(system_prompt: str, user_msg: str, *, cfg):
+        calls.append((system_prompt, user_msg))
+        return {
+            "stories": [{"acted_by": ["owner"], "concerns": "platform", "narrative": "I want X"}]
+        }, ai_generate.GenerationMeta(model="test/m")
+
+    monkeypatch.setattr(ai_generate, "_chat_json", fake)
+    drafts, _ = ai_generate.generate_stories(
+        "docs", cfg=_cfg(), personas=[("owner", "Владелец", "human")]
+    )
+    assert "Persona catalog:\n- owner — Владелец (kind: human)" in calls[0][1]
+    assert "Система должна" in calls[0][0]
+    assert (drafts[0].acted_by, drafts[0].concerns) == (["owner"], ["platform"])
+
+    ai_generate.generate_stories("docs", cfg=_cfg())
+    assert calls[1][0] == ai_generate._STORY_SYSTEM_PROMPT
+    assert "Persona catalog" not in calls[1][1]
+
+
 # ── generate_master_from_folder ─────────────────────────────────────────
 
 
