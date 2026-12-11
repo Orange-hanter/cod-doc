@@ -18,6 +18,9 @@ maintenance utilities:
 - ``adr_health``     — ADO-232: accepted ADR без ``decided_at``, proposed/accepted
   с пустым ``decision``; ARG-003: дата у proposed, черновик старше 30 дней,
   ``depends_on`` на снятое решение; пишет находки в ``finding``
+- ``story_persona_missing`` — PER-008 (RFC 42 §3.7): история без исполнителя
+  (``acted_by``), правило системы без адресата (``concerns``); пишет находки в
+  ``finding``; без справочника ролей молчит и не сверяет
 - ``question_links`` — OQM-009: перепроверка ссылок открытых вопросов; штампы
   ``resolved``/``broken_reason`` читает ``curator_next``
 - ``assist_sweep``   — ASI-026 (RFC 37 §12.5): закрыть простаивающие сессии ассистента,
@@ -497,6 +500,29 @@ def _check_adr_health(
     }
 
 
+def _check_story_persona_missing(
+    session: Session,
+    project_id: int,
+    **_: Any,
+) -> dict[str, Any]:
+    """PER-008: истории без исполнителя и правила системы без адресата.
+
+    Пишет в ``finding`` (партиция ``source_ref='story_persona_missing'``),
+    откуда находки забирает `curator_next`. Правила детерминированы.
+    """
+    from cod_doc.services import story_persona_missing
+
+    slug = _project_slug(session, project_id)
+    result = story_persona_missing.sync(session, project_id=project_id, project_slug=slug)
+    if not result["catalog"]:
+        return {"findings": [], "findings_count": 0, "note": "persona catalog is empty"}
+    return {
+        "findings": [result] if result["issues"] else [],
+        "findings_count": result["issues"],
+        **result,
+    }
+
+
 def _check_question_links(
     session: Session,
     project_id: int,
@@ -585,6 +611,7 @@ CHECK_CATALOG: dict[str, CheckFn] = {
     "doc_node_health": _check_doc_node_health,
     "graph_health": _check_graph_health,
     "adr_health": _check_adr_health,
+    "story_persona_missing": _check_story_persona_missing,
     "question_links": _check_question_links,
     "task_stale": _check_task_stale,
     "alembic_head": _check_alembic_head,
