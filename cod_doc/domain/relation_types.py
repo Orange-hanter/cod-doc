@@ -19,16 +19,25 @@ _MAX_SUGGEST_DISTANCE = 2
 #: и отдаёт ленту MCP `relations`, CLI `rel ls` и веб-панель «Связи». Гейт
 #: `test_relation_types_have_consumers` требует у каждого встроенного типа хотя бы
 #: одного потребителя отсюда и проверяет, что путь разрешается.
-KNOWN_CONSUMERS: frozenset[str] = frozenset({"relation_service.relations", "web.relations_panel"})
+#: Роли истории (RFC 42, PER-013): `story_service.role_labels` читают доска,
+#: карточка, story_list/story_get, контекст и агент; фильтр `story_list persona=` —
+#: `list_for_project`; сводка секции и поиск — свои читатели.
+KNOWN_CONSUMERS: frozenset[str] = frozenset(
+    {
+        "relation_service.relations",
+        "web.relations_panel",
+        "story_service.role_labels",
+        "story_service.list_for_project",
+        "section_summary_service.dominant_personas",
+        "search_service.index_story",
+    }
+)
 
 #: Потребители, которых ещё нет: контекст L1, `plan_ready` и `adr_graph` на
-#: едином чтении (REL-016), доска историй и фильтр `story_list persona=` (RFC 42
-#: §3.2, PER-009/PER-013). Веб-панель (`_frag/relations.html`) уже читает ленту. Тип может их перечислять, но одних
-#: планируемых мало — иначе гейт перестал бы отличать метку от типа. Перенеси имя
-#: в `KNOWN_CONSUMERS`, когда читатель появится.
-PLANNED_CONSUMERS: frozenset[str] = frozenset(
-    {"context_service.L1", "plan_ready", "adr_graph", "story_board", "story_list"}
-)
+#: едином чтении (REL-016). Веб-панель (`_frag/relations.html`) уже читает ленту.
+#: Тип может их перечислять, но одних планируемых мало — иначе гейт перестал бы
+#: отличать метку от типа. Перенеси имя в `KNOWN_CONSUMERS`, когда читатель появится.
+PLANNED_CONSUMERS: frozenset[str] = frozenset({"context_service.L1", "plan_ready", "adr_graph"})
 
 _READER = "relation_service.relations"
 
@@ -83,8 +92,10 @@ _L1 = "context_service.L1"
 _WEB = "web.relations_panel"
 _READY = "plan_ready"
 _ADR = "adr_graph"
-_BOARD = "story_board"
-_STORIES = "story_list"
+_ROLES = "story_service.role_labels"
+_STORIES = "story_service.list_for_project"
+_SUMMARY = "section_summary_service.dominant_personas"
+_SEARCH = "search_service.index_story"
 
 #: Рёбра история → роль пишет только `story_service.set_personas`: инварианты
 #: (RFC 42 §3.2, §3.6) проверяются на весь набор, а не на одно ребро.
@@ -144,7 +155,7 @@ BUILTIN_TYPES: tuple[RelationType, ...] = (
         "acts_in",
         {_K.STORY},
         {_K.PERSONA},
-        {_L1, _WEB, _BOARD, _STORIES},
+        {_L1, _WEB, _ROLES, _STORIES, _SUMMARY, _SEARCH},
         "исполнитель истории — роль",
     ),
     _t(
@@ -152,7 +163,7 @@ BUILTIN_TYPES: tuple[RelationType, ...] = (
         "concerned_by",
         {_K.STORY},
         {_K.PERSONA},
-        {_L1, _WEB, _BOARD, _STORIES},
+        {_L1, _WEB, _ROLES, _STORIES, _SEARCH},
         "роль, в чьих интересах история",
     ),
     _t("owned_by", "owns", {_K.STORY}, {_K.MODULE}, {_L1}, "модуль-владелец истории"),

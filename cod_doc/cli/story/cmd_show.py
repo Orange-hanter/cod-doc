@@ -16,6 +16,7 @@ from ._group import story
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.story_service import StoryRoles
 
 
 @story.command("show")
@@ -34,7 +35,7 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
     acceptance = []
     links = []
     tags: list[str] = []
-    roles: dict[str, list[dict[str, str]]] = {"acted_by": [], "concerns": []}
+    roles: StoryRoles = {"persona": "", "acted_by": [], "concerns": []}
     section_key: str | None = None
     section_title: str | None = None
     with transactional(sf) as session:
@@ -44,7 +45,9 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
             tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
-            roles = story_service.get_personas(session, project_id=project_id, story_id=story_id)
+            roles = story_service.role_labels(session, project_id=project_id, stories=[s])[
+                s.story_id
+            ]
             if s.section_id is not None:
                 # Одна история — одна секция: точечное чтение, а не выгрузка
                 # всех секций проекта (ADO-159).
@@ -61,7 +64,6 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
             _json.dumps(
                 {
                     "story_id": s.story_id,
-                    "persona": s.persona,
                     "narrative": s.narrative,
                     "status": s.status.value,
                     "priority": s.priority.value,
@@ -96,7 +98,7 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
     console.rule(f"[bold cyan]{s.story_id}[/bold cyan]")
     console.print(f"  Status:   {icon} {s.status.value}")
     console.print(f"  Priority: {s.priority.value}")
-    console.print(f"  Persona:  {s.persona}")
+    console.print(f"  Persona:  {escape(roles['persona'])}")
     if section_key:
         console.print(f"  Section:  {section_key} «{section_title}»")
     for label, items in (("Acted by", roles["acted_by"]), ("Concerns", roles["concerns"])):

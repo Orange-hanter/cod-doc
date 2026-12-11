@@ -8,20 +8,20 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind, PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
-from cod_doc.services import activity_service, persona_lookup, relation_service
+from cod_doc.services import activity_service, persona_lookup, relation_service, search_service
 
 from ._internals import _diff, _require_story
 from ._types import StoryPersonasError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -93,13 +93,14 @@ def get_personas(
 
 
 def personas_by_story(
-    session: Session, *, project_id: int
+    session: Session, *, project_id: int, story_ids: Collection[str] | None = None
 ) -> dict[str, dict[str, list[dict[str, str]]]]:
-    """``get_personas`` для всех историй проекта одним запросом: ``{story_id: {...}}``.
+    """``get_personas`` для историй проекта одним запросом: ``{story_id: {...}}``.
 
-    Истории без рёбер в словарь не попадают.
+    ``story_ids`` сужает выборку; ``None`` — все истории. Истории без рёбер в
+    словарь не попадают.
     """
-    rows = session.execute(
+    stmt = (
         select(UserStoryModel.story_id, RelationModel.type, PersonaModel)
         .join(RelationModel, RelationModel.from_uid == UserStoryModel.uid)
         .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
@@ -110,9 +111,47 @@ def personas_by_story(
         )
         .order_by(RelationModel.row_id)
     )
+    if story_ids is not None:
+        stmt = stmt.where(UserStoryModel.story_id.in_(story_ids))
+    rows = session.execute(stmt)
     out: dict[str, dict[str, list[dict[str, str]]]] = {}
     for story_id, type_name, persona in rows:
         out.setdefault(story_id, {"acted_by": [], "concerns": []})[type_name].append(_view(persona))
+    return out
+
+
+class StoryRoles(TypedDict):
+    persona: str
+    acted_by: list[dict[str, str]]
+    concerns: list[dict[str, str]]
+
+
+class _StoryLike(Protocol):
+    @property
+    def story_id(self) -> str: ...
+    @property
+    def persona(self) -> str: ...
+
+
+def role_labels(
+    session: Session, *, project_id: int, stories: Sequence[_StoryLike]
+) -> dict[str, StoryRoles]:
+    """Роли историй с рёбер: ``{story_id: {"persona", "acted_by", "concerns"}}`` (PER-013).
+
+    ``persona`` — названия исполнителей через « / ». Единственный откат на
+    колонку ``user_story.persona``: у истории без исполнителя — её старый текст
+    (проект без справочника, ненормализованная история). PER-015 удаляет откат здесь.
+    """
+    edges = personas_by_story(
+        session, project_id=project_id, story_ids=[s.story_id for s in stories]
+    )
+    out: dict[str, StoryRoles] = {}
+    for story in stories:
+        roles = edges.get(story.story_id, {"acted_by": [], "concerns": []})
+        label = " / ".join(p["title"] for p in roles["acted_by"]) or story.persona
+        out[story.story_id] = StoryRoles(
+            persona=label, acted_by=roles["acted_by"], concerns=roles["concerns"]
+        )
     return out
 
 
@@ -185,6 +224,7 @@ def set_personas(
         model.persona = new_text
         model.last_updated = datetime.now(UTC)
         session.flush()
+        search_service.index_story(session, model)
     if text_changed:
         activity_service.write_revision_and_emit_event(
             session,

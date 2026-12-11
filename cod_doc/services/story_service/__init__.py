@@ -13,7 +13,7 @@ Public API:
   реестр продуктовых модулей и привязка истории к секции (ADO-143).
 - `link` — attach story to task / document / module with a relation kind;
   hard-errors on broken refs and de-dupes existing edges.
-- `set_personas` / `get_personas` / `personas_by_story` — исполнители (acted_by) и адресаты (concerns) истории с
+- `set_personas` / `get_personas` / `personas_by_story` / `role_labels` — исполнители (acted_by) и адресаты (concerns) истории с
   инвариантами RFC 42 §3.2/§3.6 (PER-003).
 - `set_tags` / `get_tags` / `tags_by_story` — теги истории (рынок, юрформа) в ``story_tag``
   (RFC 42 §3.3, PER-004).
@@ -59,7 +59,7 @@ from .crud import (
     update_status,
 )
 from .links import link
-from .personas import get_personas, personas_by_story, set_personas
+from .personas import StoryRoles, get_personas, personas_by_story, role_labels, set_personas
 from .sections import (
     assign_section,
     create_section,
@@ -81,6 +81,7 @@ __all__ = [
     "StoryCoverage",
     "StoryNotFoundError",
     "StoryPersonasError",
+    "StoryRoles",
     "add_criterion",
     "assign_section",
     "coverage",
@@ -101,6 +102,7 @@ __all__ = [
     "next_story_id",
     "personas_by_story",
     "remove_criterion",
+    "role_labels",
     "section_keys",
     "sections_by_id",
     "set_criterion_met",

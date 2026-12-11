@@ -59,7 +59,7 @@ from cod_doc.infra.models import (
     TaskModel,
     UserStoryModel,
 )
-from cod_doc.services import adr_service, question_service, relation_service
+from cod_doc.services import adr_service, question_service, relation_service, story_service
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -274,8 +274,9 @@ def _stories_for_target(
         .limit(_MAX_STORIES)
     )
     rows = session.execute(stmt).scalars().all()
+    roles = story_service.role_labels(session, project_id=project_id, stories=rows)
     entries: list[dict[str, Any]] = [
-        {"story_id": r.story_id, "persona": r.persona, "why": "linked"} for r in rows
+        {"story_id": r.story_id, **roles[r.story_id], "why": "linked"} for r in rows
     ]
     return _affordable(entries, budget)
 
@@ -844,11 +845,12 @@ def _build_story_context(
     section = (
         session.get(StorySectionModel, story.section_id) if story.section_id is not None else None
     )
+    roles = story_service.role_labels(session, project_id=project_id, stories=[story])
     packet = _start_new_packet(
         budget,
         {
             "story_id": story.story_id,
-            "persona": story.persona,
+            **roles[story.story_id],
             "status": story.status,
             "priority": story.priority,
             "section": section.key if section else None,

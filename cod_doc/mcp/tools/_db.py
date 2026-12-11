@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import ProjectEntry
+    from cod_doc.services.story_service import StoryRoles
 
 
 def _resolve(project: str | None) -> str:
@@ -106,12 +107,17 @@ def doc_to_dict(d: Any) -> dict[str, Any]:
     }
 
 
-def story_to_dict(s: Any, section_key: str | None = None) -> dict[str, Any]:
+def story_to_dict(s: Any, roles: StoryRoles, section_key: str | None = None) -> dict[str, Any]:
     """ADO-143: ``section`` отдаём ключом секции, а не её row_id — наружу
-    полезен слаг, по которому можно позвать ``story_set_section``."""
+    полезен слаг, по которому можно позвать ``story_set_section``.
+
+    PER-013: ``roles`` — из ``story_service.role_labels``; ``persona`` оставлен
+    для совместимости и выводится из рёбер."""
     return {
         "story_id": s.story_id,
-        "persona": s.persona,
+        "persona": roles["persona"],
+        "acted_by": roles["acted_by"],
+        "concerns": roles["concerns"],
         "narrative": s.narrative,
         "status": s.status.value,
         "priority": s.priority.value,

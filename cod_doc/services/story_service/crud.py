@@ -20,7 +20,9 @@ from cod_doc.domain.entities import (
     UserStory,
     UserStoryStatus,
 )
+from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import (
+    RelationModel,
     StoryAcceptanceModel,
     StoryLinkModel,
     TaskModel,
@@ -40,7 +42,7 @@ from cod_doc.services.sync_service import leases
 
 from ._internals import _diff, _require_story
 from ._types import SectionNotFoundError, StoryAlreadyExistsError, StoryPersonasError
-from .personas import set_personas
+from .personas import _resolve, set_personas
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -217,8 +219,28 @@ def get(session: Session, story_id: str, *, project_id: int) -> UserStory | None
     return found
 
 
-def list_for_project(session: Session, project_id: int) -> list[UserStory]:
-    return UserStoryRepository(session).list_for_project(project_id)
+def list_for_project(
+    session: Session, project_id: int, *, persona: str | None = None
+) -> list[UserStory]:
+    """Истории проекта; ``persona`` (ключ, название или алиас) — только те, где роль
+    исполнитель или адресат. Неизвестная роль — ``StoryPersonasError`` с похожими."""
+    stories = UserStoryRepository(session).list_for_project(project_id)
+    if persona is None:
+        return stories
+    role = _resolve(session, project_id, [persona])[0]
+    hits = set(
+        session.execute(
+            select(UserStoryModel.story_id)
+            .join(RelationModel, RelationModel.from_uid == UserStoryModel.uid)
+            .where(
+                UserStoryModel.project_id == project_id,
+                RelationModel.project_id == project_id,
+                RelationModel.to_uid == role.uid,
+                RelationModel.type.in_(PERSONA_EDGE_TYPES),
+            )
+        ).scalars()
+    )
+    return [s for s in stories if s.story_id in hits]
 
 
 def next_story_id(session: Session, project_id: int, prefix: str = "US") -> str:

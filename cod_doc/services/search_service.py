@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
+from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     ADRModel,
@@ -63,8 +64,10 @@ from cod_doc.infra.models import (
     DocumentModel,
     FindingModel,
     OpenQuestionModel,
+    PersonaModel,
     ProjectModel,
     QuestionOptionModel,
+    RelationModel,
     SectionModel,
     StoryAcceptanceModel,
     TaskModel,
@@ -224,7 +227,7 @@ def _doc_payload(session: Session, d: DocumentModel) -> tuple[str, str]:
 
 
 def _story_payload(session: Session, s: UserStoryModel) -> tuple[str, str]:
-    """(title, body) for a story — narrative + acceptance criteria."""
+    """(title, body) for a story — narrative, role titles (acted_by/concerns), criteria."""
     crits = list(
         session.execute(
             select(StoryAcceptanceModel.criterion)
@@ -232,8 +235,19 @@ def _story_payload(session: Session, s: UserStoryModel) -> tuple[str, str]:
             .order_by(*ordering.order_by(StoryAcceptanceModel))
         ).scalars()
     )
+    roles = session.execute(
+        select(PersonaModel.title)
+        .join(RelationModel, RelationModel.to_uid == PersonaModel.uid)
+        .where(
+            RelationModel.project_id == s.project_id,
+            RelationModel.from_uid == s.uid,
+            RelationModel.type.in_(PERSONA_EDGE_TYPES),
+        )
+        .order_by(RelationModel.row_id)
+    ).scalars()
     narrative = s.narrative or ""
-    return narrative[:_STORY_TITLE_BUDGET], narrative + "\n\n" + "\n- ".join(crits)
+    body = "\n\n".join([narrative, " / ".join(roles), "\n- ".join(crits)])
+    return narrative[:_STORY_TITLE_BUDGET], body
 
 
 def _adr_payload(a: ADRModel) -> tuple[str, str]:

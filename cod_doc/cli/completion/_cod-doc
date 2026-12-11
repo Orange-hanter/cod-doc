@@ -4624,7 +4624,7 @@ _cod-doc() {
     'coverage:Show derived coverage status for a story.'
     'create:Create a new user story.'
     'link:Link a story to a task, document, or module.'
-    'list:List all user stories for a project.'
+    'list:List user stories for a project.'
     'persona-normalize:Draft the role map (read-only) or apply a reviewed one (--apply).'
     'personas:Replace STORY_ID'\''s roles; --acted-by (at least one) and --concerns.'
     'remove-criterion:Remove acceptance criterion POSITION of STORY_ID (others keep posit…'
@@ -4707,6 +4707,7 @@ _cod-doc() {
   typeset -A opt_args
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--persona)--persona=[Only stories where this role acts or is the addressee]:persona' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
   return ret
