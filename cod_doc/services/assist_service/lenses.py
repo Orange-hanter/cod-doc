@@ -374,11 +374,14 @@ def _resolve_story(session: Session, project_id: int, target: TargetRef) -> Targ
     uid = session.scalars(
         select(UserStoryModel.uid).where(UserStoryModel.row_id == story.row_id)
     ).one()
+    persona = story_service.role_labels(session, project_id=project_id, stories=[story])[
+        story.story_id
+    ]["persona"]
     return TargetInfo(
         kind="story",
         ref=story.story_id,
         uid=uid,
-        title=f"{story.persona}: {story.narrative}"[:120],
+        title=f"{persona}: {story.narrative}"[:120],
         head_revision=revision_service.head_for_entity(
             session, EntityKind.STORY, story.row_id, project_id=project_id
         ),

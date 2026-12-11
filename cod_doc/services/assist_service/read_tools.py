@@ -414,9 +414,10 @@ def _load_story(ctx: ReadContext, key: str) -> Mapping[str, Any]:
         raise LookupError(key)
     acc = story_service.list_acceptance(ctx.session, key, project_id=ctx.project_id)
     links = story_service.list_links(ctx.session, key, project_id=ctx.project_id)
+    roles = story_service.role_labels(ctx.session, project_id=ctx.project_id, stories=[s])
     return {
         "story_id": s.story_id,
-        "persona": s.persona,
+        **roles[s.story_id],
         "narrative": s.narrative,
         "status": s.status,
         "priority": s.priority,

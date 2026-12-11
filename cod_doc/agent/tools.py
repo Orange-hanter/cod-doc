@@ -422,9 +422,10 @@ class ToolExecutor:
                 if story is None:
                     return {"error": f"Story '{story_id}' not found"}
                 criteria = story_service.list_acceptance(session, story_id, project_id=project_id)
+                roles = story_service.role_labels(session, project_id=project_id, stories=[story])
             return {
                 "story_id": story.story_id,
-                "persona": story.persona,
+                **roles[story.story_id],
                 "narrative": story.narrative,
                 "status": story.status.value,
                 "priority": story.priority.value,

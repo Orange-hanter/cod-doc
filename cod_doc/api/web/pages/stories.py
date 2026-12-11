@@ -498,7 +498,7 @@ def stories_list(
     section_label: dict[str, str] = {sec.key: sec.title for sec in section_rows}
 
     # PER-009: роли и теги всех историй — по запросу на проект, не на историю.
-    edges = stories.personas_by_story(session, project_id=project_db_id)
+    edges = stories.role_labels(session, project_id=project_db_id, stories=rows)
     tags_of = stories.tags_by_story(session, project_id=project_db_id)
 
     # Lookups for task counts + the set of plans linked tasks live in.
@@ -508,7 +508,7 @@ def stories_list(
         story_tags = tags_of.get(s.story_id, [])
         if tag and tag not in story_tags:
             continue
-        story_edges = edges.get(s.story_id, {"acted_by": [], "concerns": []})
+        story_edges = edges[s.story_id]
         linked = (
             stories.list_tasks(session, s.story_id, project_id=project_db_id) if s.row_id else []
         )
@@ -535,8 +535,8 @@ def stories_list(
         enriched.append(
             {
                 "story_id": s.story_id,
-                "persona": s.persona,
-                "persona_hue": _persona_hue(s.persona),
+                "persona": story_edges["persona"],
+                "persona_hue": _persona_hue(story_edges["persona"]),
                 "acted_by": [{**p, "hue": _persona_hue(p["key"])} for p in story_edges["acted_by"]],
                 "concerns": [{**p, "hue": _persona_hue(p["key"])} for p in story_edges["concerns"]],
                 "tags": [t for t in story_tags if t.startswith(_BOARD_TAG_PREFIXES)],
@@ -820,6 +820,7 @@ def story_show(
     if story is None:
         raise HTTPException(404, f"Story не найдена: {story_id}")
     assert story.row_id is not None
+    roles = stories.role_labels(session, project_id=project_db_id, stories=[story])[story.story_id]
 
     acceptance = stories.list_acceptance(session, story_id, project_id=project_db_id)
     linked_tasks = stories.list_tasks(session, story_id, project_id=project_db_id)
@@ -844,11 +845,11 @@ def story_show(
             "project": {"name": proj.entry.name},
             "story": {
                 "story_id": story.story_id,
-                "persona": story.persona,
+                "persona": roles["persona"],
                 "narrative": story.narrative,
                 "status": story.status.value,
                 "priority": story.priority.value,
-                "roles": stories.get_personas(session, project_id=project_db_id, story_id=story_id),
+                "roles": roles,
                 "tags": stories.get_tags(session, project_id=project_db_id, story_id=story_id),
             },
             "acceptance": [
@@ -1024,7 +1025,12 @@ def stories_section_analyze(
         raise HTTPException(404, f"No stories in section {section_key}")
 
     try:
-        summary = summaries_svc.generate(summary_path, section_key, section_stories, cfg)
+        dominant = summaries_svc.dominant_personas(
+            session, project_id=project_db_id, story_ids=list(section_stories)
+        )
+        summary = summaries_svc.generate(
+            summary_path, section_key, section_stories, cfg, dominant=dominant
+        )
     except AIBackendError as exc:
         return templates.TemplateResponse(
             request,

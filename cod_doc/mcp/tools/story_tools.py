@@ -18,18 +18,23 @@ def register(mcp: FastMCP) -> None:
     """Register story.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="story_list")
-    def story_list(project: str) -> list[dict[str, Any]]:
-        """List all user stories for a project."""
+    def story_list(project: str, persona: str | None = None) -> list[dict[str, Any]]:
+        """List user stories for a project with roles (acted_by/concerns: [{key, title, kind}]).
+        persona: key, title or alias from persona_list — only stories where that role acts
+        or is the addressee; unknown name is an error with suggestions."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
 
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            stories = story_service.list_for_project(session, project_id)
+            stories = story_service.list_for_project(session, project_id, persona=persona)
             keys = story_service.section_keys(session, project_id)
+            roles = story_service.role_labels(session, project_id=project_id, stories=stories)
         return [
-            story_to_dict(s, keys.get(s.section_id) if s.section_id is not None else None)
+            story_to_dict(
+                s, roles[s.story_id], keys.get(s.section_id) if s.section_id is not None else None
+            )
             for s in stories
         ]
 
@@ -49,14 +54,13 @@ def register(mcp: FastMCP) -> None:
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
             tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
-            roles = story_service.get_personas(session, project_id=project_id, story_id=story_id)
+            roles = story_service.role_labels(session, project_id=project_id, stories=[s])
             section_key = None
             if s.section_id is not None:
                 section_key = story_service.section_keys(session, project_id).get(s.section_id)
 
-        result = story_to_dict(s, section_key)
+        result = story_to_dict(s, roles[s.story_id], section_key)
         result["tags"] = tags
-        result.update(roles)
         result["acceptance"] = [
             {
                 "position": a.position,
@@ -124,13 +128,14 @@ def register(mcp: FastMCP) -> None:
                     section_key=section,
                     reason=reason,
                 )
+                roles = story_service.role_labels(session, project_id=project_id, stories=[s])
         except ValidationError as exc:
             raise ValueError(str(exc)) from exc
         except StoryAlreadyExistsError:
             raise ValueError(f"Story '{story_id}' already exists.") from None
         except SectionNotFoundError:
             raise ValueError(f"Section '{section}' not found in {project}.") from None
-        out = story_to_dict(s, section)
+        out = story_to_dict(s, roles[s.story_id], section)
         if dry_run:
             out["dry_run"] = True
         return out
@@ -165,9 +170,10 @@ def register(mcp: FastMCP) -> None:
                 section_key = None
                 if s.section_id is not None:
                     section_key = story_service.section_keys(session, project_id).get(s.section_id)
+                roles = story_service.role_labels(session, project_id=project_id, stories=[s])
         except StoryNotFoundError:
             raise ValueError(f"Story '{story_id}' not found.") from None
-        return story_to_dict(s, section_key)
+        return story_to_dict(s, roles[s.story_id], section_key)
 
     @mcp.tool(name="story_add_criterion")
     def story_add_criterion(
