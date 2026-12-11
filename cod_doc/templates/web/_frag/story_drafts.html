@@ -37,9 +37,9 @@
             <input type="text" name="persona" value="{{ d.persona }}">
           </label>
         {% endif %}
-        <label class="field">
+        <label class="field field-wide">
           <span class="muted-tiny">Narrative</span>
-          <input type="text" name="narrative" value="{{ d.narrative }}">
+          <textarea name="narrative" rows="2">{{ d.narrative }}</textarea>
         </label>
         <label class="field">
           <span class="muted-tiny">Priority</span>
@@ -49,7 +49,7 @@
             {% endfor %}
           </select>
         </label>
-        <label class="field">
+        <label class="field field-wide">
           <span class="muted-tiny">Acceptance criteria (one per line)</span>
           <textarea name="acceptance" rows="3">{% for a in d.acceptance %}{{ a }}
 {% endfor %}</textarea>
