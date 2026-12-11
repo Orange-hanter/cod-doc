@@ -15,7 +15,7 @@ from sqlalchemy import select
 from cod_doc.domain.entities import EntityKind, PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import PersonaModel, RelationModel
-from cod_doc.services import activity_service, persona_service, relation_service
+from cod_doc.services import activity_service, persona_lookup, relation_service
 
 from ._internals import _diff, _require_story
 from ._types import StoryPersonasError
@@ -33,9 +33,9 @@ def _resolve(session: Session, project_id: int, names: Sequence[str]) -> list[Pe
     found: list[PersonaModel] = []
     unknown: list[str] = []
     for name in names:
-        persona = persona_service.resolve(session, project_id, name)
+        persona = persona_lookup.resolve(session, project_id, name)
         if persona is None:
-            hints = persona_service.suggest(session, project_id, name)
+            hints = persona_lookup.suggest(session, project_id, name)
             unknown.append(f"{name!r}" + (f" (похожие: {', '.join(hints)})" if hints else ""))
         elif persona not in found:
             found.append(persona)
@@ -71,6 +71,23 @@ def _view(p: PersonaModel) -> dict[str, str]:
     return {"key": p.key, "title": p.title, "kind": p.kind}
 
 
+def check_sets(
+    story_id: str, actors: Sequence[PersonaModel], addressees: Sequence[PersonaModel]
+) -> None:
+    """Инварианты набора ролей истории; без записи — слияние ролей проверяет все истории до неё."""
+    if not actors:
+        raise StoryPersonasError(f"{story_id}: нужен хотя бы один исполнитель (acted_by)")
+    if both := [p.title for p in actors if p in addressees]:
+        raise StoryPersonasError(
+            f"{story_id}: роль не бывает одновременно исполнителем и адресатом: " + ", ".join(both)
+        )
+    if not addressees and any(p.kind == PersonaKind.SYSTEM.value for p in actors):
+        raise StoryPersonasError(
+            f"{story_id}: правило системы требует адресата — укажите concerns: "
+            "роль, в чьих интересах правило"
+        )
+
+
 def set_personas(
     session: Session,
     *,
@@ -84,18 +101,7 @@ def set_personas(
     model = _require_story(session, story_id, project_id=project_id)
     actors = _resolve(session, project_id, acted_by)
     addressees = _resolve(session, project_id, concerns)
-    if not actors:
-        raise StoryPersonasError(f"{model.story_id}: нужен хотя бы один исполнитель (acted_by)")
-    if both := [p.title for p in actors if p in addressees]:
-        raise StoryPersonasError(
-            f"{model.story_id}: роль не бывает одновременно исполнителем и адресатом: "
-            + ", ".join(both)
-        )
-    if not addressees and any(p.kind == PersonaKind.SYSTEM.value for p in actors):
-        raise StoryPersonasError(
-            f"{model.story_id}: правило системы требует адресата — укажите concerns: "
-            "роль, в чьих интересах правило"
-        )
+    check_sets(model.story_id, actors, addressees)
 
     want = {"acted_by": [p.key for p in actors], "concerns": [p.key for p in addressees]}
     have = _current(session, project_id, model.uid)

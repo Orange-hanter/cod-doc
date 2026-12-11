@@ -16,6 +16,7 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.services import persona_service, relation_service, story_service
+from cod_doc.services.persona_errors import PersonaError
 from cod_doc.services.story_service import StoryPersonasError
 from tests.services.test_relation_service import W
 
@@ -199,3 +200,36 @@ def test_merge_moves_persona_edges(w: W) -> None:
         ("US-064", "concerns", "owner"),
         ("US-007", "acted_by", "head-chef"),
     }
+
+
+def _story_edges(w: W) -> set[tuple[str, str, str]]:
+    rows = w.s.execute(
+        select(UserStoryModel.story_id, RelationModel.type, PersonaModel.key)
+        .join(RelationModel, RelationModel.from_uid == UserStoryModel.uid)
+        .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
+    )
+    return {(s, t, k) for s, t, k in rows}
+
+
+def test_merge_into_addressee_keeps_dst_as_actor_only(w: W) -> None:
+    _set(w, ["sous-chef"], ["head-chef", "owner"])
+    persona_service.merge(
+        w.s, project_id=w.pid, src_key="sous-chef", dst_key="head-chef", author=AUTHOR
+    )
+    assert _story_edges(w) == {
+        ("US-064", "acted_by", "head-chef"),
+        ("US-064", "concerns", "owner"),
+    }
+    assert _story(w).persona == "Шеф-повар"
+
+
+def test_merge_into_system_without_concerns_fails_whole(w: W) -> None:
+    _set(w, ["sous-chef"], ["owner"], story="US-007")  # валидна после слияния и идёт первой
+    _set(w, ["sous-chef"], story="US-064")
+    before = _story_edges(w)
+    with pytest.raises(PersonaError, match=r"US-064.*правило системы требует адресата"):
+        persona_service.merge(
+            w.s, project_id=w.pid, src_key="sous-chef", dst_key="system", author=AUTHOR
+        )
+    assert persona_service.get(w.s, w.pid, "sous-chef") is not None
+    assert _story_edges(w) == before

@@ -3,9 +3,10 @@
 Роль адресуется ``persona:<key>``; ``title`` и каждый алиас уникальны в проекте
 без регистра (``casefold``) вместе с ключами, чтобы ``resolve`` по любому
 написанию находил ровно одну роль. Рёбра историй к ролям живут в ``relation``:
-``merge`` переносит их через ``relation_service.relate`` (детерминированный uid
-ребра, дедупликация, ревизия источника), удаление публикует ``EntityDeleted``,
-и подписчик снимает остаток рёбер.
+``merge`` пересобирает наборы acted_by/concerns историй через
+``story_service.set_personas`` (инварианты RFC 42 §3.2), прочие рёбра переносит
+``relation_service.relate`` (детерминированный uid ребра, дедупликация, ревизия
+источника); удаление публикует ``EntityDeleted``, и подписчик снимает остаток рёбер.
 
 Ревизий у роли нет, как у ``relation_type``: каждая запись — activity-событие
 ``persona.*`` той же транзакцией (ADO-040). Caller owns the transaction.
@@ -13,7 +14,6 @@
 
 from __future__ import annotations
 
-import difflib
 import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, NamedTuple
 from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import PersonaKind
+from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.domain.relations import ENTITY_KINDS, RefKind
-from cod_doc.infra.models import PersonaModel, RelationModel
+from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
 from cod_doc.services import activity_service, entity_events, relation_service
 from cod_doc.services.entity_ref import describe
 from cod_doc.services.persona_errors import (
@@ -30,6 +31,11 @@ from cod_doc.services.persona_errors import (
     PersonaNameTakenError,
     PersonaNotFoundError,
 )
+from cod_doc.services.persona_lookup import all_for_project, fold, names_of
+from cod_doc.services.persona_lookup import resolve as resolve
+from cod_doc.services.persona_lookup import suggest as suggest
+from cod_doc.services.story_service import StoryPersonasError
+from cod_doc.services.story_service.personas import check_sets, set_personas
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -45,22 +51,14 @@ class PersonaCount(NamedTuple):
     story_count: int
 
 
-def _fold(name: str) -> str:
-    return name.strip().casefold()
-
-
-def _names(persona: PersonaModel) -> list[str]:
-    return [persona.key, persona.title, *persona.aliases]
-
-
 def _clean_aliases(title: str, aliases: Iterable[str]) -> list[str]:
     """Срезать пробелы, выкинуть пустые, повторы и совпадающие с собственным title."""
-    seen = {_fold(title)}
+    seen = {fold(title)}
     out: list[str] = []
     for alias in aliases:
         clean = alias.strip()
-        if clean and _fold(clean) not in seen:
-            seen.add(_fold(clean))
+        if clean and fold(clean) not in seen:
+            seen.add(fold(clean))
             out.append(clean)
     return out
 
@@ -80,10 +78,6 @@ def _title(title: str) -> str:
     return clean
 
 
-def _all(session: Session, project_id: int) -> list[PersonaModel]:
-    return list(session.scalars(select(PersonaModel).where(PersonaModel.project_id == project_id)))
-
-
 def _check(
     session: Session,
     project_id: int,
@@ -94,10 +88,10 @@ def _check(
 ) -> None:
     """Имена не заняты другими ролями; ``everyone`` — одна на проект."""
     skip = set(exclude)
-    others = [p for p in _all(session, project_id) if p.row_id not in skip]
-    taken = {_fold(n): p for p in others for n in _names(p)}
+    others = [p for p in all_for_project(session, project_id) if p.row_id not in skip]
+    taken = {fold(n): p for p in others for n in names_of(p)}
     for name in names:
-        if (holder := taken.get(_fold(name))) is not None:
+        if (holder := taken.get(fold(name))) is not None:
             raise PersonaNameTakenError(name, holder.key, holder.title)
     if kind is PersonaKind.EVERYONE:
         for p in others:
@@ -149,27 +143,9 @@ def _require(session: Session, project_id: int, key: str) -> PersonaModel:
     return persona
 
 
-def resolve(session: Session, project_id: int, name: str) -> PersonaModel | None:
-    """Роль по ключу, названию или алиасу без регистра; ``None`` — такой нет."""
-    folded = _fold(name)
-    if not folded:
-        return None
-    for persona in _all(session, project_id):
-        if folded in {_fold(n) for n in _names(persona)}:
-            return persona
-    return None
-
-
-def suggest(session: Session, project_id: int, name: str, limit: int = 3) -> list[str]:
-    """Ближайшие написания справочника (ключ, название, алиас) — для «неизвестная роль»."""
-    by_fold = {_fold(n): n for p in _all(session, project_id) for n in _names(p)}
-    hits = difflib.get_close_matches(_fold(name), list(by_fold), n=limit, cutoff=0.5)
-    return [by_fold[h] for h in hits]
-
-
 def list_for_project(session: Session, project_id: int) -> list[PersonaCount]:
     """Роли по названию; ``story_count`` — число историй с любым ребром к роли."""
-    personas = _all(session, project_id)
+    personas = all_for_project(session, project_id)
     stories: dict[str, set[str]] = {p.uid: set() for p in personas if p.uid}
     rows = session.execute(
         select(
@@ -295,6 +271,67 @@ def delete(session: Session, *, project_id: int, key: str, author: str) -> None:
     session.flush()
 
 
+def _story_sets(
+    session: Session, project_id: int, persona_uid: str | None
+) -> dict[str, dict[str, list[PersonaModel]]]:
+    """Наборы acted_by/concerns (в порядке рёбер) каждой истории с таким ребром к роли."""
+    touching = select(RelationModel.from_uid).where(
+        RelationModel.project_id == project_id,
+        RelationModel.to_uid == persona_uid,
+        RelationModel.type.in_(PERSONA_EDGE_TYPES),
+    )
+    rows = session.execute(
+        select(UserStoryModel.story_id, RelationModel.type, PersonaModel)
+        .join(RelationModel, RelationModel.from_uid == UserStoryModel.uid)
+        .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
+        .where(
+            UserStoryModel.project_id == project_id,
+            RelationModel.project_id == project_id,
+            RelationModel.type.in_(PERSONA_EDGE_TYPES),
+            RelationModel.from_uid.in_(touching),
+        )
+        .order_by(UserStoryModel.story_id, RelationModel.row_id)
+    )
+    out: dict[str, dict[str, list[PersonaModel]]] = {}
+    for story_id, type_name, persona in rows:
+        out.setdefault(story_id, {t: [] for t in PERSONA_EDGE_TYPES})[type_name].append(persona)
+    return out
+
+
+def _merge_story_sets(
+    session: Session, project_id: int, src: PersonaModel, dst: PersonaModel, author: str
+) -> None:
+    """``src`` → ``dst`` в наборах историй через ``set_personas``, а не по ребру.
+
+    Поштучный перенос оставлял ``dst`` в обоих наборах или правило системы без
+    адресата. Сначала проверяются все истории, потом пишется: отказ одной
+    истории валит слияние до первой записи.
+    """
+    plans: list[tuple[str, list[PersonaModel], list[PersonaModel]]] = []
+    for story_id, sets in _story_sets(session, project_id, src.uid).items():
+        actors = list(dict.fromkeys(dst if p is src else p for p in sets["acted_by"]))
+        # dst в обоих наборах остаётся исполнителем.
+        addressees = [
+            p
+            for p in dict.fromkeys(dst if p is src else p for p in sets["concerns"])
+            if p not in actors
+        ]
+        try:
+            check_sets(story_id, actors, addressees)
+        except StoryPersonasError as exc:
+            raise PersonaError(f"слияние {src.key} → {dst.key} невозможно: {exc}") from exc
+        plans.append((story_id, actors, addressees))
+    for story_id, actors, addressees in plans:
+        set_personas(
+            session,
+            project_id=project_id,
+            story_id=story_id,
+            acted_by=[p.key for p in actors],
+            concerns=[p.key for p in addressees],
+            author=author,
+        )
+
+
 def merge(
     session: Session, *, project_id: int, src_key: str, dst_key: str, author: str
 ) -> PersonaModel:
@@ -303,6 +340,7 @@ def merge(
         raise PersonaError(f"роль {src_key} нельзя слить сама с собой")
     src = _require(session, project_id, src_key)
     dst = _require(session, project_id, dst_key)
+    _merge_story_sets(session, project_id, src, dst, author)
     rows = _edges(session, project_id, src.uid)
     ends = {
         (RefKind(kind), uid)
