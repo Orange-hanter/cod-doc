@@ -23,6 +23,7 @@ class RefKind(StrEnum):
     PLAN_SECTION = "plan_section"
     FINDING = "finding"
     MODULE = "module"
+    PERSONA = "persona"
     CODE = "code"
     URL = "url"
 
@@ -44,6 +45,7 @@ KEY_EXAMPLES: dict[RefKind, str] = {
     RefKind.PLAN_SECTION: "relation-graph-2026-12#A",
     RefKind.FINDING: "3f2b8c1e-0000-4000-8000-000000000000",
     RefKind.MODULE: "core",
+    RefKind.PERSONA: "head-chef",
     RefKind.CODE: "cod_doc/services/task_service.py::complete",
     RefKind.URL: "https://example.com/spec",
 }

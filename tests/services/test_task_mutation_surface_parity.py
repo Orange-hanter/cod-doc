@@ -99,6 +99,11 @@ SPECS = (
             }
         ),
         known_reads=frozenset({"get", "list_sections", "list_acceptance", "coverage"}),
+        internal_only={
+            "set_narrative": "Шаг нормализатора ролей (PER-007): переписывание правила системы "
+            "по проверенному файлу; наружу выставлен story_persona_apply / persona-normalize "
+            "--apply, свободная правка нарратива не заказана.",
+        },
     ),
 )
 

@@ -80,6 +80,7 @@ from cod_doc.infra.models import (
     ModuleDependencyModel,
     ModuleModel,
     OpenQuestionModel,
+    PersonaModel,
     PlanModel,
     PlanSectionModel,
     ProjectModel,
@@ -117,6 +118,7 @@ from cod_doc.services import (
     doc_service,
     doc_tree_service,
     finding_service,
+    persona_service,
     plan_service,
     question_service,
     relation_service,
@@ -513,6 +515,14 @@ def _(w: World) -> Expect:
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
 
 
+@case("story_service.set_narrative")
+def _(w: World) -> Expect:
+    story_service.set_narrative(
+        w.session, project_id=w.pid, story_id="US-001", narrative="rewritten", author=AUTHOR
+    )
+    return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
+
+
 @case("story_service.create_section")
 def _(w: World) -> Expect:
     story_service.create_section(
@@ -527,6 +537,20 @@ def _(w: World) -> Expect:
         w.session, project_id=w.pid, story_id="US-001", key="core", author=AUTHOR
     )
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
+
+
+@case("story_service.set_tags")
+def _(w: World) -> Expect:
+    story = w.session.scalars(select(UserStoryModel)).one()
+    story_service.set_tags(
+        w.session, project_id=w.pid, story_id="US-001", tags=["market:ru"], author=AUTHOR
+    )
+    tag = w.later(TagModel, name="market:ru")
+    return [
+        ("user_story", w.now(UserStoryModel, story_id="US-001")),
+        ("tag", tag),
+        ("story_tag", lambda: reg.edge_uid("story_tag", {"story_id": story.uid, "tag_id": tag()})),
+    ]
 
 
 @case("story_service.add_criterion")
@@ -1836,10 +1860,8 @@ def _(w: World) -> Expect:
 #: Authored-таблица, которую не пишет ни один сервис (на 2026-10-15). Случай
 #: пишет её ORM напрямую — так хук проверен, а пробел виден в этом перечне.
 NO_WRITE_PATH: dict[str, str] = {
-    "tag": "тегов в сервисах нет: модель 0007, запись не реализована",
     "document_tag": "тегов в сервисах нет",
     "task_tag": "тегов в сервисах нет",
-    "story_tag": "тегов в сервисах нет",
     "module": "модули только читаются (context_service, story_service.links)",
     "module_dependency": "модули только читаются",
     "module_code": "модули только читаются",
@@ -1913,6 +1935,70 @@ def _(w: World) -> Expect:
         )
     )
     return [("external_ref", w.later(ExternalRefModel, external_id="42"))]
+
+
+def _personas(w: World) -> None:
+    for key, title in (("head-chef", "Шеф-повар"), ("chef", "Шеф")):
+        persona_service.create(
+            w.session, project_id=w.pid, key=key, title=title, kind="human", author=AUTHOR
+        )
+
+
+@case("persona_service.create")
+def _(w: World) -> Expect:
+    _personas(w)
+    return [("persona", w.later(PersonaModel, key="head-chef"))]
+
+
+@case("persona_service.update")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    uid = w.now(PersonaModel, key="head-chef")
+    persona_service.update(
+        w.session, project_id=w.pid, key="head-chef", aliases=["Главный"], author=AUTHOR
+    )
+    return [("persona", uid)]
+
+
+@case("persona_service.merge")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    src, dst = w.now(PersonaModel, key="chef"), w.now(PersonaModel, key="head-chef")
+    persona_service.merge(
+        w.session, project_id=w.pid, src_key="chef", dst_key="head-chef", author=AUTHOR
+    )
+    return [("persona", src), ("persona", dst)]
+
+
+@case("story_service.set_personas")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    story = w.now(UserStoryModel, story_id="US-001")
+    story_service.set_personas(
+        w.session,
+        project_id=w.pid,
+        story_id="US-001",
+        acted_by=["chef"],
+        concerns=["head-chef"],
+        author=AUTHOR,
+    )
+    return [
+        ("user_story", story),
+        ("relation", w.later(RelationModel, type="acted_by")),
+        ("relation", w.later(RelationModel, type="concerns")),
+    ]
+
+
+@case("persona_service.delete")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    uid = w.now(PersonaModel, key="chef")
+    persona_service.delete(w.session, project_id=w.pid, key="chef", author=AUTHOR)
+    return [("persona", uid)]
 
 
 @case("orm.commit_link")
@@ -2113,10 +2199,8 @@ def test_no_write_path_list_is_current() -> None:
         p.read_text(encoding="utf-8") for p in (REPO_ROOT / "cod_doc" / "services").rglob("*.py")
     )
     models = {
-        "tag": "TagModel(",
         "document_tag": "DocumentTagModel(",
         "task_tag": "TaskTagModel(",
-        "story_tag": "StoryTagModel(",
         "module": "ModuleModel(",
         "module_dependency": "ModuleDependencyModel(",
         "module_code": "ModuleCodeModel(",

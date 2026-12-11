@@ -34,14 +34,17 @@ from cod_doc.infra.repositories import (
     UserStoryRepository,
 )
 from cod_doc.infra.sql_helpers import is_unique_violation
-from cod_doc.services import activity_service, search_service, validation
+from cod_doc.services import activity_service, persona_lookup, search_service, validation
 from cod_doc.services import revision_service as rev
 from cod_doc.services.sync_service import leases
 
 from ._internals import _diff, _require_story
-from ._types import SectionNotFoundError, StoryAlreadyExistsError
+from ._types import SectionNotFoundError, StoryAlreadyExistsError, StoryPersonasError
+from .personas import set_personas
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.orm import Session
 
 
@@ -50,10 +53,12 @@ def create(
     *,
     project_id: int,
     story_id: str,
-    persona: str,
     narrative: str,
     priority: Priority,
     author: str,
+    persona: str | None = None,
+    acted_by: Sequence[str] | None = None,
+    concerns: Sequence[str] | None = None,
     status: UserStoryStatus = UserStoryStatus.DRAFT,
     acceptance: list[str] | None = None,
     section_key: str | None = None,
@@ -67,7 +72,19 @@ def create(
     теряет смысл при переименовании секции, а ``ON DELETE SET NULL``
     гарантирует, что ссылка однажды повиснет; `revision_revert` эти
     diff'ы проигрывает.
+
+    PER-005 (RFC 42 §3.4): роли — ``acted_by``/``concerns`` через
+    ``set_personas`` в той же транзакции. Старый ``persona`` без ``acted_by``
+    становится исполнителем, если резолвится в роль справочника; иначе
+    остаётся свободным текстом без рёбер (его разбирает нормализатор, PER-006).
     """
+    persona = (persona or "").strip()
+    if not acted_by and persona:
+        legacy = persona_lookup.resolve(session, project_id, persona)
+        if legacy is not None:
+            acted_by = [legacy.key]
+    if not acted_by and not persona:
+        raise StoryPersonasError(f"{story_id}: нужна роль — acted_by (или устаревший persona)")
     if not leases.is_provisional(story_id):  # next_story_id без аренды (CLO-030)
         validation.validate_story_id(story_id)
     if (
@@ -165,6 +182,17 @@ def create(
     story_model = session.get(UserStoryModel, story.row_id)
     if story_model is not None:
         search_service.index_story(session, story_model)
+    if acted_by or concerns:
+        set_personas(
+            session,
+            project_id=project_id,
+            story_id=story_id,
+            acted_by=acted_by or [],
+            concerns=concerns or [],
+            author=author,
+        )
+        if story_model is not None:  # set_personas переписал текст роли в той же строке
+            story.persona = story_model.persona
     return story
 
 
@@ -294,3 +322,38 @@ def update_status(
     s = UserStoryRepository(session).get(model.row_id)
     assert s is not None
     return s
+
+
+def set_narrative(
+    session: Session, *, project_id: int, story_id: str, narrative: str, author: str
+) -> bool:
+    """Заменить нарратив истории; тот же текст ничего не пишет. ``True`` — нарратив изменён.
+
+    PER-007: пока единственный вызывающий — нормализатор ролей (переписывание
+    правила системы в «Система должна …», RFC 42 §3.6).
+    """
+    model = _require_story(session, story_id, project_id=project_id)
+    if not narrative.strip():
+        raise validation.ValidationError("story_narrative_empty", f"{story_id}: пустой нарратив")
+    old = model.narrative
+    if old == narrative:
+        return False
+    model.narrative = narrative
+    model.last_updated = datetime.now(UTC)
+    session.flush()
+    activity_service.write_revision_and_emit_event(
+        session,
+        project_id=project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff("narrative", old=old, new=narrative),
+        reason=None,
+        activity_kind="story.narrative_changed",
+        activity_scope_kind="story",
+        activity_scope_id=model.story_id,
+        activity_payload={"old_narrative": old, "new_narrative": narrative},
+        activity_summary=f"Story {model.story_id}: narrative rewritten",
+    )
+    search_service.index_story(session, model)
+    return True

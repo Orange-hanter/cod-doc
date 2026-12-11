@@ -1,10 +1,11 @@
-"""StorySection + UserStory + StoryAcceptance + StoryLink."""
+"""StorySection + Persona + UserStory + StoryAcceptance + StoryLink."""
 
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,6 +39,31 @@ class StorySectionModel(RankMixin, SyncUidMixin, Base):
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class PersonaModel(SyncUidMixin, Base):
+    """Роль справочника проекта (RFC 42 §3.1); адрес в графе связей — ``persona:<key>``."""
+
+    __tablename__ = "persona"
+    __table_args__ = (UniqueConstraint("project_id", "key", name="uq_persona_project_key"),)
+
+    row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # PersonaKind
+    aliases: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
 
 class UserStoryModel(SyncUidMixin, Base):

@@ -240,8 +240,13 @@ activity event, ADO-040), MCP `story_tag_set`, CLI `cod-doc story tag`.
   acted_by: [agency]
   tags: [market:ru, legal:entity]
 "Как Гость / персонал: …":   # нарратив-заголовок
-  unresolved: narrative is a feature title
+  unresolved: нарратив — заголовок фичи
 ```
+
+Полный формат файла (разделы `personas`/`qualifiers`/`flags`/`beneficiaries`/`rows`,
+поля строки `review`, `rewrite`, `stories_override`) — докстринг
+`cod_doc/services/persona_normalize.py` (PER-006). `--config map.yaml` берёт
+из прошлого файла всё, кроме `rows`: черновик пересобирается заново.
 
 Эвристики черновика детерминированы и только предлагают:
 

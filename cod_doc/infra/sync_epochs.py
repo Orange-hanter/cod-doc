@@ -77,6 +77,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0060_assist": False,
         # story_acceptance.superseded_by — новая колонка authored-таблицы (DEBT-022).
         "0061_story_acceptance_superseded": True,
+        # persona — новая authored-таблица (RFC 42 §3.1, PER-001).
+        "0062_persona": True,
     }
 )
 

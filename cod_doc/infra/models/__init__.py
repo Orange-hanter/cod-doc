@@ -61,6 +61,7 @@ from .revisions import AgentRunModel, RevisionModel
 from .routines import RoutineModel, RoutineRunModel
 from .scenarios import ScenarioLinkModel, ScenarioModel, ScenarioStepModel
 from .stories import (
+    PersonaModel,
     StoryAcceptanceModel,
     StoryLinkModel,
     StorySectionModel,
@@ -149,6 +150,7 @@ __all__ = [
     "ModuleModel",
     "OidcMetaModel",
     "OpenQuestionModel",
+    "PersonaModel",
     "PlanModel",
     "PlanSectionModel",
     "ProjectMemberModel",

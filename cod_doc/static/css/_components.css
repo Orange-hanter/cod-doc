@@ -573,6 +573,29 @@
 .story-group-head.story-hue-success { border-left-color: var(--success); }
 .story-group-head.story-hue-warning { border-left-color: var(--warning); }
 .story-group-head.story-hue-danger  { border-left-color: var(--danger); }
+
+/* PER-009: чипы ролей на строке истории; цвет группы «по ролям» — по ключу роли. */
+.story-role {
+  display: inline-flex; align-items: center;
+  padding: 0 8px; border: 1px solid var(--border-soft); border-radius: 10px;
+  font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; white-space: nowrap;
+}
+.story-role-minor { font-size: calc(10px * var(--text-scale, 1)); font-weight: 400; background: transparent; }
+.story-role-accent  { border-color: var(--accent);  color: var(--accent);  }
+.story-role-purple  { border-color: var(--purple);  color: var(--purple);  }
+.story-role-success { border-color: var(--success); color: var(--success); }
+.story-role-warning { border-color: var(--warning); color: var(--warning); }
+.story-role-danger  { border-color: var(--danger);  color: var(--danger);  }
+.story-role-accent:not(.story-role-minor)  { background: var(--accent-soft-bg); }
+.story-role-purple:not(.story-role-minor)  { background: var(--purple-soft-bg); }
+.story-role-success:not(.story-role-minor) { background: var(--success-soft-bg); }
+.story-role-warning:not(.story-role-minor) { background: var(--warning-soft-bg); }
+.story-role-danger:not(.story-role-minor)  { background: var(--danger-soft-bg); }
+.l-group[data-hue="accent"]  > .l-group-head { box-shadow: inset 3px 0 0 var(--accent); }
+.l-group[data-hue="purple"]  > .l-group-head { box-shadow: inset 3px 0 0 var(--purple); }
+.l-group[data-hue="success"] > .l-group-head { box-shadow: inset 3px 0 0 var(--success); }
+.l-group[data-hue="warning"] > .l-group-head { box-shadow: inset 3px 0 0 var(--warning); }
+.l-group[data-hue="danger"]  > .l-group-head { box-shadow: inset 3px 0 0 var(--danger); }
 .story-group-chevron {
   display: inline-block; width: 12px;
   font-size: calc(11px * var(--text-scale, 1)); color: var(--muted);

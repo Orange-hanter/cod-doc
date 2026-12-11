@@ -39,6 +39,7 @@ _ENTITY_KINDS: Final = frozenset(
         "task_doc",
         "finding",
         "module",
+        "persona",
         "url",
         "revision",
         "project",

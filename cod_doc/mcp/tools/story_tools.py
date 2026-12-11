@@ -35,7 +35,8 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="story_get")
     def story_get(project: str, story_id: str) -> dict[str, Any] | None:
-        """Get a story with its acceptance criteria and links. Returns null if not found."""
+        """Get a story with its acceptance criteria, links, tags and roles
+        (acted_by/concerns: [{key, title, kind}]). Returns null if not found."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
 
@@ -47,11 +48,15 @@ def register(mcp: FastMCP) -> None:
                 return None
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
+            tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
+            roles = story_service.get_personas(session, project_id=project_id, story_id=story_id)
             section_key = None
             if s.section_id is not None:
                 section_key = story_service.section_keys(session, project_id).get(s.section_id)
 
         result = story_to_dict(s, section_key)
+        result["tags"] = tags
+        result.update(roles)
         result["acceptance"] = [
             {
                 "position": a.position,
@@ -71,9 +76,11 @@ def register(mcp: FastMCP) -> None:
     def story_create(
         project: str,
         story_id: str,
-        persona: str,
         narrative: str,
         priority: str,
+        acted_by: list[str] | None = None,
+        concerns: list[str] | None = None,
+        persona: str | None = None,
         status: str = "draft",
         acceptance: list[str] | None = None,
         section: str | None = None,
@@ -86,6 +93,11 @@ def register(mcp: FastMCP) -> None:
         acceptance: optional list of acceptance criteria strings.
         section: optional story-section key (see story_section_list); unknown
             key is an error, not a silently unsorted story.
+        acted_by / concerns: roles (key, title or alias from persona_list) — who
+            acts and in whose interest; unknown role is an error with suggestions,
+            roles are not created here. A system-kind actor needs concerns.
+        persona: legacy free text; used only without acted_by — becomes the actor
+            when it names a known role, otherwise stays text without role edges.
         """
         from cod_doc.domain.entities import Priority, UserStoryStatus
         from cod_doc.infra.db import transactional
@@ -102,6 +114,8 @@ def register(mcp: FastMCP) -> None:
                     project_id=project_id,
                     story_id=story_id,
                     persona=persona,
+                    acted_by=acted_by,
+                    concerns=concerns,
                     narrative=narrative,
                     priority=Priority(priority),
                     author=author,
@@ -520,3 +534,111 @@ def register(mcp: FastMCP) -> None:
         except SectionNotFoundError:
             raise ValueError(f"Section '{key}' not found in {project}.") from None
         return {"story_id": story_id, "section": result}
+
+    @mcp.tool(name="story_tag_set")
+    def story_tag_set(
+        project: str,
+        story_id: str,
+        tags: list[str],
+        author: str = "mcp",
+    ) -> dict[str, Any]:
+        """Replace a story's tags (RFC 42 §3.3): market and legal form, e.g. market:ru,
+        legal:ip-npd-usn. Tags are stripped and lowercased; 1–64 chars of [a-z0-9:_.-].
+        tags=[] clears them. Same set again writes nothing."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import StoryNotFoundError
+        from cod_doc.services.validation import ValidationError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                result = story_service.set_tags(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    tags=tags,
+                    author=author,
+                )
+        except ValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
+        return {"story_id": story_id, "tags": result}
+
+    @mcp.tool(name="story_set_personas")
+    def story_set_personas(
+        project: str,
+        story_id: str,
+        acted_by: list[str],
+        concerns: list[str] | None = None,
+        author: str = "mcp",
+    ) -> dict[str, Any]:
+        """Replace a story's roles (RFC 42 §3.2): acted_by — who acts (at least one),
+        concerns — in whose interest. Names are keys, titles or aliases from persona_list;
+        unknown name is an error with suggestions. A role can't be in both sets; a
+        system-kind actor needs concerns. Same sets again write nothing (changed=false)."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import StoryNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                return story_service.set_personas(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    acted_by=acted_by,
+                    concerns=concerns or [],
+                    author=author,
+                )
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
+
+    @mcp.tool(name="story_persona_normalize")
+    def story_persona_normalize(
+        project: str, mode: str = "draft", config_yaml: str | None = None
+    ) -> dict[str, Any]:
+        """Draft the role map (RFC 42 §4.1): one row per distinct story persona string with
+        proposed acted_by/concerns/tags, system-rule rewrites and unresolved rows. Read-only.
+        config_yaml — a previous map file: its personas/qualifiers/flags/beneficiaries are
+        reused. Returns {yaml, summary: {rows, stories, review, unresolved}}. mode: draft only;
+        writing the reviewed map is story_persona_apply."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import persona_normalize
+
+        if mode != "draft":
+            raise ValueError(
+                f"mode={mode!r}: поддерживается только 'draft'; запись — тул story_persona_apply"
+            )
+        try:
+            config = persona_normalize.load_config(config_yaml) if config_yaml else None
+        except persona_normalize.NormalizeError as exc:
+            raise ValueError(str(exc)) from None
+        sf, _ = session_factory(project)
+        with transactional(sf) as session:
+            result = persona_normalize.draft(session, require_project_id(session, project), config)
+        return {"yaml": persona_normalize.render(result), "summary": result.summary}
+
+    @mcp.tool(name="story_persona_apply")
+    def story_persona_apply(
+        project: str, map_yaml: str, dry_run: bool = False, author: str = "mcp"
+    ) -> dict[str, Any]:
+        """Write a reviewed role map (RFC 42 §4.1) from story_persona_normalize: catalog
+        (personas: create missing, align title/kind/aliases — aliases replace the list,
+        description kept), system-rule narrative rewrites, acted_by/concerns edges and tags
+        (market:/legal: replaced by the file's, other tags kept). One transaction per project:
+        any error rolls back everything and names the story. unresolved rows/stories are not
+        written and are returned. dry_run runs and rolls back with the same summary. Same file
+        again writes nothing. Returns {personas_created, personas_updated, stories_changed,
+        stories_skipped, unresolved: [{story_id, reason}], rewritten, tags_set, dry_run}."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import persona_normalize
+
+        sf, _ = session_factory(project)
+        with transactional(sf) as session:
+            summary = persona_normalize.apply(
+                session, require_project_id(session, project), map_yaml, author, dry_run=dry_run
+            )
+        return {**summary, "dry_run": dry_run}
