@@ -38,6 +38,7 @@ from cod_doc.services import (
 )
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
 from cod_doc.services.finding_service import FindingSeed
+from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -363,7 +364,7 @@ def _seed_story_add_criterion(session: Session, pid: int) -> Args:
         session,
         project_id=pid,
         story_id="US-001",
-        persona="user",
+        acted_by=role(session, pid, "user"),
         narrative="хочу войти",
         priority=Priority.MEDIUM,
         author="human:t",

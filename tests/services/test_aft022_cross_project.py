@@ -33,6 +33,7 @@ from cod_doc.services import agent_service, checkout_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import revision_service as rev
 from cod_doc.services import task_service as tasks
+from tests._roles import role
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -448,7 +449,7 @@ def test_agent_get_story_full_does_not_read_another_projects_story(engine_with_s
             session,
             project_id=a.project,
             story_id="US-001",
-            persona="dev",
+            acted_by=role(session, a.project, "dev"),
             narrative="secret of A",
             priority=Priority.MEDIUM,
             author="human:t",

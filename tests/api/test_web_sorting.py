@@ -37,6 +37,7 @@ from cod_doc.services import (
 )
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service as tasks
+from tests._roles import role
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
@@ -176,7 +177,7 @@ def sort_client(tmp_path: Path, migrate_db: Any) -> Iterator[SimpleNamespace]:
                 session,
                 project_id=pid,
                 story_id=sid,
-                persona="dev",
+                acted_by=role(session, pid, "dev"),
                 narrative=f"As a dev I want {sid} so that it sorts",
                 priority=prio,
                 author=AUTHOR,

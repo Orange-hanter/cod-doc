@@ -20,7 +20,8 @@
    чужой проект — SYNC-102; итоговая строка сверяется ещё раз, так что
    ``project_id`` на чужой проект не перевешивается; поле вне
    ``SHIPPED_COLUMNS`` (local, ``uid``, незнакомое) и таблица вне захвата —
-   SYNC-102; строка, которую реестр этой реплики держит local (restricted и
+   SYNC-102 (кроме удалённых колонок прошлой эпохи из ``RETIRED_COLUMNS`` — они
+   отбрасываются); строка, которую реестр этой реплики держит local (restricted и
    всё под ним, придержанные колонки), не пишется ни до, ни после правки;
    штампы проверяет ``check_clock`` (реплика операций, не своя реплика, не
    дальше ``hlc.MAX_DRIFT_MS`` впереди стенных часов). Любой отказ —
@@ -1019,6 +1020,18 @@ def _through_alias(session: Session, project: ProjectRef, info: cap.TableInfo, o
     return op if alias is None else dataclasses.replace(op, entity_uid=alias)
 
 
+def _without_retired(op: Op) -> Op | None:
+    """Операция без удалённых колонок прошлой эпохи; ``None`` — кроме них в ней ничего."""
+    retired = reg.RETIRED_COLUMNS.get(op.entity_kind, frozenset()) & op.fields.keys()
+    if not retired:
+        return op
+    fields = {c: v for c, v in op.fields.items() if c not in retired}
+    if not fields:
+        return None
+    base = {c: v for c, v in op.base.items() if c not in retired}
+    return dataclasses.replace(op, fields=fields, base=base)
+
+
 def _apply_op(
     session: Session, project: ProjectRef, op: Op, touched: Touched, ctx: merge.Context
 ) -> None:
@@ -1396,7 +1409,9 @@ def apply_changeset(
         ctx.batch = tuple(cs.ops)
         try:
             for op in cs.ops:
-                _apply_op(session, project, op, touched, ctx)
+                kept = _without_retired(op)
+                if kept is not None:
+                    _apply_op(session, project, kept, touched, ctx)
         finally:
             ctx.batch = ()
         _renumber(session, touched)

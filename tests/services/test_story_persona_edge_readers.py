@@ -31,7 +31,7 @@ AUTHOR = "human:tester"
 
 @pytest.fixture
 def bare(engine_with_schema: Engine, tmp_path: Path) -> Iterator[W]:
-    """Проект без справочника: у историй только старый текст ``persona="p"``."""
+    """Проект без справочника: у историй нет рёбер ролей."""
     with make_session_factory(engine_with_schema)() as session:
         yield W(session, tmp_path)
 
@@ -79,9 +79,10 @@ def test_role_labels_from_edges(w: W) -> None:
     assert [p["title"] for p in roles["US-064"]["concerns"]] == ["Сотрудник"]
 
 
-def test_story_without_edges_in_catalogless_project_reads_legacy_label(bare: W) -> None:
+def test_story_without_edges_has_empty_label(bare: W) -> None:
+    """PER-015: отката на текст колонки нет — подпись пуста."""
     roles = story_service.role_labels(bare.s, project_id=bare.pid, stories=_stories(bare))
-    assert roles["US-007"] == {"persona": "p", "acted_by": [], "concerns": []}
+    assert roles["US-007"] == {"persona": "", "acted_by": [], "concerns": []}
 
 
 @pytest.mark.parametrize("name", ["staff", "Сотрудник", "персонал"])

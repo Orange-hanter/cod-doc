@@ -17,6 +17,7 @@ from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
 from tests._ask_cli import ANSWER, READY, ask, script
+from tests._roles import role
 
 ALICE = "human:alice"
 
@@ -82,7 +83,7 @@ def test_gaps_for_task(demo: None) -> None:
 
 def _story(s: Session, pid: int) -> None:
     story_service.create(
-        s, project_id=pid, story_id="US-001", persona="p", narrative="n", priority=Priority.LOW,
+        s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "p"), narrative="n", priority=Priority.LOW,
         author=ALICE, status=UserStoryStatus.ACCEPTED,
     )  # fmt: skip
 

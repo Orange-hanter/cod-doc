@@ -2,9 +2,8 @@
 
 Две находки, не больше одной на историю:
 
-- **история без исполнителя** — ни одного ребра ``acted_by``: роль осталась
-  свободным текстом (``story_create`` с нерезолвленным ``persona``) или
-  история пришла мимо справочника;
+- **история без исполнителя** — ни одного ребра ``acted_by``: история старше
+  справочника и не нормализована, роль удалили или рёбра пришли синком;
 - **правило без адресата** — среди исполнителей роль ``kind=system``, а
   ``concerns`` пуст. ``set_personas`` такой набор не пишет, но он возникает,
   когда роль переводят в ``system`` или рёбра приходят синком.
@@ -27,7 +26,7 @@ from sqlalchemy import select
 from cod_doc.domain.entities import PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
-from cod_doc.services import activity_service, finding_service, story_service
+from cod_doc.services import activity_service, finding_service
 from cod_doc.services.activity_service import _uuid7
 from cod_doc.services.finding_service import FindingSeed
 
@@ -87,7 +86,6 @@ def assess(session: Session, project_id: int, *, project_slug: str) -> list[Pers
         .where(UserStoryModel.project_id == project_id)
         .order_by(UserStoryModel.story_id)
     ).all()
-    labels = story_service.role_labels(session, project_id=project_id, stories=stories)
     issues: list[PersonaIssue] = []
     for story in stories:
         sid, uid = story.story_id, story.uid or story.story_id
@@ -101,7 +99,7 @@ def assess(session: Session, project_id: int, *, project_slug: str) -> list[Pers
                     story_id=sid,
                     title=f"{sid}: история без исполнителя",
                     body=(
-                        f"У истории нет ребра acted_by (роль в тексте: «{labels[sid]['persona']}»). "
+                        "У истории нет ребра acted_by. "
                         f"Назначь исполнителя: {cmd} --acted-by <роль> "
                         "(MCP: story_set_personas; справочник — persona_list)."
                     ),

@@ -30,6 +30,7 @@ from cod_doc.services import revision_service as rev
 from cod_doc.services import story_service as stories
 from cod_doc.services.validation import ValidationError
 from cod_doc.services.validation.structural import MAX_STORY_SECTION_TITLE
+from tests._roles import role
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -50,7 +51,7 @@ def _make_story(session: Session, project_id: int, story_id: str = "US-001", **k
         session,
         project_id=project_id,
         story_id=story_id,
-        persona="Управляющий",
+        acted_by=role(session, project_id, "Управляющий"),
         narrative="Как управляющий, я хочу X, чтобы Y.",
         priority=Priority.MEDIUM,
         status=UserStoryStatus.ACCEPTED,

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,6 +19,7 @@ from cod_doc.infra.db import transactional
 from cod_doc.infra.models import RelationModel
 from cod_doc.services import adr_service, relation_service, story_service
 from cod_doc.services.sync_service import digest
+from tests._roles import role
 from tests.services.sync import _replicas as r
 from tests.services.sync.test_restricted_never_leaves import _remote_bytes
 from tests.services.sync.test_restricted_withdraw import (
@@ -50,7 +52,7 @@ def pair(tmp_path: Path) -> tuple[r.Replica, r.Replica, FileRemote]:
             s,
             project_id=a.project_id,
             story_id="US-001",
-            persona="dev",
+            acted_by=role(s, a.project_id, "dev"),
             narrative="n",
             priority=Priority.MEDIUM,
             author=r.AUTHOR,
@@ -72,7 +74,15 @@ def _relate(a: r.Replica, frm: str, type_: str, to: str, note: str | None = None
 
 def _count(rep: r.Replica) -> int:
     with transactional(rep.sf, commit=False) as s:
-        return s.scalar(select(func.count()).select_from(RelationModel)) or 0
+        # Ребро acted_by истории (PER-015: исполнитель обязателен) — не предмет теста.
+        stmt = select(func.count()).where(RelationModel.to_kind != "persona")
+        return s.scalar(stmt) or 0
+
+
+def _shipped_edges(rep: r.Replica) -> list[str]:
+    """Уезжающие рёбра, кроме acted_by истории (PER-015: исполнитель обязателен)."""
+    rows = r.authored_state(rep).get("relation", [])
+    return [row for row in rows if json.loads(row)["to_kind"] != "persona"]
 
 
 def _verified(*reps: r.Replica, store: FileRemote) -> None:
@@ -118,19 +128,19 @@ def test_restricting_document_withdraws_synced_edge_and_lowering_publishes(
     _relate(a, "story:US-001", "specified_in", to, NOTE)
     _push(a, store)
     _pull(b, store)
-    assert "relation" in r.authored_state(b)
+    assert _shipped_edges(b)
 
     _set_sensitivity(a, Sensitivity.RESTRICTED)
     _push(a, store)
     _pull(b, store)
-    assert "relation" not in r.authored_state(a)
-    assert "relation" not in r.authored_state(b)
+    assert not _shipped_edges(a)
+    assert not _shipped_edges(b)
     _verified(a, b, store=store)
 
     _set_sensitivity(a, Sensitivity.INTERNAL)
     _push(a, store)
     _pull(b, store)
-    assert "relation" in r.authored_state(a)
+    assert _shipped_edges(a)
     assert r.authored_state(b) == r.authored_state(a)
     _verified(a, b, store=store)
 

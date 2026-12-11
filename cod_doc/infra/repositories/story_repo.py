@@ -34,7 +34,6 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
             row_id=model.row_id,
             project_id=model.project_id,
             story_id=model.story_id,
-            persona=model.persona,
             narrative=model.narrative,
             status=UserStoryStatus(model.status),
             priority=Priority(model.priority),
@@ -47,7 +46,6 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
         kwargs: dict[str, Any] = {
             "project_id": entity.project_id,
             "story_id": entity.story_id,
-            "persona": entity.persona,
             "narrative": entity.narrative,
             "status": entity.status.value,
             "priority": entity.priority.value,

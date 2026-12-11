@@ -75,7 +75,6 @@ def test_user_story_with_acceptance_and_links(engine_with_schema) -> None:  # ty
         story = UserStoryModel(
             project_id=proj_id,
             story_id="US-014",
-            persona="Agency Owner",
             narrative="As an Agency Owner, I want X, so Y",
             status="accepted",
             priority="high",
@@ -123,11 +122,10 @@ def test_user_story_id_is_unique_per_project(engine_with_schema) -> None:  # typ
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
-    def story(project_id: int, persona: str) -> UserStoryModel:
+    def story(project_id: int) -> UserStoryModel:
         return UserStoryModel(
             project_id=project_id,
             story_id="US-001",
-            persona=persona,
             narrative="N",
             status="draft",
             priority="medium",
@@ -138,14 +136,14 @@ def test_user_story_id_is_unique_per_project(engine_with_schema) -> None:  # typ
     with transactional(factory) as session:
         a_id = _add_project(session, "a")
         b_id = _add_project(session, "b")
-        session.add(story(a_id, "X"))
+        session.add(story(a_id))
 
     # Другой проект — тот же US-001 допустим (hub, RFC 29).
     with transactional(factory) as session:
-        session.add(story(b_id, "Y"))
+        session.add(story(b_id))
 
     with pytest.raises(IntegrityError), transactional(factory) as session:
-        session.add(story(a_id, "Z"))
+        session.add(story(a_id))
 
 
 def test_story_acceptance_cascade_delete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
@@ -157,7 +155,6 @@ def test_story_acceptance_cascade_delete(engine_with_schema) -> None:  # type: i
         story = UserStoryModel(
             project_id=proj_id,
             story_id="US-CASC",
-            persona="P",
             narrative="N",
             status="draft",
             priority="low",

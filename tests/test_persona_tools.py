@@ -90,14 +90,14 @@ def test_unknown_role_lists_suggestions_and_creates_nothing(project: str) -> Non
         _t("story_set_personas")(project=project, story_id="US-001", acted_by=["x"])
 
 
-def test_legacy_persona_resolves_or_stays_text(project: str) -> None:
-    _story("US-001", persona="хозяин")
+def test_story_create_requires_an_actor_from_the_catalog(project: str) -> None:
+    """PER-015: свободного текста роли нет — ни параметра persona, ни истории без acted_by."""
+    _story("US-001", acted_by=["хозяин"])
     assert _roles("US-001") == (["owner"], [])
-    out = _story("US-002", persona="Гость сайта")
-    assert out["persona"] == "Гость сайта"
-    assert _roles("US-002") == ([], [])
     with pytest.raises(ValueError, match="acted_by"):
         _story("US-003")
+    with pytest.raises(TypeError, match="persona"):
+        _story("US-004", persona="Гость сайта")
 
 
 def test_reader_sees_only_persona_reads() -> None:

@@ -108,6 +108,7 @@ def _seed(stand: Path) -> None:
         doc_service,
         event_wiring,
         finding_service,
+        persona_service,
         plan_service,
         project_service,
         question_service,
@@ -182,8 +183,11 @@ def _seed(stand: Path) -> None:
                 author=AUTHOR,
             )  # fmt: skip
             # ASI-071: история с одним критерием («Задачи по истории») и ADR в proposed
+            persona_service.create(
+                s, project_id=pid, key="analyst", title="аналитик", kind="human", author=AUTHOR
+            )
             story_service.create(
-                s, project_id=pid, story_id="US-001", persona="аналитик",
+                s, project_id=pid, story_id="US-001", acted_by=["analyst"],
                 narrative="Хочу выгружать отчёт в CSV, чтобы считать его в таблице",
                 priority=Priority.MEDIUM, author=AUTHOR,
                 acceptance=["Выгруженный файл открывается в табличном редакторе"],

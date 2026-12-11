@@ -49,6 +49,7 @@ from cod_doc.services import (
 from cod_doc.services.link_service import resolver as link_resolver
 from cod_doc.services.story_service import crud as story_crud
 from cod_doc.services.story_service import links as story_links
+from tests._roles import role
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
@@ -463,7 +464,7 @@ def test_story_create_emits_event(engine_with_schema) -> None:  # type: ignore[n
             session,
             project_id=p,
             story_id="US-001",
-            persona="X",
+            acted_by=role(session, p, "X"),
             narrative="As X, I want Y.",
             priority=Priority.MEDIUM,
             author="human:test",
@@ -485,7 +486,7 @@ def test_story_link_emits_event(engine_with_schema) -> None:  # type: ignore[no-
             session,
             project_id=p,
             story_id="US-001",
-            persona="X",
+            acted_by=role(session, p, "X"),
             narrative="As X, I want Y.",
             priority=Priority.MEDIUM,
             author="human:test",

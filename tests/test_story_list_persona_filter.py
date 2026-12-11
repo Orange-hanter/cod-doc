@@ -37,7 +37,8 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> str:
     create(project=P, story_id="US-060", narrative="n", priority="medium",
            acted_by=["venue-manager"], concerns=["staff"])  # fmt: skip
     create(project=P, story_id="US-061", narrative="n", priority="medium", acted_by=["staff"])
-    create(project=P, story_id="US-062", narrative="n", priority="medium", persona="Гость")
+    _t("persona_create")(project=P, key="guest", title="Гость")
+    create(project=P, story_id="US-062", narrative="n", priority="medium", acted_by=["guest"])
     return P
 
 
@@ -60,11 +61,11 @@ def test_mcp_story_list_by_alias_and_title(project: str) -> None:
     ]
 
 
-def test_mcp_story_list_without_filter_keeps_legacy_label(project: str) -> None:
+def test_mcp_story_list_without_filter_lists_every_story(project: str) -> None:
     rows = {r["story_id"]: r for r in _t("story_list")(project=project)}
     assert set(rows) == {"US-060", "US-061", "US-062"}
     assert rows["US-062"]["persona"] == "Гость"
-    assert rows["US-062"]["acted_by"] == []
+    assert [p["key"] for p in rows["US-062"]["acted_by"]] == ["guest"]
 
 
 def test_mcp_story_list_unknown_persona_suggests(project: str) -> None:

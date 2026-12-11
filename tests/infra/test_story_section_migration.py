@@ -65,7 +65,6 @@ def _add_story(session, project_id: int, story_id: str, section_id: int | None =
     story = UserStoryModel(
         project_id=project_id,
         story_id=story_id,
-        persona="Управляющий",
         narrative="Как управляющий, я хочу X, чтобы Y",
         status="accepted",
         priority="high",

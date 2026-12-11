@@ -62,6 +62,7 @@ from cod_doc.services.assist_service import (
 from cod_doc.services.assist_service.lenses import LENSES
 from tests._ask_cli import ANSWER, READ, READY, script
 from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
+from tests._roles import role
 from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
 
 if TYPE_CHECKING:
@@ -613,7 +614,7 @@ def test_story_tasks_action_creates_proposals(client: TestClient) -> None:
 
     def corpus(s: Any, pid: int) -> None:
         story_service.create(
-            s, project_id=pid, story_id="US-001", persona="аналитик",
+            s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
             narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
         )  # fmt: skip
         plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author="human:a")

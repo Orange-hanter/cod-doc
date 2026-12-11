@@ -22,6 +22,7 @@ from cod_doc.infra.models import (
 )
 from cod_doc.mcp.access_policy import READER_TOOLS
 from cod_doc.services import persona_service, story_service
+from cod_doc.services.persona_lookup import all_for_project
 from cod_doc.services.persona_normalize import (
     FEATURE_TITLE,
     NO_ADDRESSEE,
@@ -198,18 +199,29 @@ def test_config_round_trip_and_rows_by_count() -> None:
         load_config("qualifiers: [a]")
 
 
+#: Старый текст роли историй для тестов записи (PER-015: в БД его больше нет).
+_TEXTS: dict[str, str] = {}
+
+
 @pytest.fixture
 def w(engine_with_schema: Engine, tmp_path: Path) -> Any:
+    _TEXTS.clear()
     with make_session_factory(engine_with_schema)() as session:
         w = W(session, tmp_path)
         for key, title in (("venue-manager", "Управляющий"), ("staff", "Сотрудник")):
             persona_service.create(
                 session, project_id=w.pid, key=key, title=title, kind="human", author="human:t"
             )
-        story = session.scalars(select(UserStoryModel).where(UserStoryModel.story_id == "US-064"))
-        model = story.one()
-        model.persona, model.narrative = "Управляющий / Сотрудник", "Как управляющий, я хочу"
-        session.flush()
+        _set(w, "US-064", "Управляющий / Сотрудник", "Как управляющий, я хочу")
+        # Оба исполнителя — подпись с рёбер «Управляющий / Сотрудник», её и читает draft.
+        story_service.set_personas(
+            session,
+            project_id=w.pid,
+            story_id="US-064",
+            acted_by=["venue-manager", "staff"],
+            concerns=[],
+            author="human:t",
+        )
         yield w
 
 
@@ -221,7 +233,7 @@ def _counts(w: W) -> tuple[int, ...]:
     )
 
 
-def test_draft_reads_db_and_writes_nothing(w: W) -> None:
+def test_draft_reads_role_text_from_edges_and_writes_nothing(w: W) -> None:
     before = _counts(w)
     d = draft(w.s, w.pid)
     assert d.stories["US-064"].acted_by == ("venue-manager",)
@@ -236,27 +248,26 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> str:
     root.mkdir()
     assert CliRunner().invoke(main, ["project", "add", str(root), "--name", "p"]).exit_code == 0
     _t("persona_create")(project="p", key="venue-manager", title="Управляющий")
+    _t("persona_create")(project="p", key="staff", title="Сотрудник")
     _t("story_create")(
         project="p",
         story_id="US-060",
         narrative="Как управляющий, я хочу видеть смену",
         priority="medium",
-        persona="Управляющий / Сотрудник",
+        acted_by=["venue-manager", "staff"],
     )
     return "p"
 
 
 def test_mcp_and_cli_surfaces(project: str, tmp_path: Path) -> None:
     out = _t("story_persona_normalize")(project=project)
-    assert out["summary"] == {"rows": 1, "stories": 1, "review": 1, "unresolved": 0}
-    assert yaml.safe_load(out["yaml"])["rows"]["Управляющий / Сотрудник"]["concerns"] == [
-        "sotrudnik"
-    ]
+    assert out["summary"] == {"rows": 1, "stories": 1, "review": 0, "unresolved": 0}
+    assert yaml.safe_load(out["yaml"])["rows"]["Управляющий / Сотрудник"]["concerns"] == ["staff"]
     with pytest.raises(ValueError, match="draft"):
         _t("story_persona_normalize")(project=project, mode="apply")
 
     path = tmp_path / "map.yaml"
-    path.write_text(out["yaml"].replace("key: sotrudnik", "key: staff"), encoding="utf-8")
+    path.write_text(out["yaml"], encoding="utf-8")
     runner = CliRunner()
     args = ["story", "persona-normalize", "-p", project, "--json"]
     r = runner.invoke(main, [*args, "--draft", str(path), "--config", str(path)])
@@ -276,8 +287,14 @@ def test_mcp_and_cli_surfaces(project: str, tmp_path: Path) -> None:
 
 def _set(w: W, sid: str, persona: str, narrative: str) -> None:
     model = w.s.scalars(select(UserStoryModel).where(UserStoryModel.story_id == sid)).one()
-    model.persona, model.narrative = persona, narrative
+    model.narrative = narrative
+    _TEXTS[sid] = persona
     w.s.flush()
+
+
+def _label(w: W, sid: str) -> str:
+    roles = story_service.role_labels(w.s, project_id=w.pid, stories=[_story(w, sid)])
+    return roles[sid]["persona"]
 
 
 def _story(w: W, sid: str) -> UserStoryModel:
@@ -290,7 +307,16 @@ def _edges(w: W, sid: str) -> tuple[list[str], list[str]]:
 
 
 def _map(w: W) -> dict[str, Any]:
-    return yaml.safe_load(render(draft(w.s, w.pid)))  # type: ignore[no-any-return]
+    """Черновик по старому тексту ``_TEXTS``: тот же ``plan``, что у ``draft``."""
+    stories = [
+        StoryIn(s.story_id, _TEXTS.get(s.story_id, ""), s.narrative)
+        for s in story_service.list_for_project(w.s, w.pid)
+    ]
+    catalog = [
+        CatalogEntry(p.key, p.title, p.kind, tuple(p.aliases))
+        for p in sorted(all_for_project(w.s, w.pid), key=lambda p: p.key)
+    ]
+    return yaml.safe_load(render(plan(stories, catalog, NormalizeConfig())))  # type: ignore[no-any-return]
 
 
 @pytest.fixture
@@ -351,7 +377,7 @@ def test_apply_restate_round_trip(restate: W) -> None:
     assert _story(w, "US-064").narrative.startswith("Система должна блокировать")
     assert _story(w, "US-015").narrative.startswith("[US-015 · 🇷🇺] Система должна скрывать")
     assert _story(w, "US-100").narrative.startswith("Как система")
-    assert (_story(w, "US-007").persona, _story(w, "US-064").persona) == (
+    assert (_label(w, "US-007"), _label(w, "US-064")) == (
         "Агентство",
         "Правила системы",
     )
@@ -405,7 +431,7 @@ def test_apply_orakul_catalog_keeps_description(w: W) -> None:
     assert manager is not None
     assert (manager.aliases, manager.description) == (["Управляющая"], "ведёт смену")
     assert _edges(w, "US-064") == (["venue-manager"], ["staff"])
-    assert _story(w, "US-064").persona == "Управляющий"
+    assert _label(w, "US-064") == "Управляющий"
     assert _edges(w, "US-007") == (["staff"], [])
     after = _counts(w)
     assert apply(w.s, w.pid, doc, "human:t")["personas_updated"] == 0
@@ -415,9 +441,8 @@ def test_apply_orakul_catalog_keeps_description(w: W) -> None:
 def test_apply_surfaces(project: str, tmp_path: Path) -> None:
     assert "story_persona_apply" not in READER_TOOLS
     text = _t("story_persona_normalize")(project=project)["yaml"]
-    text = text.replace("sotrudnik", "staff")
     out = _t("story_persona_apply")(project=project, map_yaml=text, dry_run=True)
-    assert (out["dry_run"], out["personas_created"], out["stories_changed"]) == (True, 1, 1)
+    assert (out["dry_run"], out["personas_created"], out["stories_changed"]) == (True, 0, 1)
 
     path = tmp_path / "map.yaml"
     path.write_text(text, encoding="utf-8")

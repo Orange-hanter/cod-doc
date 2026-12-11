@@ -5,6 +5,13 @@
 конфигом; ``render`` печатает черновик в YAML. Запись по проверенному файлу —
 ``apply`` (PER-007), правила записи — в её докстринге.
 
+С PER-015 колонки ``user_story.persona`` нет, и старого текста роли, который
+черновик переводил в рёбра, больше нет. ``draft`` берёт текст с рёбер
+(названия исполнителей через « / », ``story_service.role_labels``): строки —
+текущие наборы исполнителей, история без исполнителя — в строке ``""`` с
+``unresolved: роль не распознана``. ``plan`` по-прежнему принимает любой текст,
+``apply`` от источника черновика не зависит.
+
 Файл сопоставления (ключи в этом порядке)::
 
     personas:        # справочник, который --apply создаёт/досоздаёт: справочник БД,
@@ -13,7 +20,7 @@
     qualifiers: {"РФ": market:ru, "-юрлицо": legal:entity}   # хвост/слово роли → тег
     flags: {"🇷🇺": market:ru}                                  # флаг в «[US-… · 🇷🇺]» → тег
     beneficiaries: {"монетизац": platform-team}              # маркер в «чтобы …» → адресат
-    rows:            # строка на каждое разное user_story.persona, по числу историй
+    rows:            # строка на каждый разный текст роли, по числу историй
       "Закупщик / Управляющий":
         stories: [US-004, US-009]
         acted_by: [buyer]          # ключи справочника; значение большинства историй строки
@@ -413,15 +420,13 @@ def plan(
 
 
 def draft(session: Session, project_id: int, config: NormalizeConfig | None = None) -> Draft:
-    """Черновик по историям и справочнику проекта; БД не меняется."""
-    stories = [
-        StoryIn(*row)
-        for row in session.execute(
-            select(UserStoryModel.story_id, UserStoryModel.persona, UserStoryModel.narrative).where(
-                UserStoryModel.project_id == project_id
-            )
-        )
-    ]
+    """Черновик по историям и справочнику проекта; БД не меняется.
+
+    Текст роли — с рёбер (``role_labels``): старого текста нет с PER-015.
+    """
+    models = story_service.list_for_project(session, project_id)
+    labels = story_service.role_labels(session, project_id=project_id, stories=models)
+    stories = [StoryIn(s.story_id, labels[s.story_id]["persona"], s.narrative) for s in models]
     catalog = [
         CatalogEntry(p.key, p.title, p.kind, tuple(p.aliases))
         for p in sorted(all_for_project(session, project_id), key=lambda p: p.key)

@@ -23,6 +23,7 @@ from cod_doc.services import (
     relation_service,
     story_service,
 )
+from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -127,7 +128,7 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
             session,
             project_id=pid,
             story_id="US-001",
-            persona="user",
+            acted_by=role(session, pid, "user"),
             narrative="As a user " + LONG,
             priority=Priority.MEDIUM,
             status=UserStoryStatus.DRAFT,

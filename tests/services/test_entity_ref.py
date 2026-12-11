@@ -56,7 +56,6 @@ def _seed(session: Session, project_id: int) -> dict[RefKind, str]:
     story = UserStoryModel(
         project_id=project_id,
         story_id="US-001",
-        persona="p",
         narrative="narrative",
         status="draft",
         priority="medium",

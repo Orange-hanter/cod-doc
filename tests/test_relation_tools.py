@@ -34,9 +34,13 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> str:
     root.mkdir()
     runner = CliRunner()
     assert runner.invoke(main, ["project", "add", str(root), "--name", "p"]).exit_code == 0
+    assert (
+        runner.invoke(main, ["persona", "create", "dev", "--title", "dev", "-p", "p"]).exit_code
+        == 0
+    )
     for sid in ("US-007", "US-064"):
         _t("story_create")(
-            project="p", story_id=sid, persona="dev", narrative="n", priority="medium"
+            project="p", story_id=sid, acted_by=["dev"], narrative="n", priority="medium"
         )
     return "p"
 
@@ -61,10 +65,12 @@ def test_relations_reads_both_directions(project: str) -> None:
     out = _t("relations")(project=project, ref="story:US-064")
     inc = _t("relations")(project=project, ref="story:US-007")
     assert [(v["label"], v["direction"], v["other"]) for v in out] == [
-        ("depends_on", "out", "story:US-007")
+        ("acted_by", "out", "persona:dev"),
+        ("depends_on", "out", "story:US-007"),
     ]
     assert [(v["label"], v["direction"], v["other"]) for v in inc] == [
-        ("required_by", "in", "story:US-064")
+        ("acted_by", "out", "persona:dev"),
+        ("required_by", "in", "story:US-064"),
     ]
 
 

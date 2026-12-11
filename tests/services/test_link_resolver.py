@@ -433,7 +433,6 @@ def test_resolve_story_ref(engine_with_schema) -> None:  # type: ignore[no-untyp
         story = UserStoryModel(
             project_id=proj,
             story_id="US-014",
-            persona="user",
             narrative="...",
             status=UserStoryStatus.ACCEPTED.value,
             priority=Priority.MEDIUM.value,

@@ -14,12 +14,13 @@ import pytest
 from cod_doc.domain.entities import Priority, UserStoryStatus
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.services import story_service
+from tests._roles import role
 
 from .test_web_stories import stories_client  # noqa: F401 — переиспользуем фикстуру
 
 
 def _seed(entry, project_db_id, rows, sections=()):  # type: ignore[no-untyped-def]
-    """rows: (story_id, persona, narrative, priority, status, section_key|None).
+    """rows: (story_id, роль исполнителя, narrative, priority, status, section_key|None).
 
     ADO-162: ``dispose`` в ``finally``. Падение внутри сидинга (а сидинг
     зовёт валидацию и может законно упасть) оставляло открытый хэндл
@@ -45,7 +46,7 @@ def _seed_rows(engine, project_db_id, rows, sections):  # type: ignore[no-untype
                 session,
                 project_id=project_db_id,
                 story_id=sid,
-                persona=persona,
+                acted_by=role(session, project_db_id, persona),
                 narrative=narrative,
                 priority=priority,
                 author="human:test",
@@ -151,32 +152,6 @@ def test_unknown_sort_falls_back_to_id(stories_client) -> None:  # noqa: F811
     r = client.get(f"/p/{entry.name}/stories?group_by=none&sort=nonsense")
     assert r.status_code == 200
     assert r.text.index("US-001") < r.text.index("US-002")
-
-
-def test_persona_group_splits_composite_roles(stories_client) -> None:  # noqa: F811
-    """«Управляющий / Сотрудник» — две роли: история в группе каждой из них.
-
-    Раньше составная строка давала свою группу «Управляющий / Сотрудник»
-    рядом с «сотрудник». Слитный слэш — часть имени роли, его не режем.
-    """
-    client, entry, pid, _ = stories_client
-    _seed(
-        entry,
-        pid,
-        [
-            ("US-001", "Управляющий / Сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-            ("US-002", "сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-            ("US-003", "агентство НПД/УСН", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-        ],
-    )
-    r = client.get(f"/p/{entry.name}/stories?group_by=persona")
-    assert r.status_code == 200
-    html = r.text
-    labels = re.findall(r'class="l-group-title"[^>]*>([^<]+)<', html)
-    # «Сотрудник» и «сотрудник» — одна группа; подпись — первое написание.
-    assert [x.casefold() for x in labels] == ["агентство нпд/усн", "сотрудник", "управляющий"]
-    assert html.count('data-story-id="US-001"') == 2
-    assert html.count('data-story-id="US-002"') == 1
 
 
 def test_group_toggle_keeps_sort_and_vice_versa(stories_client) -> None:  # noqa: F811
@@ -378,27 +353,27 @@ def test_persona_group_order_by_count_vs_title(stories_client) -> None:  # noqa:
     assert "group_by=persona&amp;sort=priority&amp;actors_only=1" in page
 
 
-def test_legacy_string_merges_into_catalog_group(stories_client) -> None:  # noqa: F811
-    """История без рёбер с той же строкой роли — в группе справочника, пин сохраняется."""
+def test_story_without_actor_lands_in_no_role_group(stories_client) -> None:  # noqa: F811
+    """PER-015: текста роли нет — история без рёбер в группе «Без роли», а не в пустой."""
+    from sqlalchemy import delete, select
+
+    from cod_doc.infra.models import RelationModel, UserStoryModel
+
     client, entry, pid, _ = stories_client
-    _seed(
-        entry,
-        pid,
-        [
-            ("US-001", "система", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-            ("US-002", "Сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-            ("US-003", "x", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
-        ],
-    )
-    _seed_catalog(
-        entry,
-        pid,
-        [("staff", "Сотрудник", "human"), ("system", "Система", "system")],
-        [("US-003", ["system"], ["staff"])],
-    )
+    _seed_board(entry, pid)
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    try:
+        with transactional(make_session_factory(engine)) as session:
+            uid = session.scalar(
+                select(UserStoryModel.uid).where(UserStoryModel.story_id == "US-002")
+            )
+            session.execute(delete(RelationModel).where(RelationModel.from_uid == uid))
+    finally:
+        engine.dispose()
     html = client.get(f"/p/{entry.name}/stories?group_by=persona").text
-    assert _labels(html) == ["Сотрудник", "Система"]
-    assert 'data-story-id="US-001"' in _group_html(html, "Система")
+    assert "Без роли" in _labels(html)
+    assert 'data-story-id="US-002"' in _group_html(html, "Без роли")
+    assert "" not in _labels(html)
 
 
 def test_tag_filter_counts_only_tagged(stories_client) -> None:  # noqa: F811

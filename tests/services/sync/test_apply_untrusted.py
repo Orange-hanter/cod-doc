@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, Sensitivity
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_epochs
 from cod_doc.infra.db import transactional
@@ -34,8 +34,9 @@ from cod_doc.infra.models import (
     SyncOpModel,
     TagModel,
     TaskModel,
+    UserStoryModel,
 )
-from cod_doc.services import doc_service
+from cod_doc.services import doc_service, persona_service, story_service
 from cod_doc.services.sync_service import _local, apply, pull, push
 from cod_doc.services.sync_service.changeset import decode
 from cod_doc.services.sync_service.errors import (
@@ -231,6 +232,50 @@ def test_local_column_in_fields_is_refused(pair: tuple) -> None:
     _refused(b, store, "root_path: колонка не уезжает")
     with Session(b.engine) as s:
         assert s.get_one(ProjectModel, b.project_id).root_path == "/tmp/b"
+
+
+def test_retired_column_of_a_previous_epoch_is_dropped_not_refused(pair: tuple) -> None:
+    """PER-015: ``user_story.persona`` снесён 0063, а changeset'ы прошлой эпохи его несут.
+
+    Реплика на новой схеме догоняет remote до смены его эпохи: SYNC-102 на таком
+    поле остановил бы pull навсегда. Поле отбрасывается, остальное применяется;
+    операция только из удалённого поля — пустая.
+    """
+    a, b, store = pair
+    with transactional(a.sf) as s:
+        persona_service.create(
+            s, project_id=a.project_id, key="dev", title="dev", kind="human", author=r.AUTHOR
+        )
+        story_service.create(
+            s,
+            project_id=a.project_id,
+            story_id="US-001",
+            acted_by=["dev"],
+            narrative="old",
+            priority=Priority.MEDIUM,
+            author=r.AUTHOR,
+        )
+    push.push(a.sf, r.SLUG, author=r.AUTHOR, store=store)
+    pull.pull(b.sf, r.SLUG, author=r.AUTHOR, store=store)
+    story = _uid(b, UserStoryModel, story_id="US-001")
+    _forge(
+        a,
+        store,
+        [
+            {
+                "entity_kind": "user_story",
+                "entity_uid": story,
+                "fields": {"narrative": "new", "persona": "Старый текст"},
+                "base": {"narrative": "old", "persona": "dev"},
+            },
+            {"entity_kind": "user_story", "entity_uid": story, "fields": {"persona": "x"}},
+        ],
+    )
+
+    pull.pull(b.sf, r.SLUG, author=r.AUTHOR, store=store)
+    with Session(b.engine) as s:
+        got = s.scalars(select(UserStoryModel).where(UserStoryModel.uid == story)).one()
+        assert got.narrative == "new"
 
 
 def test_op_for_a_local_table_is_refused(pair: tuple) -> None:

@@ -132,6 +132,7 @@ from cod_doc.services import (
 from cod_doc.services.finding_service.dedup import FindingSeed
 from cod_doc.services.link_service import semantic
 from tests._alembic import run_alembic
+from tests._roles import role
 from tests.services._surface_parity import ServiceSpec, discovered_mutations
 
 if TYPE_CHECKING:
@@ -252,7 +253,7 @@ def _seed(session: Session, root: Path) -> dict[str, int]:
         session,
         project_id=pid,
         story_id="US-001",
-        persona="dev",
+        acted_by=role(session, pid, "dev"),
         narrative="I want sync",
         priority=Priority.MEDIUM,
         author=AUTHOR,
@@ -490,7 +491,7 @@ def _(w: World) -> Expect:
         w.session,
         project_id=w.pid,
         story_id="US-002",
-        persona="ops",
+        acted_by=role(w.session, w.pid, "ops"),
         narrative="n",
         priority=Priority.LOW,
         author=AUTHOR,

@@ -44,6 +44,7 @@ from cod_doc.services import doc_service, revision_service
 from cod_doc.services import task_service as tasks
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext
 from tests._assist_mcp import assist_demo, with_db  # noqa: F401
+from tests._roles import role
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
@@ -343,7 +344,7 @@ def test_revision_links_document_section_story_adr(revisions_client) -> None:
                 session,
                 project_id=pid,
                 story_id="US-901",
-                persona="dev",
+                acted_by=role(session, pid, "dev"),
                 narrative="As a dev I want links",
                 priority=Priority.MEDIUM,
                 author="human:dakh",

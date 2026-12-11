@@ -79,6 +79,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0061_story_acceptance_superseded": True,
         # persona — новая authored-таблица (RFC 42 §3.1, PER-001).
         "0062_persona": True,
+        # user_story.persona — уезжающая колонка удалена (RFC 42 §4.3, PER-015).
+        "0063_drop_story_persona": True,
     }
 )
 
