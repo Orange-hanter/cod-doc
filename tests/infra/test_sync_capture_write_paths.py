@@ -1952,6 +1952,26 @@ def _(w: World) -> Expect:
     return [("persona", src), ("persona", dst)]
 
 
+@case("story_service.set_personas")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    story = w.now(UserStoryModel, story_id="US-001")
+    story_service.set_personas(
+        w.session,
+        project_id=w.pid,
+        story_id="US-001",
+        acted_by=["chef"],
+        concerns=["head-chef"],
+        author=AUTHOR,
+    )
+    return [
+        ("user_story", story),
+        ("relation", w.later(RelationModel, type="acted_by")),
+        ("relation", w.later(RelationModel, type="concerns")),
+    ]
+
+
 @case("persona_service.delete")
 def _(w: World) -> Expect:
     _personas(w)

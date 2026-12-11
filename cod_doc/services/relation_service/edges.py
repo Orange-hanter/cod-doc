@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.domain.relations import (
     ENTITY_KINDS,
     EntityRef,
@@ -120,6 +121,7 @@ def _prepare(
     to_raw: str,
     *,
     writing: bool,
+    via_personas: bool = False,
 ) -> _Plan | None:
     """Собрать `_Plan`; `None` — только для `unrelate`: источника нет, снимать нечего."""
     refs, problems = _parse_ends(from_raw, to_raw)
@@ -130,6 +132,13 @@ def _prepare(
         loaded = load(session, project_id)
         rt, rev, found, hint = _find_type(loaded, token, refs, (from_raw, to_raw), writing=writing)
         problems += found
+    if rt is not None and rt.name in PERSONA_EDGE_TYPES and not via_personas:
+        # Как via_checkout (ADO-039): инварианты набора ролей проверяет только set_personas.
+        problems.append(f"тип {rt.name!r} пишется только через story_set_personas")
+        hint = hint or (
+            "Исполнители и адресаты истории задаются набором целиком: story_set_personas "
+            "проверяет инварианты (RFC 42 §3.2, §3.6)."
+        )
     if rt is None:
         if problems:
             raise RelationError(problems, hint)
@@ -310,10 +319,17 @@ def relate(
     to_ref: str,
     author: str,
     note: str | None = None,
+    via_personas: bool = False,
 ) -> RelationEdge:
-    """Связать две сущности; повтор того же ребра возвращает его без нового события."""
+    """Связать две сущности; повтор того же ребра возвращает его без нового события.
+
+    `via_personas=True` — только для `story_service.set_personas` и переноса рёбер
+    в `persona_service.merge`: без него `acted_by`/`concerns` отвергаются.
+    """
     try:
-        plan = _prepare(session, project_id, from_ref, type, to_ref, writing=True)
+        plan = _prepare(
+            session, project_id, from_ref, type, to_ref, writing=True, via_personas=via_personas
+        )
     except RelationError as exc:
         extra = _check_author(author)
         raise RelationError([*exc.problems, *extra], exc.hint) from None
@@ -375,11 +391,14 @@ def unrelate(
     type: str,
     to_ref: str,
     author: str,
+    via_personas: bool = False,
 ) -> bool:
-    """Снять ребро; `False` — такого ребра не было."""
+    """Снять ребро; `False` — такого ребра не было. `via_personas` — как в `relate`."""
     if problems := _check_author(author):
         raise RelationError(problems)
-    plan = _prepare(session, project_id, from_ref, type, to_ref, writing=False)
+    plan = _prepare(
+        session, project_id, from_ref, type, to_ref, writing=False, via_personas=via_personas
+    )
     if plan is None:
         return False
     row = _find_edge(session, project_id, plan)

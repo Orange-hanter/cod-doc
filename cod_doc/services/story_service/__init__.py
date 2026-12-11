@@ -12,6 +12,8 @@ Public API:
   реестр продуктовых модулей и привязка истории к секции (ADO-143).
 - `link` — attach story to task / document / module with a relation kind;
   hard-errors on broken refs and de-dupes existing edges.
+- `set_personas` — исполнители (acted_by) и адресаты (concerns) истории с
+  инвариантами RFC 42 §3.2/§3.6 (PER-003).
 - `coverage` — derived `CoverageStatus` from acceptance + linked task progress.
 
 All mutations use `entity_kind=STORY` for revisions; diffs are JSON-patch
@@ -31,6 +33,7 @@ from ._types import (
     StoryAlreadyExistsError,
     StoryCoverage,
     StoryNotFoundError,
+    StoryPersonasError,
 )
 from .acceptance import (
     add_criterion,
@@ -52,6 +55,7 @@ from .crud import (
     update_status,
 )
 from .links import link
+from .personas import set_personas
 from .sections import (
     assign_section,
     create_section,
@@ -71,6 +75,7 @@ __all__ = [
     "StoryAlreadyExistsError",
     "StoryCoverage",
     "StoryNotFoundError",
+    "StoryPersonasError",
     "add_criterion",
     "assign_section",
     "coverage",
@@ -92,6 +97,7 @@ __all__ = [
     "sections_by_id",
     "set_criterion_met",
     "set_criterion_superseded",
+    "set_personas",
     "update_criterion",
     "update_status",
 ]

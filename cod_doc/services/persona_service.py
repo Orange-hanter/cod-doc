@@ -334,6 +334,7 @@ def merge(
             to_ref=other if outgoing else me,
             author=author,
             note=row.note,
+            via_personas=True,
         )
         moved += 1
     dst.aliases = _clean_aliases(dst.title, [*dst.aliases, src.title, *src.aliases])

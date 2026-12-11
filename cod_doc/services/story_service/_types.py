@@ -26,6 +26,10 @@ class SectionAlreadyExistsError(ValueError):
     """Ключ секции занят — он уникален в пределах проекта."""
 
 
+class StoryPersonasError(ValueError):
+    """Набор ролей истории отвергнут: неизвестное имя или нарушен инвариант (RFC 42 §3.2)."""
+
+
 class BrokenLinkError(ValueError):
     """Raised when `link()` target doesn't resolve in the current project."""
 

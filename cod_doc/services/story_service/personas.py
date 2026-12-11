@@ -1,0 +1,157 @@
+"""PER-003 (RFC 42 §3.2, §3.6): исполнители и адресаты истории — рёбра acted_by/concerns.
+
+Набор ролей задаётся целиком: инварианты (исполнитель есть, роль не в обоих
+наборах, у правила системы есть адресат) проверяются на весь набор, поэтому
+общий ``relate`` эти типы без ``via_personas=True`` не пишет.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from cod_doc.domain.entities import EntityKind, PersonaKind
+from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
+from cod_doc.infra.models import PersonaModel, RelationModel
+from cod_doc.services import activity_service, persona_service, relation_service
+
+from ._internals import _diff, _require_story
+from ._types import StoryPersonasError
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
+_MAX_PERSONA_TEXT = 128  # user_story.persona — String(128)
+
+
+def _resolve(session: Session, project_id: int, names: Sequence[str]) -> list[PersonaModel]:
+    """Роли по ключу/названию/алиасу без повторов; все неизвестные имена — одной ошибкой."""
+    found: list[PersonaModel] = []
+    unknown: list[str] = []
+    for name in names:
+        persona = persona_service.resolve(session, project_id, name)
+        if persona is None:
+            hints = persona_service.suggest(session, project_id, name)
+            unknown.append(f"{name!r}" + (f" (похожие: {', '.join(hints)})" if hints else ""))
+        elif persona not in found:
+            found.append(persona)
+    if unknown:
+        raise StoryPersonasError(f"неизвестная роль: {'; '.join(unknown)}")
+    return found
+
+
+def _current(session: Session, project_id: int, story_uid: str | None) -> dict[str, set[str]]:
+    rows = session.execute(
+        select(RelationModel.type, PersonaModel.key)
+        .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
+        .where(
+            RelationModel.project_id == project_id,
+            RelationModel.from_uid == story_uid,
+            RelationModel.type.in_(PERSONA_EDGE_TYPES),
+        )
+    )
+    have: dict[str, set[str]] = {t: set() for t in PERSONA_EDGE_TYPES}
+    for type_name, key in rows:
+        have[type_name].add(key)
+    return have
+
+
+def _persona_text(actors: list[PersonaModel]) -> str:
+    text = " / ".join(p.title for p in actors)
+    if len(text) > _MAX_PERSONA_TEXT:
+        text = text[: _MAX_PERSONA_TEXT - 1] + "…"
+    return text
+
+
+def _view(p: PersonaModel) -> dict[str, str]:
+    return {"key": p.key, "title": p.title, "kind": p.kind}
+
+
+def set_personas(
+    session: Session,
+    *,
+    project_id: int,
+    story_id: str,
+    acted_by: Sequence[str],
+    concerns: Sequence[str],
+    author: str,
+) -> dict[str, object]:
+    """Заменить исполнителей и адресатов истории; повтор того же набора ничего не пишет."""
+    model = _require_story(session, story_id, project_id=project_id)
+    actors = _resolve(session, project_id, acted_by)
+    addressees = _resolve(session, project_id, concerns)
+    if not actors:
+        raise StoryPersonasError(f"{model.story_id}: нужен хотя бы один исполнитель (acted_by)")
+    if both := [p.title for p in actors if p in addressees]:
+        raise StoryPersonasError(
+            f"{model.story_id}: роль не бывает одновременно исполнителем и адресатом: "
+            + ", ".join(both)
+        )
+    if not addressees and any(p.kind == PersonaKind.SYSTEM.value for p in actors):
+        raise StoryPersonasError(
+            f"{model.story_id}: правило системы требует адресата — укажите concerns: "
+            "роль, в чьих интересах правило"
+        )
+
+    want = {"acted_by": [p.key for p in actors], "concerns": [p.key for p in addressees]}
+    have = _current(session, project_id, model.uid)
+    ref = f"story:{model.story_id}"
+    changed = False
+    for type_name, keys in want.items():
+        for key in sorted(have[type_name] - set(keys)):
+            relation_service.unrelate(
+                session,
+                project_id=project_id,
+                from_ref=ref,
+                type=type_name,
+                to_ref=f"persona:{key}",
+                author=author,
+                via_personas=True,
+            )
+            changed = True
+        for key in keys:
+            if key not in have[type_name]:
+                relation_service.relate(
+                    session,
+                    project_id=project_id,
+                    from_ref=ref,
+                    type=type_name,
+                    to_ref=f"persona:{key}",
+                    author=author,
+                    via_personas=True,
+                )
+                changed = True
+
+    # Переходное поле: текст роли выводится из acted_by, пока читатели не перешли на рёбра.
+    old_text, new_text = model.persona, _persona_text(actors)
+    text_changed = old_text != new_text
+    changed = changed or text_changed
+    if changed:
+        model.persona = new_text
+        model.last_updated = datetime.now(UTC)
+        session.flush()
+    if text_changed:
+        activity_service.write_revision_and_emit_event(
+            session,
+            project_id=project_id,
+            entity_kind=EntityKind.STORY,
+            entity_id=model.row_id,
+            author=author,
+            diff=_diff("persona", old=old_text, new=new_text),
+            reason=None,
+            activity_kind="story.persona_changed",
+            activity_scope_kind="story",
+            activity_scope_id=model.story_id,
+            activity_payload={"old_persona": old_text, "new_persona": new_text},
+            activity_summary=f"Story {model.story_id}: persona {old_text!r} → {new_text!r}",
+        )
+    return {
+        "story_id": model.story_id,
+        "acted_by": [_view(p) for p in actors],
+        "concerns": [_view(p) for p in addressees],
+        "changed": changed,
+    }
