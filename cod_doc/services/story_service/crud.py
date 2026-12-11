@@ -322,3 +322,38 @@ def update_status(
     s = UserStoryRepository(session).get(model.row_id)
     assert s is not None
     return s
+
+
+def set_narrative(
+    session: Session, *, project_id: int, story_id: str, narrative: str, author: str
+) -> bool:
+    """Заменить нарратив истории; тот же текст ничего не пишет. ``True`` — нарратив изменён.
+
+    PER-007: пока единственный вызывающий — нормализатор ролей (переписывание
+    правила системы в «Система должна …», RFC 42 §3.6).
+    """
+    model = _require_story(session, story_id, project_id=project_id)
+    if not narrative.strip():
+        raise validation.ValidationError("story_narrative_empty", f"{story_id}: пустой нарратив")
+    old = model.narrative
+    if old == narrative:
+        return False
+    model.narrative = narrative
+    model.last_updated = datetime.now(UTC)
+    session.flush()
+    activity_service.write_revision_and_emit_event(
+        session,
+        project_id=project_id,
+        entity_kind=EntityKind.STORY,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff("narrative", old=old, new=narrative),
+        reason=None,
+        activity_kind="story.narrative_changed",
+        activity_scope_kind="story",
+        activity_scope_id=model.story_id,
+        activity_payload={"old_narrative": old, "new_narrative": narrative},
+        activity_summary=f"Story {model.story_id}: narrative rewritten",
+    )
+    search_service.index_story(session, model)
+    return True

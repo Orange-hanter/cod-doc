@@ -4625,7 +4625,7 @@ _cod-doc() {
     'create:Create a new user story.'
     'link:Link a story to a task, document, or module.'
     'list:List all user stories for a project.'
-    'persona-normalize:Draft the role map; one row per distinct story persona string (read…'
+    'persona-normalize:Draft the role map (read-only) or apply a reviewed one (--apply).'
     'personas:Replace STORY_ID'\''s roles; --acted-by (at least one) and --concerns.'
     'remove-criterion:Remove acceptance criterion POSITION of STORY_ID (others keep posit…'
     'section:Manage story sections (product modules).'
@@ -4719,7 +4719,10 @@ _cod-doc() {
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--draft)--draft=[Write the mapping draft here; the DB is not changed]:out:_files' \
-    '(--config)--config=[Read personas/qualifiers/flags/beneficiaries from this map file]:config-path:_files' \
+    '(--apply)--apply=[Write the reviewed map file to the DB in one transaction]:map-path:_files' \
+    '(--config)--config=[Draft; read personas/qualifiers/flags/beneficiaries from this map f…]:config-path:_files' \
+    '(--dry-run)--dry-run[Apply; run and roll back]' \
+    '(--author)--author=:author' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
   return ret

@@ -603,12 +603,15 @@ def register(mcp: FastMCP) -> None:
         """Draft the role map (RFC 42 §4.1): one row per distinct story persona string with
         proposed acted_by/concerns/tags, system-rule rewrites and unresolved rows. Read-only.
         config_yaml — a previous map file: its personas/qualifiers/flags/beneficiaries are
-        reused. Returns {yaml, summary: {rows, stories, review, unresolved}}. mode: draft only."""
+        reused. Returns {yaml, summary: {rows, stories, review, unresolved}}. mode: draft only;
+        writing the reviewed map is story_persona_apply."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import persona_normalize
 
         if mode != "draft":
-            raise ValueError(f"mode={mode!r}: поддерживается только 'draft' (apply — PER-007)")
+            raise ValueError(
+                f"mode={mode!r}: поддерживается только 'draft'; запись — тул story_persona_apply"
+            )
         try:
             config = persona_normalize.load_config(config_yaml) if config_yaml else None
         except persona_normalize.NormalizeError as exc:
@@ -617,3 +620,25 @@ def register(mcp: FastMCP) -> None:
         with transactional(sf) as session:
             result = persona_normalize.draft(session, require_project_id(session, project), config)
         return {"yaml": persona_normalize.render(result), "summary": result.summary}
+
+    @mcp.tool(name="story_persona_apply")
+    def story_persona_apply(
+        project: str, map_yaml: str, dry_run: bool = False, author: str = "mcp"
+    ) -> dict[str, Any]:
+        """Write a reviewed role map (RFC 42 §4.1) from story_persona_normalize: catalog
+        (personas: create missing, align title/kind/aliases — aliases replace the list,
+        description kept), system-rule narrative rewrites, acted_by/concerns edges and tags
+        (market:/legal: replaced by the file's, other tags kept). One transaction per project:
+        any error rolls back everything and names the story. unresolved rows/stories are not
+        written and are returned. dry_run runs and rolls back with the same summary. Same file
+        again writes nothing. Returns {personas_created, personas_updated, stories_changed,
+        stories_skipped, unresolved: [{story_id, reason}], rewritten, tags_set, dry_run}."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import persona_normalize
+
+        sf, _ = session_factory(project)
+        with transactional(sf) as session:
+            summary = persona_normalize.apply(
+                session, require_project_id(session, project), map_yaml, author, dry_run=dry_run
+            )
+        return {**summary, "dry_run": dry_run}

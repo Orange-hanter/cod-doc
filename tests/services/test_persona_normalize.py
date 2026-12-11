@@ -1,4 +1,4 @@
-"""PER-006: нормализатор ролей — черновик файла сопоставления (RFC 42 §4.1)."""
+"""PER-006/007: нормализатор ролей — черновик и запись файла сопоставления (RFC 42 §4.1)."""
 
 from __future__ import annotations
 
@@ -17,9 +17,11 @@ from cod_doc.infra.models import (
     PersonaModel,
     RelationModel,
     RevisionModel,
+    StoryTagModel,
     UserStoryModel,
 )
-from cod_doc.services import persona_service
+from cod_doc.mcp.access_policy import READER_TOOLS
+from cod_doc.services import persona_service, story_service
 from cod_doc.services.persona_normalize import (
     FEATURE_TITLE,
     NO_ADDRESSEE,
@@ -27,6 +29,7 @@ from cod_doc.services.persona_normalize import (
     NormalizeConfig,
     NormalizeError,
     StoryIn,
+    apply,
     draft,
     load_config,
     plan,
@@ -211,9 +214,10 @@ def w(engine_with_schema: Engine, tmp_path: Path) -> Any:
 
 
 def _counts(w: W) -> tuple[int, ...]:
+    w.s.flush()  # autoflush выключен: несброшенное событие иначе считалось бы записью apply
     return tuple(
         w.s.scalar(select(func.count()).select_from(m)) or 0
-        for m in (RevisionModel, ActivityEventModel, PersonaModel, RelationModel)
+        for m in (RevisionModel, ActivityEventModel, PersonaModel, RelationModel, StoryTagModel)
     )
 
 
@@ -265,3 +269,167 @@ def test_mcp_and_cli_surfaces(project: str, tmp_path: Path) -> None:
     r = runner.invoke(main, [*args, "--draft", str(tmp_path / "x.yaml"), "--config", str(bad)])
     assert r.exit_code == 1
     assert "personas" in r.output
+
+
+# --- PER-007: запись ----------------------------------------------------------------
+
+
+def _set(w: W, sid: str, persona: str, narrative: str) -> None:
+    model = w.s.scalars(select(UserStoryModel).where(UserStoryModel.story_id == sid)).one()
+    model.persona, model.narrative = persona, narrative
+    w.s.flush()
+
+
+def _story(w: W, sid: str) -> UserStoryModel:
+    return w.s.scalars(select(UserStoryModel).where(UserStoryModel.story_id == sid)).one()
+
+
+def _edges(w: W, sid: str) -> tuple[list[str], list[str]]:
+    got = story_service.get_personas(w.s, project_id=w.pid, story_id=sid)
+    return [p["key"] for p in got["acted_by"]], [p["key"] for p in got["concerns"]]
+
+
+def _map(w: W) -> dict[str, Any]:
+    return yaml.safe_load(render(draft(w.s, w.pid)))  # type: ignore[no-any-return]
+
+
+@pytest.fixture
+def restate(w: W) -> W:
+    for e in RESTATE:
+        persona_service.create(
+            w.s,
+            project_id=w.pid,
+            key=e.key,
+            title=e.title,
+            kind=e.kind,
+            aliases=e.aliases,
+            author="human:t",
+        )
+    w.story("US-015")
+    _set(w, "US-007", "агентство РФ-юрлицо", "Как агентство, я хочу публиковать объекты")
+    _set(w, "US-064", "система", US_006)
+    _set(w, "US-100", "система", "Как система, я хочу хранить логи, чтобы было")
+    _set(
+        w,
+        "US-015",
+        "система",
+        "[US-015 · 🇷🇺] Как **Система**, я хочу скрывать проданные объекты, "
+        "чтобы пользователи не ошибались",
+    )
+    story_service.set_tags(
+        w.s, project_id=w.pid, story_id="US-007", tags=["market:th", "epic:onb"], author="t"
+    )
+    return w
+
+
+def test_apply_restate_round_trip(restate: W) -> None:
+    w = restate
+    doc = _map(w)
+    doc["rows"]["система"]["stories"].append("US-999")  # удалена после черновика
+    before = _counts(w)
+    dry = apply(w.s, w.pid, doc, "human:t", dry_run=True)
+    assert _counts(w) == before
+
+    summary = apply(w.s, w.pid, doc, "human:t")
+    assert summary == dry
+    assert summary == {
+        "personas_created": 0,
+        "personas_updated": 0,
+        "stories_changed": 3,
+        "stories_skipped": ["US-999"],
+        "unresolved": [{"story_id": "US-100", "reason": NO_ADDRESSEE}],
+        "rewritten": 2,
+        "tags_set": 2,
+    }
+    assert _edges(w, "US-007") == (["agency"], [])
+    assert _edges(w, "US-064") == (["system"], ["platform-team"])
+    assert _edges(w, "US-015") == (["system"], ["user"])
+    assert _edges(w, "US-100") == ([], [])
+    tags = story_service.get_tags(w.s, project_id=w.pid, story_id="US-007")
+    assert tags == ["epic:onb", "legal:entity", "market:ru"]  # market:th заменён, epic:onb цел
+    assert story_service.get_tags(w.s, project_id=w.pid, story_id="US-015") == ["market:ru"]
+    assert _story(w, "US-064").narrative.startswith("Система должна блокировать")
+    assert _story(w, "US-015").narrative.startswith("[US-015 · 🇷🇺] Система должна скрывать")
+    assert _story(w, "US-100").narrative.startswith("Как система")
+    assert (_story(w, "US-007").persona, _story(w, "US-064").persona) == (
+        "Агентство",
+        "Правила системы",
+    )
+
+    after = _counts(w)
+    again = apply(w.s, w.pid, doc, "human:t")
+    assert _counts(w) == after
+    assert again["stories_changed"] == again["rewritten"] == again["tags_set"] == 0
+
+
+def test_apply_error_rolls_back_whole_project(restate: W) -> None:
+    w = restate
+    doc = _map(w)
+    doc["personas"].append({"key": "buyer", "title": "Закупщик", "kind": "human"})
+    # Правило без адресата втиснуто в файл: пишется последним, откатывает и предыдущие.
+    doc["rows"]["система"]["stories_override"]["US-100"] = {"acted_by": ["system"], "concerns": []}
+    before = _counts(w)
+    with pytest.raises(NormalizeError, match=r"US-100.*адресата"):
+        apply(w.s, w.pid, doc, "human:t")
+    assert _counts(w) == before
+    assert persona_service.get(w.s, w.pid, "buyer") is None
+    assert _story(w, "US-064").narrative == US_006
+
+
+def test_apply_unknown_key_is_an_error(restate: W) -> None:
+    w = restate
+    doc = _map(w)
+    doc["rows"]["агентство РФ-юрлицо"]["concerns"] = ["ghost", "user"]
+    doc["rows"]["система"]["stories_override"]["US-064"]["concerns"] = ["phantom"]
+    before = _counts(w)
+    with pytest.raises(NormalizeError, match="ghost, phantom"):
+        apply(w.s, w.pid, doc, "human:t")
+    assert _counts(w) == before
+
+
+def test_apply_orakul_catalog_keeps_description(w: W) -> None:
+    persona_service.update(
+        w.s, project_id=w.pid, key="venue-manager", description="ведёт смену", author="t"
+    )
+    _set(w, "US-007", "Сотрудник", "Как сотрудник, я хочу смены")
+    _set(w, "US-100", "Гость / персонал", "Как Гость / персонал: QR-меню: витрина")
+    doc = _map(w)
+    venue = next(p for p in doc["personas"] if p["key"] == "venue-manager")
+    venue["aliases"] = ["Управляющая"]
+    doc["personas"].append({"key": "guest", "title": "Гость", "kind": "human", "aliases": []})
+
+    summary = apply(w.s, w.pid, yaml.safe_dump(doc, allow_unicode=True), "human:t")
+    assert (summary["personas_created"], summary["personas_updated"]) == (1, 1)
+    assert summary["unresolved"] == [{"story_id": "US-100", "reason": FEATURE_TITLE}]
+    manager = persona_service.get(w.s, w.pid, "venue-manager")
+    assert manager is not None
+    assert (manager.aliases, manager.description) == (["Управляющая"], "ведёт смену")
+    assert _edges(w, "US-064") == (["venue-manager"], ["staff"])
+    assert _story(w, "US-064").persona == "Управляющий"
+    assert _edges(w, "US-007") == (["staff"], [])
+    after = _counts(w)
+    assert apply(w.s, w.pid, doc, "human:t")["personas_updated"] == 0
+    assert _counts(w) == after
+
+
+def test_apply_surfaces(project: str, tmp_path: Path) -> None:
+    assert "story_persona_apply" not in READER_TOOLS
+    text = _t("story_persona_normalize")(project=project)["yaml"]
+    text = text.replace("sotrudnik", "staff")
+    out = _t("story_persona_apply")(project=project, map_yaml=text, dry_run=True)
+    assert (out["dry_run"], out["personas_created"], out["stories_changed"]) == (True, 1, 1)
+
+    path = tmp_path / "map.yaml"
+    path.write_text(text, encoding="utf-8")
+    runner = CliRunner()
+    args = ["story", "persona-normalize", "-p", project, "--json"]
+    r = runner.invoke(main, [*args, "--apply", str(path)])
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["stories_changed"] == 1
+    assert _t("story_persona_apply")(project=project, map_yaml=text)["stories_changed"] == 0
+
+    r = runner.invoke(main, [*args, "--apply", str(path), "--draft", str(tmp_path / "x")])
+    assert r.exit_code == 2
+    path.write_text(text.replace("acted_by: [venue-manager]", "acted_by: [ghost]"), "utf-8")
+    r = runner.invoke(main, [*args, "--apply", str(path)])
+    assert (r.exit_code, "ghost" in r.output) == (1, True)

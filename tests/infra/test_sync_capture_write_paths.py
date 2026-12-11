@@ -515,6 +515,14 @@ def _(w: World) -> Expect:
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
 
 
+@case("story_service.set_narrative")
+def _(w: World) -> Expect:
+    story_service.set_narrative(
+        w.session, project_id=w.pid, story_id="US-001", narrative="rewritten", author=AUTHOR
+    )
+    return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
+
+
 @case("story_service.create_section")
 def _(w: World) -> Expect:
     story_service.create_section(

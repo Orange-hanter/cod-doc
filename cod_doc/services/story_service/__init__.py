@@ -6,6 +6,7 @@ Public API:
 - `create` — story + optional initial acceptance criteria; STORY revision.
 - `get` / `list_for_project` / `list_acceptance` / `list_links` / `list_tasks`.
 - `update_status` — set story.status; supports optimistic concurrency.
+- `set_narrative` — replace the narrative (PER-007, role normalizer rewrites).
 - `add_criterion` / `update_criterion` / `remove_criterion` / `set_criterion_met` /
   `set_criterion_superseded` — manage acceptance criteria.
 - `create_section` / `list_sections` / `get_section` / `assign_section` —
@@ -54,6 +55,7 @@ from .crud import (
     list_links,
     list_tasks,
     next_story_id,
+    set_narrative,
     update_status,
 )
 from .links import link
@@ -102,6 +104,7 @@ __all__ = [
     "sections_by_id",
     "set_criterion_met",
     "set_criterion_superseded",
+    "set_narrative",
     "set_personas",
     "set_tags",
     "update_criterion",
