@@ -21,6 +21,7 @@
 | plan_section | `<scope>#<letter>` |
 | finding | `finding_uid` (отпечаток не годится: уникален только внутри источника) |
 | module | `module_id` |
+| persona | `key` |
 | code, url | не строки БД: `ValueError` |
 
 Закреплённый провизорный ID ищется только по текущему ключу: алиасы
@@ -42,6 +43,7 @@ from cod_doc.infra.models import (
     FindingModel,
     ModuleModel,
     OpenQuestionModel,
+    PersonaModel,
     PlanModel,
     PlanSectionModel,
     ScenarioModel,
@@ -70,6 +72,7 @@ _PLAIN: dict[RefKind, tuple[Any, Any, Any]] = {
     RefKind.FINDING: (FindingModel, FindingModel.finding_uid, FindingModel.title),
     RefKind.MODULE: (ModuleModel, ModuleModel.module_id, ModuleModel.name),
     RefKind.DOCUMENT: (DocumentModel, DocumentModel.doc_key, DocumentModel.title),
+    RefKind.PERSONA: (PersonaModel, PersonaModel.key, PersonaModel.title),
 }
 
 

@@ -80,6 +80,7 @@ from cod_doc.infra.models import (
     ModuleDependencyModel,
     ModuleModel,
     OpenQuestionModel,
+    PersonaModel,
     PlanModel,
     PlanSectionModel,
     ProjectModel,
@@ -1844,6 +1845,7 @@ NO_WRITE_PATH: dict[str, str] = {
     "module_dependency": "модули только читаются",
     "module_code": "модули только читаются",
     "external_ref": "внешних ссылок в сервисах нет",
+    "persona": "справочник ролей без сервиса до PER-002 (RFC 42 §3.4)",
     "commit_link": "пишет только commit_link_service.import_from_git_log (нужен git-репозиторий); "
     "случай — прямая запись",
 }
@@ -1913,6 +1915,13 @@ def _(w: World) -> Expect:
         )
     )
     return [("external_ref", w.later(ExternalRefModel, external_id="42"))]
+
+
+@case("orm.persona")
+def _(w: World) -> Expect:
+    cap.set_author(w.session, AUTHOR)
+    w.session.add(PersonaModel(project_id=w.pid, key="head-chef", title="Шеф", kind="human"))
+    return [("persona", w.later(PersonaModel, key="head-chef"))]
 
 
 @case("orm.commit_link")
@@ -2121,6 +2130,7 @@ def test_no_write_path_list_is_current() -> None:
         "module_dependency": "ModuleDependencyModel(",
         "module_code": "ModuleCodeModel(",
         "external_ref": "ExternalRefModel(",
+        "persona": "PersonaModel(",
     }
     for table, ctor in models.items():
         assert table in NO_WRITE_PATH

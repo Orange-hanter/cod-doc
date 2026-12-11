@@ -23,6 +23,7 @@ from cod_doc.infra.models import (
     FindingModel,
     ModuleModel,
     OpenQuestionModel,
+    PersonaModel,
     PlanModel,
     PlanSectionModel,
     ProjectModel,
@@ -133,6 +134,9 @@ def _seed(session: Session, project_id: int) -> dict[RefKind, str]:
             ModuleModel(
                 project_id=project_id, module_id="core", name="Core", status="active", uid=_uid()
             ),
+            PersonaModel(
+                project_id=project_id, key="head-chef", title="Шеф-повар", kind="human", uid=_uid()
+            ),
         ]
     )
     session.flush()
@@ -149,6 +153,7 @@ def _seed(session: Session, project_id: int) -> dict[RefKind, str]:
         RefKind.PLAN_SECTION: "plan-a#A",
         RefKind.FINDING: "f-1",
         RefKind.MODULE: "core",
+        RefKind.PERSONA: "head-chef",
     }
 
 
@@ -208,6 +213,16 @@ def test_every_entity_kind_resolves_and_displays(session: Session) -> None:
         assert resolve(session, pid, ref) == hit
     shown = display_refs(session, pid, [(h.kind, h.uid) for h in found.values()])
     assert shown == {h.uid: EntityRef(h.kind, h.key) for h in found.values()}
+
+
+def test_persona_resolves_by_key_to_row_uid_with_title(session: Session) -> None:
+    pid = _project(session, "p1")
+    _seed(session, pid)
+    row = session.query(PersonaModel).one()
+    hit = resolve(session, pid, parse_ref("persona:head-chef"))
+    assert hit is not None
+    assert (hit.uid, hit.row_id, hit.title) == (row.uid, row.row_id, "Шеф-повар")
+    assert resolve(session, pid, parse_ref("persona:Шеф-повар")) is None  # адрес — ключ, не title
 
 
 def test_missing_and_foreign_project_are_none(session: Session) -> None:

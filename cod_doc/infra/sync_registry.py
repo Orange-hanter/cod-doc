@@ -752,6 +752,7 @@ _SPECS: tuple[TableSpec, ...] = (
         natural_keys=(_name("project_id", "key"),),
         rank_column=_RANK,
     ),
+    TableSpec("persona", _A, natural_keys=(_name("project_id", "key"),)),
     # --- authored: сценарии -------------------------------------------------
     TableSpec(
         "scenario",
@@ -980,6 +981,7 @@ UID_REF_KIND_TABLES: Mapping[str, str] = MappingProxyType(
         "plan_section": "plan_section",
         "finding": "finding",
         "module": "module",
+        "persona": "persona",
     }
 )
 
@@ -1225,6 +1227,18 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "expected",
                 "notes",
                 "author",
+                "created",
+                "last_updated",
+            }
+        ),
+        "persona": frozenset(
+            {
+                "project_id",
+                "key",
+                "title",
+                "kind",
+                "aliases",
+                "description",
                 "created",
                 "last_updated",
             }

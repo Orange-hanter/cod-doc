@@ -224,6 +224,15 @@ class UserStoryStatus(StrEnum):
     DEFERRED = "deferred"
 
 
+class PersonaKind(StrEnum):
+    """Вид роли справочника (RFC 42 §3.1)."""
+
+    HUMAN = "human"  # пользователь продукта
+    INTERNAL = "internal"  # сотрудник команды продукта
+    SYSTEM = "system"  # правило системы без живого исполнителя
+    EVERYONE = "everyone"  # «любой пользователь»: своя группа, не размножается
+
+
 class StoryLinkKind(StrEnum):
     TASK = "task"
     DOCUMENT = "document"
