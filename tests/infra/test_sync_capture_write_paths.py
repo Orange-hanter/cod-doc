@@ -531,6 +531,20 @@ def _(w: World) -> Expect:
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
 
 
+@case("story_service.set_tags")
+def _(w: World) -> Expect:
+    story = w.session.scalars(select(UserStoryModel)).one()
+    story_service.set_tags(
+        w.session, project_id=w.pid, story_id="US-001", tags=["market:ru"], author=AUTHOR
+    )
+    tag = w.later(TagModel, name="market:ru")
+    return [
+        ("user_story", w.now(UserStoryModel, story_id="US-001")),
+        ("tag", tag),
+        ("story_tag", lambda: reg.edge_uid("story_tag", {"story_id": story.uid, "tag_id": tag()})),
+    ]
+
+
 @case("story_service.add_criterion")
 def _(w: World) -> Expect:
     story_service.add_criterion(
@@ -1838,10 +1852,8 @@ def _(w: World) -> Expect:
 #: Authored-таблица, которую не пишет ни один сервис (на 2026-10-15). Случай
 #: пишет её ORM напрямую — так хук проверен, а пробел виден в этом перечне.
 NO_WRITE_PATH: dict[str, str] = {
-    "tag": "тегов в сервисах нет: модель 0007, запись не реализована",
     "document_tag": "тегов в сервисах нет",
     "task_tag": "тегов в сервисах нет",
-    "story_tag": "тегов в сервисах нет",
     "module": "модули только читаются (context_service, story_service.links)",
     "module_dependency": "модули только читаются",
     "module_code": "модули только читаются",
@@ -2179,10 +2191,8 @@ def test_no_write_path_list_is_current() -> None:
         p.read_text(encoding="utf-8") for p in (REPO_ROOT / "cod_doc" / "services").rglob("*.py")
     )
     models = {
-        "tag": "TagModel(",
         "document_tag": "DocumentTagModel(",
         "task_tag": "TaskTagModel(",
-        "story_tag": "StoryTagModel(",
         "module": "ModuleModel(",
         "module_dependency": "ModuleDependencyModel(",
         "module_code": "ModuleCodeModel(",

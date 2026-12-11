@@ -39,6 +39,7 @@ NOT_ENTITY: dict[str, str] = {
     "routine_service.py::delete": "рутина куратора — не вид RefKind, рёбер на неё нет",
     "scenario_service/links.py::unlink": "привязка сценария (scenario_link) — не вид RefKind",
     "scenario_service/steps.py::set_steps": "шаг сценария — не вид RefKind, рёбер на него нет",
+    "story_service/tags.py::set_tags": "связь story_tag — строка-связь истории, не вид RefKind",
     "structure_service.py::_clear_indexes": "derived-индекс структуры кода, не сущность проекта",
     "structure_service.py::_gc_branch": "derived-снимки структуры кода, не сущность проекта",
     "sync_service/checkout_lease.py::unmark": "строки sync_ref — состояние реплики, не сущность",

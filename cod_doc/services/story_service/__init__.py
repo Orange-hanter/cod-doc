@@ -14,6 +14,8 @@ Public API:
   hard-errors on broken refs and de-dupes existing edges.
 - `set_personas` — исполнители (acted_by) и адресаты (concerns) истории с
   инвариантами RFC 42 §3.2/§3.6 (PER-003).
+- `set_tags` / `get_tags` — теги истории (рынок, юрформа) в ``story_tag``
+  (RFC 42 §3.3, PER-004).
 - `coverage` — derived `CoverageStatus` from acceptance + linked task progress.
 
 All mutations use `entity_kind=STORY` for revisions; diffs are JSON-patch
@@ -65,6 +67,7 @@ from .sections import (
     section_keys,
     sections_by_id,
 )
+from .tags import get_tags, set_tags
 
 __all__ = [
     "AcceptanceNotFoundError",
@@ -84,6 +87,7 @@ __all__ = [
     "get",
     "get_section",
     "get_section_by_id",
+    "get_tags",
     "link",
     "list_acceptance",
     "list_for_project",
@@ -98,6 +102,7 @@ __all__ = [
     "set_criterion_met",
     "set_criterion_superseded",
     "set_personas",
+    "set_tags",
     "update_criterion",
     "update_status",
 ]

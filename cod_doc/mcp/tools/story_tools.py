@@ -47,11 +47,13 @@ def register(mcp: FastMCP) -> None:
                 return None
             acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
             links = story_service.list_links(session, story_id, project_id=project_id)
+            tags = story_service.get_tags(session, project_id=project_id, story_id=story_id)
             section_key = None
             if s.section_id is not None:
                 section_key = story_service.section_keys(session, project_id).get(s.section_id)
 
         result = story_to_dict(s, section_key)
+        result["tags"] = tags
         result["acceptance"] = [
             {
                 "position": a.position,
@@ -520,3 +522,34 @@ def register(mcp: FastMCP) -> None:
         except SectionNotFoundError:
             raise ValueError(f"Section '{key}' not found in {project}.") from None
         return {"story_id": story_id, "section": result}
+
+    @mcp.tool(name="story_tag_set")
+    def story_tag_set(
+        project: str,
+        story_id: str,
+        tags: list[str],
+        author: str = "mcp",
+    ) -> dict[str, Any]:
+        """Replace a story's tags (RFC 42 §3.3): market and legal form, e.g. market:ru,
+        legal:ip-npd-usn. Tags are stripped and lowercased; 1–64 chars of [a-z0-9:_.-].
+        tags=[] clears them. Same set again writes nothing."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.story_service import StoryNotFoundError
+        from cod_doc.services.validation import ValidationError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                result = story_service.set_tags(
+                    session,
+                    project_id=require_project_id(session, project),
+                    story_id=story_id,
+                    tags=tags,
+                    author=author,
+                )
+        except ValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        except StoryNotFoundError:
+            raise ValueError(f"Story '{story_id}' not found.") from None
+        return {"story_id": story_id, "tags": result}

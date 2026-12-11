@@ -4482,6 +4482,7 @@ _cod-doc() {
         (show)                _cod_doc_story_show && ret=0 ;;
         (status)              _cod_doc_story_status && ret=0 ;;
         (supersede-criterion) _cod_doc_story_supersede_criterion && ret=0 ;;
+        (tag)                 _cod_doc_story_tag && ret=0 ;;
         (update-criterion)    _cod_doc_story_update_criterion && ret=0 ;;
         (*)                   _default && ret=0 ;;
       esac
@@ -4505,6 +4506,7 @@ _cod-doc() {
     'show:Show details of a single story, including acceptance criteria and l…'
     'status:Update a story'\''s status.'
     'supersede-criterion:Mark criterion POSITION of STORY_ID superseded by SUPERSEDED_BY.'
+    'tag:Replace STORY_ID'\''s tags with TAGS (e.g. market;ru legal;entity), or…'
     'update-criterion:Reword acceptance criterion POSITION of STORY_ID (met flag is kept).'
   )
   _describe -t cod-doc-story-commands 'cod-doc story command' cmds
@@ -4718,6 +4720,21 @@ _cod-doc() {
     '1:story-id:_cod_doc_stories' \
     '2:position' \
     '3::superseded-by' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_tag] )) || _cod_doc_story_tag() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--clear)--clear[Remove all tags]' \
+    '(--author)--author=:author' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' \
+    '*:tags' && ret=0
   return ret
 }
 

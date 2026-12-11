@@ -14,6 +14,7 @@ from . import (  # noqa: F401 — registration side-effects
     cmd_set_criterion,
     cmd_show,
     cmd_status,
+    cmd_tag,
 )
 from ._group import story
 
