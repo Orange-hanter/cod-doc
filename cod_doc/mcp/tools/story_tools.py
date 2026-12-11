@@ -595,3 +595,25 @@ def register(mcp: FastMCP) -> None:
                 )
         except StoryNotFoundError:
             raise ValueError(f"Story '{story_id}' not found.") from None
+
+    @mcp.tool(name="story_persona_normalize")
+    def story_persona_normalize(
+        project: str, mode: str = "draft", config_yaml: str | None = None
+    ) -> dict[str, Any]:
+        """Draft the role map (RFC 42 §4.1): one row per distinct story persona string with
+        proposed acted_by/concerns/tags, system-rule rewrites and unresolved rows. Read-only.
+        config_yaml — a previous map file: its personas/qualifiers/flags/beneficiaries are
+        reused. Returns {yaml, summary: {rows, stories, review, unresolved}}. mode: draft only."""
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import persona_normalize
+
+        if mode != "draft":
+            raise ValueError(f"mode={mode!r}: поддерживается только 'draft' (apply — PER-007)")
+        try:
+            config = persona_normalize.load_config(config_yaml) if config_yaml else None
+        except persona_normalize.NormalizeError as exc:
+            raise ValueError(str(exc)) from None
+        sf, _ = session_factory(project)
+        with transactional(sf) as session:
+            result = persona_normalize.draft(session, require_project_id(session, project), config)
+        return {"yaml": persona_normalize.render(result), "summary": result.summary}

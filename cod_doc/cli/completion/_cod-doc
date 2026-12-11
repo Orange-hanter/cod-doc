@@ -4599,6 +4599,7 @@ _cod-doc() {
         (create)              _cod_doc_story_create && ret=0 ;;
         (link)                _cod_doc_story_link && ret=0 ;;
         (list)                _cod_doc_story_list && ret=0 ;;
+        (persona-normalize)   _cod_doc_story_persona_normalize && ret=0 ;;
         (personas)            _cod_doc_story_personas && ret=0 ;;
         (remove-criterion)    _cod_doc_story_remove_criterion && ret=0 ;;
         (section)             _cod_doc_story_section && ret=0 ;;
@@ -4624,6 +4625,7 @@ _cod-doc() {
     'create:Create a new user story.'
     'link:Link a story to a task, document, or module.'
     'list:List all user stories for a project.'
+    'persona-normalize:Draft the role map; one row per distinct story persona string (read…'
     'personas:Replace STORY_ID'\''s roles; --acted-by (at least one) and --concerns.'
     'remove-criterion:Remove acceptance criterion POSITION of STORY_ID (others keep posit…'
     'section:Manage story sections (product modules).'
@@ -4705,6 +4707,19 @@ _cod-doc() {
   typeset -A opt_args
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_persona_normalize] )) || _cod_doc_story_persona_normalize() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--draft)--draft=[Write the mapping draft here; the DB is not changed]:out:_files' \
+    '(--config)--config=[Read personas/qualifiers/flags/beneficiaries from this map file]:config-path:_files' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
   return ret
