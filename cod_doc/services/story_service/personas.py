@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind, PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
-from cod_doc.infra.models import PersonaModel, RelationModel
+from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
 from cod_doc.services import activity_service, persona_lookup, relation_service
 
 from ._internals import _diff, _require_story
@@ -89,6 +89,30 @@ def get_personas(
     out: dict[str, list[dict[str, str]]] = {"acted_by": [], "concerns": []}
     for type_name, persona in rows:
         out[type_name].append(_view(persona))
+    return out
+
+
+def personas_by_story(
+    session: Session, *, project_id: int
+) -> dict[str, dict[str, list[dict[str, str]]]]:
+    """``get_personas`` для всех историй проекта одним запросом: ``{story_id: {...}}``.
+
+    Истории без рёбер в словарь не попадают.
+    """
+    rows = session.execute(
+        select(UserStoryModel.story_id, RelationModel.type, PersonaModel)
+        .join(RelationModel, RelationModel.from_uid == UserStoryModel.uid)
+        .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
+        .where(
+            UserStoryModel.project_id == project_id,
+            RelationModel.project_id == project_id,
+            RelationModel.type.in_(PERSONA_EDGE_TYPES),
+        )
+        .order_by(RelationModel.row_id)
+    )
+    out: dict[str, dict[str, list[dict[str, str]]]] = {}
+    for story_id, type_name, persona in rows:
+        out.setdefault(story_id, {"acted_by": [], "concerns": []})[type_name].append(_view(persona))
     return out
 
 

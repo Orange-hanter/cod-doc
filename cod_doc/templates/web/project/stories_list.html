@@ -13,7 +13,7 @@
           структурой, но в одну строку-абзац: метки вместо карточки в три блока. -#}
       <span class="l-row-text l-clamp-2">
         {%- if s.parsed.title %}<strong>{{ s.parsed.title }}.</strong> {% endif -%}
-        {%- if s.persona %}<span class="l-row-persona">{{ s.persona }}</span> {% endif -%}
+        {%- if s.persona and not s.acted_by %}<span class="l-row-persona">{{ s.persona }}</span> {% endif -%}
         {%- if s.parsed.want or s.parsed.so_that -%}
           {%- if s.parsed.want %}<span class="l-row-label">Хочет</span> {{ s.parsed.want }}{% endif -%}
           {%- if s.parsed.so_that %} <span class="l-row-label">Чтобы</span> {{ s.parsed.so_that }}{% endif -%}
@@ -22,7 +22,12 @@
         {%- endif -%}
       </span>
       <span class="l-row-meta">
+        {#- PER-009: исполнитель — чип цвета роли, адресаты — мелкие чипы. -#}
+        {%- for p in s.acted_by %}<span class="story-role story-role-{{ p.hue }}" title="Исполнитель">{{ p.title }}</span>{% endfor -%}
+        {%- for p in s.concerns %}<span class="story-role story-role-minor story-role-{{ p.hue }}" title="Касается">{{ p.title }}</span>{% endfor -%}
+        {%- if s.mark %}{{ ui.tag(s.mark, "warn" if s.mark == "правило системы" else "info") }}{% endif -%}
         {{ ui.status(s.status) }}
+        {%- for t in s.tags %}<a class="l-tag l-tag-neutral" href="{{ board_href(tag=t) }}" title="Только истории с тегом {{ t }}">{{ t }}</a>{% endfor -%}
         <span class="l-mono" title="{{ s.tasks_done }} из {{ s.tasks_total }} задач закрыто">задачи {{ s.tasks_done }}/{{ s.tasks_total }}</span>
         <span class="l-mono l-prio-{{ s.priority }}">{{ s.priority }}</span>
         {%- for scope in s.plan_scopes[:2] %}<span class="l-mono">{{ scope }}</span>{% endfor -%}
@@ -158,7 +163,7 @@
 
       {# Обе панели переносят чужой параметр: смена Group не должна сбрасывать
          Sort и наоборот (ADO-140). #}
-      {% set _sort_q = ("&" ~ sort.query) if sort.query else "" %}
+      {% set _sort_q = (("&" ~ sort.query) if sort.query else "") ~ (("&tag=" ~ (tag | urlencode)) if tag else "") %}
 
       <nav class="view-toggle stories-group-toggle" aria-label="Group stories">
         <span class="muted-tiny" style="padding: 0 var(--space-2); align-self:center;">Group:</span>
@@ -170,13 +175,28 @@
            href="/p/{{ project.name }}/stories?group_by=none{{ _sort_q }}">Flat</a>
       </nav>
 
+      {% if group_by == 'persona' %}
+        <nav class="view-toggle" aria-label="Order persona groups">
+          <span class="muted-tiny" style="padding: 0 var(--space-2); align-self:center;">Order:</span>
+          <a class="view-btn {% if group_order == 'count' %}view-btn-active{% endif %}"
+             href="{{ board_href(group_order=None) }}">По числу историй</a>
+          <a class="view-btn {% if group_order == 'title' %}view-btn-active{% endif %}"
+             href="{{ board_href(group_order='title') }}">А–Я</a>
+          <a class="view-btn {% if actors_only %}view-btn-active{% endif %}"
+             href="{{ board_href(actors_only=None if actors_only else '1') }}">Только исполнитель</a>
+        </nav>
+      {% endif %}
+      {% if tag %}{{ ui.chip(tag ~ " ✕", href=board_href(tag=None), tone="info", title="Снять фильтр по тегу") }}{% endif %}
+
       <div class="list-controls">
         {{ sorting.toggle(sort) }}
         {{ sorting.filter(".stories-section", "Filter stories… (/)") }}
       </div>
     </div>
 
-    {% if not stories %}
+    {% if not stories and tag %}
+      {{ ui.empty("Нет историй с тегом " ~ tag, "Сними фильтр, чтобы увидеть все истории.", glyph="∅") }}
+    {% elif not stories %}
       {{ ui.empty("Stories ещё не созданы", "Сгенерируй из документации выше или импортируй вручную.", glyph="＋") }}
     {% else %}
       {#- Правила масштаба (доска «Ledger · Масштаб»): группа со счётчиком и
@@ -187,7 +207,7 @@
       <div class="l-list">
         {% for grp in groups %}
           {% if grp.label %}
-            {% call ui.group(grp.label, count=grp.stories | length, meta=grp.meta, open=(not _many or loop.index <= 3)) %}
+            {% call ui.group(grp.label, count=grp.stories | length, meta=grp.meta, open=(not grp.collapsed and (not _many or loop.index <= 3)), attrs={"data-hue": grp.hue if group_by == 'persona' else None}) %}
               {# Section AI summary — only for section grouping (each section
                  has a stable key the summary service can use). Persona / flat
                  views skip this, and so does the "No section" bucket: it has no

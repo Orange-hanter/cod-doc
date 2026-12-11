@@ -233,3 +233,211 @@ def test_russian_narrative_now_renders_want_and_so_that(stories_client) -> None:
     assert "Хочет" in r.text
     assert "получать алёрты" in r.text
     assert "избегать стоп-листов" in r.text
+
+
+# ── PER-009: группировка по рёбрам acted_by/concerns, порядок групп, теги ──
+
+
+def _seed_catalog(entry, project_db_id, personas, edges, tags=()):  # type: ignore[no-untyped-def]
+    """personas: (key, title, kind); edges: (story_id, acted_by, concerns); tags: (story_id, [tag])."""
+    from cod_doc.services import persona_service
+
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    try:
+        with transactional(make_session_factory(engine)) as session:
+            for key, title, kind in personas:
+                persona_service.create(
+                    session,
+                    project_id=project_db_id,
+                    key=key,
+                    title=title,
+                    kind=kind,
+                    author="human:test",
+                )
+            for sid, acted_by, concerns in edges:
+                story_service.set_personas(
+                    session,
+                    project_id=project_db_id,
+                    story_id=sid,
+                    acted_by=acted_by,
+                    concerns=concerns,
+                    author="human:test",
+                )
+            for sid, story_tags in tags:
+                story_service.set_tags(
+                    session,
+                    project_id=project_db_id,
+                    story_id=sid,
+                    tags=story_tags,
+                    author="human:test",
+                )
+    finally:
+        engine.dispose()
+
+
+def _labels(html: str) -> list[str]:
+    return re.findall(r'class="l-group-title"[^>]*>([^<]+)<', html)
+
+
+def _group_html(html: str, label: str) -> str:
+    """Разметка одной группы: от её заголовка до следующего."""
+    start = html.index(f'title="{label}">{label}<')
+    end = html.find('class="l-group-title"', start + 1)
+    return html[start : end if end != -1 else len(html)]
+
+
+_PERSONAS = [
+    ("manager", "Управляющий", "human"),
+    ("staff", "Сотрудник", "human"),
+    ("anyone", "Любой пользователь", "everyone"),
+    ("system", "Система", "system"),
+]
+
+
+def _seed_board(entry, pid) -> None:  # type: ignore[no-untyped-def]
+    rows = [(f"US-00{i}", "x", RU, Priority.LOW, UserStoryStatus.DRAFT, None) for i in range(1, 6)]
+    _seed(entry, pid, rows)
+    _seed_catalog(
+        entry,
+        pid,
+        _PERSONAS,
+        [
+            ("US-001", ["manager"], ["staff"]),
+            ("US-002", ["staff"], []),
+            ("US-003", ["staff"], []),
+            ("US-004", ["anyone"], []),
+            ("US-005", ["system"], ["manager"]),
+        ],
+    )
+
+
+def test_persona_group_by_edges_with_concerns_mark(stories_client) -> None:  # noqa: F811
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+    html = client.get(f"/p/{entry.name}/stories?group_by=persona").text
+
+    assert html.count('data-story-id="US-001"') == 2
+    staff = _group_html(html, "Сотрудник")
+    assert 'data-story-id="US-001"' in staff
+    assert "касается" in staff.split('data-story-id="US-001"')[1].split("</article>")[0]
+    manager = _group_html(html, "Управляющий")
+    # Правило системы видно в группе адресата с пометкой.
+    assert 'data-story-id="US-005"' in manager
+    assert "правило системы" in manager.split('data-story-id="US-005"')[1].split("</article>")[0]
+    # Строка `persona` у истории с рёбрами не рисуется — вместо неё чип.
+    assert 'class="story-role story-role-' in html
+
+
+def test_persona_actors_only_hides_concerns(stories_client) -> None:  # noqa: F811
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+    html = client.get(f"/p/{entry.name}/stories?group_by=persona&actors_only=1").text
+    assert html.count('data-story-id="US-001"') == 1
+    assert 'data-story-id="US-001"' not in _group_html(html, "Сотрудник")
+    assert 'data-story-id="US-005"' not in _group_html(html, "Управляющий")
+
+
+def test_persona_group_order_pins_everyone_and_system(stories_client) -> None:  # noqa: F811
+    """По числу историй-исполнителей; everyone первой, система последней и свёрнутой."""
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+    html = client.get(f"/p/{entry.name}/stories?group_by=persona").text
+    # Сотрудник — исполнитель в 2 историях, Управляющий — в 1.
+    assert _labels(html) == ["Любой пользователь", "Сотрудник", "Управляющий", "Система"]
+    head = html[html.rfind("<details", 0, html.index('title="Система"')) :]
+    assert " open" not in head.split(">", 1)[0]
+    assert (
+        " open"
+        in html[html.rfind("<details", 0, html.index('title="Сотрудник"')) :].split(">", 1)[0]
+    )
+    # «Система» < «Сотрудник» по алфавиту, но группа правил всё равно последняя.
+    titled = client.get(f"/p/{entry.name}/stories?group_by=persona&group_order=title").text
+    assert _labels(titled) == ["Любой пользователь", "Сотрудник", "Управляющий", "Система"]
+
+
+def test_persona_group_order_by_count_vs_title(stories_client) -> None:  # noqa: F811
+    client, entry, pid, _ = stories_client
+    _seed(
+        entry,
+        pid,
+        [(f"US-00{i}", "x", RU, Priority.LOW, UserStoryStatus.DRAFT, None) for i in range(1, 4)],
+    )
+    _seed_catalog(
+        entry,
+        pid,
+        [("a", "Агентство", "human"), ("b", "Бухгалтер", "human")],
+        [("US-001", ["a"], []), ("US-002", ["b"], []), ("US-003", ["b"], ["a"])],
+    )
+    by_count = client.get(f"/p/{entry.name}/stories?group_by=persona").text
+    assert _labels(by_count) == ["Бухгалтер", "Агентство"]
+    by_title = client.get(f"/p/{entry.name}/stories?group_by=persona&group_order=title").text
+    assert _labels(by_title) == ["Агентство", "Бухгалтер"]
+    # Ссылки порядка и «только исполнитель» несут sort и group_by.
+    page = client.get(f"/p/{entry.name}/stories?group_by=persona&sort=priority").text
+    assert "group_by=persona&amp;sort=priority&amp;group_order=title" in page
+    assert "group_by=persona&amp;sort=priority&amp;actors_only=1" in page
+
+
+def test_legacy_string_merges_into_catalog_group(stories_client) -> None:  # noqa: F811
+    """История без рёбер с той же строкой роли — в группе справочника, пин сохраняется."""
+    client, entry, pid, _ = stories_client
+    _seed(
+        entry,
+        pid,
+        [
+            ("US-001", "система", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+            ("US-002", "Сотрудник", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+            ("US-003", "x", RU, Priority.LOW, UserStoryStatus.DRAFT, None),
+        ],
+    )
+    _seed_catalog(
+        entry,
+        pid,
+        [("staff", "Сотрудник", "human"), ("system", "Система", "system")],
+        [("US-003", ["system"], ["staff"])],
+    )
+    html = client.get(f"/p/{entry.name}/stories?group_by=persona").text
+    assert _labels(html) == ["Сотрудник", "Система"]
+    assert 'data-story-id="US-001"' in _group_html(html, "Система")
+
+
+def test_tag_filter_counts_only_tagged(stories_client) -> None:  # noqa: F811
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+    _seed_catalog(
+        entry, pid, [], [], tags=[("US-002", ["market:th"]), ("US-003", ["legal:entity"])]
+    )
+
+    html = client.get(f"/p/{entry.name}/stories?group_by=persona").text
+    assert ">market:th</a>" in html  # чип тега на карточке
+
+    filtered = client.get(f"/p/{entry.name}/stories?group_by=persona&tag=market:th").text
+    assert 'data-story-id="US-002"' in filtered
+    assert 'data-story-id="US-003"' not in filtered
+    assert _labels(filtered) == ["Сотрудник"]
+    assert re.search(r"data-filter-count>1<", filtered)
+
+
+def test_persona_board_uses_bulk_readers(stories_client, monkeypatch) -> None:  # noqa: F811
+    """Роли и теги доски — одним запросом на проект: поштучные читатели не зовутся."""
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+
+    def _per_story(*_a: object, **_k: object) -> None:
+        raise AssertionError("N+1: поштучное чтение ролей/тегов на доске")
+
+    monkeypatch.setattr(story_service, "get_personas", _per_story)
+    monkeypatch.setattr(story_service, "get_tags", _per_story)
+    r = client.get(f"/p/{entry.name}/stories?group_by=persona")
+    assert r.status_code == 200
+    assert "Сотрудник" in _labels(r.text)
+
+
+def test_story_show_lists_roles_and_tags(stories_client) -> None:  # noqa: F811
+    client, entry, pid, _ = stories_client
+    _seed_board(entry, pid)
+    _seed_catalog(entry, pid, [], [], tags=[("US-001", ["market:th"])])
+    html = client.get(f"/p/{entry.name}/stories/US-001").text
+    assert "Управляющий" in html
+    assert "касается: Сотрудник" in html
+    assert "market:th" in html

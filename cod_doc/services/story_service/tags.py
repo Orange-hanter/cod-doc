@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
-from cod_doc.infra.models import StoryTagModel, TagModel
+from cod_doc.infra.models import StoryTagModel, TagModel, UserStoryModel
 from cod_doc.services import activity_service
 from cod_doc.services.validation import ValidationError
 
@@ -55,6 +55,20 @@ def get_tags(session: Session, *, project_id: int, story_id: str) -> list[str]:
             .where(StoryTagModel.story_id == model.row_id)
         )
     )
+
+
+def tags_by_story(session: Session, *, project_id: int) -> dict[str, list[str]]:
+    """``get_tags`` для всех историй проекта одним запросом; истории без тегов не попадают."""
+    out: dict[str, list[str]] = {}
+    for story_id, name in session.execute(
+        select(UserStoryModel.story_id, TagModel.name)
+        .join(StoryTagModel, StoryTagModel.story_id == UserStoryModel.row_id)
+        .join(TagModel, TagModel.row_id == StoryTagModel.tag_id)
+        .where(UserStoryModel.project_id == project_id)
+        .order_by(TagModel.name)
+    ):
+        out.setdefault(story_id, []).append(name)
+    return out
 
 
 def set_tags(

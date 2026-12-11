@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 
@@ -26,6 +27,7 @@ from cod_doc.api.web.sorting import PRIORITY_RANK, SortKey, SortSpec, rank_of, s
 from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.domain.entities import (
+    PersonaKind,
     Priority,
     UserStoryStatus,
 )
@@ -288,19 +290,88 @@ def _status_meta(items: list[dict[str, Any]]) -> str:
     return " · ".join(f"{counts[status]} {status}" for status in ordered)
 
 
+# PER-009: на карточке чипами — только теги рынка и юрформы (RFC 42 §3.3).
+_BOARD_TAG_PREFIXES = ("market:", "legal:")
+_MARK_CONCERNS = "касается"
+_MARK_SYSTEM_RULE = "правило системы"
+
+
+def _persona_groups(
+    enriched: list[dict[str, Any]], *, actors_only: bool, by_title: bool
+) -> list[dict[str, Any]]:
+    """Группы ``?group_by=persona`` по рёбрам acted_by/concerns (RFC 42 §3.5).
+
+    История — в группе каждого исполнителя и (без ``actors_only``) каждого
+    адресата, во второй — копией с пометкой «касается» или, если исполнитель —
+    правило системы, «правило системы». История без рёбер раскладывается
+    по старой строке ``persona`` (#342). Ключ группы — подпись без регистра,
+    поэтому такая строка сливается с одноимённой ролью справочника.
+
+    Порядок: ``everyone`` первой, ``system`` последней; между ними по числу
+    историй-исполнителей (у строковых групп оно 0: без справочника порядок
+    остаётся алфавитным, как до рёбер) или по алфавиту при ``by_title``.
+    """
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    meta: dict[str, dict[str, Any]] = {}
+    actors: dict[str, int] = {}
+
+    def place(label: str, hue_key: str, kind: str, story: dict[str, Any]) -> str:
+        key = label.casefold()
+        if kind or key not in meta:  # роль справочника перекрывает одноимённую строку
+            meta[key] = {"label": label, "hue": _persona_hue(hue_key), "kind": kind}
+        buckets.setdefault(key, []).append(story)
+        return key
+
+    for st in enriched:
+        if not (st["acted_by"] or st["concerns"]):
+            for role in _persona_roles(st["persona"]):
+                place(role, role.casefold(), "", st)
+            continue
+        for p in st["acted_by"]:
+            key = place(p["title"], p["key"], p["kind"], st)
+            actors[key] = actors.get(key, 0) + 1
+        if actors_only:
+            continue
+        system = any(p["kind"] == PersonaKind.SYSTEM for p in st["acted_by"])
+        mark = _MARK_SYSTEM_RULE if system else _MARK_CONCERNS
+        for p in st["concerns"]:
+            place(p["title"], p["key"], p["kind"], {**st, "mark": mark})
+
+    pin = {PersonaKind.EVERYONE.value: 0, PersonaKind.SYSTEM.value: 2}
+
+    def order(key: str) -> tuple[int, int, str]:
+        return (pin.get(meta[key]["kind"], 1), 0 if by_title else -actors.get(key, 0), key)
+
+    return [
+        {
+            "key": key,
+            "label": meta[key]["label"],
+            "hue": meta[key]["hue"],
+            # «Правила системы» — сводный список: правила и так видны у адресатов (§3.6).
+            "collapsed": meta[key]["kind"] == PersonaKind.SYSTEM,
+            "stories": buckets[key],
+            "summary": None,
+        }
+        for key in sorted(buckets, key=order)
+    ]
+
+
 @router.get("/p/{slug}/stories", response_class=HTMLResponse)
 def stories_list(
     request: Request,
     slug: str,
     db: Annotated[tuple[Session, int], Depends(get_project_db)],
     group_by: str = "section",
+    group_order: str = "count",
+    actors_only: bool = False,
+    tag: str = "",
 ) -> HTMLResponse:
     """Stories list with parsed narratives, task counts, plan chips, grouping.
 
     ``group_by`` ∈ {section, persona, none}: section groups by the story's
-    stored section (ADO-143), persona by role — a story whose persona lists
-    several roles (``A / B``) appears in each role's group; none shows a
-    single flat grid.
+    stored section (ADO-143), persona by acted_by/concerns edges (PER-009,
+    ``_persona_groups``; ``group_order`` ∈ {count, title}, ``actors_only``);
+    none shows a single flat grid. ``tag`` keeps only stories with that tag.
 
     ``sort`` ∈ {id, priority, status, updated} (+ ``dir``) orders cards
     **inside** each group (ADO-140, WUI-006); an unknown value falls back
@@ -426,10 +497,18 @@ def stories_list(
     section_order: dict[str, int] = {sec.key: sec.position for sec in section_rows}
     section_label: dict[str, str] = {sec.key: sec.title for sec in section_rows}
 
+    # PER-009: роли и теги всех историй — по запросу на проект, не на историю.
+    edges = stories.personas_by_story(session, project_id=project_db_id)
+    tags_of = stories.tags_by_story(session, project_id=project_db_id)
+
     # Lookups for task counts + the set of plans linked tasks live in.
     # One pass per story — N+1, but story counts in real projects are small.
     enriched: list[dict[str, Any]] = []
     for s in rows:
+        story_tags = tags_of.get(s.story_id, [])
+        if tag and tag not in story_tags:
+            continue
+        story_edges = edges.get(s.story_id, {"acted_by": [], "concerns": []})
         linked = (
             stories.list_tasks(session, s.story_id, project_id=project_db_id) if s.row_id else []
         )
@@ -458,6 +537,9 @@ def stories_list(
                 "story_id": s.story_id,
                 "persona": s.persona,
                 "persona_hue": _persona_hue(s.persona),
+                "acted_by": [{**p, "hue": _persona_hue(p["key"])} for p in story_edges["acted_by"]],
+                "concerns": [{**p, "hue": _persona_hue(p["key"])} for p in story_edges["concerns"]],
+                "tags": [t for t in story_tags if t.startswith(_BOARD_TAG_PREFIXES)],
                 "narrative": s.narrative,
                 "parsed": parsed,
                 "section": section,
@@ -478,24 +560,9 @@ def stories_list(
     sort = sort_state(request, STORY_SORT)
     groups: list[dict[str, Any]] = []
     if group_by == "persona":
-        # Ключ — роль без регистра, подпись — первое встреченное написание.
-        persona_bucket: dict[str, list[dict[str, Any]]] = {}
-        persona_label: dict[str, str] = {}
-        for st in enriched:
-            for role in _persona_roles(st["persona"]):
-                key = role.casefold()
-                persona_label.setdefault(key, role)
-                persona_bucket.setdefault(key, []).append(st)
-        for key in sorted(persona_bucket.keys()):
-            groups.append(
-                {
-                    "key": key,
-                    "label": persona_label[key],
-                    "hue": _persona_hue(key),
-                    "stories": sort.apply(persona_bucket[key]),
-                    "summary": None,
-                }
-            )
+        groups = _persona_groups(enriched, actors_only=actors_only, by_title=group_order == "title")
+        for grp in groups:
+            grp["stories"] = sort.apply(grp["stories"])
     elif group_by == "none":
         groups = [
             {
@@ -556,6 +623,13 @@ def stories_list(
     for grp in groups:
         grp["meta"] = _status_meta(grp["stories"])
 
+    def board_href(**changes: str | None) -> str:
+        """Ссылка доски с текущими параметрами (sort, group_by…) и правкой ``changes``;
+        ``None`` снимает параметр."""
+        params = {**sort.params, **changes}
+        query = urlencode({k: v for k, v in params.items() if v is not None})
+        return f"{sort.path}?{query}" if query else sort.path
+
     return templates.TemplateResponse(
         request,
         "project/stories_list.html",
@@ -566,6 +640,10 @@ def stories_list(
             "groups": groups,
             "group_by": group_by if group_by in ("section", "persona", "none") else "section",
             "sort": sort,
+            "group_order": "title" if group_order == "title" else "count",
+            "actors_only": actors_only,
+            "tag": tag,
+            "board_href": board_href,
             "totals": {
                 "stories": len(enriched),
                 "draft": sum(1 for s in enriched if s["status"] == "draft"),
@@ -734,6 +812,8 @@ def story_show(
                 "narrative": story.narrative,
                 "status": story.status.value,
                 "priority": story.priority.value,
+                "roles": stories.get_personas(session, project_id=project_db_id, story_id=story_id),
+                "tags": stories.get_tags(session, project_id=project_db_id, story_id=story_id),
             },
             "acceptance": [
                 {

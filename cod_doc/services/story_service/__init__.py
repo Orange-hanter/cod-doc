@@ -13,9 +13,9 @@ Public API:
   реестр продуктовых модулей и привязка истории к секции (ADO-143).
 - `link` — attach story to task / document / module with a relation kind;
   hard-errors on broken refs and de-dupes existing edges.
-- `set_personas` / `get_personas` — исполнители (acted_by) и адресаты (concerns) истории с
+- `set_personas` / `get_personas` / `personas_by_story` — исполнители (acted_by) и адресаты (concerns) истории с
   инвариантами RFC 42 §3.2/§3.6 (PER-003).
-- `set_tags` / `get_tags` — теги истории (рынок, юрформа) в ``story_tag``
+- `set_tags` / `get_tags` / `tags_by_story` — теги истории (рынок, юрформа) в ``story_tag``
   (RFC 42 §3.3, PER-004).
 - `coverage` — derived `CoverageStatus` from acceptance + linked task progress.
 
@@ -59,7 +59,7 @@ from .crud import (
     update_status,
 )
 from .links import link
-from .personas import get_personas, set_personas
+from .personas import get_personas, personas_by_story, set_personas
 from .sections import (
     assign_section,
     create_section,
@@ -69,7 +69,7 @@ from .sections import (
     section_keys,
     sections_by_id,
 )
-from .tags import get_tags, set_tags
+from .tags import get_tags, set_tags, tags_by_story
 
 __all__ = [
     "AcceptanceNotFoundError",
@@ -99,6 +99,7 @@ __all__ = [
     "list_tasks",
     "next_position",
     "next_story_id",
+    "personas_by_story",
     "remove_criterion",
     "section_keys",
     "sections_by_id",
@@ -107,6 +108,7 @@ __all__ = [
     "set_narrative",
     "set_personas",
     "set_tags",
+    "tags_by_story",
     "update_criterion",
     "update_status",
 ]

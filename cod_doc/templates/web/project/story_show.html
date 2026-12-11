@@ -17,7 +17,13 @@
     <span class="badge badge-lg badge-{{ story.status }}">{{ story.status }}</span>
     <div class="task-hero-meta">
       <span class="meta-chip prio-chip prio-{{ story.priority }}">⚑ {{ story.priority }}</span>
-      <span class="meta-chip">As a <strong>{{ story.persona }}</strong></span>
+      {%- if story.roles.acted_by %}
+        {%- for p in story.roles.acted_by %}<span class="meta-chip" title="Исполнитель">Как <strong>{{ p.title }}</strong></span>{% endfor -%}
+        {%- for p in story.roles.concerns %}<span class="meta-chip" title="Касается">касается: {{ p.title }}</span>{% endfor -%}
+      {%- else %}
+        <span class="meta-chip">As a <strong>{{ story.persona }}</strong></span>
+      {%- endif %}
+      {%- for t in story.tags %}<a class="meta-chip mono" href="/p/{{ project.name }}/stories?tag={{ t | urlencode }}">{{ t }}</a>{% endfor %}
     </div>
 
     {# Inline status promotion. Available transitions depend on current state. #}
