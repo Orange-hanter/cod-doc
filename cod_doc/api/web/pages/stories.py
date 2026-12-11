@@ -31,7 +31,7 @@ from cod_doc.domain.entities import (
     Priority,
     UserStoryStatus,
 )
-from cod_doc.services import ai_generate, trace_service
+from cod_doc.services import ai_generate, persona_lookup, trace_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
 from cod_doc.services.ai_text import AIBackendError
@@ -673,12 +673,17 @@ def stories_generate(
 ) -> Response:
     """Run the AI generator over MASTER.md, return a draft-preview fragment."""
     proj = get_project(slug)
-    session, _project_db_id = db
+    session, project_db_id = db
     cfg = get_config()
     docs_text = _gather_master_text(slug)
+    catalog = _persona_catalog(session, project_db_id)
 
     try:
-        drafts, meta = ai_generate.generate_stories(docs_text, cfg=cfg, intent=intent)
+        drafts, meta = ai_generate.generate_stories(
+            docs_text, cfg=cfg, intent=intent, personas=catalog
+        )
+        if catalog:
+            ai_generate.resolve_story_roles(session, project_db_id, drafts)
         notice = f"{len(drafts)} stories proposed — review and save."
         trace_service.record(
             session,
@@ -698,22 +703,29 @@ def stories_generate(
         trace_service.record(session, model=cfg.model, error=str(exc))
         session.commit()
 
+    return _drafts_fragment(request, proj.entry.name, catalog, drafts, notice)
+
+
+def _persona_catalog(session: Session, project_id: int) -> list[tuple[str, str, str]]:
+    """Справочник ролей ``(key, title, kind)`` по названию — для промпта и выбора в форме."""
+    personas = persona_lookup.all_for_project(session, project_id)
+    return sorted(((p.key, p.title, p.kind) for p in personas), key=lambda p: p[1].casefold())
+
+
+def _drafts_fragment(
+    request: Request,
+    project_name: str,
+    catalog: list[tuple[str, str, str]],
+    drafts: list[ai_generate.StoryDraft],
+    notice: str,
+) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "_frag/story_drafts.html",
         {
-            "project": {"name": proj.entry.name},
-            "drafts": [
-                {
-                    "i": i,
-                    "persona": d.persona,
-                    "narrative": d.narrative,
-                    "priority": d.priority,
-                    "acceptance": d.acceptance,
-                }
-                for i, d in enumerate(drafts)
-            ],
-            "intent": intent,
+            "project": {"name": project_name},
+            "catalog": catalog,
+            "drafts": drafts,
             "notice": notice,
         },
     )
@@ -731,19 +743,23 @@ async def stories_save(
     form = await request.form()
 
     selected = set(form.getlist("selected"))
+    # В режиме справочника поля persona в форме нет — роли идут в acted_by-<i>/concerns-<i>.
     personas = form.getlist("persona")
     narratives = form.getlist("narrative")
     priorities = form.getlist("priority")
     acc_blobs = form.getlist("acceptance")
 
     saved = 0
-    for i, persona in enumerate(personas):
+    skipped: list[ai_generate.StoryDraft] = []
+    for i, narrative in enumerate(narratives):
         if str(i) not in selected:
             continue
-        narrative = narratives[i] if i < len(narratives) else ""
-        priority = priorities[i] if i < len(priorities) else "medium"
+        persona = str(personas[i]).strip() if i < len(personas) else ""
+        priority = str(priorities[i]) if i < len(priorities) else "medium"
         acc_text = acc_blobs[i] if i < len(acc_blobs) else ""
         acceptance = [ln.strip() for ln in str(acc_text).splitlines() if ln.strip()]
+        acted_by = [str(k) for k in form.getlist(f"acted_by-{i}")]
+        concerns = [str(k) for k in form.getlist(f"concerns-{i}")]
         # COD-071: savepoint per draft so a single bad row doesn't roll
         # back the previously-created stories in this batch.
         try:
@@ -753,19 +769,39 @@ async def stories_save(
                     session,
                     project_id=project_db_id,
                     story_id=story_id,
-                    persona=str(persona).strip(),
+                    persona=persona,
+                    acted_by=acted_by,
+                    concerns=concerns,
                     narrative=str(narrative).strip(),
-                    priority=Priority(str(priority)),
+                    priority=Priority(priority),
                     author="human:web",
                     status=UserStoryStatus.DRAFT,
                     acceptance=acceptance,
                     reason="ai-generate",
                 )
-        except Exception:
+        except Exception as exc:  # PER-014: пропуск виден с причиной, а не молча
+            skipped.append(
+                ai_generate.StoryDraft(
+                    persona=persona,
+                    narrative=str(narrative),
+                    priority=priority,
+                    acceptance=acceptance,
+                    acted_by=acted_by,
+                    concerns=concerns,
+                    marks=[f"не сохранено: {exc}"],
+                )
+            )
             continue
         saved += 1
     session.commit()
-    return RedirectResponse(url=f"/p/{proj.entry.name}/stories?saved={saved}", status_code=303)
+    if skipped:
+        notice = f"{saved} saved, {len(skipped)} skipped — fix and save again."
+        catalog = _persona_catalog(session, project_db_id)
+        return _drafts_fragment(request, proj.entry.name, catalog, skipped, notice)
+    url = f"/p/{proj.entry.name}/stories?saved={saved}"
+    if request.headers.get("HX-Request", "").lower() == "true":
+        return Response(status_code=204, headers={"HX-Redirect": url})
+    return RedirectResponse(url=url, status_code=303)
 
 
 # ── Story detail + task generation (COD-069) ──────────────────────────

@@ -1,25 +1,45 @@
-{# COD-068: preview of AI-generated story drafts; user picks which to save. #}
+{# COD-068: preview of AI-generated story drafts; user picks which to save.
+   PER-014: with a persona catalog, roles are picked from it (acted_by-<i>, concerns-<i>);
+   a save with skipped drafts re-renders them here with the reason. #}
 {% if notice %}
   <p class="ai-notice muted">{{ notice }}</p>
 {% endif %}
 
 {% if drafts %}
-  <form method="post" action="/p/{{ project.name }}/stories/save" class="draft-form">
+  <form method="post" action="/p/{{ project.name }}/stories/save" class="draft-form"
+        hx-post="/p/{{ project.name }}/stories/save" hx-target="#story-drafts" hx-swap="innerHTML">
     {% for d in drafts %}
+      {% set i = loop.index0 %}
       <fieldset class="draft-card">
         <legend>
           <label>
-            <input type="checkbox" name="selected" value="{{ d.i }}" checked>
-            Story #{{ d.i + 1 }}
+            <input type="checkbox" name="selected" value="{{ i }}" checked>
+            Story #{{ i + 1 }}
           </label>
         </legend>
-        <label class="field">
-          <span class="muted-tiny">Persona</span>
-          <input type="text" name="persona" value="{{ d.persona }}">
-        </label>
-        <label class="field">
+        {% for m in d.marks %}
+          <p class="warn" role="alert">⚠ {{ m }}</p>
+        {% endfor %}
+        {% if catalog %}
+          {% for field, label in [("acted_by", "Acted by"), ("concerns", "Concerns")] %}
+            <label class="field">
+              <span class="muted-tiny">{{ label }}</span>
+              <select name="{{ field }}-{{ i }}" multiple size="{{ [catalog | length, 5] | min }}">
+                {% for key, title, kind in catalog %}
+                  <option value="{{ key }}" {% if key in d[field] %}selected{% endif %}>{{ title }} ({{ kind }})</option>
+                {% endfor %}
+              </select>
+            </label>
+          {% endfor %}
+        {% else %}
+          <label class="field">
+            <span class="muted-tiny">Persona</span>
+            <input type="text" name="persona" value="{{ d.persona }}">
+          </label>
+        {% endif %}
+        <label class="field field-wide">
           <span class="muted-tiny">Narrative</span>
-          <input type="text" name="narrative" value="{{ d.narrative }}">
+          <textarea name="narrative" rows="2">{{ d.narrative }}</textarea>
         </label>
         <label class="field">
           <span class="muted-tiny">Priority</span>
@@ -29,7 +49,7 @@
             {% endfor %}
           </select>
         </label>
-        <label class="field">
+        <label class="field field-wide">
           <span class="muted-tiny">Acceptance criteria (one per line)</span>
           <textarea name="acceptance" rows="3">{% for a in d.acceptance %}{{ a }}
 {% endfor %}</textarea>

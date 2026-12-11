@@ -143,7 +143,8 @@ def test_stories_generate_returns_drafts_fragment(stories_client, monkeypatch) -
     client, entry, _pid, _ = stories_client
     from cod_doc.services import ai_generate
 
-    def fake(docs_text, *, cfg, intent=""):
+    def fake(docs_text, *, cfg, intent="", personas=()):
+        assert personas == []  # без справочника — прежний промпт
         return [
             ai_generate.StoryDraft(
                 persona="developer",
@@ -179,7 +180,7 @@ def test_stories_generate_surfaces_error(stories_client, monkeypatch) -> None:
     from cod_doc.services import ai_generate
     from cod_doc.services.ai_text import AIBackendError
 
-    def boom(docs_text, *, cfg, intent=""):
+    def boom(docs_text, *, cfg, intent="", personas=()):
         raise AIBackendError("rate limited")
 
     monkeypatch.setattr(ai_generate, "generate_stories", boom)
@@ -220,9 +221,10 @@ def test_stories_save_one_failure_does_not_kill_others(stories_client, monkeypat
         },
         follow_redirects=False,
     )
-    assert r.status_code == 303
-    # 1 + 3 saved, 2 dropped — saved counter must reflect only persisted rows.
-    assert "saved=2" in r.headers["location"]
+    # PER-014: draft 2 is reported with its reason instead of a silent redirect.
+    assert r.status_code == 200
+    assert "2 saved, 1 skipped" in r.text
+    assert "boom on second draft" in r.text
     follow = client.get(f"/p/{entry.name}/stories")
     assert "I want A" in follow.text
     assert "I want C" in follow.text
@@ -252,6 +254,106 @@ def test_stories_save_persists_selected(stories_client) -> None:
     assert "I want A" in follow.text
     assert "I want C" in follow.text
     assert "I want B" not in follow.text
+
+
+# ── PER-014: черновики с ролями из справочника ─────────────────────────
+
+
+def _seed_catalog(entry, project_db_id) -> None:
+    from cod_doc.services import persona_service
+
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    with transactional(make_session_factory(engine)) as session:
+        for key, title, kind, aliases in [
+            ("owner", "Владелец агентства", "human", ["владелец"]),
+            ("platform", "Команда платформы", "internal", []),
+            ("system", "Система", "system", []),
+        ]:
+            persona_service.create(
+                session,
+                project_id=project_db_id,
+                key=key,
+                title=title,
+                kind=kind,
+                aliases=aliases,
+                author="human:test",
+            )
+    engine.dispose()
+
+
+def _roles(entry, project_db_id, story_id):
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    with transactional(make_session_factory(engine)) as session:
+        roles = story_service.get_personas(session, project_id=project_db_id, story_id=story_id)
+    engine.dispose()
+    return {k: [p["key"] for p in v] for k, v in roles.items()}
+
+
+def test_stories_save_reports_skipped_draft_with_reason(stories_client) -> None:
+    """PER-014: отказ story_service.create виден с причиной, остальные сохранены."""
+    client, entry, pid, _ = stories_client
+    _seed_catalog(entry, pid)
+    r = client.post(
+        f"/p/{entry.name}/stories/save",
+        data={
+            "selected": ["0", "1"],
+            "narrative": ["Система должна блокировать доступ", "I want A so that B"],
+            "priority": ["high", "medium"],
+            "acceptance": ["", ""],
+            "acted_by-0": ["system"],
+            "acted_by-1": ["owner"],
+            "concerns-1": ["platform"],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 200
+    assert "правило системы требует адресата" in r.text
+    assert "Система должна блокировать доступ" in r.text  # пропущенный черновик в форме
+    assert _roles(entry, pid, "US-001") == {"acted_by": ["owner"], "concerns": ["platform"]}
+
+
+def test_stories_generate_with_catalog_marks_and_saves_roles(stories_client, monkeypatch) -> None:
+    """PER-014: ключи справочника → рёбра; неизвестная роль и правило без адресата — пометки."""
+    client, entry, pid, _ = stories_client
+    _seed_catalog(entry, pid)
+    from cod_doc.services import ai_generate
+
+    seen: dict[str, Any] = {}
+
+    def fake_chat(system_prompt, user_msg, *, cfg):
+        seen["user_msg"] = user_msg
+        return {
+            "stories": [
+                {"acted_by": ["владелец"], "concerns": ["platform"], "narrative": "I want A"},
+                {"acted_by": ["courier"], "narrative": "I want B"},
+                {"acted_by": "system", "narrative": "Система должна C, чтобы D"},
+            ]
+        }, ai_generate.GenerationMeta(model="test/m")
+
+    monkeypatch.setattr(ai_generate, "_chat_json", fake_chat)
+    r = client.post(f"/p/{entry.name}/stories/generate", data={"intent": ""})
+    assert r.status_code == 200
+    assert "- system — Система (kind: system)" in seen["user_msg"]
+    assert "3 stories proposed" in r.text
+    assert "роль не из справочника: courier" in r.text
+    assert "правило системы без адресата" in r.text
+    assert re.search(r'<option value="owner"\s+selected', r.text)  # алиас → ключ
+    assert 'name="persona"' not in r.text
+
+    r = client.post(
+        f"/p/{entry.name}/stories/save",
+        data={
+            "selected": ["0"],
+            "narrative": ["I want A", "I want B", "Система должна C, чтобы D"],
+            "priority": ["medium"] * 3,
+            "acceptance": [""] * 3,
+            "acted_by-0": ["owner"],
+            "concerns-0": ["platform"],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert _roles(entry, pid, "US-001") == {"acted_by": ["owner"], "concerns": ["platform"]}
 
 
 # ── COD-069: story detail + generate tasks ────────────────────────────
