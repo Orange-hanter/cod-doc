@@ -443,6 +443,12 @@ def test_cleared_journal_rows_ship() -> None:
     )
     assert (
         row_class(
+            "activity_event", {"kind": "persona.created", "scope_kind": "persona", "scope_id": "c"}
+        )
+        is SyncClass.JOURNAL
+    )
+    assert (
+        row_class(
             "activity_event", _doc_ref_row("scope_id", "public", kind="doc.x", scope_kind="doc")
         )
         is SyncClass.JOURNAL

@@ -118,6 +118,7 @@ from cod_doc.services import (
     doc_service,
     doc_tree_service,
     finding_service,
+    persona_service,
     plan_service,
     question_service,
     relation_service,
@@ -1845,7 +1846,6 @@ NO_WRITE_PATH: dict[str, str] = {
     "module_dependency": "модули только читаются",
     "module_code": "модули только читаются",
     "external_ref": "внешних ссылок в сервисах нет",
-    "persona": "справочник ролей без сервиса до PER-002 (RFC 42 §3.4)",
     "commit_link": "пишет только commit_link_service.import_from_git_log (нужен git-репозиторий); "
     "случай — прямая запись",
 }
@@ -1917,11 +1917,48 @@ def _(w: World) -> Expect:
     return [("external_ref", w.later(ExternalRefModel, external_id="42"))]
 
 
-@case("orm.persona")
+def _personas(w: World) -> None:
+    for key, title in (("head-chef", "Шеф-повар"), ("chef", "Шеф")):
+        persona_service.create(
+            w.session, project_id=w.pid, key=key, title=title, kind="human", author=AUTHOR
+        )
+
+
+@case("persona_service.create")
 def _(w: World) -> Expect:
-    cap.set_author(w.session, AUTHOR)
-    w.session.add(PersonaModel(project_id=w.pid, key="head-chef", title="Шеф", kind="human"))
+    _personas(w)
     return [("persona", w.later(PersonaModel, key="head-chef"))]
+
+
+@case("persona_service.update")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    uid = w.now(PersonaModel, key="head-chef")
+    persona_service.update(
+        w.session, project_id=w.pid, key="head-chef", aliases=["Главный"], author=AUTHOR
+    )
+    return [("persona", uid)]
+
+
+@case("persona_service.merge")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    src, dst = w.now(PersonaModel, key="chef"), w.now(PersonaModel, key="head-chef")
+    persona_service.merge(
+        w.session, project_id=w.pid, src_key="chef", dst_key="head-chef", author=AUTHOR
+    )
+    return [("persona", src), ("persona", dst)]
+
+
+@case("persona_service.delete")
+def _(w: World) -> Expect:
+    _personas(w)
+    w.commit()
+    uid = w.now(PersonaModel, key="chef")
+    persona_service.delete(w.session, project_id=w.pid, key="chef", author=AUTHOR)
+    return [("persona", uid)]
 
 
 @case("orm.commit_link")
@@ -2130,7 +2167,6 @@ def test_no_write_path_list_is_current() -> None:
         "module_dependency": "ModuleDependencyModel(",
         "module_code": "ModuleCodeModel(",
         "external_ref": "ExternalRefModel(",
-        "persona": "PersonaModel(",
     }
     for table, ctor in models.items():
         assert table in NO_WRITE_PATH

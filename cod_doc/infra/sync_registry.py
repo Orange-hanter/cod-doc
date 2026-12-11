@@ -309,6 +309,7 @@ _PLAIN_EVENT_SCOPES = frozenset(
         "doc_code_claim",
         "doc_node",
         "finding",
+        "persona",
         "plan",
         "plan_section",
         "project",

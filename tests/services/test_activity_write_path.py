@@ -787,3 +787,20 @@ def test_relation_writes_emit_events_atomically(engine_with_schema, tmp_path: Pa
         "relation_type.defined",
         "relation_type.deprecated",
     } <= kinds
+
+
+def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """PER-002: create/update/merge/delete справочника ролей оставляют событие."""
+    from cod_doc.services import persona_service as ps
+    from tests.services.test_relation_service import W
+
+    with make_session_factory(engine_with_schema)() as session:
+        w = W(session, tmp_path)
+        for key, title in (("head-chef", "Шеф-повар"), ("chef", "Шеф"), ("cook", "Повар")):
+            ps.create(session, project_id=w.pid, key=key, title=title, kind="human", author="t")
+        ps.update(session, project_id=w.pid, key="cook", aliases=["Кок"], author="t")
+        ps.merge(session, project_id=w.pid, src_key="chef", dst_key="head-chef", author="t")
+        ps.delete(session, project_id=w.pid, key="cook", author="t")
+        session.flush()
+        kinds = set(session.scalars(select(ActivityEventModel.kind)))
+    assert {"persona.created", "persona.updated", "persona.merged", "persona.deleted"} <= kinds
