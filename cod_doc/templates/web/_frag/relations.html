@@ -1,24 +1,39 @@
 {# REL-012 (RFC 39 §3.7): единая панель «Связи» — relation_service.relations(ref).
-   Variables: rel_panel (dict: ref, back, groups[{label, rows[]}], total, types), project.name,
-   peek (шторка: без формы). Нет rel_panel — блок не рендерится.
-   Группа на label; строка — другой конец (ссылка на всю строку), заголовок,
-   бейдж источника, метка «не разрешена». Для code/url страницы нет — текст. #}
+   Variables: rel_panel (dict: ref, back, groups[{label, code, count, rows[]}], total, types),
+   project.name, peek (шторка: без формы). Нет rel_panel — блок не рендерится.
+   Группа — человеческое имя связи (код типа в подсказке). Строка — другой конец
+   (ссылка на всю строку): метка вида, ключ, заголовок; у документа — разделы,
+   где он упомянут. Источник ребра — в подсказке строки. Для code/url
+   страницы нет — текст. #}
 {% import "_ui/ledger.html" as ui %}
 {% if rel_panel and (rel_panel.total or (rel_panel.types and not peek)) %}
-<div class="l-list t-full"{% if not peek %} id="relations"{% endif %}>
+<div class="l-list rel-panel"{% if not peek %} id="relations"{% endif %}>
   {% call ui.group("Связи", count=rel_panel.total, filter=False) %}
     {% for g in rel_panel.groups %}
-      <div class="l-row-meta"><code>{{ g.label }}</code></div>
+      <div class="rel-type" title="{{ g.code }}">{{ g.label }}<span class="rel-type-count">{{ g.count }}</span></div>
       {% for r in g.rows %}
-        {% call ui.row(href=r.href or None, filter=False) %}
-          <div class="l-row-body">
-            <span class="l-row-text l-clamp-2">{{ r.title }}</span>
-            <div class="l-row-meta"><code>{{ r.ref }}</code>{% if r.note %} · {{ r.note }}{% endif %}</div>
+        {% call ui.row(href=r.href or None, filter=False, title="Источник: " ~ r.source) %}
+          <span class="rel-kind">{{ ui.tag(r.kind_label) }}</span>
+          <div class="l-row-body rel-body">
+            {#- У документа ключ — путь: длинный и вторичный, уходит под заголовок. #}
+            {%- set path_key = r.kind == "document" and r.title %}
+            <div class="rel-head">
+              {%- if not path_key %}<span class="rel-key">{{ r.key }}</span>{% endif %}
+              {%- if r.title %}<span class="l-row-text l-clamp-2">{{ r.title }}</span>{% endif %}
+            </div>
+            {%- if r.sections or path_key %}
+              <div class="l-row-meta rel-sections">
+                {%- if path_key %}<span class="rel-path">{{ r.key }}</span>{% endif %}
+                {%- for s in r.sections %}
+                  {%- if s.href %}<a href="{{ s.href }}" data-peek>§ {{ s.title }}</a>{% else %}<span>§ {{ s.title }}</span>{% endif %}
+                {%- endfor %}
+              </div>
+            {%- endif %}
+            {%- if r.note %}<div class="l-row-meta rel-note l-clamp-2">{{ r.note }}</div>{% endif %}
           </div>
-          <div class="l-row-aside">
-            {% if not r.resolved %}{{ ui.tag("не разрешена", "warn") }}{% endif %}
-            {{ ui.tag(r.source) }}
-          </div>
+          {%- if not r.resolved %}
+          <div class="l-row-aside">{{ ui.tag("не разрешена", "warn") }}</div>
+          {%- endif %}
         {% endcall %}
       {% endfor %}
     {% else %}

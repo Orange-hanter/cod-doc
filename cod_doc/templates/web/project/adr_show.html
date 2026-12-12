@@ -358,20 +358,20 @@
     {% if rel_total %}
     <div class="adr-side-block">
       <div class="adr-side-label">Relations <span class="count-chip">{{ rel_total }}</span></div>
-      <ul class="adr-side-list">
+      <ul class="adr-side-list adr-side-rel">
         {% for r in superseded_by %}
-          <li>replaced by <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
+          <li>{{ ui.tag("replaced by", "warn") }} <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
         {% endfor %}
         {% for r in supersedes %}
-          <li>replaces <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
+          <li>{{ ui.tag("replaces") }} <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
         {% endfor %}
         {% for r in relations.outgoing %}
-          <li>{% if r.kind == "amends" %}{{ "will amend" if adr.status == "proposed" else "amends" }}{% else %}depends on{% endif %}
+          <li>{{ ui.tag(("will amend" if adr.status == "proposed" else "amends") if r.kind == "amends" else "depends on") }}
             <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a>
             <span class="badge badge-{{ r.status }}">{{ r.status }}</span><div class="muted adr-side-sub">{{ r.title }}</div></li>
         {% endfor %}
         {% for r in relations.incoming %}
-          <li>{% if r.kind == "amends" %}{{ "amendment proposed by" if r.status == "proposed" else "amended by" }}{% else %}needed by{% endif %}
+          <li>{{ ui.tag(("amendment proposed by" if r.status == "proposed" else "amended by") if r.kind == "amends" else "needed by") }}
             <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a>
             <span class="badge badge-{{ r.status }}">{{ r.status }}</span><div class="muted adr-side-sub">{{ r.title }}</div></li>
         {% endfor %}
@@ -395,10 +395,10 @@
     <div class="adr-side-block">
       <div class="adr-side-label">Tasks <span class="count-chip">{{ task_links|length }}</span></div>
       {% if task_links %}
-        <ul class="adr-side-list">
+        <ul class="adr-side-list adr-side-rel">
           {% for link in task_links %}
             <li>
-              <span class="muted">{{ link.relation }}</span>
+              {{ ui.tag(link.relation | replace("_", " ")) }}
               <a class="mono" href="/p/{{ project.name }}/tasks/{{ link.task_id }}" data-peek>{{ link.task_id }}</a>
               {% if link.status %}<span class="badge badge-{{ link.status }}">{{ link.status }}</span>{% endif %}
               {% if link.title %}<div class="adr-side-sub">{{ link.title }}</div>
@@ -417,23 +417,23 @@
     <div class="adr-side-block">
       <div class="adr-side-label">Referenced by <span class="count-chip">{{ ref_total }}</span></div>
       {% if ref_total %}
-        <ul class="adr-side-list">
+        <ul class="adr-side-list adr-side-rel">
           {# Одна строка на документ: секций одного документа бывает с десяток. #}
           {% for doc_key, secs in refs.docs|groupby("doc_key") %}
-            <li><span class="muted">doc</span>
+            <li>{{ ui.tag("doc") }}
               <a href="/p/{{ project.name }}/docs/{{ doc_key }}" data-peek>{{ secs[0].title }}</a>
               <div class="muted adr-side-sub">
                 {%- for s in secs %}<a class="muted" href="/p/{{ project.name }}/docs/{{ doc_key }}#{{ s.anchor }}" data-peek>§ {{ s.heading }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
               </div></li>
           {% endfor %}
           {% for t in refs.tasks %}
-            <li><span class="muted">task</span>
+            <li>{{ ui.tag("task") }}
               <a class="mono" href="/p/{{ project.name }}/tasks/{{ t.task_id }}" data-peek>{{ t.task_id }}</a>
               <span class="badge badge-{{ t.status }}">{{ t.status }}</span>
               <div class="adr-side-sub">{{ t.title }}</div></li>
           {% endfor %}
           {% for a in refs.adrs %}
-            <li><span class="muted">adr</span>
+            <li>{{ ui.tag("adr") }}
               <a class="mono" href="/p/{{ project.name }}/adr/{{ a.adr_id }}">{{ a.adr_id }}</a>
               <span class="badge badge-{{ a.status }}">{{ a.status }}</span>
               <div class="adr-side-sub">{{ a.title }}</div></li>

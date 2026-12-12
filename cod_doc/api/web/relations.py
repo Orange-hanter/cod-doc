@@ -3,6 +3,11 @@
 Читает единую ленту `relation_service.relations`, группирует по `label` и
 подбирает ссылку на страницу другого конца. Запись идёт через
 `POST /p/{slug}/relations` (`pages/relations.py`).
+
+Строка панели — сущность с меткой вида (`ADR`, `задача`, …) и коротким
+ключом; группа подписана человеческим названием связи, а код типа уходит в
+подсказку. Разделы одного документа (упоминания в тексте — их бывает с
+десяток) сводятся в одну строку документа со списком разделов.
 """
 
 from __future__ import annotations
@@ -10,10 +15,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from cod_doc.services import relation_service
+from cod_doc.services import doc_service, relation_service
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.services.relation_service import RelationView
 
 _ROUTES = {
     "task": "tasks",
@@ -23,6 +30,87 @@ _ROUTES = {
     "question": "questions",
     "document": "docs",
     "section": "docs",
+}
+
+#: Вид другого конца → метка в строке. Неизвестный вид показывается как есть.
+KIND_LABELS = {
+    "task": "задача",
+    "story": "история",
+    "criterion": "критерий",
+    "document": "документ",
+    "section": "раздел",
+    "adr": "ADR",
+    "question": "вопрос",
+    "scenario": "сценарий",
+    "plan": "план",
+    "plan_section": "секция плана",
+    "finding": "находка",
+    "module": "модуль",
+    "persona": "роль",
+    "code": "код",
+    "url": "ссылка",
+    "commit": "коммит",
+}
+
+#: Имя связи со стороны этой сущности → заголовок группы. Код типа остаётся в
+#: подсказке заголовка; тип проекта без перевода показывается кодом.
+LABELS = {
+    "relates_to": "Связано с",
+    "depends_on": "Зависит от",
+    "required_by": "Нужно для",
+    "duplicates": "Дублирует",
+    "duplicated_by": "Дублируется в",
+    "splits_into": "Разбита на",
+    "split_from": "Выделена из",
+    "implemented_by": "Реализуется в",
+    "implements": "Реализует",
+    "specified_in": "Описано в",
+    "specifies": "Описывает",
+    "acted_by": "Исполнитель",
+    "acts_in": "Исполняет",
+    "concerns": "В интересах",
+    "concerned_by": "Касается",
+    "owned_by": "Владелец",
+    "owns": "Владеет",
+    "verifies": "Проверяет",
+    "verified_by": "Проверяется в",
+    "exercised_by": "Задействует",
+    "exercises": "Задействована в",
+    "about": "О чём",
+    "discussed_in": "Обсуждается в",
+    "blocks": "Блокирует",
+    "blocked_by": "Заблокировано",
+    "addressed_by": "Адресован",
+    "addresses": "Отвечает на",
+    "resolved_by": "Закрыт",
+    "resolves": "Закрывает",
+    "invalidated_by": "Отменено в",
+    "invalidates": "Отменяет",
+    "discovered_by": "Найдено в",
+    "discovers": "Нашла",
+    "decided_in": "Принято в",
+    "decides": "Решает",
+    "amends": "Уточняет",
+    "amended_by": "Уточняется в",
+    "supersedes": "Заменяет",
+    "superseded_by": "Заменено",
+    "mentions": "Упоминает",
+    "mentioned_in": "Упоминается в",
+    "committed_in": "Коммиты",
+}
+
+#: Откуда ребро (`RelationView.source`) — в подсказку строки.
+SOURCES = {
+    "relation": "связь, записанная вручную",
+    "dependency": "зависимость задач",
+    "adr_relation": "связь ADR",
+    "adr_supersedes": "замена ADR",
+    "adr_task": "задача ADR",
+    "story_link": "ссылка истории",
+    "scenario_link": "ссылка сценария",
+    "question_link": "ссылка вопроса",
+    "prose": "упоминание в тексте",
+    "commit": "коммит задачи",
 }
 
 
@@ -41,20 +129,74 @@ def href(slug: str, ref: str) -> str:
     return ""
 
 
+def _row(slug: str, view: RelationView) -> dict[str, Any]:
+    kind, _, key = view.other_ref.partition(":")
+    title = view.other_title or ""
+    if kind == "url":
+        title = title or key
+        key = urlsplit(key).netloc or key
+    return {
+        "ref": view.other_ref,
+        "kind": kind,
+        "kind_label": KIND_LABELS.get(kind, kind),
+        "key": key,
+        "title": title if title != view.other_ref else "",
+        "href": href(slug, view.other_ref),
+        "external": kind == "url",
+        "source": SOURCES.get(view.source, view.source),
+        "resolved": view.resolved,
+        "note": view.note,
+        "sections": [],
+    }
+
+
+def _bundle_sections(
+    session: Session, project_id: int, slug: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Разделы одного документа — одна строка документа со ссылками на разделы.
+
+    Строка встаёт на место первого раздела документа: порядок ленты сохраняется.
+    """
+    out: list[dict[str, Any]] = []
+    docs: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r["kind"] != "section":
+            out.append(r)
+            continue
+        doc_key, _, anchor = r["key"].partition("#")
+        doc = docs.get(doc_key)
+        if doc is None:
+            found = doc_service.get(session, project_id, doc_key)
+            doc = {
+                **r,
+                "ref": f"document:{doc_key}",
+                "kind": "document",
+                "kind_label": KIND_LABELS["document"],
+                "key": doc_key,
+                "title": found.title if found else "",
+                "href": href(slug, f"document:{doc_key}"),
+                "note": None,
+                "sections": [],
+            }
+            docs[doc_key] = doc
+            out.append(doc)
+        doc["resolved"] = doc["resolved"] and r["resolved"]
+        doc["sections"].append(
+            {"title": r["title"] or anchor, "href": f"{doc['href']}#{anchor}" if anchor else ""}
+        )
+    return out
+
+
 def relations_panel(session: Session, project_id: int, slug: str, ref: str) -> dict[str, Any]:
     """Контекст панели: группы по `label` и допустимые типы для формы «добавить»."""
-    groups: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
     for v in relation_service.relations(session, project_id=project_id, ref=ref):
-        groups.setdefault(v.label, []).append(
-            {
-                "ref": v.other_ref,
-                "title": v.other_title or v.other_ref,
-                "href": href(slug, v.other_ref),
-                "external": v.other_ref.startswith("url:"),
-                "source": v.source,
-                "resolved": v.resolved,
-                "note": v.note,
-            }
+        grouped.setdefault(v.label, []).append(_row(slug, v))
+    groups = []
+    for label, rows in grouped.items():
+        bundled = _bundle_sections(session, project_id, slug, rows)
+        groups.append(
+            {"label": LABELS.get(label, label), "code": label, "count": len(rows), "rows": bundled}
         )
     # Бэкенд-типы пишутся своими тулами (relate их пока отвергает) — в форму не попадают.
     writable = [
@@ -67,7 +209,7 @@ def relations_panel(session: Session, project_id: int, slug: str, ref: str) -> d
     return {
         "ref": ref,
         "back": href(slug, ref),
-        "groups": [{"label": label, "rows": rows} for label, rows in groups.items()],
-        "total": sum(len(r) for r in groups.values()),
+        "groups": groups,
+        "total": sum(g["count"] for g in groups),
         "types": writable,
     }
