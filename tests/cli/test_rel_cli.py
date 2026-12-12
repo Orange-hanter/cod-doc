@@ -20,6 +20,7 @@ def runner(tmp_path: Path, isolated_cod_doc_home: Path) -> CliRunner:
     root.mkdir()
     r = CliRunner()
     assert r.invoke(main, ["project", "add", str(root), "--name", "p"]).exit_code == 0
+    assert r.invoke(main, ["persona", "create", "dev", "--title", "dev", "-p", "p"]).exit_code == 0
     for sid in ("US-007", "US-064"):
         res = r.invoke(
             main,
@@ -30,7 +31,7 @@ def runner(tmp_path: Path, isolated_cod_doc_home: Path) -> CliRunner:
                 "p",
                 "--id",
                 sid,
-                "--persona",
+                "--acted-by",
                 "dev",
                 "--narrative",
                 "n",
@@ -56,7 +57,8 @@ def test_add_ls_rm_roundtrip_json(runner: CliRunner) -> None:
     assert out["created"] is True
     rows = json.loads(_run(runner, "ls", "story:US-007", "-p", "p", "--json"))
     assert [(r["label"], r["other"], r["source"]) for r in rows] == [
-        ("relates_to", "story:US-064", "relation")
+        ("acted_by", "persona:dev", "relation"),
+        ("relates_to", "story:US-064", "relation"),
     ]
     assert json.loads(_run(runner, "ls", "story:US-007", "-p", "p", "--out", "--json")) == rows
     assert json.loads(_run(runner, "ls", "story:US-007", "-p", "p", "--in", "--json")) == []

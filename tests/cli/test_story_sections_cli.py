@@ -45,12 +45,14 @@ def _read(story_id: str):  # type: ignore[no-untyped-def]
 
 
 def _make_story(runner: CliRunner, story_id: str = "US-001", *args: str) -> None:
+    # Роль заводится при первой истории проекта; повтор отвергается как занятое имя.
+    runner.invoke(main, ["persona", "create", "manager", "--title", "Управляющий", "-p", PROJECT])
     result = runner.invoke(
         main,
         [
             "story", "create", "-p", PROJECT,
             "--id", story_id,
-            "--persona", "Управляющий",
+            "--acted-by", "manager",
             "--narrative", NARRATIVE,
             "--priority", "high",
             *args,

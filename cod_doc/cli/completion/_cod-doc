@@ -4674,7 +4674,6 @@ _cod-doc() {
     '(--id)--id=[Story ID (e.g. US-001)]:story-id' \
     '*--acted-by=[Acting role; key, title or alias (repeatable)]:acted-by' \
     '*--concerns=[Role in whose interest; key, title or alias (repeatable)]:concerns' \
-    '(--persona)--persona=[Legacy free-text persona (used only without --acted-by)]:persona' \
     '(--narrative)--narrative=[Story narrative (as a ... I want ... so that ...)]:narrative' \
     '(--priority)--priority=:priority:(critical high medium low)' \
     '(--status)--status=:status:(draft accepted delivered deferred)' \

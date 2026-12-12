@@ -69,7 +69,6 @@ class W:
             UserStoryModel(
                 project_id=self.pid,
                 story_id=sid,
-                persona="p",
                 narrative="n",
                 status="draft",
                 priority="medium",

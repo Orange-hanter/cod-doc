@@ -27,9 +27,6 @@ if TYPE_CHECKING:
     "--concerns", multiple=True, help="Role in whose interest: key, title or alias (repeatable)"
 )
 @click.option(
-    "--persona", default=None, help="Legacy free-text persona (used only without --acted-by)"
-)
-@click.option(
     "--narrative", required=True, help="Story narrative (as a ... I want ... so that ...)"
 )
 @click.option(
@@ -60,7 +57,6 @@ def story_create(
     story_id: str,
     acted_by: tuple[str, ...],
     concerns: tuple[str, ...],
-    persona: str | None,
     narrative: str,
     priority: str,
     status: str,
@@ -90,7 +86,6 @@ def story_create(
                 session,
                 project_id=project_id,
                 story_id=story_id,
-                persona=persona,
                 acted_by=list(acted_by),
                 concerns=list(concerns),
                 narrative=narrative,

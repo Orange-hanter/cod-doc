@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
 from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
+from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -224,7 +225,7 @@ def test_user_message_shows_selection(client: TestClient) -> None:
 
 def _story_and_adr(s: Any, pid: int) -> None:
     story_service.create(
-        s, project_id=pid, story_id="US-001", persona="аналитик",
+        s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
         narrative="Хочу выгружать отчёт, чтобы считать в таблице", priority=Priority.MEDIUM,
         author="human:a",
     )  # fmt: skip

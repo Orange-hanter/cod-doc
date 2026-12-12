@@ -12,20 +12,18 @@ from typing import TYPE_CHECKING, Protocol, TypedDict
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind, PersonaKind
+from cod_doc.domain.entities import PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
-from cod_doc.services import activity_service, persona_lookup, relation_service, search_service
+from cod_doc.services import persona_lookup, relation_service, search_service
 
-from ._internals import _diff, _require_story
+from ._internals import _require_story
 from ._types import StoryPersonasError
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
     from sqlalchemy.orm import Session
-
-_MAX_PERSONA_TEXT = 128  # user_story.persona — String(128)
 
 
 def _resolve(session: Session, project_id: int, names: Sequence[str]) -> list[PersonaModel]:
@@ -58,13 +56,6 @@ def _current(session: Session, project_id: int, story_uid: str | None) -> dict[s
     for type_name, key in rows:
         have[type_name].add(key)
     return have
-
-
-def _persona_text(actors: list[PersonaModel]) -> str:
-    text = " / ".join(p.title for p in actors)
-    if len(text) > _MAX_PERSONA_TEXT:
-        text = text[: _MAX_PERSONA_TEXT - 1] + "…"
-    return text
 
 
 def _view(p: PersonaModel) -> dict[str, str]:
@@ -129,8 +120,6 @@ class StoryRoles(TypedDict):
 class _StoryLike(Protocol):
     @property
     def story_id(self) -> str: ...
-    @property
-    def persona(self) -> str: ...
 
 
 def role_labels(
@@ -138,9 +127,8 @@ def role_labels(
 ) -> dict[str, StoryRoles]:
     """Роли историй с рёбер: ``{story_id: {"persona", "acted_by", "concerns"}}`` (PER-013).
 
-    ``persona`` — названия исполнителей через « / ». Единственный откат на
-    колонку ``user_story.persona``: у истории без исполнителя — её старый текст
-    (проект без справочника, ненормализованная история). PER-015 удаляет откат здесь.
+    ``persona`` — названия исполнителей через « / »; у истории без исполнителя —
+    пустая строка (колонки ``user_story.persona`` нет с PER-015).
     """
     edges = personas_by_story(
         session, project_id=project_id, story_ids=[s.story_id for s in stories]
@@ -148,9 +136,10 @@ def role_labels(
     out: dict[str, StoryRoles] = {}
     for story in stories:
         roles = edges.get(story.story_id, {"acted_by": [], "concerns": []})
-        label = " / ".join(p["title"] for p in roles["acted_by"]) or story.persona
         out[story.story_id] = StoryRoles(
-            persona=label, acted_by=roles["acted_by"], concerns=roles["concerns"]
+            persona=" / ".join(p["title"] for p in roles["acted_by"]),
+            acted_by=roles["acted_by"],
+            concerns=roles["concerns"],
         )
     return out
 
@@ -216,30 +205,10 @@ def set_personas(
                 )
                 changed = True
 
-    # Переходное поле: текст роли выводится из acted_by, пока читатели не перешли на рёбра.
-    old_text, new_text = model.persona, _persona_text(actors)
-    text_changed = old_text != new_text
-    changed = changed or text_changed
     if changed:
-        model.persona = new_text
         model.last_updated = datetime.now(UTC)
         session.flush()
         search_service.index_story(session, model)
-    if text_changed:
-        activity_service.write_revision_and_emit_event(
-            session,
-            project_id=project_id,
-            entity_kind=EntityKind.STORY,
-            entity_id=model.row_id,
-            author=author,
-            diff=_diff("persona", old=old_text, new=new_text),
-            reason=None,
-            activity_kind="story.persona_changed",
-            activity_scope_kind="story",
-            activity_scope_id=model.story_id,
-            activity_payload={"old_persona": old_text, "new_persona": new_text},
-            activity_summary=f"Story {model.story_id}: persona {old_text!r} → {new_text!r}",
-        )
     return {
         "story_id": model.story_id,
         "acted_by": [_view(p) for p in actors],

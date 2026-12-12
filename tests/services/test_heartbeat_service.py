@@ -112,7 +112,6 @@ def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> Non
             UserStory(
                 project_id=p,
                 story_id="US-HB",
-                persona="dev",
                 narrative="хочу X",
                 status=UserStoryStatus.ACCEPTED,
                 priority=Priority.HIGH,

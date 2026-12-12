@@ -91,7 +91,6 @@ def _seed_project_with_targets(session) -> dict[str, int]:
     story = UserStoryModel(
         project_id=proj.row_id,
         story_id="US-001",
-        persona="P",
         narrative="N",
         status="draft",
         priority="medium",

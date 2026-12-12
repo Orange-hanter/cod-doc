@@ -26,6 +26,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.services import story_service as stories
 from cod_doc.services import task_service as tasks
+from tests._roles import role
 from tests._story_seed import seed_plan_with_section as _seed_plan_with_section
 from tests._story_seed import seed_project as _seed_project
 from tests._task_scope import sole_project_id
@@ -82,7 +83,7 @@ def test_delivered_when_last_open_task_is_cancelled(engine_with_schema) -> None:
             session,
             project_id=proj,
             story_id="US-001",
-            persona="Owner",
+            acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
             status=UserStoryStatus.ACCEPTED,
@@ -115,7 +116,7 @@ def test_all_tasks_cancelled_is_not_delivered(engine_with_schema) -> None:
             session,
             project_id=proj,
             story_id="US-002",
-            persona="Owner",
+            acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
             status=UserStoryStatus.ACCEPTED,
@@ -143,7 +144,7 @@ def test_cancelled_does_not_shortcut_unmet_acceptance(engine_with_schema) -> Non
             session,
             project_id=proj,
             story_id="US-003",
-            persona="Owner",
+            acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
             status=UserStoryStatus.ACCEPTED,

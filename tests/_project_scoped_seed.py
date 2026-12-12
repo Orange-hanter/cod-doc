@@ -19,6 +19,7 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ModuleModel, ProjectModel
 from cod_doc.services import plan_service
 from cod_doc.services import story_service as stories
+from tests._roles import role
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -63,7 +64,7 @@ def seed_two_projects(engine: Engine) -> tuple[sessionmaker[Session], dict[str, 
                 session,
                 project_id=pid,
                 story_id=STORY,
-                persona=f"persona-{slug}",
+                acted_by=role(session, pid, f"persona-{slug}"),
                 narrative="As X, I want Y, so Z.",
                 priority=Priority.MEDIUM,
                 author="human:test",

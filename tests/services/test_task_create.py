@@ -289,7 +289,6 @@ def test_create_with_story_id_creates_story_link(engine_with_schema) -> None:  #
             UserStory(
                 project_id=p,
                 story_id="US-100",
-                persona="dev",
                 narrative="хочу X",
                 status=UserStoryStatus.DRAFT,
                 priority=Priority.MEDIUM,

@@ -33,6 +33,7 @@ from cod_doc.services.assist_service import TargetRef, TurnResult, lenses, turn
 from cod_doc.services.assist_service import gaps as gap_card
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service.policy import Caller
+from tests._roles import role
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ US1 = TargetRef("story", "US-001")
 
 def _story(s: Session, pid: int, sid: str, status: UserStoryStatus, *criteria: str) -> None:
     story_service.create(
-        s, project_id=pid, story_id=sid, persona="покупатель", narrative=f"Хочу оплатить {sid}",
+        s, project_id=pid, story_id=sid, acted_by=role(s, pid, "покупатель"), narrative=f"Хочу оплатить {sid}",
         priority=Priority.MEDIUM, author=AUTHOR, status=status, acceptance=list(criteria),
     )  # fmt: skip
 

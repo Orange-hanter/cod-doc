@@ -27,6 +27,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import doc_service as docs
 from cod_doc.services import story_service as stories
 from cod_doc.services import task_service as tasks
+from tests._roles import role
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -65,7 +66,7 @@ def _make_story(
         session,
         project_id=project_id,
         story_id=story_id,
-        persona="Agency Owner",
+        acted_by=role(session, project_id, "Agency Owner"),
         narrative="As X, I want Y, so Z.",
         priority=Priority.MEDIUM,
         status=status,

@@ -24,6 +24,7 @@ from cod_doc.services import (
     story_service,
 )
 from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+from tests._roles import role
 from tests.services.test_curator_ops_contract import _finding, _project, _task_revision
 
 if TYPE_CHECKING:
@@ -153,7 +154,7 @@ def test_story_add_criterion_appends(engine_with_schema: Engine) -> None:
             session,
             project_id=pid,
             story_id="US-001",
-            persona="user",
+            acted_by=role(session, pid, "user"),
             narrative="хочу войти",
             priority=Priority.MEDIUM,
             author="human:t",

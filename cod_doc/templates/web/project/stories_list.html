@@ -13,7 +13,6 @@
           структурой, но в одну строку-абзац: метки вместо карточки в три блока. -#}
       <span class="l-row-text l-clamp-2">
         {%- if s.parsed.title %}<strong>{{ s.parsed.title }}.</strong> {% endif -%}
-        {%- if s.persona and not s.acted_by %}<span class="l-row-persona">{{ s.persona }}</span> {% endif -%}
         {%- if s.parsed.want or s.parsed.so_that -%}
           {%- if s.parsed.want %}<span class="l-row-label">Хочет</span> {{ s.parsed.want }}{% endif -%}
           {%- if s.parsed.so_that %} <span class="l-row-label">Чтобы</span> {{ s.parsed.so_that }}{% endif -%}

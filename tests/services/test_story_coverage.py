@@ -17,6 +17,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.services import story_service as stories
 from cod_doc.services import task_service as tasks
+from tests._roles import role
 from tests._story_seed import seed_plan_with_section as _seed_plan_with_section
 from tests._story_seed import seed_project as _seed_project
 from tests._task_scope import sole_project_id
@@ -37,7 +38,7 @@ def _make_story(
         session,
         project_id=project_id,
         story_id=story_id,
-        persona="Agency Owner",
+        acted_by=role(session, project_id, "Agency Owner"),
         narrative="As X, I want Y, so Z.",
         priority=Priority.MEDIUM,
         status=status,

@@ -84,7 +84,6 @@ def register(mcp: FastMCP) -> None:
         priority: str,
         acted_by: list[str] | None = None,
         concerns: list[str] | None = None,
-        persona: str | None = None,
         status: str = "draft",
         acceptance: list[str] | None = None,
         section: str | None = None,
@@ -100,8 +99,8 @@ def register(mcp: FastMCP) -> None:
         acted_by / concerns: roles (key, title or alias from persona_list) — who
             acts and in whose interest; unknown role is an error with suggestions,
             roles are not created here. A system-kind actor needs concerns.
-        persona: legacy free text; used only without acted_by — becomes the actor
-            when it names a known role, otherwise stays text without role edges.
+            acted_by is required; an empty catalog is an error — create roles with
+            persona_create first.
         """
         from cod_doc.domain.entities import Priority, UserStoryStatus
         from cod_doc.infra.db import transactional
@@ -117,7 +116,6 @@ def register(mcp: FastMCP) -> None:
                     session,
                     project_id=project_id,
                     story_id=story_id,
-                    persona=persona,
                     acted_by=acted_by,
                     concerns=concerns,
                     narrative=narrative,
@@ -606,7 +604,8 @@ def register(mcp: FastMCP) -> None:
     def story_persona_normalize(
         project: str, mode: str = "draft", config_yaml: str | None = None
     ) -> dict[str, Any]:
-        """Draft the role map (RFC 42 §4.1): one row per distinct story persona string with
+        """Draft the role map (RFC 42 §4.1): one row per distinct actor set (titles from
+        acted_by edges; the legacy persona text is gone since PER-015) with
         proposed acted_by/concerns/tags, system-rule rewrites and unresolved rows. Read-only.
         config_yaml — a previous map file: its personas/qualifiers/flags/beneficiaries are
         reused. Returns {yaml, summary: {rows, stories, review, unresolved}}. mode: draft only;

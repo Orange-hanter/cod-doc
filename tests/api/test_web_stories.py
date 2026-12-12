@@ -32,6 +32,7 @@ from cod_doc.infra.repositories import (
 from cod_doc.services import plan_service, story_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
+from tests._roles import role
 
 
 @pytest.fixture
@@ -120,7 +121,7 @@ def test_stories_list_shows_existing(stories_client) -> None:
             session,
             project_id=project_db_id,
             story_id="US-001",
-            persona="developer",
+            acted_by=role(session, project_db_id, "developer"),
             narrative="I want quick search",
             priority=Priority.HIGH,
             author="human:test",
@@ -195,7 +196,8 @@ def test_stories_generate_surfaces_error(stories_client, monkeypatch) -> None:
 
 def test_stories_save_one_failure_does_not_kill_others(stories_client, monkeypatch) -> None:
     """COD-071: savepoint isolation — second draft fails, first + third land."""
-    client, entry, _pid, _ = stories_client
+    client, entry, pid, _ = stories_client
+    _seed_catalog(entry, pid)
 
     from cod_doc.services import story_service
 
@@ -214,7 +216,9 @@ def test_stories_save_one_failure_does_not_kill_others(stories_client, monkeypat
         f"/p/{entry.name}/stories/save",
         data={
             "selected": ["0", "1", "2"],
-            "persona": ["a", "b", "c"],
+            "acted_by-0": ["owner"],
+            "acted_by-1": ["owner"],
+            "acted_by-2": ["owner"],
             "narrative": ["I want A", "I want B", "I want C"],
             "priority": ["high", "medium", "low"],
             "acceptance": ["", "", ""],
@@ -232,12 +236,14 @@ def test_stories_save_one_failure_does_not_kill_others(stories_client, monkeypat
 
 
 def test_stories_save_persists_selected(stories_client) -> None:
-    client, entry, _pid, _ = stories_client
+    client, entry, pid, _ = stories_client
+    _seed_catalog(entry, pid)
     r = client.post(
         f"/p/{entry.name}/stories/save",
         data={
             "selected": ["0", "2"],
-            "persona": ["developer", "ops", "architect"],
+            "acted_by-0": ["owner"],
+            "acted_by-2": ["владелец"],
             "narrative": ["I want A", "I want B", "I want C"],
             "priority": ["high", "medium", "low"],
             "acceptance": ["a1\na2", "b1", "c1"],
@@ -254,6 +260,25 @@ def test_stories_save_persists_selected(stories_client) -> None:
     assert "I want A" in follow.text
     assert "I want C" in follow.text
     assert "I want B" not in follow.text
+
+
+def test_stories_save_without_catalog_points_to_persona_create(stories_client) -> None:
+    """PER-015: без справочника текст роли не сохраняется — черновик назад с командой."""
+    client, entry, _pid, _ = stories_client
+    r = client.post(
+        f"/p/{entry.name}/stories/save",
+        data={
+            "selected": ["0"],
+            "persona": ["developer"],
+            "narrative": ["I want A"],
+            "priority": ["high"],
+            "acceptance": [""],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 200
+    assert "0 saved, 1 skipped" in r.text
+    assert "cod-doc persona create" in r.text
 
 
 # ── PER-014: черновики с ролями из справочника ─────────────────────────
@@ -370,7 +395,7 @@ def test_story_show_renders_detail(stories_client) -> None:
             session,
             project_id=project_db_id,
             story_id="US-001",
-            persona="developer",
+            acted_by=role(session, project_db_id, "developer"),
             narrative="I want search",
             priority=Priority.HIGH,
             author="human:test",
@@ -434,7 +459,7 @@ def test_story_page_without_draft_level_explains(assist_demo: None) -> None:  # 
 
 def _story(s: Any, pid: int) -> None:
     story_service.create(
-        s, project_id=pid, story_id="US-001", persona="аналитик",
+        s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
         narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
         acceptance=["Отчёт открывается в таблице"],
     )  # fmt: skip
@@ -548,7 +573,7 @@ def test_story_back_bar_neighbours(stories_client) -> None:
                 session,
                 project_id=project_db_id,
                 story_id=sid,
-                persona="dev",
+                acted_by=role(session, project_db_id, "dev"),
                 narrative=f"story {sid}",
                 priority=Priority.LOW,
                 author="human:test",
@@ -579,7 +604,7 @@ def test_story_criteria_link_existing_targets_only(stories_client) -> None:
             session,
             project_id=project_db_id,
             story_id="US-001",
-            persona="developer",
+            acted_by=role(session, project_db_id, "developer"),
             narrative="I want links",
             priority=Priority.HIGH,
             author="human:test",
@@ -631,7 +656,7 @@ def test_key_shared_by_task_and_story_stays_text(stories_client) -> None:
                 session,
                 project_id=project_db_id,
                 story_id="US-001",
-                persona="dev",
+                acted_by=role(session, project_db_id, "dev"),
                 narrative="collision",
                 priority=Priority.LOW,
                 author="human:test",

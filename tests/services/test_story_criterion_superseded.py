@@ -29,6 +29,7 @@ from cod_doc.services import story_service as stories
 from cod_doc.services import task_service as tasks
 from tests._alembic import run_alembic
 from tests._project_scoped_seed import STORY, seed_two_projects
+from tests._roles import role
 from tests._story_seed import seed_plan_with_section, seed_project
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ def _story(session: Session, pid: int, story_id: str, acceptance: list[str]) -> 
         session,
         project_id=pid,
         story_id=story_id,
-        persona="Owner",
+        acted_by=role(session, pid, "Owner"),
         narrative="As X, I want Y, so Z.",
         priority=Priority.MEDIUM,
         status=UserStoryStatus.ACCEPTED,

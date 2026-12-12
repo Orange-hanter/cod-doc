@@ -644,7 +644,6 @@ class StorySection:
 class UserStory:
     project_id: int
     story_id: str
-    persona: str
     narrative: str
     status: UserStoryStatus
     priority: Priority

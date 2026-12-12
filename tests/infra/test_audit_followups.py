@@ -331,7 +331,6 @@ def test_story_acceptance_position_no_longer_unique(engine_with_schema) -> None:
         story = UserStoryModel(
             project_id=proj_id,
             story_id="US-POS",
-            persona="P",
             narrative="N",
             status="draft",
             priority="low",

@@ -104,7 +104,6 @@ def test_agent_get_story_full(engine_with_schema) -> None:  # type: ignore[no-un
             UserStory(
                 project_id=pid,
                 story_id="US-1",
-                persona="dev",
                 narrative="want X",
                 status=UserStoryStatus.DRAFT,
                 priority=Priority.MEDIUM,

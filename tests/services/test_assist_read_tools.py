@@ -41,6 +41,7 @@ from cod_doc.services import (
 from cod_doc.services.assist_service import read_tools as rt
 from cod_doc.services.assist_service.lenses import READ_TOOL_NAMES
 from cod_doc.services.structure_service import ingest_structure
+from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -124,7 +125,7 @@ def env(engine_with_schema: Any, tmp_path: Path) -> Iterator[tuple[rt.ReadContex
             )
         )  # fmt: skip
         story_service.create(
-            s, project_id=pid, story_id="US-001", persona="user", narrative="Хочу счета",
+            s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "user"), narrative="Хочу счета",
             priority=Priority.MEDIUM, author=AUTHOR, acceptance=["a", "b"],
         )  # fmt: skip
         s.add(

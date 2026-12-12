@@ -125,8 +125,8 @@ _NARRATIVE_PATTERNS = (
     # Необязательны три вещи, и каждая — по живому корпусу, а не из
     # вежливости к грамматике:
     #
-    # 1. Префикс «Как <роль>,» — роль хранится отдельной колонкой
-    #    `user_story.persona` и рисуется чипом; в прозе её дублируют редко.
+    # 1. Префикс «Как <роль>,» — роль хранится рёбрами acted_by
+    #    и рисуется чипом; в прозе её дублируют редко.
     # 2. Местоимение «я». Это не стилистика: в корпусе cod-doc ВСЕ 31
     #    нарратива начинаются прямо с «хочу …». Пока «я» было обязательным,
     #    русский паттерн разбирал 0 из 31 — то есть ADO-144 чинил ровно ту
@@ -211,29 +211,6 @@ def _persona_hue(persona: str) -> str:
     return _PERSONA_HUES[sum(ord(c) for c in persona) % len(_PERSONA_HUES)]
 
 
-# «Управляющий / Сотрудник» — две роли в одной строке `user_story.persona`.
-# Разделитель — слэш с пробелами: слитный слэш бывает частью имени роли
-# («владелец агентства РФ-ИП на НПД/УСН»), его не режем.
-_PERSONA_SPLIT = re.compile(r"\s+/\s+")
-
-
-def _persona_roles(persona: str) -> list[str]:
-    """Роли истории для группировки по персоне: каждая — своя группа.
-
-    История с несколькими ролями показывается в группе каждой из них. Роли
-    сравниваются без регистра, чтобы «Сотрудник» из составной строки попал в
-    одну группу с отдельным «сотрудник».
-    """
-    roles: list[str] = []
-    seen: set[str] = set()
-    for part in _PERSONA_SPLIT.split(persona.strip()):
-        role = part.strip()
-        if role and role.casefold() not in seen:
-            seen.add(role.casefold())
-            roles.append(role)
-    return roles or [persona]
-
-
 # ── Stories list ───────────────────────────────────────────────────────
 
 
@@ -294,6 +271,7 @@ def _status_meta(items: list[dict[str, Any]]) -> str:
 _BOARD_TAG_PREFIXES = ("market:", "legal:")
 _MARK_CONCERNS = "касается"
 _MARK_SYSTEM_RULE = "правило системы"
+_NO_ROLE = "Без роли"
 
 
 def _persona_groups(
@@ -303,13 +281,11 @@ def _persona_groups(
 
     История — в группе каждого исполнителя и (без ``actors_only``) каждого
     адресата, во второй — копией с пометкой «касается» или, если исполнитель —
-    правило системы, «правило системы». История без рёбер раскладывается
-    по старой строке ``persona`` (#342). Ключ группы — подпись без регистра,
-    поэтому такая строка сливается с одноимённой ролью справочника.
+    правило системы, «правило системы». История без рёбер — в группе
+    «Без роли» (текста роли нет с PER-015).
 
     Порядок: ``everyone`` первой, ``system`` последней; между ними по числу
-    историй-исполнителей (у строковых групп оно 0: без справочника порядок
-    остаётся алфавитным, как до рёбер) или по алфавиту при ``by_title``.
+    историй-исполнителей или по алфавиту при ``by_title``.
     """
     buckets: dict[str, list[dict[str, Any]]] = {}
     meta: dict[str, dict[str, Any]] = {}
@@ -324,8 +300,7 @@ def _persona_groups(
 
     for st in enriched:
         if not (st["acted_by"] or st["concerns"]):
-            for role in _persona_roles(st["persona"]):
-                place(role, role.casefold(), "", st)
+            place(_NO_ROLE, "", "", st)
             continue
         for p in st["acted_by"]:
             key = place(p["title"], p["key"], p["kind"], st)
@@ -744,6 +719,8 @@ async def stories_save(
 
     selected = set(form.getlist("selected"))
     # В режиме справочника поля persona в форме нет — роли идут в acted_by-<i>/concerns-<i>.
+    # Без справочника текст persona идёт в acted_by как имя роли: create откажет с
+    # подсказкой завести справочник (PER-015), черновик вернётся с причиной.
     personas = form.getlist("persona")
     narratives = form.getlist("narrative")
     priorities = form.getlist("priority")
@@ -758,7 +735,7 @@ async def stories_save(
         priority = str(priorities[i]) if i < len(priorities) else "medium"
         acc_text = acc_blobs[i] if i < len(acc_blobs) else ""
         acceptance = [ln.strip() for ln in str(acc_text).splitlines() if ln.strip()]
-        acted_by = [str(k) for k in form.getlist(f"acted_by-{i}")]
+        acted_by = [str(k) for k in form.getlist(f"acted_by-{i}")] or ([persona] if persona else [])
         concerns = [str(k) for k in form.getlist(f"concerns-{i}")]
         # COD-071: savepoint per draft so a single bad row doesn't roll
         # back the previously-created stories in this batch.
@@ -769,7 +746,6 @@ async def stories_save(
                     session,
                     project_id=project_db_id,
                     story_id=story_id,
-                    persona=persona,
                     acted_by=acted_by,
                     concerns=concerns,
                     narrative=str(narrative).strip(),

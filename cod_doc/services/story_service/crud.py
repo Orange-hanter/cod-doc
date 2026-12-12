@@ -58,7 +58,6 @@ def create(
     narrative: str,
     priority: Priority,
     author: str,
-    persona: str | None = None,
     acted_by: Sequence[str] | None = None,
     concerns: Sequence[str] | None = None,
     status: UserStoryStatus = UserStoryStatus.DRAFT,
@@ -76,17 +75,17 @@ def create(
     diff'ы проигрывает.
 
     PER-005 (RFC 42 §3.4): роли — ``acted_by``/``concerns`` через
-    ``set_personas`` в той же транзакции. Старый ``persona`` без ``acted_by``
-    становится исполнителем, если резолвится в роль справочника; иначе
-    остаётся свободным текстом без рёбер (его разбирает нормализатор, PER-006).
+    ``set_personas`` в той же транзакции. С PER-015 свободного текста роли нет:
+    исполнитель обязателен и берётся из справочника. Пустой справочник — отказ с
+    командой, которая его заводит, а не роль, созданная молча.
     """
-    persona = (persona or "").strip()
-    if not acted_by and persona:
-        legacy = persona_lookup.resolve(session, project_id, persona)
-        if legacy is not None:
-            acted_by = [legacy.key]
-    if not acted_by and not persona:
-        raise StoryPersonasError(f"{story_id}: нужна роль — acted_by (или устаревший persona)")
+    if not persona_lookup.all_for_project(session, project_id):
+        raise StoryPersonasError(
+            f"{story_id}: справочник ролей проекта пуст — заведите роль: "
+            "cod-doc persona create (MCP persona_create), затем укажите её в acted_by"
+        )
+    if not acted_by:
+        raise StoryPersonasError(f"{story_id}: нужен исполнитель — acted_by (роль справочника)")
     if not leases.is_provisional(story_id):  # next_story_id без аренды (CLO-030)
         validation.validate_story_id(story_id)
     if (
@@ -118,7 +117,6 @@ def create(
             UserStory(
                 project_id=project_id,
                 story_id=story_id,
-                persona=persona,
                 narrative=narrative,
                 status=status,
                 priority=priority,
@@ -184,17 +182,14 @@ def create(
     story_model = session.get(UserStoryModel, story.row_id)
     if story_model is not None:
         search_service.index_story(session, story_model)
-    if acted_by or concerns:
-        set_personas(
-            session,
-            project_id=project_id,
-            story_id=story_id,
-            acted_by=acted_by or [],
-            concerns=concerns or [],
-            author=author,
-        )
-        if story_model is not None:  # set_personas переписал текст роли в той же строке
-            story.persona = story_model.persona
+    set_personas(
+        session,
+        project_id=project_id,
+        story_id=story_id,
+        acted_by=acted_by,
+        concerns=concerns or [],
+        author=author,
+    )
     return story
 
 

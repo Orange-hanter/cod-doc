@@ -25,6 +25,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import adr_service, finding_service, search_service, task_service
 from cod_doc.services.story_service import acceptance as story_acceptance
 from cod_doc.services.story_service import crud as story_crud
+from tests._roles import role
 
 #: Для тестов, где до скоупа проекта дело не доходит (нет таблицы индекса,
 #: неверный scope): id нужен только сигнатуре. Заведомо несуществующий — не
@@ -124,12 +125,11 @@ def _make_doc(session, pid, key, title, body):
     return d
 
 
-def _make_story(session, pid, sid, persona, narrative):
+def _make_story(session, pid, sid, narrative):
     now = datetime.now(UTC)
     s = UserStoryModel(
         project_id=pid,
         story_id=sid,
-        persona=persona,
         narrative=narrative,
         status="draft",
         priority="medium",
@@ -187,7 +187,7 @@ def test_reindex_counts_all_kinds(engine_with_schema) -> None:  # type: ignore[n
         pid, plid, sid = _seed(session)
         _make_task(session, pid, plid, sid, "SRP-001", "Implement search")
         _make_doc(session, pid, "guide/x", "Search guide", "FTS5 over SQLite for unified search.")
-        _make_story(session, pid, "US-7", "dev", "I want to find anything by phrase")
+        _make_story(session, pid, "US-7", "I want to find anything by phrase")
         _make_adr(session, pid, "ADR-001", "FTS5 chosen", "FTS5 over Chroma for embedded queries.")
     with transactional(factory) as session:
         counts = search_service.reindex_all(session, project_id=pid)
@@ -306,7 +306,7 @@ def test_search_finds_story_by_narrative(engine_with_schema) -> None:  # type: i
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
-        _make_story(session, pid, "US-30", "user", "Receive email after signup")
+        _make_story(session, pid, "US-30", "Receive email after signup")
     with transactional(factory) as session:
         search_service.reindex_all(session, project_id=pid)
     with transactional(factory) as session:
@@ -819,7 +819,7 @@ def test_story_create_and_criterion_are_indexed(engine_with_schema) -> None:  # 
             session,
             project_id=pid,
             story_id="US-100",
-            persona="curator",
+            acted_by=role(session, pid, "curator"),
             narrative="As a curator I want to find a decision by phrase.",
             priority=Priority.MEDIUM,
             author="t",
@@ -949,7 +949,7 @@ def test_incremental_rows_match_a_full_reindex(engine_with_schema) -> None:  # t
             session,
             project_id=pid,
             story_id="US-200",
-            persona="dev",
+            acted_by=role(session, pid, "dev"),
             narrative="As a dev I want parity.",
             priority=Priority.MEDIUM,
             author="t",

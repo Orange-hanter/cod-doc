@@ -78,6 +78,13 @@ def _story(w: W, sid: str = "US-064") -> UserStoryModel:
     return w.s.scalars(select(UserStoryModel).where(UserStoryModel.story_id == sid)).one()
 
 
+def _label(w: W, sid: str = "US-064") -> str:
+    """Подпись роли с рёбер — колонки user_story.persona нет с PER-015."""
+    return story_service.role_labels(w.s, project_id=w.pid, stories=[_story(w, sid)])[sid][
+        "persona"
+    ]
+
+
 def _counts(w: W) -> tuple[int, int]:
     w.s.flush()
     return (
@@ -86,7 +93,7 @@ def _counts(w: W) -> tuple[int, int]:
     )
 
 
-def test_sets_both_edge_sets_and_derived_persona_text(w: W) -> None:
+def test_sets_both_edge_sets_and_label(w: W) -> None:
     before = _story(w).last_updated
     out = _set(w, ["Шеф-повар", "sous-chef"], ["owner"])
     assert _edges(w) == {
@@ -99,17 +106,13 @@ def test_sets_both_edge_sets_and_derived_persona_text(w: W) -> None:
         {"key": "head-chef", "title": "Шеф-повар", "kind": "human"},
         {"key": "sous-chef", "title": "Су-шеф", "kind": "human"},
     ]
-    story = _story(w)
-    assert story.persona == "Шеф-повар / Су-шеф"
-    assert story.last_updated >= before
-    w.s.flush()  # сессия без autoflush: событие лежит в ней до flush
-    kinds = set(w.s.scalars(select(ActivityEventModel.kind)))
-    assert "story.persona_changed" in kinds
+    assert _label(w) == "Шеф-повар / Су-шеф"
+    assert _story(w).last_updated >= before
 
     # Замена: лишнее снимается, недостающее добавляется.
     _set(w, ["sous-chef"], ["head-chef"])
     assert _edges(w) == {("acted_by", "sous-chef"), ("concerns", "head-chef")}
-    assert _story(w).persona == "Су-шеф"
+    assert _label(w) == "Су-шеф"
 
 
 def test_second_identical_call_writes_nothing(w: W) -> None:
@@ -118,12 +121,6 @@ def test_second_identical_call_writes_nothing(w: W) -> None:
     out = _set(w, ["Шеф"], ["Владелец"])
     assert out["changed"] is False
     assert _counts(w) == counts
-
-
-def test_long_persona_text_is_truncated_to_column(w: W) -> None:
-    persona_service.update(w.s, project_id=w.pid, key="owner", title="В" * 200, author=AUTHOR)
-    _set(w, ["owner"])
-    assert len(_story(w).persona) == 128
 
 
 def test_empty_acted_by_rejected(w: W) -> None:
@@ -220,7 +217,7 @@ def test_merge_into_addressee_keeps_dst_as_actor_only(w: W) -> None:
         ("US-064", "acted_by", "head-chef"),
         ("US-064", "concerns", "owner"),
     }
-    assert _story(w).persona == "Шеф-повар"
+    assert _label(w) == "Шеф-повар"
 
 
 def test_merge_into_system_without_concerns_fails_whole(w: W) -> None:

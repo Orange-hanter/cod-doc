@@ -53,7 +53,8 @@ def test_story_lookups_return_own_project_story(engine_with_schema: Engine, slug
         story = stories.get(session, STORY, project_id=pid)
         assert story is not None
         assert story.project_id == pid
-        assert story.persona == f"persona-{slug}"
+        roles = stories.role_labels(session, project_id=pid, stories=[story])
+        assert roles[STORY]["persona"] == f"persona-{slug}"
 
         # module_id тоже не уникален в БД: ссылка резолвит модуль своего проекта.
         stories.link(

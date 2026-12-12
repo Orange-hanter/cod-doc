@@ -1332,7 +1332,6 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
             {
                 "project_id",
                 "story_id",
-                "persona",
                 "narrative",
                 "status",
                 "priority",
@@ -1366,6 +1365,13 @@ def _with_identity_and_rank(table: str, cols: frozenset[str]) -> frozenset[str]:
 #: local-позиции рядом с ним.
 SHIPPED_COLUMNS: Mapping[str, frozenset[str]] = MappingProxyType(
     {table: _with_identity_and_rank(table, cols) for table, cols in _SHIPPED_BEFORE_UID.items()}
+)
+
+#: Колонки, удалённые миграцией, которые ещё приходят в changeset'ах прошлой эпохи
+#: (реплика на новой схеме догоняет remote до смены его эпохи). Применение их
+#: молча отбрасывает: писать некуда, а SYNC-102 остановил бы pull навсегда.
+RETIRED_COLUMNS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {"user_story": frozenset({"persona"})}  # 0063, RFC 42 §4.3 фаза C (PER-015)
 )
 
 #: Пространство имён uuid5 рёбер. Константа навсегда: смена значения меняет
