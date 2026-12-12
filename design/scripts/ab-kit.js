@@ -79,10 +79,38 @@ var AB = (() => {
   };
   const input = (placeholder, width = 260) => ({type: "ref", ref: C.input[0], name: "Input", width, descendants: {[C.input[1]]: {content: placeholder}}});
   const bar = (width, ratio) => ({type: "ref", ref: C.progress[0], name: "Bar", width, descendants: {[C.progress[1]]: {width: Math.round(width * ratio)}}});
+  // Таблица .grid: cols = [[label, width | "fill_container"], …]; ячейка — строка или узел.
+  const table = (name, cols, rows, o = {}) => {
+    const cell = (i, c) => ({type: "frame", name: "Cell", width: cols[i][1], padding: [8, 12], layout: "vertical", gap: 2,
+      children: [typeof c === "string" ? T("V", c, {textGrowth: "fixed-width", width: "fill_container", lineHeight: 1.5}) : c]});
+    return {type: "frame", name, layout: "vertical", width: "fill_container", fill: "$r-surface", stroke: "$r-line", strokeWidth: 1, cornerRadius: 6, clip: true, ...o, children: [
+      {type: "frame", name: "Head Row", width: "fill_container", fill: "$ab-bg-alt", stroke: "$r-line", strokeWidth: {bottom: 1},
+        children: cols.map(([l], i) => cell(i, T("Th", l.toUpperCase(), {fontSize: 11, fontWeight: "600", fill: "$r-ink-2", letterSpacing: 0.5})))},
+      ...rows.map((r, j) => ({type: "frame", name: "Row " + j, width: "fill_container", stroke: "$r-line", strokeWidth: {bottom: 1}, children: r.map((c, i) => cell(i, c))})),
+    ]};
+  };
+  const link = (text, mono = false, o = {}) => (mono ? M : T)("Link", text, {fill: "$r-info", ...o});
+  // Старый заголовок .page-title (до Ledger): Inter 20/700 над вкладками.
+  const legacyTitle = (text) => T("Page Title", text, {fontSize: 20, fontWeight: "700", fill: "$ab-fg-strong"});
+  const seg = (label, items, active) => ({type: "frame", name: "Seg " + label, height: 38, padding: 4, gap: 2, fill: "$ab-bg-alt", stroke: "$r-line", strokeWidth: 1, cornerRadius: 6, alignItems: "center", children: [
+    T("Seg Label", label, {fontSize: 11, fill: "$r-ink-2"}),
+    ...items.map((it) => ({type: "frame", name: "Seg " + it, height: 30, padding: [0, 12], cornerRadius: 4, alignItems: "center", fill: it === active ? "$r-surface" : "#00000000", stroke: it === active ? "$r-line" : "#00000000", strokeWidth: 1,
+      children: [T("L", it, {fontWeight: it === active ? "600" : "500", fill: it === active ? "$ab-fg-strong" : "$ab-muted-strong"})]}))]});
   const screen = (name, x, y) => Insert(C.page, {type: "frame", name, x, y, width: 1440, height: 960, layout: "vertical", fill: "$r-paper", clip: true, placeholder: true, children: [
     {type: "ref", ref: C.top, name: "Top Bar", width: "fill_container"},
     {type: "frame", name: "Content", layout: "vertical", width: "fill_container", padding: [24, 104, 0, 104], gap: 24},
   ]});
+  // Глобальные страницы (Projects / Standards / Settings): без ассистента и статуса демона, активный пункт навигации подчёркнут.
+  const NAV = {Projects: ["z9uyt", "zG6Kt"], Standards: ["VFgCi", "iT5Wn"], Settings: ["GJSBR", "C7ur7V"]};
+  const globalTop = (active) => ({type: "ref", ref: C.top, name: "Top Bar", width: "fill_container", descendants: {
+    hTaQ8: {enabled: false}, gVgDr: {enabled: false},
+    [NAV[active][0]]: {stroke: "$r-signal", strokeWidth: {bottom: 2}}, [NAV[active][1]]: {fill: "#FFFFFF"}}});
+  const globalScreen = (name, x, y, active) => {
+    const s = screen(name, x, y);
+    const top = Get(s, {depth: 1}).children[0].id;
+    for (const [k, v] of Object.entries(globalTop(active).descendants)) Update(top + "/" + k, v);
+    return s;
+  };
   const content = (s) => Get(s, {depth: 1}).children[1].id;
-  return {T, M, C, display, groupHead, backBar, idChip, select, card, listCard, GROUPS, TAG_COLORS, PRIO, rowMeta, input, tabs, crumbs, header, btn, filter, tag, row, bar, screen, content};
+  return {T, M, C, globalTop, globalScreen, table, link, legacyTitle, seg, display, groupHead, backBar, idChip, select, card, listCard, GROUPS, TAG_COLORS, PRIO, rowMeta, input, tabs, crumbs, header, btn, filter, tag, row, bar, screen, content};
 })();
