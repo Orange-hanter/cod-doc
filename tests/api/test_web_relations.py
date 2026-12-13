@@ -186,3 +186,24 @@ def test_sections_of_one_document_collapse_into_one_row(monkeypatch) -> None:  #
         {"title": "1. One", "href": f"/p/{SLUG}/docs/docs/a#1-one"},
         {"title": "2. Two", "href": f"/p/{SLUG}/docs/docs/a#2-two"},
     ]
+
+
+def test_url_row_key_is_host_without_credentials() -> None:
+    """Ключ url-строки — хост: userinfo из старой строки в панель не попадает."""
+    from cod_doc.api.web import relations as rel
+    from cod_doc.services.relation_service import RelationView
+
+    view = RelationView(
+        label="relates_to",
+        type="relates_to",
+        other=None,
+        other_ref="url:https://user:secret@example.com/x",
+        other_title=None,
+        direction="out",
+        source="relation",
+        resolved=True,
+        note=None,
+    )
+    row = rel._row(SLUG, view)
+    assert row["key"] == "example.com"
+    assert row["title"] == "https://example.com/x"

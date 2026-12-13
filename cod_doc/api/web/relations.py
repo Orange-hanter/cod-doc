@@ -133,8 +133,13 @@ def _row(slug: str, view: RelationView) -> dict[str, Any]:
     kind, _, key = view.other_ref.partition(":")
     title = view.other_title or ""
     if kind == "url":
-        title = title or key
-        key = urlsplit(key).netloc or key
+        # hostname, не netloc: в netloc попал бы userinfo (`user:pass@`) из старой строки;
+        # он же вырезается из адреса, который показывается вместо заголовка.
+        parts = urlsplit(key)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        title = title or (parts._replace(netloc=host + port).geturl() if host else key)
+        key = host or key
     return {
         "ref": view.other_ref,
         "kind": kind,
@@ -151,14 +156,21 @@ def _row(slug: str, view: RelationView) -> dict[str, Any]:
 
 
 def _bundle_sections(
-    session: Session, project_id: int, slug: str, rows: list[dict[str, Any]]
+    session: Session,
+    project_id: int,
+    slug: str,
+    rows: list[dict[str, Any]],
+    titles: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Разделы одного документа — одна строка документа со ссылками на разделы.
 
     Строка встаёт на место первого раздела документа: порядок ленты сохраняется.
+    `titles` — кэш заголовков `doc_key → title` на всю панель: документ из
+    нескольких групп читается один раз.
     """
     out: list[dict[str, Any]] = []
     docs: dict[str, dict[str, Any]] = {}
+    titles = {} if titles is None else titles
     for r in rows:
         if r["kind"] != "section":
             out.append(r)
@@ -166,14 +178,16 @@ def _bundle_sections(
         doc_key, _, anchor = r["key"].partition("#")
         doc = docs.get(doc_key)
         if doc is None:
-            found = doc_service.get(session, project_id, doc_key)
+            if doc_key not in titles:
+                found = doc_service.get(session, project_id, doc_key)
+                titles[doc_key] = found.title if found else ""
             doc = {
                 **r,
                 "ref": f"document:{doc_key}",
                 "kind": "document",
                 "kind_label": KIND_LABELS["document"],
                 "key": doc_key,
-                "title": found.title if found else "",
+                "title": titles[doc_key],
                 "href": href(slug, f"document:{doc_key}"),
                 "note": None,
                 "sections": [],
@@ -193,10 +207,17 @@ def relations_panel(session: Session, project_id: int, slug: str, ref: str) -> d
     for v in relation_service.relations(session, project_id=project_id, ref=ref):
         grouped.setdefault(v.label, []).append(_row(slug, v))
     groups = []
+    titles: dict[str, str] = {}
     for label, rows in grouped.items():
-        bundled = _bundle_sections(session, project_id, slug, rows)
+        bundled = _bundle_sections(session, project_id, slug, rows, titles)
+        # Счётчик — видимые строки: разделы одного документа считаются одной.
         groups.append(
-            {"label": LABELS.get(label, label), "code": label, "count": len(rows), "rows": bundled}
+            {
+                "label": LABELS.get(label, label),
+                "code": label,
+                "count": len(bundled),
+                "rows": bundled,
+            }
         )
     # Бэкенд-типы пишутся своими тулами (relate их пока отвергает) — в форму не попадают.
     writable = [
