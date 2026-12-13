@@ -100,14 +100,15 @@ def test_adr_list_status_filter(adr_client) -> None:  # type: ignore[no-untyped-
     assert "ADR-002" not in r.text
 
 
-def test_adr_list_shows_status_glyph(adr_client) -> None:  # type: ignore[no-untyped-def]
-    """ARG-004: статус — знак слева; у действующего пусто, у черновика «!»."""
+def test_adr_list_shows_status_tag_only_on_draft(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-026: у черновика — метка «ждёт решения» и срок; действующее молчит."""
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr").text
-    assert '<td class="adr-col-glyph adr-glyph-proposed" title="proposed">' in r
-    assert '<td class="adr-col-glyph " title="accepted">' in r
-    # Статус словом — для скринридера.
-    assert '<span class="adr-sr">accepted</span>' in r
+    draft = r.split('data-adr="ADR-002"', 1)[1].split("</article>", 1)[0]
+    assert '<span class="l-tag l-tag-warn">ждёт решения</span>' in draft
+    assert "ждёт 0 дн" in draft
+    accepted = r.split('data-adr="ADR-001"', 1)[1].split("</article>", 1)[0]
+    assert "l-tag" not in accepted
 
 
 def test_adr_list_renders_decided_at(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -121,7 +122,9 @@ def test_adr_list_renders_decided_at(adr_client) -> None:  # type: ignore[no-unt
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr")
     assert r.status_code == 200
-    assert "2026-04-05" in r.text
+    # WUI-026: в строке — короткая дата, полная — в подсказке строки.
+    assert 'title="2026-04-05"' in r.text
+    assert "5 апр" in r.text
 
 
 # ----------------------------------------------------------------- #
@@ -383,8 +386,9 @@ def test_adr_list_uses_shared_component_vocabulary(adr_client) -> None:
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr")
     assert 'class="l-page-header"' in r.text
-    assert 'class="filter-bar adr-filter adr-summary"' in r.text
-    assert 'class="grid adr-table"' in r.text
+    assert 'class="adr-summary"' in r.text
+    assert 'class="l-list adr-list"' in r.text
+    assert "<table" not in r.text, "WUI-026: строки кита, без шапки таблицы"
 
 
 def test_adr_list_drops_status_badges(adr_client) -> None:
@@ -410,20 +414,21 @@ def test_adr_list_summary_counts(adr_client) -> None:
     """Сводка: всего, действуют, ждут решения; пустые фильтры не рисуются."""
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr").text
-    assert "2 decisions</a>" in r
-    assert "<span>1 in force</span>" in r
-    assert "1 awaiting decision</a>" in r
-    assert "?view=replaced" not in r
-    assert "?view=gaps" not in r
+    assert "2 решения · 1 действует · 1 ждёт решения · 0 заменено" in r
+    # Счётчик в каждом чипе, и нулевой тоже: «с пробелами 0» — знание, а не пропуск.
+    assert '>с пробелами <span class="l-filter-count">0</span>' in r
+    assert "?view=replaced" not in r, "чипа заменённых нет, пока заменять нечего"
 
 
 def test_adr_list_marks_active_filter(adr_client) -> None:
     client, entry = adr_client
     unfiltered = client.get(f"/p/{entry.name}/adr").text
-    assert f'href="/p/{entry.name}/adr" aria-current="page"' in unfiltered
+    assert f'l-filter-active" href="/p/{entry.name}/adr" aria-current="true"' in unfiltered
     filtered = client.get(f"/p/{entry.name}/adr?view=pending").text
-    assert f'href="/p/{entry.name}/adr?view=pending" aria-current="page"' in filtered
-    assert f'href="/p/{entry.name}/adr" aria-current="page"' not in filtered
+    assert (
+        f'l-filter-active" href="/p/{entry.name}/adr?view=pending" aria-current="true"' in filtered
+    )
+    assert f'l-filter-active" href="/p/{entry.name}/adr" aria-current' not in filtered
     assert "ADR-002" in filtered
     assert "ADR-001" not in filtered
 
@@ -442,17 +447,18 @@ def test_adr_supersede_relation_visible_on_list_and_detail(adr_client) -> None:
     )
     listing = client.get(f"/p/{entry.name}/adr").text
     assert 'data-adr="ADR-001"' not in listing
-    assert "· replaces" in listing
+    assert "<span>заменяет <a" in listing
     assert 'data-target="ADR-001"' in listing
     replaced = client.get(f"/p/{entry.name}/adr?view=replaced").text
-    assert 'class="adr-row-closed"' in replaced
-    assert "· replaced by" in replaced
+    assert "adr-row-closed" in replaced
+    assert "<span>заменено в <a" in replaced
     old = client.get(f"/p/{entry.name}/adr/ADR-001").text
-    assert "No longer in force." in old
+    assert "Не действует." in old
     assert f'href="/p/{entry.name}/adr/ADR-002"' in old
     new = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    assert "Replaces ADR-001" in new
-    assert "No longer in force." not in new
+    side = new.split('class="adr-side-block adr-links"', 1)[1]
+    assert "заменяет</div>" in side and f'href="/p/{entry.name}/adr/ADR-001"' in side
+    assert "Не действует." not in new
 
 
 def test_adr_show_task_link_to_missing_task_is_kept(adr_client) -> None:
@@ -470,7 +476,7 @@ def test_adr_show_task_link_to_missing_task_is_kept(adr_client) -> None:
     r = client.get(f"/p/{entry.name}/adr/ADR-001")
     assert r.status_code == 200
     assert f'href="/p/{entry.name}/tasks/ADO-999"' in r.text
-    assert "task not found" in r.text
+    assert "задача не найдена" in r.text
 
 
 def test_adr_list_row_and_title_are_clickable(adr_client) -> None:
@@ -480,9 +486,8 @@ def test_adr_list_row_and_title_are_clickable(adr_client) -> None:
     """
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr")
-    assert 'class="adr-row-link"' in r.text
-    # Заголовок — тоже ссылка, а не голый текст.
-    assert f'href="/p/{entry.name}/adr/ADR-001">Layered architecture with DIP</a>' in r.text
+    # Растянутая ссылка кита (`l-row-link`) накрывает строку целиком, с заголовком.
+    assert f'class="l-row-link" href="/p/{entry.name}/adr/ADR-001"' in r.text
 
 
 def test_adr_list_empty_state_when_filter_matches_nothing(adr_client) -> None:
@@ -493,12 +498,15 @@ def test_adr_list_empty_state_when_filter_matches_nothing(adr_client) -> None:
     assert "ADR-001" not in r.text
 
 
-def test_adr_show_uses_hero_and_cards(adr_client) -> None:
+def test_adr_show_header_by_mockup(adr_client) -> None:
+    """WUI-026: мета-строка (ключ, статус словом, автор · создан · полка) и H1 дисплейным."""
     client, entry = adr_client
-    r = client.get(f"/p/{entry.name}/adr/ADR-001")
-    assert 'class="task-hero"' in r.text
-    assert 'class="task-card-header"' in r.text
-    assert 'class="badge badge-lg badge-accepted"' in r.text
+    r = client.get(f"/p/{entry.name}/adr/ADR-001").text
+    meta = r.split('class="adr-meta"', 1)[1].split("</div>", 1)[0]
+    assert '<span class="l-tag l-tag-ok" title="accepted">действует</span>' in meta
+    assert "решено 5 апр" in meta and "без темы" in meta
+    assert '<h1 class="l-page-title">Layered architecture with DIP</h1>' in r
+    assert 'class="task-card-header"' in r
 
 
 def test_adr_show_form_fields_are_styleable(adr_client) -> None:
@@ -520,7 +528,7 @@ def test_adr_show_back_bar_with_neighbours(adr_client) -> None:
     r = client.get(f"/p/{entry.name}/adr/ADR-001")
     assert 'class="back-bar"' in r.text
     assert f'href="/p/{entry.name}/adr" data-back' in r.text
-    assert 'class="back-bar-label">ADRs</span>' in r.text
+    assert 'class="back-bar-label">ADR</span>' in r.text
     assert f'href="/p/{entry.name}/adr/ADR-002" rel="next"' in r.text
     assert "adr-back" not in r.text
 
@@ -607,17 +615,18 @@ def test_adr_show_lists_referencing_adrs(adr_client) -> None:  # type: ignore[no
     client, entry = adr_client
     _set_decision(entry, "ADR-002", "Опирается на ADR-001.")
     r = client.get(f"/p/{entry.name}/adr/ADR-001").text
-    block = r.split("Referenced by", 1)[1].split("adr-side-block", 1)[0]
+    block = r.split(">ссылаются</div>", 1)[1].split(">задачи</div>", 1)[0]
     assert f'href="/p/{entry.name}/adr/ADR-002"' in block
     empty = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    assert "Nothing mentions this ADR yet." in empty
+    block = empty.split(">ссылаются</div>", 1)[1].split(">задачи</div>", 1)[0]
+    assert '<p class="adr-side-none">нет</p>' in block
 
 
 # ── ADO-231: история правок ─────────────────────────────────────────────
 
 
 def _history_count(html: str) -> int:
-    label = html.split('History <span class="count-chip">', 1)[1]
+    label = html.split('История<span class="l-label-count">', 1)[1]
     return int(label.split("<", 1)[0])
 
 
@@ -645,7 +654,7 @@ def test_adr_list_flags_accepted_without_date(adr_client) -> None:  # type: igno
         follow_redirects=False,
     )
     r = client.get(f"/p/{entry.name}/adr").text
-    assert r.count('class="adr-date-missing"') == 1, "proposed без даты — норма, не пробел"
+    assert r.count("adr-date-missing") == 1, "proposed без даты — норма, не пробел"
 
 
 # ── ADO-233: mermaid без CDN ────────────────────────────────────────────
@@ -714,7 +723,8 @@ def test_adr_list_author_moves_to_tooltip(adr_client) -> None:  # type: ignore[n
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr").text
     assert "<th>Author</th>" not in r and ">Author<" not in r
-    assert 'title="by human"' in r
+    # У черновика без даты решения подсказка строки — дата заведения.
+    assert 'title="заведено ' in r
 
 
 def test_adr_show_sidebar_is_collapsible(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -751,9 +761,9 @@ def test_adr_list_when_column(adr_client) -> None:  # type: ignore[no-untyped-de
         follow_redirects=False,
     )
     r = client.get(f"/p/{entry.name}/adr").text
-    assert "2026-04-05" in r
-    assert '<span class="adr-when-waiting">waiting 0 d</span>' in r
-    assert '<span class="adr-date-missing">no date</span>' in r
+    assert "5 апр" in r
+    assert '<span class="l-mono adr-when adr-when-waiting">ждёт 0 дн</span>' in r
+    assert '<span class="l-mono adr-when adr-date-missing">нет даты</span>' in r
 
 
 def test_adr_list_facts_only_on_flagged_rows(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -765,9 +775,10 @@ def test_adr_list_facts_only_on_flagged_rows(adr_client) -> None:  # type: ignor
         follow_redirects=False,
     )
     r = client.get(f"/p/{entry.name}/adr").text
-    assert r.count('class="adr-facts"') == 2  # ADR-002 (proposed) и ADR-003 (без даты)
-    assert '<span class="adr-fact-gap">accepted without a decision date</span>' in r
-    assert "no doc references" in r
+    assert r.count('class="l-row-meta adr-row-sub"') == 2  # ADR-002 (proposed) и ADR-003 (без даты)
+    assert '<span class="adr-fact-gap">принято без даты решения</span>' in r
+    # Черновик: автор · документы · задачи · связи (макет WUI-026).
+    assert "<span>human · 0 разделов · 0 задач · 0 связей</span>" in r
     gaps = client.get(f"/p/{entry.name}/adr?view=gaps").text
     assert 'data-adr="ADR-003"' in gaps
     assert 'data-adr="ADR-001"' not in gaps
@@ -778,8 +789,8 @@ def test_adr_list_relation_notes(adr_client) -> None:  # type: ignore[no-untyped
     client, entry = adr_client
     _relate(entry, "ADR-002", "ADR-001", "amends")  # ADR-002 — proposed
     r = client.get(f"/p/{entry.name}/adr").text
-    assert "· will amend" in r
-    assert "amended by" not in r
+    assert "<span>уточнит <a" in r
+    assert "уточнён в" not in r
     assert "adr-rel-link" in r
     assert "HOLD_MS = 2000" in r  # подсветка связанной строки гаснет сама
 
@@ -857,20 +868,21 @@ def test_proposed_card_shows_decision_context(adr_client) -> None:  # type: igno
     _relate(entry, "ADR-002", "ADR-001", "amends")
     _relate(entry, "ADR-003", "ADR-002", "depends_on")
     r = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    assert "Needs a decision" in r
-    assert "gets “amended by” this ADR; both stay in force" in r
-    assert "depends on this ADR — it can be accepted after this one" in r
-    # Полнота записи: Alternatives и Consequences пусты.
-    assert '<span class="adr-record-ok">Context</span>' in r
-    assert '<span class="adr-record-gap">Alternatives</span>' in r
+    assert "Нужно решение · ждёт 0 дней." in r
+    assert "получит «уточнён в» этим ADR; оба остаются в силе" in r
+    assert "опирается на этот ADR — его примут после" in r
+    # Полнота записи: Альтернативы и Последствия пусты.
+    assert '<span class="adr-record-ok">Контекст</span>' in r
+    assert '<span class="adr-record-gap">Альтернативы</span>' in r
     assert f'action="/p/{entry.name}/adr/ADR-002/accept"' in r
-    assert "confirm(" not in r.split('class="adr-decide"', 1)[1].split("</section>", 1)[0]
+    assert "confirm(" not in r.split('class="adr-decide-bar"', 1)[1].split("</article>", 1)[0]
 
 
 def test_accepted_card_has_no_decision_block(adr_client) -> None:  # type: ignore[no-untyped-def]
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr/ADR-001").text
-    assert "Needs a decision" not in r
+    assert "Нужно решение" not in r
+    assert "adr-decide-bar" not in r
     assert f'href="/p/{entry.name}/adr/new?amends=ADR-001"' in r
 
 
@@ -913,9 +925,9 @@ def test_accepted_card_shows_proposed_amendment(adr_client) -> None:  # type: ig
     client, entry = adr_client
     _relate(entry, "ADR-002", "ADR-001", "amends")
     r = client.get(f"/p/{entry.name}/adr/ADR-001").text
-    assert "Proposed amendment." in r
-    assert "would amend this decision" in r
-    assert "amendment proposed by" in r  # сайдбар «Relations»
+    assert "Предложено уточнение." in r
+    assert "уточнит это решение" in r
+    assert "предлагает уточнение" in r  # сайдбар «Связи»
 
 
 def test_amend_with_new_adr_records_relation(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -929,7 +941,7 @@ def test_amend_with_new_adr_records_relation(adr_client) -> None:  # type: ignor
     )
     assert resp.status_code == 303
     card = client.get(resp.headers["location"]).text
-    assert "will amend" in card
+    assert "уточнит" in card
     assert f'href="/p/{entry.name}/adr/ADR-001"' in card
 
 
@@ -967,7 +979,7 @@ def _shelf(client, entry, **data: str) -> int:  # type: ignore[no-untyped-def]
 def _shelf_names(html: str) -> list[str]:
     import re
 
-    return re.findall(r'class="adr-shelf-name[^"]*">([^<]+)<', html)
+    return re.findall(r'class="l-group-title" title="[^"]*">([^<]+)<', html)
 
 
 def _adr_order(html: str) -> list[str]:
@@ -992,22 +1004,21 @@ def test_list_groups_by_shelf_in_order(adr_client) -> None:  # type: ignore[no-u
     assert _shelf(client, entry, action="move", name="Architecture", position="0") == 303
     client.post(f"/p/{entry.name}/adr/ADR-001/topic", data={"topic": "Architecture"})
     r = client.get(f"/p/{entry.name}/adr").text
-    assert _shelf_names(r) == ["Architecture", "No topic"]
+    assert _shelf_names(r) == ["Architecture", "Без темы"]
     assert "Empty shelf" not in r
     assert _adr_order(r) == ["ADR-001", "ADR-002"]
     # Фильтр «awaiting decision» оставляет только полку с черновиком.
     pending = client.get(f"/p/{entry.name}/adr?view=pending").text
-    assert _shelf_names(pending) == ["No topic"]
+    assert _shelf_names(pending) == ["Без темы"]
 
 
-def test_shelf_about_shows_includes(adr_client) -> None:  # type: ignore[no-untyped-def]
+def test_shelf_head_shows_includes(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-026: состав полки («входит») — справа в заголовке группы."""
     client, entry = adr_client
     _shelf(client, entry, action="create", name="Storage", includes="SQLite, PostgreSQL")
     client.post(f"/p/{entry.name}/adr/ADR-002/topic", data={"topic": "Storage"})
     r = client.get(f"/p/{entry.name}/adr").text
-    about = re.search(r'<details class="adr-shelf-about">(.*?)</details>', r, re.S)
-    assert about is not None
-    assert "SQLite, PostgreSQL" in about.group(1)
+    assert '<span class="l-group-meta">SQLite, PostgreSQL</span>' in r
 
 
 def test_shelf_text_is_html_escaped(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -1057,7 +1068,7 @@ def test_move_keeps_keyboard_focus_on_moved_shelf(adr_client) -> None:  # type: 
         {"moved": ["Agent"], "dir": ["down"]},
     )
     # Agent теперь последний: ↓ заблокирована, фокус — на ↑.
-    assert focused(client.get(resp.headers["location"]).text) == ["Move Agent up"]
+    assert focused(client.get(resp.headers["location"]).text) == ["Выше: Agent"]
 
     resp = client.post(
         f"/p/{entry.name}/adr/shelves",
@@ -1068,16 +1079,16 @@ def test_move_keeps_keyboard_focus_on_moved_shelf(adr_client) -> None:  # type: 
         f"/p/{entry.name}/adr/shelves",
         {"moved": ["Team"], "dir": ["up"]},
     )
-    assert focused(client.get(resp.headers["location"]).text) == ["Move Team down"]
+    assert focused(client.get(resp.headers["location"]).text) == ["Ниже: Team"]
 
     # В середине списка фокус — на той же стрелке.
     page = client.get(f"/p/{entry.name}/adr/shelves?moved=Storage&dir=up").text
-    assert focused(page) == ["Move Storage up"]
+    assert focused(page) == ["Выше: Storage"]
     # Мусор в dir фокус не ставит, а страница рисуется как обычно.
     junk = client.get(f"/p/{entry.name}/adr/shelves?moved=Storage&dir=x")
     assert junk.status_code == 200
     assert focused(junk.text) == []
-    assert all(f'aria-label="Move {n} up' in junk.text for n in ("Storage", "Agent", "Team"))
+    assert all(f'aria-label="Выше: {n}' in junk.text for n in ("Storage", "Agent", "Team"))
     # moved только сравнивается с именем полки и в разметку не попадает.
     payload = '"><script>alert(1)</script>'
     page = client.get(f"/p/{entry.name}/adr/shelves", params={"moved": payload, "dir": "up"}).text
@@ -1101,12 +1112,12 @@ def test_shelves_page_lifecycle(adr_client) -> None:  # type: ignore[no-untyped-
     _shelf(client, entry, action="create", name="Storage")
     client.post(f"/p/{entry.name}/adr/ADR-001/topic", data={"topic": "Storage"})
     page = client.get(f"/p/{entry.name}/adr/shelves").text
-    assert "1 ADR on this shelf will move to “No topic”." in page
+    assert "Удалить полку «Storage»? 1 ADR переедет в «Без темы»." in page
     assert "confirm(" not in page
     assert _shelf(client, entry, action="update", name="Storage", new_name="Data") == 303
     assert _shelf(client, entry, action="delete", name="Data") == 303
     card = client.get(f"/p/{entry.name}/adr/ADR-001").text
-    assert "No shelves yet" in card
+    assert "Полок пока нет" in card
     gone = client.post(f"/p/{entry.name}/adr/shelves", data={"action": "delete", "name": "Data"})
     assert gone.status_code == 404
     assert gone.json()["detail"] == "ADR topic 'Data' not found"
@@ -1161,7 +1172,10 @@ def test_adr_brief_is_lead_paragraph_not_heading_list(adr_client) -> None:  # ty
         "### 2. Реестр\n\nтело\n",
     )
     r = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    assert 'class="adr-brief-lead">Один код на позицию, из него — все идентификаторы.</p>' in r
+    assert (
+        'class="adr-brief-lead l-clamp-3">Один код на позицию, из него — все идентификаторы.</p>'
+        in r
+    )
     assert "adr-brief-points" not in r
 
 
@@ -1182,9 +1196,106 @@ def test_adr_side_nav_lists_decision_headings(adr_client) -> None:  # type: igno
         "### 2. run_id — оставить\n",
     )
     r = client.get(f"/p/{entry.name}/adr/ADR-002").text
-    nav = r.split("On this page", 1)[1].split("</nav>", 1)[0]
+    nav = r.split("На странице", 1)[1].split("</nav>", 1)[0]
     sub = nav.split('class="adr-side-toc"', 1)[1].split("</ul>", 1)[0]
     assert sub.count("<li>") == 2, "заголовок внутри code fence пунктом не считается"
     assert "<code>audit_log</code> — снять" in sub
     anchor = sub.split('href="#', 1)[1].split('"', 1)[0]
     assert f'id="{anchor}"' in r
+
+
+# ── WUI-026: экраны «Решения» по макету Ledger ──────────────────────────
+
+
+@pytest.mark.parametrize("page", ["adr", "adr/graph", "adr/shelves", "questions", "proposals"])
+def test_decisions_tabs_with_counts(adr_client, page: str) -> None:  # type: ignore[no-untyped-def]
+    """Вкладки раздела: Вопросы · ADR · Граф · Полки · Предложения, числа — на всех страницах."""
+    client, entry = adr_client
+    _shelf(client, entry, action="create", name="Storage")
+    r = client.get(f"/p/{entry.name}/{page}")
+    assert r.status_code == 200
+    tabs = re.search(
+        r'<div class="tabs-group tabs-group-current">(.*?)</div>\s*</div>', r.text, re.S
+    )
+    assert tabs is not None
+    sub = tabs.group(1)
+    order = [
+        sub.index(f'href="/p/{entry.name}/{p}"')
+        for p in ("questions", "adr", "adr/graph", "adr/shelves", "proposals")
+    ]
+    assert order == sorted(order)
+    assert 'Вопросы <span class="l-tab-count">0</span>' in sub
+    assert 'ADR <span class="l-tab-count">2</span>' in sub
+    assert 'Полки <span class="l-tab-count">1</span>' in sub
+    assert 'Предложения <span class="l-tab-count">0</span>' in sub
+    # У графа числа нет: это вид того же реестра.
+    assert re.search(r'href="/p/adr-demo/adr/graph">Граф</a>', sub)
+
+
+def test_adr_list_header_keeps_one_primary(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """Граф и полки — вкладки, а не кнопки шапки; в шапке один primary."""
+    client, entry = adr_client
+    r = client.get(f"/p/{entry.name}/adr").text
+    header = r.split('class="l-page-header"', 1)[1].split("</header>", 1)[0]
+    assert "Архитектурные решения" in header
+    assert header.count("l-btn-") == 1 and "l-btn-primary" in header
+    assert "/adr/graph" not in header and "/adr/shelves" not in header
+
+
+def test_adr_draft_page_banner_and_action_bar(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    r = client.get(f"/p/{entry.name}/adr/ADR-002").text
+    assert '<div class="l-banner l-banner-warn" role="status">' in r
+    assert "дату решения поставит сервис" in r
+    bar = r.split('class="adr-decide-bar"', 1)[1].split("</article>", 1)[0]
+    assert '<summary class="l-btn l-btn-primary">Принять</summary>' in bar
+    assert f'action="/p/{entry.name}/adr/ADR-002/accept"' in bar
+    assert f'action="/p/{entry.name}/adr/ADR-002/reject"' in bar
+    assert 'href="#edit"' in bar
+    assert "mcp adr_update ADR-002 status=accepted · в CLI нет" in bar
+    # Строки «Суть перед решением» — только где есть данные: альтернатив нет.
+    props = r.split('class="adr-props"', 1)[1].split("</dl>", 1)[0]
+    assert "<dt>Суть</dt>" in props and "<dt>Полнота</dt>" in props
+    assert "<dt>Отвергнуто</dt>" not in props
+
+
+def test_shelf_delete_confirmation_is_inline_banner(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    _shelf(client, entry, action="create", name="Storage")
+    _shelf(client, entry, action="create", name="Empty")
+    client.post(f"/p/{entry.name}/adr/ADR-001/topic", data={"topic": "Storage"})
+    page = client.get(f"/p/{entry.name}/adr/shelves").text
+    assert "confirm(" not in page
+    form = page.split('id="delete-1"', 1)[1].split("</form>", 1)[0]
+    assert '<div class="l-banner l-banner-warn"' in form
+    assert '<input type="hidden" name="action" value="delete">' in page
+    assert "пусто · в списке скрыта" in page  # «Empty» без ADR
+    assert "Без темы" in page and "1 ADR · всегда последняя" in page
+    assert "cod-doc adr topic move" in page
+
+
+def test_ru_count_forms() -> None:
+    from cod_doc.api.web.plural import ru_count
+
+    forms = ("решение", "решения", "решений")
+    assert [ru_count(n, *forms) for n in (0, 1, 2, 5, 11, 12, 21, 22, 111)] == [
+        "0 решений",
+        "1 решение",
+        "2 решения",
+        "5 решений",
+        "11 решений",
+        "12 решений",
+        "21 решение",
+        "22 решения",
+        "111 решений",
+    ]
+
+
+def test_day_month_short_date() -> None:
+    from cod_doc.api.web.dates import fmt_day_month
+
+    today = date(2026, 12, 13)
+    assert fmt_day_month(date(2026, 4, 5), today) == "5 апр"
+    assert fmt_day_month("2026-09-06", today) == "6 сен"
+    assert fmt_day_month(date(2025, 1, 31), today) == "31 янв 2025"
+    assert fmt_day_month(None, today) == "—"

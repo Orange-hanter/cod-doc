@@ -3,6 +3,9 @@
 Variables (set via `{% with %}`):
 - slug   — project name in URL
 - active — slug of the currently-active tab (or empty for none)
+- tab_counts — optional {tab key: number}; WUI-026 shows it after the label
+  (Decisions pages pass `decision_counts.tab_counts`). No key → no number:
+  an unknown count is not a zero.
 
 The list lives in `cod_doc/api/web/navigation.py::PROJECT_TABS` (WUI-006):
 the search palette offers the same tabs as jump targets.
@@ -19,7 +22,8 @@ WUI-008 (Ledger): вкладки сгруппированы в разделы `T
       <a class="tabs-group-label" href="{{ group.href }}"{% if group.current %} aria-current="true"{% endif %}>{{ group.label }}</a>
       <div class="tabs-sub">
         {%- for slug_id, label, href in group.tabs -%}
-          <a class="{% if active == slug_id %}active{% endif %}" href="{{ href }}">{{ label }}</a>
+          <a class="{% if active == slug_id %}active{% endif %}" href="{{ href }}">{{ label }}
+            {%- if tab_counts is defined and tab_counts and slug_id in tab_counts %} <span class="l-tab-count">{{ tab_counts[slug_id] }}</span>{% endif %}</a>
         {%- endfor -%}
       </div>
     </div>
