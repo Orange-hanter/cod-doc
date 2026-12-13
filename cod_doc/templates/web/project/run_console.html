@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Agent · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -7,28 +8,25 @@
   <span>Agent</span>
 </nav>
 
-<div class="page-header">
-  <h1>Agent Console</h1>
-  <div class="page-header-actions">
+{% call ui.page_header("Agent Console", eyebrow="agent_run · " ~ project.name) %}
     {% if daemon_enabled %}
-      <button type="button" class="btn btn-secondary btn-sm" id="agent-console-stop"
+      <button type="button" class="l-btn l-btn-ghost" id="agent-console-stop"
               hx-post="/api/projects/{{ project.name }}/daemon/stop"
               hx-on::after-request="window.location.assign('/p/{{ project.name }}/run')"
               title="Pauses this project only. The global daemon keeps running; next tick skips this project.">
         Stop this project
       </button>
     {% else %}
-      <button type="button" class="btn btn-primary btn-sm" id="agent-console-resume"
+      <button type="button" class="l-btn l-btn-primary" id="agent-console-resume"
               hx-post="/api/projects/{{ project.name }}/daemon/start"
               hx-on::after-request="window.location.assign('/p/{{ project.name }}/run')"
               title="Sets daemon_enabled=true for this project. Other projects are unchanged.">
         Resume this project
       </button>
     {% endif %}
-    <a class="btn btn-secondary btn-sm" href="/p/{{ project.name }}/run">Reset view</a>
-    <a class="btn btn-secondary btn-sm" href="/p/{{ project.name }}/costs">Costs →</a>
-  </div>
-</div>
+    <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/run">Reset view</a>
+    <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/costs">Costs →</a>
+{% endcall %}
 
 {% with slug=project.name, active="run" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 

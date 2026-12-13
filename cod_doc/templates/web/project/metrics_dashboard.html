@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Metrics · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -10,14 +11,11 @@
 {% with slug=project.name, active="metrics" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="metrics-page">
-  <header class="metrics-header">
-    <h1>📊 Task completion metrics</h1>
-    <p class="muted">
-      Last <strong>{{ days }} days</strong>. Auto-recorded on
-      <code>task_service.complete</code>. Counts include all completed tasks
-      in this project's DB regardless of priority or type.
-    </p>
-    <form method="get" class="metrics-range">
+  {% set lead %}Last <strong>{{ days }} days</strong>. Auto-recorded on
+    <code>task_service.complete</code>. Counts include all completed tasks
+    in this project's DB regardless of priority or type.{% endset %}
+  {% call ui.page_header("Task completion metrics", eyebrow="task metrics · " ~ project.name, lead=lead) %}
+    <form method="get">
       <label>
         Window:
         <select name="days" onchange="this.form.submit()">
@@ -27,7 +25,7 @@
         </select>
       </label>
     </form>
-  </header>
+  {% endcall %}
 
   {% if not has_data %}
     <p class="muted">No completed tasks in this window. Complete a task to start populating the dashboard.</p>
@@ -116,8 +114,6 @@
 
 <style>
 .metrics-page { padding: 16px; }
-.metrics-header h1 { margin-bottom: 4px; }
-.metrics-range { margin-top: 12px; }
 .metrics-card {
   background: var(--bg);
   border-radius: 12px;

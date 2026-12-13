@@ -8,7 +8,7 @@
   <span>Costs</span>
 </nav>
 
-<h1>LLM costs</h1>
+{{ ui.page_header("LLM costs", eyebrow="trace_call · " ~ project.name) }}
 
 {% with slug=project.name, active="costs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 

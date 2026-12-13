@@ -146,7 +146,7 @@ def test_the_page_shows_the_diff_rationale_and_curator_questions(stand) -> None:
     assert r.status_code == 200
     assert 'class="l-diff-add"' in r.text and "[гайд](new.md)" in r.text
     assert 'class="l-diff-del"' in r.text
-    assert "<h1>Предложения</h1>" in r.text
+    assert ">Предложения</h1>" in r.text
     assert "old.md переехал в new.md" in r.text
     assert f"/proposals/{approval_id}/approve" in r.text
     assert "Док или код?" in r.text

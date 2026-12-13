@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% import "_frag/sort.html" as sorting %}
 {% block title %}ADRs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
@@ -10,21 +11,11 @@
 
 {% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<header class="page-header">
-  <div>
-    <h1>🏛️ Architecture Decision Records</h1>
-    <p class="muted">
-      Decisions whose «why» must survive turnover: context, the choice,
-      rejected alternatives and consequences. A newer ADR replaces an older
-      one instead of editing it.
-    </p>
-  </div>
-  <div class="page-header-actions">
-    <a class="btn btn-primary" href="/p/{{ project.name }}/adr/new">+ New ADR</a>
-    <a class="btn" href="/p/{{ project.name }}/adr/graph">🔁 Decision graph</a>
-    <a class="btn" href="/p/{{ project.name }}/adr/shelves">🗂️ Shelves</a>
-  </div>
-</header>
+{% call ui.page_header("Architecture Decision Records", eyebrow="adr · " ~ project.name, lead="Decisions whose «why» must survive turnover: context, the choice, rejected alternatives and consequences. A newer ADR replaces an older one instead of editing it.") %}
+  {{ ui.button("Decision graph", "ghost", href="/p/" ~ project.name ~ "/adr/graph") }}
+  {{ ui.button("Shelves", "ghost", href="/p/" ~ project.name ~ "/adr/shelves") }}
+  {{ ui.button("+ New ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}
+{% endcall %}
 
 {# ARG-004 (RFC 34 §3.2): сводка вместо чипов статусов. Числа «ждут решения»,
    «с пробелами», «заменено» — ссылки-фильтры: без JS, как прежние чипы

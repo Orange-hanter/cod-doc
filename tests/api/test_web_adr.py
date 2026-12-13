@@ -382,7 +382,7 @@ def test_adr_list_uses_shared_component_vocabulary(adr_client) -> None:
     """Список должен выглядеть как остальные таблицы, а не как голый HTML."""
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr")
-    assert 'class="page-header"' in r.text
+    assert 'class="l-page-header"' in r.text
     assert 'class="filter-bar adr-filter adr-summary"' in r.text
     assert 'class="grid adr-table"' in r.text
 

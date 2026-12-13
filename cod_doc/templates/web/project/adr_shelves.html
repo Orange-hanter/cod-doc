@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}ADR shelves · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -12,17 +13,7 @@
 
 <p class="adr-back"><a href="/p/{{ project.name }}/adr">← Back to ADR list</a></p>
 
-<header class="page-header">
-  <div>
-    <h1>🗂️ ADR shelves</h1>
-    <p class="muted">
-      A shelf says what a decision is about. Each ADR sits on one shelf or on
-      none. The list shows shelves in this order and hides empty ones; they
-      stay here. “In” and “Not here” tell people — and the curator — where a
-      decision belongs.
-    </p>
-  </div>
-</header>
+{{ ui.page_header("ADR shelves", eyebrow="adr shelves · " ~ project.name, lead="A shelf says what a decision is about. Each ADR sits on one shelf or on none. The list shows shelves in this order and hides empty ones; they stay here. “In” and “Not here” tell people — and the curator — where a decision belongs.") }}
 
 {# ARG-010 (RFC 34 §3.4): полками управляют здесь, список только читает.
    Каждое действие — обычная форма: без JS и без диалогов браузера. #}

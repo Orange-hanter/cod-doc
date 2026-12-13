@@ -10,19 +10,9 @@
 
 {% with slug=project.name, active="proposals" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<header class="page-header">
-  <div>
-    <h1>Предложения</h1>
-    <p class="muted">
-      Готовые правки куратора и ассистента, которые не применяются сами: одобрение
-      применяет правку сразу, отказ запоминается на 30 дней. Если документ изменили
-      после предложения, одобрение ничего не запишет — правка устарела.
-    </p>
-  </div>
-  <div class="page-header-actions">
-    <a class="btn" href="/p/{{ project.name }}/run">Прогоны</a>
-  </div>
-</header>
+{% call ui.page_header("Предложения", eyebrow="approval · " ~ project.name, lead="Готовые правки куратора и ассистента, которые не применяются сами: одобрение применяет правку сразу, отказ запоминается на 30 дней. Если документ изменили после предложения, одобрение ничего не запишет — правка устарела.") %}
+  {{ ui.button("Прогоны", "ghost", href="/p/" ~ project.name ~ "/run") }}
+{% endcall %}
 
 {% if error %}
   <div class="alert alert-error"><span class="alert-msg">{{ error }}</span></div>

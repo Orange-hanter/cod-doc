@@ -241,7 +241,7 @@ def test_retired_scenario_is_still_reachable_by_id(scn_client) -> None:  # type:
 def test_list_uses_shared_component_vocabulary(scn_client) -> None:  # type: ignore[no-untyped-def]
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
-    for cls in ('class="page-header"', 'class="filter-bar"', 'class="table-scroll"'):
+    for cls in ('class="l-page-header"', 'class="filter-bar"', 'class="table-scroll"'):
         assert cls in body, cls
     assert 'class="grid scn-table"' in body
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Code refs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -10,18 +11,14 @@
 {% with slug=project.name, active="code_refs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="code-refs-page">
-  <header class="code-refs-header">
-    <h1>📎 Code references</h1>
-    <p class="muted">
-      Markdown links of the form
-      <code>[label](path.py#symbol)</code> parsed from document bodies.
-      Hover a row to preview the first 20 lines of the file.
-    </p>
-    <p class="muted-tiny">
-      <strong>{{ total }}</strong> refs · ✅ {{ resolved_count }} resolved ·
-      ⚠️ {{ broken_count }} broken
-    </p>
-  </header>
+  {% set lead %}Markdown links of the form
+    <code>[label](path.py#symbol)</code> parsed from document bodies.
+    Hover a row to preview the first 20 lines of the file.{% endset %}
+  {{ ui.page_header("Code references", eyebrow="code_ref · " ~ project.name, lead=lead) }}
+  <p class="muted-tiny">
+    <strong>{{ total }}</strong> refs · ✅ {{ resolved_count }} resolved ·
+    ⚠️ {{ broken_count }} broken
+  </p>
 
   {% if not grouped %}
     <p class="muted">
@@ -127,7 +124,6 @@
 
 <style>
 .code-refs-page { padding: 16px; }
-.code-refs-header { margin-bottom: 16px; }
 .code-refs-table {
   width: 100%;
   border-collapse: collapse;

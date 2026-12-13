@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Bulk import · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -8,7 +9,7 @@
   <span>Bulk import</span>
 </nav>
 
-<h1>Bulk import from folder</h1>
+{{ ui.page_header("Bulk import from folder", eyebrow="docs import · " ~ project.name) }}
 
 {% with slug=project.name, active="docs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
