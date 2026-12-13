@@ -62,6 +62,19 @@ def test_palette_switch_is_gone() -> None:
     assert '[data-palette="soft"]' not in css
 
 
+def test_pt_serif_is_self_hosted() -> None:
+    """ADR-022 D2: каждый url() шрифта в _base.css отдаётся из /static."""
+    css = (ROOT / "static" / "css" / "_base.css").read_text(encoding="utf-8")
+    urls = re.findall(r'url\("\.\./(fonts/[^"]+\.woff2)"\)', css)
+    assert len(urls) == 4, urls  # 400/700 × latin/cyrillic
+    assert '--font-display: "PT Serif"' in css
+    with _client() as client:
+        for rel in urls:
+            r = client.get(f"/static/{rel}")
+            assert r.status_code == 200, rel
+            assert r.content[:4] == b"wOF2", rel
+
+
 def test_every_kit_class_in_templates_has_a_rule() -> None:
     css = (ROOT / "static" / "css" / "_ledger.css").read_text(encoding="utf-8")
     styled = set(_CLASS.findall(css))

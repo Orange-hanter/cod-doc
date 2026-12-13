@@ -51,7 +51,7 @@
 [data-palette="ledger"] nav.tabs .tabs-group-current > .tabs-group-label { border-bottom-color: var(--signal); }
 
 /* ── Типографика ──────────────────────────────────────────────────────── */
-.l-display { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.01em; color: var(--fg-strong); }
+.l-display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.01em; color: var(--fg-strong); }
 .l-mono { font-family: var(--font-mono); }
 .l-muted { color: var(--muted); }
 .l-clamp-1, .l-clamp-2, .l-clamp-3 {
@@ -449,7 +449,7 @@
 }
 .l-page-title {
   margin: 0;
-  font: 500 calc(32px * var(--text-scale, 1))/1.15 var(--font-display);
+  font: 400 calc(32px * var(--text-scale, 1))/1.15 var(--font-display);
   letter-spacing: -0.015em;
   color: var(--fg-strong);
 }
