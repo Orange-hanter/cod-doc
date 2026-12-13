@@ -1,6 +1,7 @@
 // Хелперы сборки экранов «As built» в cod-doc.pen (pen.dev execute).
 // Подключение в execute: eval(ReadAsset("scripts/ab-kit.js")); затем AB.*.
-// id компонентов — кит «AB · Кит (as built)» на странице «As built · дизайн».
+// id компонентов — кит «AB · Кит (as built)» на странице «As built · кит».
+// Экраны живут на страницах «As built · <группа>»: AB.screen(name, x, y, pageId).
 var AB = (() => {
   const T = (name, content, o = {}) => ({type: "text", name, content, fontFamily: "$r-font-ui", fontSize: 13, fill: "$r-ink", ...o});
   const M = (name, content, o = {}) => T(name, content, {fontFamily: "$r-font-mono", fontSize: 12, ...o});
@@ -96,7 +97,7 @@ var AB = (() => {
     T("Seg Label", label, {fontSize: 11, fill: "$r-ink-2"}),
     ...items.map((it) => ({type: "frame", name: "Seg " + it, height: 30, padding: [0, 12], cornerRadius: 4, alignItems: "center", fill: it === active ? "$r-surface" : "#00000000", stroke: it === active ? "$r-line" : "#00000000", strokeWidth: 1,
       children: [T("L", it, {fontWeight: it === active ? "600" : "500", fill: it === active ? "$ab-fg-strong" : "$ab-muted-strong"})]}))]});
-  const screen = (name, x, y) => Insert(C.page, {type: "frame", name, x, y, width: 1440, height: 960, layout: "vertical", fill: "$r-paper", clip: true, placeholder: true, children: [
+  const screen = (name, x, y, page = C.page) => Insert(page, {type: "frame", name, x, y, width: 1440, height: 960, layout: "vertical", fill: "$r-paper", clip: true, placeholder: true, children: [
     {type: "ref", ref: C.top, name: "Top Bar", width: "fill_container"},
     {type: "frame", name: "Content", layout: "vertical", width: "fill_container", padding: [24, 104, 0, 104], gap: 24},
   ]});
@@ -105,8 +106,8 @@ var AB = (() => {
   const globalTop = (active) => ({type: "ref", ref: C.top, name: "Top Bar", width: "fill_container", descendants: {
     hTaQ8: {enabled: false}, gVgDr: {enabled: false},
     [NAV[active][0]]: {stroke: "$r-signal", strokeWidth: {bottom: 2}}, [NAV[active][1]]: {fill: "#FFFFFF"}}});
-  const globalScreen = (name, x, y, active) => {
-    const s = screen(name, x, y);
+  const globalScreen = (name, x, y, active, page = C.page) => {
+    const s = screen(name, x, y, page);
     const top = Get(s, {depth: 1}).children[0].id;
     for (const [k, v] of Object.entries(globalTop(active).descendants)) Update(top + "/" + k, v);
     return s;
