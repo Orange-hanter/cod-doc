@@ -3,6 +3,590 @@
   "children": [
     {
       "type": "page",
+      "id": "YFtGX",
+      "name": "Концепция · Ledger",
+      "children": [
+        {
+          "type": "frame",
+          "id": "TdNOA",
+          "x": 0,
+          "y": 0,
+          "name": "00 · Концепция Ledger",
+          "width": 1200,
+          "fill": "$r-paper",
+          "layout": "vertical",
+          "gap": 20,
+          "padding": [
+            48,
+            56
+          ],
+          "children": [
+            {
+              "type": "text",
+              "id": "X6yES",
+              "name": "eyebrow",
+              "fill": "$r-ink-2",
+              "fontFamily": "$r-font-mono",
+              "fontSize": 12,
+              "fontWeight": "normal",
+              "letterSpacing": 1.5,
+              "content": "WUI-017 · КОНЦЕПЦИЯ · 2026-12-13"
+            },
+            {
+              "type": "text",
+              "id": "imQFU",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink",
+              "fontFamily": "$r-font-display",
+              "fontSize": 40,
+              "fontWeight": "500",
+              "lineHeight": 1.15,
+              "content": "Интерфейс как бухгалтерская книга",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "text",
+              "id": "MczEl",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink-2",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 17,
+              "fontWeight": "normal",
+              "lineHeight": 1.55,
+              "content": "Бумага, чернила и одна красная строка там, где документация расходится с правдой. Эта страница — норма для макета и веба; всё ниже по файлу ей подчиняется.",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "frame",
+              "id": "gpQ30",
+              "name": "Decision D1",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 6,
+              "padding": [
+                16,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "oQcXp",
+                  "name": "h",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "fGE9s",
+                      "name": "id",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 13,
+                      "fontWeight": "700",
+                      "content": "D1"
+                    },
+                    {
+                      "type": "text",
+                      "id": "c7svFV",
+                      "name": "t",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "600",
+                      "lineHeight": 1.55,
+                      "content": "Одна палитра — Ledger, светлая и тёмная"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "ncIFl",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Почему: три палитры (GitHub-default, soft, ledger) удваивают проверку каждой правки и дают три поколения вёрстки в живом вебе.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "jVBHS",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Следствие: переключатель палитр и токены soft/classic уходят из веба; каждый цвет — переменная r-* со значением для light и dark.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "F77RQ",
+              "name": "Decision D2",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 6,
+              "padding": [
+                16,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "M5irgH",
+                  "name": "h",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "U9o1o",
+                      "name": "id",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 13,
+                      "fontWeight": "700",
+                      "content": "D2"
+                    },
+                    {
+                      "type": "text",
+                      "id": "drk2n",
+                      "name": "t",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "600",
+                      "lineHeight": 1.55,
+                      "content": "Шрифт дисплея — PT Serif"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "S3YjlV",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Почему: у Newsreader нет кириллицы, а живой веб из-за этого рисует заголовки системным Georgia (на Linux и Android его нет).",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "KaCC5",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Следствие: r-font-display = PT Serif в макете; в вебе — self-hosted woff2, Georgia остаётся только fallback. Inter — интерфейс, JetBrains Mono — ключи, ID, пути, команды.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "A8UaFt",
+              "name": "Decision D3",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 6,
+              "padding": [
+                16,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "k1EBJl",
+                  "name": "h",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Atupo",
+                      "name": "id",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 13,
+                      "fontWeight": "700",
+                      "content": "D3"
+                    },
+                    {
+                      "type": "text",
+                      "id": "cx8GA",
+                      "name": "t",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "600",
+                      "lineHeight": 1.55,
+                      "content": "Цель — библиотека R/*, AB/* — снимок"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "WNDLv",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Почему: кит AB/* снят с живого веба и фиксирует, как есть; целевой экран, собранный из него, наследует расхождения.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "mUuMZ",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Следствие: экраны Redesign собираются только из инстансов R/*; AB/* и страницы «As built · …» не правятся под цель, а пересобираются скриптом захвата (WUI-021). «Redesign · Decisions» пересобирается из R/* (WUI-019).",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "iHHc8",
+              "name": "Block · Правила, которые проверяем на каждом экране",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 8,
+              "padding": [
+                20,
+                24
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "B0AyfQ",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-display",
+                  "fontSize": 22,
+                  "fontWeight": "600",
+                  "lineHeight": 1.55,
+                  "content": "Правила, которые проверяем на каждом экране",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "RUsR0",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Signal (красный) — только дрейф, конфликт, замок и действие, которое снимает проблему. Удаление и запреты — ghost с подтверждением, не красная кнопка и не красная метка.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "wcJlr",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Одна primary на область. Ghost — в строках и тулбарах. Синих кнопок нет.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "Dbzql",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Шапка экрана: eyebrow mono, H1 дисплеем, lead, слот Actions. Без эмодзи в заголовке.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "zYkbH",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Списки группируются и сворачиваются; группа показывает счётчик и сводку статусов; дальше 5–6 строк — «ещё N из M».",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "fZYw3",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Длинный текст режется по строкам (2), не по символам. Ключи и ID — mono, фиксированная колонка по максимуму.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "f2D9U",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Поля 36 px из кита, без нативной стилизации ОС. Пустое, загрузка, ошибка и «нет прав» есть у каждой поверхности данных — по одному компоненту на каждое.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "y5qVC",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Неизвестное не равно нулю: упал источник — «—» и баннер, а не ok.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "O1tTp8",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• У действия над данными есть CLI-эквивалент, он виден в UI.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "J6n3q",
+              "name": "Block · Карта файла",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 8,
+              "padding": [
+                20,
+                24
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "JvYYh",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-display",
+                  "fontSize": 22,
+                  "fontWeight": "600",
+                  "lineHeight": 1.55,
+                  "content": "Карта файла",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "H1KDXm",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Концепция · Ledger — эта страница.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "z5Y5Fx",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• As built · … — снимок живого веба по группам вкладок; не цель.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "wU2mZ",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Redesign · … — цель, только из R/*.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "lWLU6",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Ledger · библиотека и масштаб — компоненты R/* и сверка с масштабом Restate/Orakul.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "o3lKRw",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Архив — до Ledger, не используется.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "OkptH",
+              "name": "Block · Задачи (web-ui, раздел I)",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 8,
+              "padding": [
+                20,
+                24
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "kouZi",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-display",
+                  "fontSize": 22,
+                  "fontWeight": "600",
+                  "lineHeight": 1.55,
+                  "content": "Задачи (web-ui, раздел I)",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "UHE0u",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• WUI-017 концепция → WUI-018 компоненты из повторов As built, WUI-019 Decisions из R/*, WUI-020 тёмная тема.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "Y82t2",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Веб после концепции: WUI-022 шапки, WUI-023 одна primary, WUI-024 поля кита, WUI-025 пустое состояние, WUI-026 Decisions, WUI-027 документ web-frontend §4.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "X6WIF",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "• Независимо: WUI-021 скрипт захвата As built.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "page",
       "id": "UjiKF",
       "name": "As built · живой веб",
       "children": [
@@ -54310,7 +54894,7 @@
                       "fontFamily": "$r-font-ui",
                       "fontSize": 13,
                       "fontWeight": "normal",
-                      "content": "Newsreader для текста документов · Inter для интерфейса · JetBrains Mono для ключей"
+                      "content": "PT Serif для текста документов · Inter для интерфейса · JetBrains Mono для ключей"
                     }
                   ]
                 },
@@ -98531,7 +99115,7 @@
                               "fontSize": 13,
                               "fontWeight": "normal",
                               "lineHeight": 1.5,
-                              "content": "Newsreader — текст документов и заголовки. Inter — интерфейс. JetBrains Mono — ключи, ID, пути, команды.",
+                              "content": "PT Serif — текст документов и заголовки. Inter — интерфейс. JetBrains Mono — ключи, ID, пути, команды.",
                               "textGrowth": "fixed-width"
                             }
                           ]
@@ -102076,7 +102660,7 @@
                                   "fontFamily": "$r-font-mono",
                                   "fontSize": 11,
                                   "fontWeight": "normal",
-                                  "content": "Newsreader 500 · 44 · −0.8"
+                                  "content": "PT Serif 500 · 44 · −0.8"
                                 }
                               ]
                             },
@@ -102137,7 +102721,7 @@
                                   "fontFamily": "$r-font-mono",
                                   "fontSize": 11,
                                   "fontWeight": "normal",
-                                  "content": "Newsreader 500 · r-text-h1 34"
+                                  "content": "PT Serif 500 · r-text-h1 34"
                                 }
                               ]
                             },
@@ -102198,7 +102782,7 @@
                                   "fontFamily": "$r-font-mono",
                                   "fontSize": 11,
                                   "fontWeight": "normal",
-                                  "content": "Newsreader 600 · r-text-h2 22"
+                                  "content": "PT Serif 600 · r-text-h2 22"
                                 }
                               ]
                             },
@@ -102258,7 +102842,7 @@
                                   "fontFamily": "$r-font-mono",
                                   "fontSize": 11,
                                   "fontWeight": "normal",
-                                  "content": "Newsreader 400 · r-text-read 17 / 1.65"
+                                  "content": "PT Serif 400 · r-text-read 17 / 1.65"
                                 }
                               ]
                             },
@@ -111973,7 +112557,7 @@
                                   "fontSize": 12,
                                   "fontWeight": "normal",
                                   "lineHeight": 1.4,
-                                  "content": "Пустая поверхность: иконка в круге тона, заголовок Newsreader, пояснение, одно действие.",
+                                  "content": "Пустая поверхность: иконка в круге тона, заголовок PT Serif, пояснение, одно действие.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -112343,7 +112927,7 @@
                                   "fontSize": 12,
                                   "fontWeight": "normal",
                                   "lineHeight": 1.4,
-                                  "content": "Шапка экрана: eyebrow mono (имя тула/источника), H1 Newsreader, lead, слот Actions.",
+                                  "content": "Шапка экрана: eyebrow mono (имя тула/источника), H1 PT Serif, lead, слот Actions.",
                                   "textGrowth": "fixed-width"
                                 }
                               ]
@@ -132323,7 +132907,7 @@
     },
     "r-font-display": {
       "type": "string",
-      "value": "Newsreader"
+      "value": "PT Serif"
     },
     "r-font-ui": {
       "type": "string",
