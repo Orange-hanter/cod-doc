@@ -4415,3 +4415,9 @@ main:has(> .back-bar) .sections-nav {
 .draft-form .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .draft-form .field-wide { grid-column: 1 / -1; }
 .draft-form .field input, .draft-form .field select, .draft-form .field textarea { width: 100%; font: inherit; }
+/* Связи в сайдбаре ADR: тип — метка, пункты разделены линией, подпись с отступом. */
+.adr-side-rel li + li { margin-top: 0; padding-top: var(--space-2); border-top: 1px solid var(--border-soft); }
+.adr-side-rel li { padding-bottom: var(--space-2); }
+.adr-side-rel li:last-child { padding-bottom: 0; }
+.adr-side-rel .l-tag { margin-right: 4px; vertical-align: 1px; }
+.adr-side-rel .adr-side-sub { margin-top: 2px; }

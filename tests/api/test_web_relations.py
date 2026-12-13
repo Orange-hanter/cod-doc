@@ -93,10 +93,12 @@ def test_panel_lists_relations_grouped_with_badge(client, path: str, ref: str) -
     assert r.status_code == 200
     assert 'id="relations"' in r.text
     # другой конец — одна и та же история; у самой US-007 он был бы US-064
-    assert "story:US-007" in r.text
+    assert ">US-007<" in r.text
     assert f'href="/p/{SLUG}/stories/US-007"' in r.text
-    assert "<code>relates_to</code>" in r.text
-    assert "l-tag-neutral" in r.text and ">relation<" in r.text  # бейдж источника
+    # группа подписана по-человечески, код типа — в подсказке
+    assert 'title="relates_to">Связано с' in r.text
+    assert "l-tag-neutral" in r.text and ">история<" in r.text  # метка вида
+    assert 'title="Источник: связь, записанная вручную"' in r.text
     assert "Добавить связь" in r.text
 
 
@@ -123,8 +125,8 @@ def test_add_relation_form_writes_edge_and_redirects_back(client) -> None:  # ty
     assert r.status_code == 303
     assert r.headers["location"] == f"/p/{SLUG}/stories/US-100#relations"
     page = client.get(f"/p/{SLUG}/stories/US-100").text
-    assert "story:US-064" in page
-    assert "<code>depends_on</code>" in page
+    assert ">US-064<" in page
+    assert 'title="depends_on">Зависит от' in page
 
 
 def test_add_relation_reports_hint_and_rejects_foreign_back(client) -> None:  # type: ignore[no-untyped-def]
@@ -155,3 +157,74 @@ def test_add_relation_reports_hint_and_rejects_foreign_back(client) -> None:  # 
         follow_redirects=False,
     )
     assert evil.status_code == 400
+
+
+def test_sections_of_one_document_collapse_into_one_row(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Упоминания в разделах одного документа — одна строка документа со списком разделов."""
+    from types import SimpleNamespace
+
+    from cod_doc.api.web import relations as rel
+
+    monkeypatch.setattr(
+        rel.doc_service, "get", lambda _s, _p, key: SimpleNamespace(title=f"Док {key}")
+    )
+
+    def row(ref: str, title: str) -> dict[str, object]:
+        kind, _, key = ref.partition(":")
+        return {"ref": ref, "kind": kind, "key": key, "title": title, "resolved": True}
+
+    rows = [
+        row("section:docs/a#1-one", "1. One"),
+        row("adr:ADR-001", "Решение"),
+        row("section:docs/a#2-two", "2. Two"),
+        row("section:docs/b#x", "X"),
+    ]
+    out = rel._bundle_sections(None, 1, SLUG, rows)  # type: ignore[arg-type]
+    assert [r["ref"] for r in out] == ["document:docs/a", "adr:ADR-001", "document:docs/b"]
+    assert out[0]["title"] == "Док docs/a"
+    assert out[0]["sections"] == [
+        {"title": "1. One", "href": f"/p/{SLUG}/docs/docs/a#1-one"},
+        {"title": "2. Two", "href": f"/p/{SLUG}/docs/docs/a#2-two"},
+    ]
+
+
+def test_url_row_key_is_host_without_credentials() -> None:
+    """Ключ url-строки — хост: userinfo из старой строки в панель не попадает."""
+    from cod_doc.api.web import relations as rel
+    from cod_doc.services.relation_service import RelationView
+
+    view = RelationView(
+        label="relates_to",
+        type="relates_to",
+        other=None,
+        other_ref="url:https://user:secret@example.com/x",
+        other_title=None,
+        direction="out",
+        source="relation",
+        resolved=True,
+        note=None,
+    )
+    row = rel._row(SLUG, view)
+    assert row["key"] == "example.com"
+    assert row["title"] == "https://example.com/x"
+
+
+def test_url_row_with_invalid_port_does_not_crash() -> None:
+    """Порт-мусор в старой url-строке: `urlsplit().port` бросает ValueError — панель не падает."""
+    from cod_doc.api.web import relations as rel
+    from cod_doc.services.relation_service import RelationView
+
+    view = RelationView(
+        label="relates_to",
+        type="relates_to",
+        other=None,
+        other_ref="url:https://example.com:abc/x",
+        other_title=None,
+        direction="out",
+        source="relation",
+        resolved=True,
+        note=None,
+    )
+    row = rel._row(SLUG, view)
+    assert row["key"] == "example.com"
+    assert row["title"] == "https://example.com/x"
