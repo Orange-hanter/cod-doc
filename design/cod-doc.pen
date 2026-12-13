@@ -76,14 +76,14 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "oQcXp",
+                  "id": "LBZqm",
                   "name": "h",
                   "gap": 10,
                   "alignItems": "center",
                   "children": [
                     {
                       "type": "text",
-                      "id": "fGE9s",
+                      "id": "A05Arl",
                       "name": "id",
                       "fill": "$r-ink-2",
                       "fontFamily": "$r-font-mono",
@@ -93,13 +93,12 @@
                     },
                     {
                       "type": "text",
-                      "id": "c7svFV",
-                      "name": "t",
+                      "id": "PP6r5",
+                      "name": "title",
                       "fill": "$r-ink",
                       "fontFamily": "$r-font-ui",
                       "fontSize": 16,
                       "fontWeight": "600",
-                      "lineHeight": 1.55,
                       "content": "Одна палитра — Ledger, светлая и тёмная"
                     }
                   ]
@@ -150,14 +149,14 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "M5irgH",
+                  "id": "zO6to",
                   "name": "h",
                   "gap": 10,
                   "alignItems": "center",
                   "children": [
                     {
                       "type": "text",
-                      "id": "U9o1o",
+                      "id": "xJH68",
                       "name": "id",
                       "fill": "$r-ink-2",
                       "fontFamily": "$r-font-mono",
@@ -167,13 +166,12 @@
                     },
                     {
                       "type": "text",
-                      "id": "drk2n",
-                      "name": "t",
+                      "id": "L65bPq",
+                      "name": "title",
                       "fill": "$r-ink",
                       "fontFamily": "$r-font-ui",
                       "fontSize": 16,
                       "fontWeight": "600",
-                      "lineHeight": 1.55,
                       "content": "Шрифт дисплея — PT Serif"
                     }
                   ]
@@ -224,14 +222,14 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "k1EBJl",
+                  "id": "uML9k",
                   "name": "h",
                   "gap": 10,
                   "alignItems": "center",
                   "children": [
                     {
                       "type": "text",
-                      "id": "Atupo",
+                      "id": "BO3Q0",
                       "name": "id",
                       "fill": "$r-ink-2",
                       "fontFamily": "$r-font-mono",
@@ -241,13 +239,12 @@
                     },
                     {
                       "type": "text",
-                      "id": "cx8GA",
-                      "name": "t",
+                      "id": "Znipc",
+                      "name": "title",
                       "fill": "$r-ink",
                       "fontFamily": "$r-font-ui",
                       "fontSize": 16,
                       "fontWeight": "600",
-                      "lineHeight": 1.55,
                       "content": "Цель — библиотека R/*, AB/* — снимок"
                     }
                   ]
@@ -276,6 +273,152 @@
                   "fontWeight": "normal",
                   "lineHeight": 1.55,
                   "content": "Следствие: экраны Redesign собираются только из инстансов R/*; AB/* и страницы «As built · …» не правятся под цель, а пересобираются скриптом захвата (WUI-021). «Redesign · Decisions» пересобирается из R/* (WUI-019).",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "vciJt",
+              "name": "Decision D4",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 6,
+              "padding": [
+                16,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "VaNEQ",
+                  "name": "h",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "E3g5Lw",
+                      "name": "id",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 13,
+                      "fontWeight": "700",
+                      "content": "D4"
+                    },
+                    {
+                      "type": "text",
+                      "id": "JFPiU",
+                      "name": "title",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "600",
+                      "content": "Ассистент в верхней панели — компактно"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "YuUad",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Почему: подпись «✦ Ассистент ⌘J» в живом вебе занимает место рядом с поиском и спорит с ним за внимание.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "jUyzx",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Следствие: на всех экранах — иконка + ⌘J справа от поиска, подпись «Ассистент» только в tooltip (R/Nav/Top Bar → Assistant).",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "qdUca",
+              "name": "Decision D5",
+              "width": "fill_container",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 8,
+              "layout": "vertical",
+              "gap": 6,
+              "padding": [
+                16,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "S46lm",
+                  "name": "h",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "gvti7",
+                      "name": "id",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 13,
+                      "fontWeight": "700",
+                      "content": "D5"
+                    },
+                    {
+                      "type": "text",
+                      "id": "oM8s0",
+                      "name": "title",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "600",
+                      "content": "Мобильная вёрстка — следующей волной"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "sI6H7",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Почему: сначала одна десктопная норма; мобильный слой поверх трёх поколений вёрстки пришлось бы переделывать.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "Rq3L9",
+                  "name": "t",
+                  "width": "fill_container",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "lineHeight": 1.55,
+                  "content": "Следствие: раздел H плана web-ui в эту волну не входит; R/Mobile/* в макете не правим.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -107404,6 +107547,56 @@
                                               "fontSize": "$r-text-xs",
                                               "fontWeight": "normal",
                                               "content": "⌘K"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "g0jCLT",
+                                      "name": "Assistant",
+                                      "height": 32,
+                                      "fill": "$r-bar-field",
+                                      "cornerRadius": "$r-radius",
+                                      "gap": 6,
+                                      "padding": [
+                                        0,
+                                        8
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "nQscD",
+                                          "name": "Sparkles",
+                                          "width": 14,
+                                          "height": 14,
+                                          "library": "lucide",
+                                          "icon": "sparkles",
+                                          "fill": "#000000"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "jFZ3t",
+                                          "name": "Kbd",
+                                          "stroke": "$r-bar-line",
+                                          "strokeWidth": 1,
+                                          "cornerRadius": 4,
+                                          "padding": [
+                                            2,
+                                            6
+                                          ],
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "DrMZj",
+                                              "name": "J",
+                                              "fill": "#000000",
+                                              "fontFamily": "$r-font-mono",
+                                              "fontSize": 11,
+                                              "fontWeight": "normal",
+                                              "content": "⌘J"
                                             }
                                           ]
                                         }
