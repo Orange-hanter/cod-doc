@@ -277,7 +277,7 @@ def test_list_row_and_title_are_clickable(scn_client) -> None:  # type: ignore[n
 def test_list_empty_state_when_filter_matches_nothing(scn_client) -> None:  # type: ignore[no-untyped-def]
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios?kind=integration").text
-    assert 'class="tasks-empty"' in body
+    assert 'class="l-empty"' in body
     assert "Показать все" in body
 
 

@@ -45,18 +45,16 @@
 
 {# Пусто = нет видимых строк; shelves собраны из тех же items (_group_by_shelf). #}
 {% if not items %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">🏛️</div>
-    <p>
-      {% if status_filter or view %}
-        Nothing matches this filter.
-        <a href="/p/{{ project.name }}/adr">Show all</a>.
-      {% else %}
-        Решений пока нет. <a href="/p/{{ project.name }}/adr/new">Заведите первое</a>,
-        когда «почему мы сделали так» должно пережить смену команды.
-      {% endif %}
-    </p>
-  </div>
+  {% if status_filter or view %}
+    {% call ui.empty("Nothing matches this filter.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/adr">Show all</a>.</p>
+    {% endcall %}
+  {% else %}
+    {% call ui.empty("Решений пока нет.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/adr/new">Заведите первое</a>,
+        когда «почему мы сделали так» должно пережить смену команды.</p>
+    {% endcall %}
+  {% endif %}
 {% else %}
   <div class="list-controls">
     {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('shelf') }}" title="Действующие, затем ждущие решения (ARG-009)">↺ Default order</a>{% endif %}

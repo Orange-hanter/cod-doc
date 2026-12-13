@@ -26,10 +26,7 @@
 </nav>
 
 {% if not proposals %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">✓</div>
-    <p>Предложений, ждущих решения, нет.</p>
-  </div>
+  {{ ui.empty("Предложений, ждущих решения, нет.") }}
 {% else %}
   <p class="muted">Ждут решения: <strong>{{ total }}</strong></p>
   {% for p in proposals %}

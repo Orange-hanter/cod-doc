@@ -34,9 +34,9 @@
   {% if index_error %}
     <p class="warn">{{ index_error }}</p>
   {% elif result is none %}
-    <p class="muted">Enter a query above to start.</p>
+    {{ ui.empty("Enter a query above to start.", glyph="∅") }}
   {% elif result.total == 0 %}
-    <p class="muted">No hits for <code>{{ q }}</code>.</p>
+    {{ ui.empty("No hits for " ~ q ~ ".", glyph="∅") }}
   {% else %}
     <p class="muted-tiny"><strong>{{ result.total }}</strong> hits</p>
 

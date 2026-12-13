@@ -85,18 +85,15 @@
 {% endif %}
 
 {% if not blocks %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">🧪</div>
-    <p>
-      {% if kind_filter or group_filter or status_filter != "live" %}
-        Под фильтр ничего не попало.
-        <a href="/p/{{ project.name }}/scenarios">Показать все</a>.
-      {% else %}
-        Сценариев пока нет. Первый добавляется командой
-        <code>cod-doc scenario new -p {{ project.name }} --kind happy_path --doc-key docs/system/capabilities/&lt;возможность&gt; …</code>
-      {% endif %}
-    </p>
-  </div>
+  {% if kind_filter or group_filter or status_filter != "live" %}
+    {% call ui.empty("Под фильтр ничего не попало.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/scenarios">Показать все</a>.</p>
+    {% endcall %}
+  {% else %}
+    {% call ui.empty("Сценариев пока нет.", "Первый добавляется командой", glyph="∅") %}
+      {{ ui.cmd("cod-doc scenario new -p " ~ project.name ~ " --kind happy_path --doc-key docs/system/capabilities/<возможность> …") }}
+    {% endcall %}
+  {% endif %}
 {% else %}
   <div class="split">
     <nav class="sections-nav">

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}ADR graph · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -39,10 +40,7 @@
         </ul>
       </section>
     {% else %}
-      <div class="tasks-empty">
-        <div class="tasks-empty-icon">🔁</div>
-        <p>Ни одно решение ещё не заменяло, не уточняло и не опиралось на другое — рисовать нечего.</p>
-      </div>
+      {{ ui.empty("Связей нет", "Ни одно решение ещё не заменяло, не уточняло и не опиралось на другое — рисовать нечего.", glyph="∅") }}
     {% endif %}
 
     {% if standalone %}
@@ -102,9 +100,6 @@
       </section>
     {% endif %}
   {% else %}
-    <div class="tasks-empty">
-      <div class="tasks-empty-icon">🔁</div>
-      <p>Решений пока нет — граф строить не из чего.</p>
-    </div>
+    {{ ui.empty("Решений пока нет", "Граф строить не из чего.", glyph="∅") }}
   {% endif %}
 {% endblock %}

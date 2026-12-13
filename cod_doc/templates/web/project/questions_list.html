@@ -85,17 +85,16 @@
 </div>
 
 {% if not rows %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">?</div>
-    <p>
-      {% if status_filter != "open" or priority_filter or owner_filter %}
-        Под фильтр ничего не попало. <a href="/p/{{ project.name }}/questions">Показать открытые</a>.
-      {% else %}
-        Открытых вопросов нет. <a href="/p/{{ project.name }}/questions/new">Задать вопрос</a>
-        или <code>cod-doc question new -p {{ project.name }} -t … -q …</code>
-      {% endif %}
-    </p>
-  </div>
+  {% if status_filter != "open" or priority_filter or owner_filter %}
+    {% call ui.empty("Под фильтр ничего не попало.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/questions">Показать открытые</a>.</p>
+    {% endcall %}
+  {% else %}
+    {% call ui.empty("Открытых вопросов нет.") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/questions/new">Задать вопрос</a>
+        или {{ ui.cmd("cod-doc question new -p " ~ project.name ~ " -t … -q …") }}</p>
+    {% endcall %}
+  {% endif %}
 {% else %}
   <div class="list-controls">
     {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('default') }}" title="Статус → приоритет → ID">↺ Default order</a>{% endif %}

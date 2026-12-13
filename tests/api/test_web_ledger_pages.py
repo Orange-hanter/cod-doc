@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,7 +18,6 @@ from cod_doc.infra.repositories import ProjectRepository
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 SLUG = "ledger-demo"
 
@@ -81,3 +81,15 @@ def test_page_header_is_ledger_without_emoji(client: TestClient, page: str) -> N
     h1 = re.search(r'<h1 class="l-page-title[^"]*">(.*?)</h1>', r.text, re.DOTALL)
     assert h1 is not None
     assert not any(e in h1.group(1) for e in EMOJI), h1.group(1)
+
+
+def test_templates_use_only_the_kit_empty_state() -> None:
+    """WUI-025: пустое состояние — только ui.empty (.l-empty)."""
+    root = Path(__file__).resolve().parents[2] / "cod_doc" / "templates" / "web"
+    legacy = re.compile(r"\b(tasks-empty|routine-empty|gen-empty|ds-empty-body)\b")
+    hits = [
+        f"{tpl.relative_to(root)}: {m.group(1)}"
+        for tpl in root.rglob("*.html")
+        for m in legacy.finditer(tpl.read_text(encoding="utf-8"))
+    ]
+    assert not hits, hits

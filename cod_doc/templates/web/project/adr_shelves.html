@@ -84,10 +84,7 @@
 </table>
 </div>
 {% else %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">🗂️</div>
-    <p>No shelves yet — the ADR list stays flat. Create the first one below.</p>
-  </div>
+  {{ ui.empty("No shelves yet — the ADR list stays flat.", "Create the first one below.", glyph="∅") }}
 {% endif %}
 
 <section class="task-card">

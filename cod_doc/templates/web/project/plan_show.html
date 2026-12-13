@@ -107,7 +107,7 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="muted">Нет задач, готовых к старту.</p>
+  {{ ui.empty("Нет задач, готовых к старту.", glyph="∅") }}
   {% endif %}
 </section>
 

@@ -28,7 +28,7 @@
   {% endcall %}
 
   {% if not has_data %}
-    <p class="muted">No completed tasks in this window. Complete a task to start populating the dashboard.</p>
+    {{ ui.empty("No completed tasks in this window.", "Complete a task to start populating the dashboard.", glyph="∅") }}
   {% else %}
     <section class="metrics-card">
       <h2>Overall (last {{ days }} days)</h2>

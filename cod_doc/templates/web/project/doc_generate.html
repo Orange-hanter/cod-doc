@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Generate doc · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -41,14 +42,10 @@
       </div>
 
       {% if not sources %}
-        <div class="gen-empty">
-          <span class="gen-empty-icon">📄</span>
-          <p>No documents yet.</p>
-          <p class="muted-tiny">
-            Add at least one via
-            <a href="/p/{{ project.name }}/docs/new">+ New blank</a> or import markdown.
-          </p>
-        </div>
+        {% call ui.empty("No documents yet.", glyph="∅") %}
+          <p class="l-empty-desc">Add at least one via
+            <a href="/p/{{ project.name }}/docs/new">+ New blank</a> or import markdown.</p>
+        {% endcall %}
       {% else %}
         <div class="gen-source-grid">
           {% for s in sources %}
@@ -166,18 +163,6 @@
 .gen-section-title { font-weight: 600; font-size: calc(14px * var(--text-scale, 1)); color: var(--fg-strong); }
 .gen-section-hint { font-size: calc(12px * var(--text-scale, 1)); color: var(--muted); margin-top: 1px; }
 
-.gen-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100px;
-  color: var(--muted);
-  font-size: calc(13px * var(--text-scale, 1));
-  gap: var(--space-1);
-  text-align: center;
-}
-.gen-empty-icon { font-size: calc(28px * var(--text-scale, 1)); opacity: .5; }
 
 .gen-source-grid {
   display: grid;

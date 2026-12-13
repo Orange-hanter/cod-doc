@@ -134,22 +134,14 @@
                write-tool»), хотя шаги просто никогда не писались на диск. Все
                прогоны до этой правки останутся с этим экраном навсегда, поэтому
                он обязан говорить правду. #}
-            <div class="agent-stream-empty">
-              <div class="icon">∅</div>
-              <div>Шаги этого прогона не записаны.</div>
-              <div class="muted-tiny" style="margin-top: 4px;">
-                Шаги пишутся начиная с ADO-115 — у прогонов до неё в журнале только мутации.
-                {% if selected_run and selected_run.status == 'failed' %}
-                  Этот прогон завершился с ошибкой: возможно, он упал до первого шага.
-                {% endif %}
-              </div>
-            </div>
+            <div class="agent-stream-empty">{{ ui.empty("Шаги этого прогона не записаны.", "Шаги пишутся начиная с ADO-115 — у прогонов до неё в журнале только мутации." ~ (" Этот прогон завершился с ошибкой: возможно, он упал до первого шага." if selected_run and selected_run.status == 'failed' else ""), glyph="∅") }}</div>
           {% endif %}
         {% else %}
+          {# cod_doc_app.js убирает .agent-stream-empty при первом событии. #}
           <div class="agent-stream-empty">
-            <div class="icon">⌁</div>
-            <div>Жду первое событие от агента…</div>
-            <div class="muted-tiny" style="margin-top: 4px;">Запусти задачу через <code>cod-doc agent run</code> или дай агенту тикнуть.</div>
+            {% call ui.empty("Жду первое событие от агента…", glyph="⌁") %}
+              <p class="l-empty-desc">Запусти задачу через {{ ui.cmd("cod-doc agent run") }} или дай агенту тикнуть.</p>
+            {% endcall %}
           </div>
         {% endif %}
       </div>

@@ -100,11 +100,7 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="routine-empty">
-  <div class="icon">⏱</div>
-  <p>No routines configured.</p>
-  <p class="muted-tiny">Create one below to start scheduled health checks.</p>
-</div>
+{{ ui.empty("No routines configured.", "Create one below to start scheduled health checks.", glyph="∅") }}
 {% endif %}
 
 <details class="docs-toolbar" style="margin-top: var(--space-5);">
