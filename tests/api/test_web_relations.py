@@ -207,3 +207,24 @@ def test_url_row_key_is_host_without_credentials() -> None:
     row = rel._row(SLUG, view)
     assert row["key"] == "example.com"
     assert row["title"] == "https://example.com/x"
+
+
+def test_url_row_with_invalid_port_does_not_crash() -> None:
+    """Порт-мусор в старой url-строке: `urlsplit().port` бросает ValueError — панель не падает."""
+    from cod_doc.api.web import relations as rel
+    from cod_doc.services.relation_service import RelationView
+
+    view = RelationView(
+        label="relates_to",
+        type="relates_to",
+        other=None,
+        other_ref="url:https://example.com:abc/x",
+        other_title=None,
+        direction="out",
+        source="relation",
+        resolved=True,
+        note=None,
+    )
+    row = rel._row(SLUG, view)
+    assert row["key"] == "example.com"
+    assert row["title"] == "https://example.com/x"

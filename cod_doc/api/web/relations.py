@@ -137,7 +137,10 @@ def _row(slug: str, view: RelationView) -> dict[str, Any]:
         # он же вырезается из адреса, который показывается вместо заголовка.
         parts = urlsplit(key)
         host = parts.hostname or ""
-        port = f":{parts.port}" if parts.port else ""
+        try:
+            port = f":{parts.port}" if parts.port else ""
+        except ValueError:  # порт вне 0–65535 или не число: страница не должна падать
+            port = ""
         title = title or (parts._replace(netloc=host + port).geturl() if host else key)
         key = host or key
     return {
