@@ -50874,7 +50874,7 @@
               "fontSize": 13,
               "fontWeight": "normal",
               "lineHeight": 1.5,
-              "content": "• Знак RFC 34 «!» заменён тегом warn «ждёт решения» только на исключениях; у действующих ADR тега нет. Отличие от RFC 34:66 — на решение пользователю.",
+              "content": "• Знак RFC 34 «!» заменён тегом warn «ждёт решения» только на исключениях; у действующих ADR тега нет. Отличие от RFC 34:66 принято пользователем 2026-12-13: тег, не знак.",
               "textGrowth": "fixed-width"
             },
             {
@@ -50985,7 +50985,7 @@
               "fontSize": 13,
               "fontWeight": "normal",
               "lineHeight": 1.5,
-              "content": "• CLI-эквивалента у «Принять» нет: adr_update есть только в MCP (долг CLI в test_adr_mutation_surface_parity). Нарушает правило «у действия есть CLI» — кандидат в задачу.",
+              "content": "• CLI-эквивалента у «Принять» нет: adr_update есть только в MCP (долг CLI в test_adr_mutation_surface_parity). Нарушает правило «у действия есть CLI» — задача ARG-013 (cod-doc adr accept / reject).",
               "textGrowth": "fixed-width"
             },
             {
