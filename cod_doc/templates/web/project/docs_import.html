@@ -9,9 +9,9 @@
   <span>Bulk import</span>
 </nav>
 
-{{ ui.page_header("Bulk import from folder", eyebrow="docs import · " ~ project.name) }}
-
 {% with slug=project.name, active="docs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Bulk import from folder", eyebrow="docs import · " ~ project.name) }}
 
 <section class="card" style="margin-bottom:1rem">
   <h2 style="margin-top:0">Scan folder</h2>

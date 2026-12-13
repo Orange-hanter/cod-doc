@@ -8,11 +8,11 @@
   <span>Routines</span>
 </nav>
 
+{% with slug=project.name, active="routines" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
 {% call ui.page_header("Routines", eyebrow="routines · " ~ project.name) %}
   {{ ui.button("View agent →", "ghost", href="/p/" ~ project.name ~ "/run") }}
 {% endcall %}
-
-{% with slug=project.name, active="routines" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <p class="muted">
   Cron health-checks. Scheduled tick на <code>routine_service.tick()</code>; финдинги создают

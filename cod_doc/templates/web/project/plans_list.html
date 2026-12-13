@@ -5,9 +5,9 @@
 {% block content %}
 <nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Plans</span></nav>
 
-{{ ui.page_header("Plans", eyebrow="plans · " ~ project.name) }}
-
 {% with slug=project.name, active="plans" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Plans", eyebrow="plans · " ~ project.name) }}
 
 {% if not db_available %}
   <p class="warn">DB-проект не инициализирован: <code>.cod-doc/state.db</code> отсутствует или slug не совпадает с <code>project.slug</code> в БД.</p>

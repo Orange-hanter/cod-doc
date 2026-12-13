@@ -33,6 +33,7 @@ PAGES = (
     "run",
     "adr",
     "adr/shelves",
+    "adr/graph",
     "scenarios",
     "proposals",
     "commits",
@@ -78,6 +79,8 @@ def test_page_header_is_ledger_without_emoji(client: TestClient, page: str) -> N
     r = client.get(f"/p/{SLUG}/{page}")
     assert r.status_code == 200, r.text[:500]
     assert 'class="l-page-header"' in r.text
+    # Как на остальных экранах Ledger: сначала вкладки проекта, потом шапка.
+    assert r.text.index('<nav class="tabs') < r.text.index('class="l-page-header"')
     h1 = re.search(r'<h1 class="l-page-title[^"]*">(.*?)</h1>', r.text, re.DOTALL)
     assert h1 is not None
     assert not any(e in h1.group(1) for e in EMOJI), h1.group(1)

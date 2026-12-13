@@ -8,6 +8,8 @@
   <span>Agent</span>
 </nav>
 
+{% with slug=project.name, active="run" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
 {% call ui.page_header("Agent Console", eyebrow="agent_run · " ~ project.name) %}
     {% if daemon_enabled %}
       <button type="button" class="l-btn l-btn-ghost" id="agent-console-stop"
@@ -27,8 +29,6 @@
     <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/run">Reset view</a>
     <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/costs">Costs →</a>
 {% endcall %}
-
-{% with slug=project.name, active="run" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <p class="muted">
   Live timeline оркестратора: thinking, tool_call, tool_result, errors. Подключение по WebSocket

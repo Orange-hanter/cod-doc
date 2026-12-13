@@ -4,9 +4,9 @@
 {% block content %}
 <nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Roadmap</span></nav>
 
-{{ ui.page_header("Roadmap", eyebrow="roadmap · " ~ project.name) }}
-
 {% with slug=project.name, active="roadmap" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Roadmap", eyebrow="roadmap · " ~ project.name) }}
 
 <p class="muted rm-intro">
   Порядок работ всего проекта: план (кнопки ↑/↓) → секция → приоритет; блокер встаёт раньше задачи,

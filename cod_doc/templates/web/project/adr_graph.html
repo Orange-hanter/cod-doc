@@ -13,15 +13,7 @@
 
 <p class="adr-back"><a href="/p/{{ project.name }}/adr">← Back to ADR list</a></p>
 
-<header class="page-header">
-  <div>
-    <h1>🔁 Decision graph</h1>
-    <p class="muted">
-      Each arrow points from the ADR that states the link to the one it is
-      about. Only ADRs with a link are drawn; the rest are listed below.
-    </p>
-  </div>
-</header>
+{{ ui.page_header("Decision graph", eyebrow="adr graph · " ~ project.name, lead="Each arrow points from the ADR that states the link to the one it is about. Only ADRs with a link are drawn; the rest are listed below.") }}
 
   {% if has_nodes %}
     {# Схема — внизу: сначала списки со ссылками, по которым переходят, потом

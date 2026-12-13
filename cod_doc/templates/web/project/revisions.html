@@ -4,9 +4,9 @@
 {% block content %}
 <nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Revisions</span></nav>
 
-{{ ui.page_header("Revisions", eyebrow="revisions · " ~ project.name) }}
-
 {% with slug=project.name, active="revisions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Revisions", eyebrow="revisions · " ~ project.name) }}
 
 <form class="filter-bar" method="get" action="/p/{{ project.name }}/revisions">
   <label>Entity:

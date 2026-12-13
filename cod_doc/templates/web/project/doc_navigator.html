@@ -4,9 +4,9 @@
 {% block content %}
 <nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <a href="/p/{{ project.name }}/docs">Docs</a> / <span>Наполненность</span></nav>
 
-{{ ui.page_header("Наполненность разделов", eyebrow="doc tree health · " ~ project.name) }}
-
 {% with slug=project.name, active="docs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Наполненность разделов", eyebrow="doc tree health · " ~ project.name) }}
 
 {% if not seeded %}
   <p class="warn">
