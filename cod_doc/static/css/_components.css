@@ -38,16 +38,19 @@
 .btn-sm { padding: 3px 10px; font-size: calc(12px * var(--text-scale, 1)); }
 .btn-lg { padding: 8px 22px; font-size: calc(14px * var(--text-scale, 1)); }
 
+/* ADR-022: primary — чернила, как .l-btn-primary; синих кнопок нет,
+   --accent остаётся ссылкам и фокусу. */
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
   font-weight: 600;
 }
 .btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: var(--accent-fg);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+  filter: brightness(1.05);
 }
 
 .btn-secondary { background: var(--bg); }

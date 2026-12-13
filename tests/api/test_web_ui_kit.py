@@ -238,3 +238,12 @@ def test_thread_message_unconfirmed_and_escaping() -> None:
     assert 'id="assist-msg-4"' in html and "<p>ok</p>" in html
     assert 'class="l-cite"' in html and "E3" in html
     assert 'name="f"' in html and "Ответить" in html
+
+
+def test_btn_primary_is_ink_not_accent() -> None:
+    """ADR-022: синих кнопок нет — .btn-primary красится чернилами, как .l-btn-primary."""
+    css = (ROOT / "static" / "css" / "_components.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.btn-primary \{([^}]*)\}", css)
+    assert rule is not None
+    assert "var(--ink)" in rule.group(1)
+    assert "--accent" not in rule.group(1)

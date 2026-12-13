@@ -162,9 +162,10 @@
       <span aria-hidden="true">⌕</span><span class="cmdk-open-label">Search</span><kbd class="cmdk-kbd">⌘K</kbd>
     </button>
     {% if _assist and _assist.enabled %}
-      <a class="l-assist-open" id="assist-open" aria-keyshortcuts="Control+J Meta+J" title="Ассистент (Ctrl/⌘ J)"
+      <a class="l-assist-open" id="assist-open" aria-keyshortcuts="Control+J Meta+J"
+         title="Ассистент (⌘J / Ctrl+J)" aria-label="Ассистент"
          href="/p/{{ _slug }}/assist/new{% if _at and _at.kind %}?kind={{ _at.kind | urlencode }}&amp;ref={{ _at.ref | urlencode }}{% elif _screen %}?screen={{ _screen | urlencode }}{% endif %}">
-        <span aria-hidden="true">✦</span><span class="l-assist-open-label">Ассистент</span><kbd class="cmdk-kbd">⌘J</kbd></a>
+        <span aria-hidden="true">✦</span><kbd class="cmdk-kbd">⌘J</kbd></a>
     {% endif %}
     {% if _slug %}
       <span id="cod-ws-dot" class="cod-ws-dot cod-ws-disconnected"

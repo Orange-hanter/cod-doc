@@ -74,6 +74,9 @@ def test_question_page_declares_target(client: TestClient) -> None:
     assert 'id="assist-dock"' in r.text
     assert 'href="/p/demo/assist/new?kind=question&amp;ref=Q-001"' in r.text
     assert 'id="assist-open"' in r.text
+    # ADR-022 D4: кнопка компактная — подпись не видна, только в aria-label.
+    assert 'aria-label="Ассистент"' in r.text
+    assert "l-assist-open-label" not in r.text
     assert SCRIPT in r.text
 
 
