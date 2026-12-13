@@ -3675,6 +3675,305 @@
               "textGrowth": "fixed-width"
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "FOiLz",
+          "x": 1600,
+          "y": 0,
+          "name": "AB · Кит · повторы (WUI-018)",
+          "width": 520,
+          "stroke": "$r-line",
+          "strokeWidth": 1,
+          "fill": "$r-paper",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "gap": 32,
+          "padding": 24,
+          "children": [
+            {
+              "type": "text",
+              "id": "JWAyB",
+              "name": "Title",
+              "fill": "$r-ink",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 16,
+              "fontWeight": "600",
+              "content": "Повторы As built → компоненты (WUI-018)"
+            },
+            {
+              "type": "frame",
+              "id": "hy24L",
+              "name": "AB/Empty/Dot",
+              "width": "fill_container",
+              "reusable": true,
+              "layout": "vertical",
+              "gap": 14,
+              "padding": [
+                28,
+                0
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "q6UGU",
+                  "name": "Dot",
+                  "width": 48,
+                  "height": 48,
+                  "fill": "$r-ok-soft",
+                  "cornerRadius": 24,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "S4V9g",
+                      "name": "D",
+                      "fill": "$r-ok",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 16,
+                      "fontWeight": "normal",
+                      "content": "✓"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "YS3cH",
+                  "name": "E",
+                  "fill": "$r-ink",
+                  "fontFamily": "$ab-font-display-cyr",
+                  "fontSize": 20,
+                  "fontWeight": "normal",
+                  "content": "Сессий нет"
+                },
+                {
+                  "type": "text",
+                  "id": "ZpDFU",
+                  "name": "h",
+                  "fill": "$ab-muted-strong",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 13,
+                  "fontWeight": "normal",
+                  "content": "Сессия появляется с первой репликой ассистенту на странице предмета."
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "d0DYl",
+              "name": "AB/Empty/Dashed",
+              "width": "fill_container",
+              "height": 176,
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "#00000000",
+              "cornerRadius": 6,
+              "reusable": true,
+              "layout": "vertical",
+              "gap": 24,
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "WIHlA",
+                  "name": "G",
+                  "fill": "$r-ink-3",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 34,
+                  "fontWeight": "normal",
+                  "content": "?"
+                },
+                {
+                  "type": "frame",
+                  "id": "SwrHU",
+                  "name": "Msg",
+                  "gap": 4,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "b0mwsJ",
+                      "name": "a",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "content": "Открытых вопросов нет."
+                    },
+                    {
+                      "type": "text",
+                      "id": "SZ504",
+                      "name": "b",
+                      "fill": "$r-info",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "content": "Задать вопрос"
+                    },
+                    {
+                      "type": "text",
+                      "id": "w4WiX",
+                      "name": "c",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "content": "или"
+                    },
+                    {
+                      "type": "text",
+                      "id": "iiJue",
+                      "name": "d",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-mono",
+                      "fontSize": 12,
+                      "fontWeight": "normal",
+                      "content": "cod-doc question new -p cod-doc -t … -q …"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "FFBNl",
+              "name": "AB/Stat",
+              "stroke": "$r-line",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 6,
+              "reusable": true,
+              "layout": "vertical",
+              "gap": 2,
+              "padding": [
+                8,
+                12
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "id": "F70dqB",
+                  "name": "Документов Label",
+                  "fill": "$r-ink-2",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 10,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.5,
+                  "content": "ДОКУМЕНТОВ"
+                },
+                {
+                  "type": "text",
+                  "id": "ksrPv",
+                  "name": "Документов Value",
+                  "fill": "$ab-fg-strong",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 20,
+                  "fontWeight": "700",
+                  "content": "195"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "V9RHw",
+              "name": "AB/Native Select/OS",
+              "height": 24,
+              "stroke": "#767676",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 3,
+              "reusable": true,
+              "gap": 10,
+              "padding": [
+                0,
+                6
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "h66asV",
+                  "name": "V",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 14,
+                  "fontWeight": "normal",
+                  "content": "любой"
+                },
+                {
+                  "type": "icon",
+                  "id": "Zvz7i",
+                  "name": "c",
+                  "width": 12,
+                  "height": 12,
+                  "library": "lucide",
+                  "icon": "chevron-down",
+                  "fill": "$r-ink"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "ucgEv",
+              "name": "AB/Native Select/Styled",
+              "width": 120,
+              "height": 28,
+              "stroke": "$r-line-strong",
+              "strokeWidth": 1,
+              "fill": "$r-surface",
+              "cornerRadius": 4,
+              "reusable": true,
+              "padding": [
+                0,
+                12
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "UnqGf",
+                  "name": "V",
+                  "fill": "$r-ink",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 13,
+                  "fontWeight": "normal",
+                  "content": "(all)"
+                },
+                {
+                  "type": "icon",
+                  "id": "rDVHB",
+                  "name": "c",
+                  "width": 12,
+                  "height": 12,
+                  "library": "lucide",
+                  "icon": "chevron-down",
+                  "fill": "$r-ink"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "r3Ite",
+              "name": "AB/Legacy Title",
+              "reusable": true,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "yFOh5",
+                  "name": "Page Title",
+                  "fill": "$ab-fg-strong",
+                  "fontFamily": "$r-font-ui",
+                  "fontSize": 20,
+                  "fontWeight": "700",
+                  "content": "Agent Console"
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -7905,14 +8204,15 @@
                       "alignItems": "center",
                       "children": [
                         {
-                          "type": "text",
-                          "id": "y3SEI",
+                          "id": "u4oHk",
+                          "type": "ref",
+                          "ref": "r3Ite",
                           "name": "Page Title",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
-                          "content": "Agent Console"
+                          "descendants": {
+                            "yFOh5": {
+                              "content": "Agent Console"
+                            }
+                          }
                         },
                         {
                           "type": "frame",
@@ -9732,14 +10032,15 @@
                       "alignItems": "center",
                       "children": [
                         {
-                          "type": "text",
-                          "id": "QPblC",
+                          "id": "e227vO",
+                          "type": "ref",
+                          "ref": "r3Ite",
                           "name": "Page Title",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
-                          "content": "Agent Console"
+                          "descendants": {
+                            "yFOh5": {
+                              "content": "Agent Console"
+                            }
+                          }
                         },
                         {
                           "type": "frame",
@@ -12564,42 +12865,20 @@
                           "content": "Window:"
                         },
                         {
-                          "type": "frame",
-                          "id": "F8ts4",
+                          "id": "ReOtg",
+                          "type": "ref",
+                          "ref": "V9RHw",
                           "name": "Native Select",
                           "height": 20,
-                          "stroke": "#767676",
-                          "strokeWidth": 1,
-                          "fill": "$r-surface",
-                          "cornerRadius": 3,
-                          "gap": 4,
                           "padding": [
                             0,
                             4
                           ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "wu2xD",
-                              "name": "v",
-                              "fill": "$r-ink",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 13,
-                              "fontWeight": "normal",
+                          "descendants": {
+                            "h66asV": {
                               "content": "30 days"
-                            },
-                            {
-                              "type": "icon",
-                              "id": "d5uOs",
-                              "name": "c",
-                              "width": 10,
-                              "height": 10,
-                              "library": "lucide",
-                              "icon": "chevron-down",
-                              "fill": "$r-ink"
                             }
-                          ]
+                          }
                         }
                       ]
                     },
@@ -12675,14 +12954,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "kja9F",
+                      "id": "wRMRq",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "LLM costs"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "LLM costs"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -13508,52 +13788,27 @@
                   ]
                 },
                 {
-                  "type": "frame",
-                  "id": "I7NzwV",
+                  "id": "LtMcu",
+                  "type": "ref",
+                  "ref": "hy24L",
                   "name": "Empty",
                   "width": "fill_container",
-                  "layout": "vertical",
-                  "gap": 16,
                   "padding": [
                     32,
                     0
                   ],
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "zhexF",
-                      "name": "Dot",
-                      "width": 48,
-                      "height": 48,
-                      "fill": "$r-ok-soft",
-                      "cornerRadius": 24,
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "mC9FQ",
-                          "name": "D",
-                          "fill": "$r-ok",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 16,
-                          "fontWeight": "normal",
-                          "content": "∅"
-                        }
-                      ]
+                  "gap": 16,
+                  "descendants": {
+                    "S4V9g": {
+                      "content": "∅"
                     },
-                    {
-                      "type": "text",
-                      "id": "WLfNj",
-                      "name": "E",
-                      "fill": "$r-ink",
-                      "fontFamily": "$ab-font-display-cyr",
-                      "fontSize": 20,
-                      "fontWeight": "normal",
+                    "YS3cH": {
                       "content": "Расхода за 14 дней нет."
+                    },
+                    "ZpDFU": {
+                      "enabled": false
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -13808,62 +14063,27 @@
                   ]
                 },
                 {
-                  "type": "frame",
-                  "id": "TCGyz",
+                  "id": "x6mMuR",
+                  "type": "ref",
+                  "ref": "hy24L",
                   "name": "Empty",
                   "width": "fill_container",
-                  "layout": "vertical",
-                  "gap": 14,
                   "padding": [
                     28,
                     0
                   ],
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "CpKM7",
-                      "name": "Dot",
-                      "width": 48,
-                      "height": 48,
-                      "fill": "$r-ok-soft",
-                      "cornerRadius": 24,
-                      "justifyContent": "center",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "lnQFe",
-                          "name": "D",
-                          "fill": "$r-ok",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 16,
-                          "fontWeight": "normal",
-                          "content": "✓"
-                        }
-                      ]
+                  "gap": 14,
+                  "descendants": {
+                    "S4V9g": {
+                      "content": "✓"
                     },
-                    {
-                      "type": "text",
-                      "id": "LvUlB",
-                      "name": "E",
-                      "fill": "$r-ink",
-                      "fontFamily": "$ab-font-display-cyr",
-                      "fontSize": 20,
-                      "fontWeight": "normal",
+                    "YS3cH": {
                       "content": "Сессий нет"
                     },
-                    {
-                      "type": "text",
-                      "id": "qdziz",
-                      "name": "h",
-                      "fill": "$ab-muted-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 13,
-                      "fontWeight": "normal",
+                    "ZpDFU": {
                       "content": "Сессия появляется с первой репликой ассистенту на странице предмета."
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -14234,119 +14454,47 @@
                       ],
                       "children": [
                         {
-                          "type": "frame",
-                          "id": "yaFgR",
+                          "id": "yYtra",
+                          "type": "ref",
+                          "ref": "FFBNl",
                           "name": "Stat Документов",
-                          "stroke": "$r-line",
-                          "strokeWidth": 1,
-                          "fill": "$r-surface",
-                          "cornerRadius": 6,
-                          "layout": "vertical",
-                          "gap": 2,
-                          "padding": [
-                            8,
-                            12
-                          ],
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "aAgBv",
-                              "name": "Документов Label",
-                              "fill": "$r-ink-2",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 10,
-                              "fontWeight": "600",
-                              "letterSpacing": 0.5,
+                          "descendants": {
+                            "F70dqB": {
                               "content": "ДОКУМЕНТОВ"
                             },
-                            {
-                              "type": "text",
-                              "id": "OUs8q",
-                              "name": "Документов Value",
-                              "fill": "$ab-fg-strong",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 20,
-                              "fontWeight": "700",
+                            "ksrPv": {
                               "content": "195"
                             }
-                          ]
+                          }
                         },
                         {
-                          "type": "frame",
-                          "id": "T1ob1",
+                          "id": "bbLjo",
+                          "type": "ref",
+                          "ref": "FFBNl",
                           "name": "Stat Не разложено",
-                          "stroke": "$r-line",
-                          "strokeWidth": 1,
-                          "fill": "$r-surface",
-                          "cornerRadius": 6,
-                          "layout": "vertical",
-                          "gap": 2,
-                          "padding": [
-                            8,
-                            12
-                          ],
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "sXth7",
-                              "name": "Не разложено Label",
-                              "fill": "$r-ink-2",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 10,
-                              "fontWeight": "600",
-                              "letterSpacing": 0.5,
+                          "descendants": {
+                            "F70dqB": {
                               "content": "НЕ РАЗЛОЖЕНО"
                             },
-                            {
-                              "type": "text",
-                              "id": "u4pY7P",
-                              "name": "Не разложено Value",
-                              "fill": "$ab-fg-strong",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 20,
-                              "fontWeight": "700",
+                            "ksrPv": {
                               "content": "0"
                             }
-                          ]
+                          }
                         },
                         {
-                          "type": "frame",
-                          "id": "OVwV2",
+                          "id": "lcOCY",
+                          "type": "ref",
+                          "ref": "FFBNl",
                           "name": "Stat Дрейф",
                           "width": 110,
-                          "stroke": "$r-warn-line",
-                          "strokeWidth": 1,
-                          "fill": "$r-warn-soft",
-                          "cornerRadius": 6,
-                          "layout": "vertical",
-                          "gap": 2,
-                          "padding": [
-                            8,
-                            12
-                          ],
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "qNbtE",
-                              "name": "Дрейф Label",
-                              "fill": "$r-ink-2",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 10,
-                              "fontWeight": "600",
-                              "letterSpacing": 0.5,
+                          "descendants": {
+                            "F70dqB": {
                               "content": "ДРЕЙФ"
                             },
-                            {
-                              "type": "text",
-                              "id": "LYarb",
-                              "name": "Дрейф Value",
-                              "fill": "$r-warn-ink",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 20,
-                              "fontWeight": "700",
+                            "ksrPv": {
                               "content": "195"
                             }
-                          ]
+                          }
                         }
                       ]
                     },
@@ -18409,14 +18557,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "g1vzT",
+                      "id": "BF4XE",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "cod-doc · Наполненность разделов"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "cod-doc · Наполненность разделов"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -18627,120 +18776,48 @@
                   "gap": 8,
                   "children": [
                     {
-                      "type": "frame",
-                      "id": "efMjl",
+                      "id": "NAMys",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat РАЗДЕЛОВ",
                       "width": 110,
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "layout": "vertical",
-                      "gap": 4,
-                      "padding": [
-                        10,
-                        12
-                      ],
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "N87vH",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 10,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
+                      "descendants": {
+                        "F70dqB": {
                           "content": "РАЗДЕЛОВ"
                         },
-                        {
-                          "type": "text",
-                          "id": "X7oid",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
+                        "ksrPv": {
                           "content": "11"
                         }
-                      ]
+                      }
                     },
                     {
-                      "type": "frame",
-                      "id": "AbsmI",
+                      "id": "HibQp",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat ПРОБЕЛОВ",
                       "width": 110,
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "layout": "vertical",
-                      "gap": 4,
-                      "padding": [
-                        10,
-                        12
-                      ],
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "KHQPx",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 10,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
+                      "descendants": {
+                        "F70dqB": {
                           "content": "ПРОБЕЛОВ"
                         },
-                        {
-                          "type": "text",
-                          "id": "p8k37Y",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
+                        "ksrPv": {
                           "content": "0"
                         }
-                      ]
+                      }
                     },
                     {
-                      "type": "frame",
-                      "id": "Suy7O",
+                      "id": "AQCjd",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat ИЗ НИХ ОТ МОДЕЛИ",
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "layout": "vertical",
-                      "gap": 4,
-                      "padding": [
-                        10,
-                        12
-                      ],
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "Hf68k",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 10,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
+                      "descendants": {
+                        "F70dqB": {
                           "content": "ИЗ НИХ ОТ МОДЕЛИ"
                         },
-                        {
-                          "type": "text",
-                          "id": "epE3G",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
+                        "ksrPv": {
                           "content": "0"
                         }
-                      ]
+                      }
                     }
                   ]
                 },
@@ -19832,14 +19909,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "aHL8v",
+                      "id": "n6TGl",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "Bulk import from folder"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "Bulk import from folder"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -20393,193 +20471,68 @@
                   "gap": 12,
                   "children": [
                     {
-                      "type": "frame",
-                      "id": "FIKa3",
+                      "id": "GIkni",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat СЦЕНАРИЕВ",
                       "width": 166,
                       "height": 104,
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 6,
-                      "layout": "vertical",
-                      "gap": 10,
-                      "padding": 16,
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "N2mfB",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 11,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
+                      "descendants": {
+                        "F70dqB": {
                           "content": "СЦЕНАРИЕВ"
                         },
-                        {
-                          "type": "text",
-                          "id": "t0z85",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 22,
-                          "fontWeight": "700",
+                        "ksrPv": {
                           "content": "96"
                         }
-                      ]
+                      }
                     },
                     {
-                      "type": "frame",
-                      "id": "BYHON",
+                      "id": "p44r3",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat ВОЗМОЖНОСТЕЙ",
                       "width": 166,
                       "height": 104,
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 6,
-                      "layout": "vertical",
-                      "gap": 10,
-                      "padding": 16,
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "bakKQ",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 11,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
+                      "descendants": {
+                        "F70dqB": {
                           "content": "ВОЗМОЖНОСТЕЙ"
                         },
-                        {
-                          "type": "text",
-                          "id": "hF74u",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 22,
-                          "fontWeight": "700",
+                        "ksrPv": {
                           "content": "17"
                         }
-                      ]
+                      }
                     },
                     {
-                      "type": "frame",
-                      "id": "LCNVn",
+                      "id": "xWQXK",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat ПОДТВЕРЖДЕНО",
                       "width": 166,
                       "height": 104,
-                      "stroke": "$r-line",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 6,
-                      "layout": "vertical",
-                      "gap": 10,
-                      "padding": 16,
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "zaUBy",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 11,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
-                          "content": "ПОДТВЕРЖДЕНО"
+                      "descendants": {
+                        "F70dqB": {
+                          "enabled": false
                         },
-                        {
-                          "type": "text",
-                          "id": "QcM9W",
-                          "name": "v",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 22,
-                          "fontWeight": "700",
-                          "content": "1"
-                        },
-                        {
-                          "type": "text",
-                          "id": "XgRzK",
-                          "name": "s",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 14,
-                          "fontWeight": "normal",
-                          "content": "черновиков: 95"
+                        "ksrPv": {
+                          "enabled": false
                         }
-                      ]
+                      }
                     },
                     {
-                      "type": "frame",
-                      "id": "XgR2E",
+                      "id": "fHere",
+                      "type": "ref",
+                      "ref": "FFBNl",
                       "name": "Stat ПРОЕКЦИЯ",
                       "width": 166,
                       "height": 104,
-                      "stroke": "$r-signal",
-                      "strokeWidth": {
-                        "top": 1,
-                        "right": 1,
-                        "bottom": 1,
-                        "left": 3
-                      },
-                      "fill": "$r-surface",
-                      "cornerRadius": 6,
-                      "layout": "vertical",
-                      "gap": 10,
-                      "padding": 16,
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "ZTkvq",
-                          "name": "eb",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 11,
-                          "fontWeight": "600",
-                          "letterSpacing": 1,
-                          "content": "ПРОЕКЦИЯ"
+                      "descendants": {
+                        "F70dqB": {
+                          "enabled": false
                         },
-                        {
-                          "type": "frame",
-                          "id": "G9s7O",
-                          "name": "Pill РАСХОЖДЕНИЙ: 17",
-                          "stroke": "#F2B8A2",
-                          "strokeWidth": 1,
-                          "fill": "$r-signal-soft",
-                          "cornerRadius": 999,
-                          "padding": [
-                            2,
-                            10
-                          ],
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "Wh6QB",
-                              "name": "p",
-                              "fill": "#9A2E0E",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 11,
-                              "fontWeight": "600",
-                              "letterSpacing": 1,
-                              "content": "РАСХОЖДЕНИЙ: 17"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "text",
-                          "id": "dzUYQ",
-                          "name": "s",
-                          "fill": "$ab-muted-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 14,
-                          "fontWeight": "normal",
-                          "content": "файлов: 17"
+                        "ksrPv": {
+                          "enabled": false
                         }
-                      ]
+                      }
                     }
                   ]
                 },
@@ -20610,43 +20563,17 @@
                       "content": "Kind:"
                     },
                     {
-                      "type": "frame",
-                      "id": "o0U6z",
+                      "id": "pI44o",
+                      "type": "ref",
+                      "ref": "ucgEv",
                       "name": "Native Select",
                       "width": 134,
                       "height": 28,
-                      "stroke": "$r-line-strong",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "padding": [
-                        0,
-                        12
-                      ],
-                      "justifyContent": "space_between",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "S7goBS",
-                          "name": "V",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
+                      "descendants": {
+                        "UnqGf": {
                           "content": "any"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "I8l9p1",
-                          "name": "c",
-                          "width": 12,
-                          "height": 12,
-                          "library": "lucide",
-                          "icon": "chevron-down",
-                          "fill": "$r-ink"
                         }
-                      ]
+                      }
                     },
                     {
                       "type": "text",
@@ -20659,43 +20586,17 @@
                       "content": "Capability:"
                     },
                     {
-                      "type": "frame",
-                      "id": "I8NMk",
+                      "id": "pIhsM",
+                      "type": "ref",
+                      "ref": "ucgEv",
                       "name": "Native Select",
                       "width": 200,
                       "height": 28,
-                      "stroke": "$r-line-strong",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "padding": [
-                        0,
-                        12
-                      ],
-                      "justifyContent": "space_between",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "ttdGZ",
-                          "name": "V",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
+                      "descendants": {
+                        "UnqGf": {
                           "content": "any"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "oUpn2",
-                          "name": "c",
-                          "width": 12,
-                          "height": 12,
-                          "library": "lucide",
-                          "icon": "chevron-down",
-                          "fill": "$r-ink"
                         }
-                      ]
+                      }
                     },
                     {
                       "type": "text",
@@ -20708,43 +20609,17 @@
                       "content": "Status:"
                     },
                     {
-                      "type": "frame",
-                      "id": "StfsP",
+                      "id": "je0UH",
+                      "type": "ref",
+                      "ref": "ucgEv",
                       "name": "Native Select",
                       "width": 100,
                       "height": 28,
-                      "stroke": "$r-line-strong",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "padding": [
-                        0,
-                        12
-                      ],
-                      "justifyContent": "space_between",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "QbSxs",
-                          "name": "V",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
+                      "descendants": {
+                        "UnqGf": {
                           "content": "live"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "UqlpM",
-                          "name": "c",
-                          "width": 12,
-                          "height": 12,
-                          "library": "lucide",
-                          "icon": "chevron-down",
-                          "fill": "$r-ink"
                         }
-                      ]
+                      }
                     }
                   ]
                 },
@@ -29276,54 +29151,29 @@
                           }
                         },
                         {
-                          "type": "frame",
-                          "id": "t8OZ7L",
+                          "id": "W0sf7A",
+                          "type": "ref",
+                          "ref": "hy24L",
                           "name": "Empty",
                           "width": "fill_container",
-                          "layout": "vertical",
-                          "gap": 20,
                           "padding": [
                             32,
                             0,
                             24,
                             0
                           ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "dswcn",
-                              "name": "Dot",
-                              "width": 48,
-                              "height": 48,
-                              "fill": "$r-ok-soft",
-                              "cornerRadius": 24,
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "LlWgF",
-                                  "name": "D",
-                                  "fill": "$r-ok",
-                                  "fontFamily": "$r-font-ui",
-                                  "fontSize": 16,
-                                  "fontWeight": "normal",
-                                  "content": "–"
-                                }
-                              ]
+                          "gap": 20,
+                          "descendants": {
+                            "S4V9g": {
+                              "content": "–"
                             },
-                            {
-                              "type": "text",
-                              "id": "z3fVa",
-                              "name": "E",
-                              "fill": "$r-ink",
-                              "fontFamily": "$ab-font-display-cyr",
-                              "fontSize": 20,
-                              "fontWeight": "normal",
+                            "YS3cH": {
                               "content": "Связей пока нет."
+                            },
+                            "ZpDFU": {
+                              "enabled": false
                             }
-                          ]
+                          }
                         },
                         {
                           "type": "frame",
@@ -29420,14 +29270,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "PCJrv",
+                      "id": "a0zl7",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "cod-doc · Plans"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "cod-doc · Plans"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -33058,14 +32909,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "kcgTD",
+                      "id": "KSG0R",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "cod-doc · Roadmap"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "cod-doc · Roadmap"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -40707,42 +40559,20 @@
                           "content": "Приоритет"
                         },
                         {
-                          "type": "frame",
-                          "id": "U4qjH3",
+                          "id": "dsnKw",
+                          "type": "ref",
+                          "ref": "V9RHw",
                           "name": "Native Select",
                           "height": 24,
-                          "stroke": "#767676",
-                          "strokeWidth": 1,
-                          "fill": "$r-surface",
-                          "cornerRadius": 3,
-                          "gap": 10,
                           "padding": [
                             0,
                             6
                           ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "NP8j0",
-                              "name": "V",
-                              "fill": "$r-ink",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 14,
-                              "fontWeight": "normal",
+                          "descendants": {
+                            "h66asV": {
                               "content": "любой"
-                            },
-                            {
-                              "type": "icon",
-                              "id": "zpBC8",
-                              "name": "c",
-                              "width": 12,
-                              "height": 12,
-                              "library": "lucide",
-                              "icon": "chevron-down",
-                              "fill": "$r-ink"
                             }
-                          ]
+                          }
                         },
                         {
                           "type": "text",
@@ -40755,122 +40585,50 @@
                           "content": "Владелец"
                         },
                         {
-                          "type": "frame",
-                          "id": "xuRSX",
+                          "id": "pXzDu",
+                          "type": "ref",
+                          "ref": "V9RHw",
                           "name": "Native Select",
                           "height": 24,
-                          "stroke": "#767676",
-                          "strokeWidth": 1,
-                          "fill": "$r-surface",
-                          "cornerRadius": 3,
-                          "gap": 10,
                           "padding": [
                             0,
                             6
                           ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "zM4xd",
-                              "name": "V",
-                              "fill": "$r-ink",
-                              "fontFamily": "$r-font-ui",
-                              "fontSize": 14,
-                              "fontWeight": "normal",
+                          "descendants": {
+                            "h66asV": {
                               "content": "любой"
-                            },
-                            {
-                              "type": "icon",
-                              "id": "Bv8fj",
-                              "name": "c",
-                              "width": 12,
-                              "height": 12,
-                              "library": "lucide",
-                              "icon": "chevron-down",
-                              "fill": "$r-ink"
                             }
-                          ]
+                          }
                         }
                       ]
                     }
                   ]
                 },
                 {
-                  "type": "frame",
-                  "id": "o7kZW",
+                  "id": "ncb84",
+                  "type": "ref",
+                  "ref": "d0DYl",
                   "name": "Empty",
                   "width": "fill_container",
                   "height": 176,
-                  "stroke": "$r-line",
-                  "strokeWidth": 1,
-                  "fill": "#00000000",
-                  "cornerRadius": 6,
-                  "layout": "vertical",
                   "gap": 24,
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "w7AkK0",
-                      "name": "G",
-                      "fill": "$r-ink-3",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 34,
-                      "fontWeight": "normal",
+                  "descendants": {
+                    "WIHlA": {
                       "content": "?"
                     },
-                    {
-                      "type": "frame",
-                      "id": "rEXLH",
-                      "name": "Msg",
-                      "gap": 4,
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "lvYs3",
-                          "name": "a",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
-                          "content": "Открытых вопросов нет."
-                        },
-                        {
-                          "type": "text",
-                          "id": "mQIRR",
-                          "name": "b",
-                          "fill": "$r-info",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
-                          "content": "Задать вопрос"
-                        },
-                        {
-                          "type": "text",
-                          "id": "pMXgB",
-                          "name": "c",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
-                          "content": "или"
-                        },
-                        {
-                          "type": "text",
-                          "id": "f4erb",
-                          "name": "d",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-mono",
-                          "fontSize": 12,
-                          "fontWeight": "normal",
-                          "content": "cod-doc question new -p cod-doc -t … -q …"
-                        }
-                      ]
+                    "b0mwsJ": {
+                      "content": "Открытых вопросов нет."
+                    },
+                    "SZ504": {
+                      "content": "Задать вопрос"
+                    },
+                    "w4WiX": {
+                      "content": "или"
+                    },
+                    "iiJue": {
+                      "content": "cod-doc question new -p cod-doc -t … -q …"
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -41170,50 +40928,30 @@
                   ]
                 },
                 {
-                  "type": "frame",
-                  "id": "AXrt1",
+                  "id": "T5r3S0",
+                  "type": "ref",
+                  "ref": "d0DYl",
                   "name": "Empty",
                   "width": "fill_container",
                   "height": 176,
-                  "stroke": "$r-line",
-                  "strokeWidth": 1,
-                  "fill": "#00000000",
-                  "cornerRadius": 6,
-                  "layout": "vertical",
                   "gap": 24,
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "text",
-                      "id": "r4cejG",
-                      "name": "G",
-                      "fill": "$r-ink-3",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 34,
-                      "fontWeight": "normal",
+                  "descendants": {
+                    "WIHlA": {
                       "content": "✓"
                     },
-                    {
-                      "type": "frame",
-                      "id": "u09k3",
-                      "name": "Msg",
-                      "gap": 4,
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "kZcps",
-                          "name": "a",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 14,
-                          "fontWeight": "normal",
-                          "content": "Предложений, ждущих решения, нет."
-                        }
-                      ]
+                    "b0mwsJ": {
+                      "content": "Предложений, ждущих решения, нет."
+                    },
+                    "SZ504": {
+                      "enabled": false
+                    },
+                    "w4WiX": {
+                      "enabled": false
+                    },
+                    "iiJue": {
+                      "enabled": false
                     }
-                  ]
+                  }
                 },
                 {
                   "type": "frame",
@@ -42078,48 +41816,23 @@
                           ]
                         },
                         {
-                          "type": "frame",
-                          "id": "g93A7f",
+                          "id": "j8PP2H",
+                          "type": "ref",
+                          "ref": "hy24L",
                           "name": "Empty",
                           "width": "fill_container",
-                          "layout": "vertical",
                           "gap": 16,
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "m3pOc",
-                              "name": "Dot",
-                              "width": 48,
-                              "height": 48,
-                              "fill": "$r-ok-soft",
-                              "cornerRadius": 24,
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "cqT46",
-                                  "name": "D",
-                                  "fill": "$r-ok",
-                                  "fontFamily": "$r-font-ui",
-                                  "fontSize": 13,
-                                  "fontWeight": "normal",
-                                  "content": "·"
-                                }
-                              ]
+                          "descendants": {
+                            "S4V9g": {
+                              "content": "·"
                             },
-                            {
-                              "type": "text",
-                              "id": "vy6Fb",
-                              "name": "E",
-                              "fill": "$r-ink",
-                              "fontFamily": "$ab-font-display-cyr",
-                              "fontSize": 20,
-                              "fontWeight": "normal",
+                            "YS3cH": {
                               "content": "За 7 дней событий нет"
+                            },
+                            "ZpDFU": {
+                              "enabled": false
                             }
-                          ]
+                          }
                         }
                       ]
                     },
@@ -42220,14 +41933,15 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "uB3Wa",
+                      "id": "xd85p",
+                      "type": "ref",
+                      "ref": "r3Ite",
                       "name": "Page Title",
-                      "fill": "$ab-fg-strong",
-                      "fontFamily": "$r-font-ui",
-                      "fontSize": 20,
-                      "fontWeight": "700",
-                      "content": "cod-doc · Revisions"
+                      "descendants": {
+                        "yFOh5": {
+                          "content": "cod-doc · Revisions"
+                        }
+                      }
                     },
                     {
                       "type": "frame",
@@ -42409,43 +42123,17 @@
                       "content": "Entity:"
                     },
                     {
-                      "type": "frame",
-                      "id": "kEVUm",
+                      "id": "gFR3i",
+                      "type": "ref",
+                      "ref": "ucgEv",
                       "name": "Native Select",
                       "width": 120,
                       "height": 28,
-                      "stroke": "$r-line-strong",
-                      "strokeWidth": 1,
-                      "fill": "$r-surface",
-                      "cornerRadius": 4,
-                      "padding": [
-                        0,
-                        12
-                      ],
-                      "justifyContent": "space_between",
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "mZRcd",
-                          "name": "V",
-                          "fill": "$r-ink",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal",
+                      "descendants": {
+                        "UnqGf": {
                           "content": "(all)"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "O97BV",
-                          "name": "c",
-                          "width": 12,
-                          "height": 12,
-                          "library": "lucide",
-                          "icon": "chevron-down",
-                          "fill": "$r-ink"
                         }
-                      ]
+                      }
                     }
                   ]
                 },
@@ -45952,14 +45640,15 @@
                       "alignItems": "center",
                       "children": [
                         {
-                          "type": "text",
-                          "id": "E7CFg",
+                          "id": "CeS8F",
+                          "type": "ref",
+                          "ref": "r3Ite",
                           "name": "Page Title",
-                          "fill": "$ab-fg-strong",
-                          "fontFamily": "$r-font-ui",
-                          "fontSize": 20,
-                          "fontWeight": "700",
-                          "content": "Routines"
+                          "descendants": {
+                            "yFOh5": {
+                              "content": "Routines"
+                            }
+                          }
                         },
                         {
                           "id": "dMX4x",
@@ -51228,6 +50917,2989 @@
               "fontWeight": "normal",
               "lineHeight": 1.5,
               "content": "• RFC 40 «Вопросы / Нужно сделать» в «Redesign · Решения» пока нет: сегмент там переключает Вопросы / ADR.",
+              "textGrowth": "fixed-width"
+            }
+          ]
+        },
+        {
+          "id": "TOCuT",
+          "type": "ref",
+          "ref": "s4GRq",
+          "name": "Решения · ADR (тёмная)",
+          "x": 0,
+          "y": 1400,
+          "height": 960,
+          "theme": {
+            "mode": "dark"
+          },
+          "descendants": {
+            "VMYLK/xAFxL": {
+              "stroke": "$r-signal"
+            },
+            "VMYLK/xAFxL/Spyqd": {
+              "fill": "$r-bar-text",
+              "fontWeight": "600"
+            },
+            "hmlwC/bd3mI": {
+              "type": "frame",
+              "id": "qSJ0h",
+              "name": "Tabs",
+              "gap": 24,
+              "children": [
+                {
+                  "id": "VcPjp",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Вопросы",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Вопросы"
+                    },
+                    "C0D9o": {
+                      "content": "205",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "rtFnH",
+                  "type": "ref",
+                  "ref": "I3kMEX",
+                  "name": "Tab ADR",
+                  "descendants": {
+                    "p5TOV": {
+                      "content": "ADR"
+                    },
+                    "BwG5L": {
+                      "content": "22",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "zBd42",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Граф",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Граф"
+                    },
+                    "C0D9o": {
+                      "content": "",
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "IuiXF",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Полки",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Полки"
+                    },
+                    "C0D9o": {
+                      "content": "7",
+                      "enabled": true
+                    }
+                  }
+                }
+              ]
+            },
+            "YwTao": {
+              "type": "frame",
+              "id": "aRfp0",
+              "name": "Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "E5iAg",
+                  "name": "Main",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "fill": "$r-surface",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    32,
+                    48
+                  ],
+                  "children": [
+                    {
+                      "id": "cBvwS",
+                      "type": "ref",
+                      "ref": "CUzYh",
+                      "name": "Page Header",
+                      "width": "fill_container",
+                      "descendants": {
+                        "P7ik4": {
+                          "content": "ADR_LIST · РЕЕСТР РЕШЕНИЙ"
+                        },
+                        "NN6Id": {
+                          "content": "Архитектурные решения"
+                        },
+                        "h6IbIc": {
+                          "content": "Решения, чьё «почему» должно пережить смену людей. Новый ADR заменяет старый, а не правит его."
+                        },
+                        "WnZDn": {
+                          "type": "frame",
+                          "id": "oMr3c",
+                          "name": "Actions",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "g8lXt",
+                              "type": "ref",
+                              "ref": "AGZ8E",
+                              "name": "Btn Новый ADR",
+                              "descendants": {
+                                "A2sWO": {
+                                  "icon": "plus"
+                                },
+                                "R28EXB": {
+                                  "content": "Новый ADR"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "owuu7",
+                      "name": "Summary",
+                      "fill": "$r-ink-2",
+                      "fontFamily": "$r-font-ui",
+                      "fontSize": 14,
+                      "fontWeight": "normal",
+                      "content": "22 решения · 19 действуют · 1 ждёт решения · 2 заменено"
+                    },
+                    {
+                      "id": "Q4GPT",
+                      "type": "ref",
+                      "ref": "R0XgDs",
+                      "name": "Filter Bar",
+                      "width": "fill_container",
+                      "descendants": {
+                        "D01th/cyqvx": {
+                          "content": "Фильтр по названию"
+                        },
+                        "n5Mjn9/X50ZF": {
+                          "content": "все 22"
+                        },
+                        "mnHgs/SnQyg": {
+                          "content": "ждут решения 1"
+                        },
+                        "Z1nAU/SnQyg": {
+                          "content": "с пробелами 0"
+                        },
+                        "ffxFR": {
+                          "content": "по полкам"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Yfi4B",
+                      "name": "List",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "id": "F1h5x",
+                          "type": "ref",
+                          "ref": "lEooV",
+                          "name": "Group Архитектура и стек",
+                          "width": "fill_container",
+                          "descendants": {
+                            "XDBDH": {
+                              "content": "Архитектура и стек"
+                            },
+                            "mDX39": {
+                              "content": "2"
+                            },
+                            "uW31b": {
+                              "content": "слои, язык, фреймворк"
+                            }
+                          }
+                        },
+                        {
+                          "id": "FQEfO",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-001",
+                          "width": "fill_container",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-001"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "h1HBw",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "XTZdF",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "Многослойная архитектура с DIP"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "enabled": false
+                            },
+                            "JG2oa": {
+                              "content": "5 апр",
+                              "fill": "$r-ink-3"
+                            }
+                          }
+                        },
+                        {
+                          "id": "hGEwO",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-002",
+                          "width": "fill_container",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-002"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "cnDo9",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "E9riq8",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "Python 3.11+ с FastAPI"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "enabled": false
+                            },
+                            "JG2oa": {
+                              "content": "5 апр",
+                              "fill": "$r-ink-3"
+                            }
+                          }
+                        },
+                        {
+                          "id": "WgOSS",
+                          "type": "ref",
+                          "ref": "lEooV",
+                          "name": "Group Хранение",
+                          "width": "fill_container",
+                          "descendants": {
+                            "XDBDH": {
+                              "content": "Хранение"
+                            },
+                            "mDX39": {
+                              "content": "2"
+                            },
+                            "uW31b": {
+                              "content": "СУБД и профили хранения"
+                            }
+                          }
+                        },
+                        {
+                          "id": "vn5fR",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-010",
+                          "width": "fill_container",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-010"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "YeIMF",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qvTEG",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "Два профиля хранения: embedded SQLite и PostgreSQL"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "QlydZ",
+                                  "name": "Rel",
+                                  "fill": "$r-ink-3",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "уточняет ADR-005 · уточнён в ADR-016"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "enabled": false
+                            },
+                            "JG2oa": {
+                              "content": "6 сен",
+                              "fill": "$r-ink-3"
+                            }
+                          }
+                        },
+                        {
+                          "id": "XcDok",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-005",
+                          "width": "fill_container",
+                          "fill": "$r-signal-tint",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-005"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "MG9w5",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qfbVL",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "Хранение данных — PostgreSQL"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "vxQlO",
+                                  "name": "Rel",
+                                  "fill": "$r-ink-3",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "уточнён в ADR-010"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "enabled": false
+                            },
+                            "JG2oa": {
+                              "content": "5 апр",
+                              "fill": "$r-ink-3"
+                            }
+                          }
+                        },
+                        {
+                          "id": "T1JSFu",
+                          "type": "ref",
+                          "ref": "lEooV",
+                          "name": "Group Агент",
+                          "width": "fill_container",
+                          "descendants": {
+                            "XDBDH": {
+                              "content": "Агент"
+                            },
+                            "mDX39": {
+                              "content": "3"
+                            },
+                            "uW31b": {
+                              "content": "роль, память, шаги прогона"
+                            }
+                          }
+                        },
+                        {
+                          "id": "WCQIQ",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-014",
+                          "width": "fill_container",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-014"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "BUEaB",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "BwuZE",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "Дефолтный агент — куратор документации и поиска"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "enabled": false
+                            },
+                            "JG2oa": {
+                              "content": "3 окт",
+                              "fill": "$r-ink-3"
+                            }
+                          }
+                        },
+                        {
+                          "id": "qnmFL",
+                          "type": "ref",
+                          "ref": "h5X4s",
+                          "name": "ADR ADR-009",
+                          "width": "fill_container",
+                          "descendants": {
+                            "u6sSsN": {
+                              "content": "ADR-009"
+                            },
+                            "FXgnM": {
+                              "type": "frame",
+                              "id": "h9KIY",
+                              "name": "Clamp",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "g49e42",
+                                  "name": "Title",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal",
+                                  "content": "LLM Cross-Session Memory Layer"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "DZ6qf",
+                                  "name": "Facts",
+                                  "fill": "$r-ink-2",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "agent:claude-opus-5-5 · 2 документа · 0 задач · 1 связь"
+                                }
+                              ]
+                            },
+                            "KylTf": {
+                              "id": "U85XEl",
+                              "type": "ref",
+                              "ref": "r1D75",
+                              "name": "Tag ждёт решения",
+                              "descendants": {
+                                "e3TlO": {
+                                  "content": "ждёт решения"
+                                }
+                              }
+                            },
+                            "JG2oa": {
+                              "content": "ждёт 74 дн",
+                              "fill": "$r-warn"
+                            }
+                          }
+                        },
+                        {
+                          "id": "S3iJf",
+                          "type": "ref",
+                          "ref": "qt6rj",
+                          "name": "More",
+                          "width": "fill_container",
+                          "descendants": {
+                            "eudXV": {
+                              "content": "ещё 4 полки · 13 решений"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "DVwGO",
+          "type": "ref",
+          "ref": "s4GRq",
+          "name": "Решения · ADR-009 (черновик) (тёмная)",
+          "x": 1520,
+          "y": 1400,
+          "height": 960,
+          "theme": {
+            "mode": "dark"
+          },
+          "descendants": {
+            "VMYLK/xAFxL": {
+              "stroke": "$r-signal"
+            },
+            "VMYLK/xAFxL/Spyqd": {
+              "fill": "$r-bar-text",
+              "fontWeight": "600"
+            },
+            "hmlwC": {
+              "id": "R6Apsh",
+              "type": "ref",
+              "ref": "Cc0xa",
+              "name": "Sub Nav Detail",
+              "width": "fill_container",
+              "descendants": {
+                "yzeEn": {
+                  "content": "ADR · 22"
+                },
+                "ipSpx": {
+                  "type": "frame",
+                  "id": "f7sll9",
+                  "name": "Tabs",
+                  "gap": 24,
+                  "children": [
+                    {
+                      "id": "z2byd",
+                      "type": "ref",
+                      "ref": "I3kMEX",
+                      "name": "Tab Запись",
+                      "descendants": {
+                        "p5TOV": {
+                          "content": "Запись"
+                        },
+                        "BwG5L": {
+                          "content": "",
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "id": "I8cSLc",
+                      "type": "ref",
+                      "ref": "C7I2sl",
+                      "name": "Tab Связи",
+                      "descendants": {
+                        "Em2Eb": {
+                          "content": "Связи"
+                        },
+                        "C0D9o": {
+                          "content": "3",
+                          "enabled": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "bghRY",
+                      "type": "ref",
+                      "ref": "C7I2sl",
+                      "name": "Tab История",
+                      "descendants": {
+                        "Em2Eb": {
+                          "content": "История"
+                        },
+                        "C0D9o": {
+                          "content": "3",
+                          "enabled": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                "rN1I6": {
+                  "enabled": true
+                },
+                "zYFZ9": {
+                  "content": "ADR-009 · 9 / 22"
+                }
+              }
+            },
+            "YwTao": {
+              "type": "frame",
+              "id": "kS9oQ",
+              "name": "Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "fKNks",
+                  "name": "Main",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "fill": "$r-surface",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    32,
+                    48
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "QQMqp",
+                      "name": "Meta",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "gZnxJ",
+                          "type": "ref",
+                          "ref": "uUFce",
+                          "name": "Id",
+                          "descendants": {
+                            "JEKGd": {
+                              "content": "ADR-009"
+                            }
+                          }
+                        },
+                        {
+                          "id": "q5YCU",
+                          "type": "ref",
+                          "ref": "r1D75",
+                          "name": "Tag ждёт решения",
+                          "descendants": {
+                            "e3TlO": {
+                              "content": "ждёт решения"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "GzYCq",
+                          "name": "M",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "agent:claude-opus-5-5 · создан 30 сен · полка «Агент»"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "fmaps",
+                      "name": "H1",
+                      "fill": "$r-ink",
+                      "fontFamily": "$r-font-display",
+                      "fontSize": 30,
+                      "fontWeight": "500",
+                      "letterSpacing": -0.5,
+                      "content": "LLM Cross-Session Memory Layer"
+                    },
+                    {
+                      "id": "I0k0xM",
+                      "type": "ref",
+                      "ref": "Mk7xc",
+                      "name": "Needs Decision",
+                      "width": "fill_container",
+                      "descendants": {
+                        "UUR7n": {
+                          "content": "Нужно решение · ждёт 74 дня. Принятие сделает ADR действующим; дату решения поставит сервис."
+                        },
+                        "CXjI0": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Hqeq5",
+                      "name": "Gist",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "id": "SySEC",
+                          "type": "ref",
+                          "ref": "sIYVq",
+                          "name": "Label СУТЬ ПЕРЕД РЕШЕНИЕМ",
+                          "descendants": {
+                            "gRuyr": {
+                              "content": "СУТЬ ПЕРЕД РЕШЕНИЕМ"
+                            },
+                            "YDdhR": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "nHl2m",
+                          "type": "ref",
+                          "ref": "KvAKL",
+                          "name": "Prop Суть",
+                          "width": "fill_container",
+                          "descendants": {
+                            "J8Dzkv": {
+                              "content": "Суть"
+                            },
+                            "yC2Dk": {
+                              "content": "Память агента — отдельный слой поверх БД: сводки прошлых прогонов подмешиваются в контекст по сходству.",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container"
+                            }
+                          }
+                        },
+                        {
+                          "id": "sQ8rR",
+                          "type": "ref",
+                          "ref": "KvAKL",
+                          "name": "Prop При принятии",
+                          "width": "fill_container",
+                          "descendants": {
+                            "J8Dzkv": {
+                              "content": "При принятии"
+                            },
+                            "yC2Dk": {
+                              "content": "ADR-014 получит отношение «опирается на ADR-009»",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container"
+                            }
+                          }
+                        },
+                        {
+                          "id": "KR9G9",
+                          "type": "ref",
+                          "ref": "KvAKL",
+                          "name": "Prop Отвергнуто",
+                          "width": "fill_container",
+                          "descendants": {
+                            "J8Dzkv": {
+                              "content": "Отвергнуто"
+                            },
+                            "yC2Dk": {
+                              "content": "история целиком в промпте; внешний vector store",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container"
+                            }
+                          }
+                        },
+                        {
+                          "id": "m15rg",
+                          "type": "ref",
+                          "ref": "KvAKL",
+                          "name": "Prop Ссылаются",
+                          "width": "fill_container",
+                          "descendants": {
+                            "J8Dzkv": {
+                              "content": "Ссылаются"
+                            },
+                            "yC2Dk": {
+                              "content": "RFC 25, docs/system/ARCHITECTURE § Агент",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container"
+                            }
+                          }
+                        },
+                        {
+                          "id": "R0N5O",
+                          "type": "ref",
+                          "ref": "KvAKL",
+                          "name": "Prop Полнота",
+                          "width": "fill_container",
+                          "descendants": {
+                            "J8Dzkv": {
+                              "content": "Полнота"
+                            },
+                            "yC2Dk": {
+                              "content": "Контекст ● · Решение ● · Альтернативы ◐ · Последствия ○",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "p9XVnJ",
+                      "name": "Body Text",
+                      "width": 720,
+                      "layout": "vertical",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "id": "GOxYN",
+                          "type": "ref",
+                          "ref": "sIYVq",
+                          "name": "Label КОНТЕКСТ",
+                          "descendants": {
+                            "gRuyr": {
+                              "content": "КОНТЕКСТ"
+                            },
+                            "YDdhR": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "ukEQs",
+                          "name": "P",
+                          "width": "fill_container",
+                          "fill": "$r-ink",
+                          "fontFamily": "$r-font-display",
+                          "fontSize": 17,
+                          "fontWeight": "normal",
+                          "lineHeight": 1.65,
+                          "content": "Агент теряет выводы прошлых сессий: каждый прогон начинает с нуля и повторно читает одни и те же документы.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "X3l5Xd",
+                      "name": "Spacer",
+                      "width": "fill_container",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "GYrwF",
+                      "name": "Actions",
+                      "width": "fill_container",
+                      "stroke": "$r-line",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 8,
+                      "padding": [
+                        16,
+                        0,
+                        0,
+                        0
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "Af2td",
+                          "type": "ref",
+                          "ref": "AGZ8E",
+                          "name": "Btn Принять",
+                          "descendants": {
+                            "A2sWO": {
+                              "icon": "check"
+                            },
+                            "R28EXB": {
+                              "content": "Принять"
+                            }
+                          }
+                        },
+                        {
+                          "id": "XNbVC",
+                          "type": "ref",
+                          "ref": "fmNlM",
+                          "name": "Btn Отклонить",
+                          "descendants": {
+                            "PHdZv": {
+                              "icon": "x"
+                            },
+                            "Y05KX": {
+                              "content": "Отклонить"
+                            }
+                          }
+                        },
+                        {
+                          "id": "j1KI9",
+                          "type": "ref",
+                          "ref": "GELAC",
+                          "name": "Btn Изменить",
+                          "descendants": {
+                            "h0Hdy": {
+                              "icon": "pencil"
+                            },
+                            "qEukW": {
+                              "content": "Изменить"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "bxUnJ",
+                          "name": "Sp",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "id": "uM5QE",
+                          "type": "ref",
+                          "ref": "Z1nj3G",
+                          "name": "Cmd",
+                          "descendants": {
+                            "S6MLfL": {
+                              "content": "mcp adr_update ADR-009 status=accepted · в CLI нет"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "g4F46",
+                  "type": "ref",
+                  "ref": "SreeO",
+                  "name": "Side",
+                  "width": 320,
+                  "height": "fill_container",
+                  "descendants": {
+                    "Fy6Zy/gRuyr": {
+                      "content": "СВЯЗИ"
+                    },
+                    "Fy6Zy/YDdhR": {
+                      "content": "5"
+                    },
+                    "MQQMc": {
+                      "type": "frame",
+                      "id": "CXg0t",
+                      "name": "Content",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "GgjVi",
+                          "name": "g1",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "опирается на"
+                        },
+                        {
+                          "id": "gqzo8",
+                          "type": "ref",
+                          "ref": "YAktM",
+                          "name": "Ref ADR-005 · Хранение данных",
+                          "descendants": {
+                            "y5MQsJ": {
+                              "content": "ADR-005 · Хранение данных"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "wPzQZ",
+                          "name": "g2",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "ссылаются"
+                        },
+                        {
+                          "id": "SIylw",
+                          "type": "ref",
+                          "ref": "YAktM",
+                          "name": "Ref RFC 25 · Doc curator agent",
+                          "descendants": {
+                            "y5MQsJ": {
+                              "content": "RFC 25 · Doc curator agent"
+                            }
+                          }
+                        },
+                        {
+                          "id": "il3SU",
+                          "type": "ref",
+                          "ref": "YAktM",
+                          "name": "Ref ARCHITECTURE § Агент",
+                          "descendants": {
+                            "y5MQsJ": {
+                              "content": "ARCHITECTURE § Агент"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "kZWmi",
+                          "name": "g3",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "задачи"
+                        },
+                        {
+                          "type": "text",
+                          "id": "ivvRR",
+                          "name": "n",
+                          "fill": "$r-ink-2",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "нет"
+                        }
+                      ]
+                    },
+                    "ucOSN/S6MLfL": {
+                      "content": "cod-doc adr relate ADR-009 …"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "b48dG",
+          "type": "ref",
+          "ref": "s4GRq",
+          "name": "Решения · Граф (тёмная)",
+          "x": 3040,
+          "y": 1400,
+          "height": 960,
+          "theme": {
+            "mode": "dark"
+          },
+          "descendants": {
+            "VMYLK/xAFxL": {
+              "stroke": "$r-signal"
+            },
+            "VMYLK/xAFxL/Spyqd": {
+              "fill": "$r-bar-text",
+              "fontWeight": "600"
+            },
+            "hmlwC/bd3mI": {
+              "type": "frame",
+              "id": "uEGDU",
+              "name": "Tabs",
+              "gap": 24,
+              "children": [
+                {
+                  "id": "AMtbg",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Вопросы",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Вопросы"
+                    },
+                    "C0D9o": {
+                      "content": "205",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "uvG7Z",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab ADR",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "ADR"
+                    },
+                    "C0D9o": {
+                      "content": "22",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "TTQw4",
+                  "type": "ref",
+                  "ref": "I3kMEX",
+                  "name": "Tab Граф",
+                  "descendants": {
+                    "p5TOV": {
+                      "content": "Граф"
+                    },
+                    "BwG5L": {
+                      "content": "",
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "G7cLz",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Полки",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Полки"
+                    },
+                    "C0D9o": {
+                      "content": "7",
+                      "enabled": true
+                    }
+                  }
+                }
+              ]
+            },
+            "YwTao": {
+              "type": "frame",
+              "id": "bq4XB",
+              "name": "Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "O9Pgdu",
+                  "name": "Main",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "fill": "$r-surface",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    32,
+                    48
+                  ],
+                  "children": [
+                    {
+                      "id": "UGpA4",
+                      "type": "ref",
+                      "ref": "CUzYh",
+                      "name": "Page Header",
+                      "width": "fill_container",
+                      "descendants": {
+                        "P7ik4": {
+                          "content": "ADR_GRAPH · СВЯЗИ"
+                        },
+                        "NN6Id": {
+                          "content": "Граф решений"
+                        },
+                        "h6IbIc": {
+                          "content": "Стрелка идёт от ADR, который заявляет связь, к тому, о котором она. Раскладку в вебе делает mermaid."
+                        },
+                        "WnZDn": {
+                          "type": "frame",
+                          "id": "z1sE6l",
+                          "name": "Actions",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "IiQ2O",
+                              "type": "ref",
+                              "ref": "fmNlM",
+                              "name": "Btn Экспорт mermaid",
+                              "descendants": {
+                                "PHdZv": {
+                                  "icon": "download"
+                                },
+                                "Y05KX": {
+                                  "content": "Экспорт mermaid"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VkVSq",
+                      "name": "Legend",
+                      "gap": 16,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "aPYsz",
+                          "type": "ref",
+                          "ref": "O317h",
+                          "name": "Legend действует",
+                          "descendants": {
+                            "zH5yv": {
+                              "fill": "$r-ok-soft",
+                              "stroke": "$r-ok",
+                              "strokeWidth": 1
+                            },
+                            "K5XFE": {
+                              "content": "действует"
+                            }
+                          }
+                        },
+                        {
+                          "id": "bYrDd",
+                          "type": "ref",
+                          "ref": "O317h",
+                          "name": "Legend ждёт решения",
+                          "descendants": {
+                            "zH5yv": {
+                              "fill": "$r-warn-soft",
+                              "stroke": "$r-warn",
+                              "strokeWidth": 1
+                            },
+                            "K5XFE": {
+                              "content": "ждёт решения"
+                            }
+                          }
+                        },
+                        {
+                          "id": "duB3d",
+                          "type": "ref",
+                          "ref": "O317h",
+                          "name": "Legend заменён",
+                          "descendants": {
+                            "zH5yv": {
+                              "fill": "$r-paper",
+                              "stroke": "$r-line-strong",
+                              "strokeWidth": 1
+                            },
+                            "K5XFE": {
+                              "content": "заменён"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "iSjP6",
+                          "name": "sep",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 14,
+                          "fontWeight": "normal",
+                          "content": "·"
+                        },
+                        {
+                          "type": "text",
+                          "id": "fkw6C",
+                          "name": "a",
+                          "fill": "$r-ink-2",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "── заменил"
+                        },
+                        {
+                          "type": "text",
+                          "id": "cahCz",
+                          "name": "b",
+                          "fill": "$r-ink-2",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "- - уточняет"
+                        },
+                        {
+                          "type": "text",
+                          "id": "cTFYG",
+                          "name": "c",
+                          "fill": "$r-ink-2",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "··· опирается на"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "F9S8I",
+                      "name": "Canvas",
+                      "width": "fill_container",
+                      "height": 420,
+                      "stroke": "$r-line",
+                      "strokeWidth": 1,
+                      "fill": "$r-paper",
+                      "cornerRadius": 8,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "RzpWs",
+                          "x": 40,
+                          "y": 40,
+                          "name": "N ADR-016",
+                          "width": 220,
+                          "stroke": "$r-ok",
+                          "strokeWidth": 1,
+                          "fill": "$r-ok-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "KdAtK",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-016"
+                            },
+                            {
+                              "type": "text",
+                              "id": "t8UnM",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Командная работа — через реплики и remote",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "muvBa",
+                          "x": 270,
+                          "y": 60,
+                          "name": "E уточняет →",
+                          "width": 150,
+                          "layout": "vertical",
+                          "gap": 3,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "RMXsp",
+                              "name": "l",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal",
+                              "content": "уточняет →"
+                            },
+                            {
+                              "type": "line",
+                              "id": "cMdax",
+                              "name": "line",
+                              "width": 150,
+                              "height": 0,
+                              "stroke": "$r-ink-3",
+                              "strokeWidth": 1
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "w9Ij5",
+                          "x": 430,
+                          "y": 40,
+                          "name": "N ADR-010",
+                          "width": 220,
+                          "stroke": "$r-ok",
+                          "strokeWidth": 1,
+                          "fill": "$r-ok-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "T5CQSh",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-010"
+                            },
+                            {
+                              "type": "text",
+                              "id": "OJ8hH",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Два профиля хранения: SQLite и PostgreSQL",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "h7yy1p",
+                          "x": 660,
+                          "y": 60,
+                          "name": "E уточняет →",
+                          "width": 150,
+                          "layout": "vertical",
+                          "gap": 3,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "x7IIZ",
+                              "name": "l",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal",
+                              "content": "уточняет →"
+                            },
+                            {
+                              "type": "line",
+                              "id": "Dh9JJ",
+                              "name": "line",
+                              "width": 150,
+                              "height": 0,
+                              "stroke": "$r-ink-3",
+                              "strokeWidth": 1
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Wio2u",
+                          "x": 820,
+                          "y": 40,
+                          "name": "N ADR-005",
+                          "width": 220,
+                          "stroke": "$r-ok",
+                          "strokeWidth": 1,
+                          "fill": "$r-ok-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "hQ9b0",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-005"
+                            },
+                            {
+                              "type": "text",
+                              "id": "IcVR6",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Хранение данных — PostgreSQL",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ODewX",
+                          "x": 40,
+                          "y": 190,
+                          "name": "N ADR-017",
+                          "width": 220,
+                          "stroke": "$r-ok",
+                          "strokeWidth": 1,
+                          "fill": "$r-ok-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "h7Fcst",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-017"
+                            },
+                            {
+                              "type": "text",
+                              "id": "MoWoL",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Глобальная идентичность и unit-of-work",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "c0g2j",
+                          "x": 150,
+                          "y": 124,
+                          "name": "V ↑ опирается на",
+                          "height": 56,
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "line",
+                              "id": "oaYss",
+                              "name": "line",
+                              "width": 0,
+                              "height": 56,
+                              "stroke": "$r-ink-3",
+                              "strokeWidth": 1
+                            },
+                            {
+                              "type": "text",
+                              "id": "o4y5vI",
+                              "name": "l",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal",
+                              "content": "↑ опирается на"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "BgTSt",
+                          "x": 820,
+                          "y": 250,
+                          "name": "N ADR-009",
+                          "width": 220,
+                          "stroke": "$r-warn",
+                          "strokeWidth": 1,
+                          "fill": "$r-warn-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "E1tgR7",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-009"
+                            },
+                            {
+                              "type": "text",
+                              "id": "FgtS5",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "LLM Cross-Session Memory Layer",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "X3gaNj",
+                          "x": 930,
+                          "y": 112,
+                          "name": "V ↑ опирается на",
+                          "height": 128,
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "line",
+                              "id": "Mp2Ya",
+                              "name": "line",
+                              "width": 0,
+                              "height": 128,
+                              "stroke": "$r-ink-3",
+                              "strokeWidth": 1
+                            },
+                            {
+                              "type": "text",
+                              "id": "LKN8z",
+                              "name": "l",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal",
+                              "content": "↑ опирается на"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "QGBbm",
+                          "x": 40,
+                          "y": 320,
+                          "name": "N ADR-012",
+                          "width": 220,
+                          "stroke": "$r-ok",
+                          "strokeWidth": 1,
+                          "fill": "$r-ok-soft",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "uUrlh",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-012"
+                            },
+                            {
+                              "type": "text",
+                              "id": "aN5lY",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Провенанс мутации (по факту реализации)",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "iOniF",
+                          "x": 270,
+                          "y": 340,
+                          "name": "E заменил →",
+                          "width": 150,
+                          "layout": "vertical",
+                          "gap": 3,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "M6C48",
+                              "name": "l",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal",
+                              "content": "заменил →"
+                            },
+                            {
+                              "type": "line",
+                              "id": "UvTUx",
+                              "name": "line",
+                              "width": 150,
+                              "height": 0,
+                              "stroke": "$r-ink-3",
+                              "strokeWidth": 1
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "HqtnZ",
+                          "x": 430,
+                          "y": 320,
+                          "name": "N ADR-011",
+                          "width": 220,
+                          "stroke": "$r-line-strong",
+                          "strokeWidth": 1,
+                          "fill": "$r-paper",
+                          "cornerRadius": 6,
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "RdRKs",
+                              "name": "i",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "600",
+                              "content": "ADR-011"
+                            },
+                            {
+                              "type": "text",
+                              "id": "ZWB7U",
+                              "name": "t",
+                              "width": "fill_container",
+                              "fill": "$r-ink",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "lineHeight": 1.4,
+                              "content": "Провенанс мутации: run_id, audit_log",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ooTQM",
+                      "name": "Standalone",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "id": "G5se1",
+                          "type": "ref",
+                          "ref": "sIYVq",
+                          "name": "Label БЕЗ СВЯЗЕЙ",
+                          "descendants": {
+                            "gRuyr": {
+                              "content": "БЕЗ СВЯЗЕЙ"
+                            },
+                            "YDdhR": {
+                              "content": "7"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "O7bvG",
+                          "name": "Refs",
+                          "gap": 16,
+                          "children": [
+                            {
+                              "id": "jOUz2",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-001",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-001"
+                                }
+                              }
+                            },
+                            {
+                              "id": "xMJs5",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-002",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-002"
+                                }
+                              }
+                            },
+                            {
+                              "id": "SqFZJ",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-003",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-003"
+                                }
+                              }
+                            },
+                            {
+                              "id": "SwZNG",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-004",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-004"
+                                }
+                              }
+                            },
+                            {
+                              "id": "LoU9E",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-013",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-013"
+                                }
+                              }
+                            },
+                            {
+                              "id": "jF2cb",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-014",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-014"
+                                }
+                              }
+                            },
+                            {
+                              "id": "BmGiA",
+                              "type": "ref",
+                              "ref": "YAktM",
+                              "name": "Ref ADR-015",
+                              "descendants": {
+                                "y5MQsJ": {
+                                  "content": "ADR-015"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "HK3Tm",
+          "type": "ref",
+          "ref": "s4GRq",
+          "name": "Решения · Полки (тёмная)",
+          "x": 4560,
+          "y": 1400,
+          "height": 960,
+          "theme": {
+            "mode": "dark"
+          },
+          "descendants": {
+            "VMYLK/xAFxL": {
+              "stroke": "$r-signal"
+            },
+            "VMYLK/xAFxL/Spyqd": {
+              "fill": "$r-bar-text",
+              "fontWeight": "600"
+            },
+            "hmlwC/bd3mI": {
+              "type": "frame",
+              "id": "BM913",
+              "name": "Tabs",
+              "gap": 24,
+              "children": [
+                {
+                  "id": "WM8FF",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Вопросы",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Вопросы"
+                    },
+                    "C0D9o": {
+                      "content": "205",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "rCaHH",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab ADR",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "ADR"
+                    },
+                    "C0D9o": {
+                      "content": "22",
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "zNTEk",
+                  "type": "ref",
+                  "ref": "C7I2sl",
+                  "name": "Tab Граф",
+                  "descendants": {
+                    "Em2Eb": {
+                      "content": "Граф"
+                    },
+                    "C0D9o": {
+                      "content": "",
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "tmZWb",
+                  "type": "ref",
+                  "ref": "I3kMEX",
+                  "name": "Tab Полки",
+                  "descendants": {
+                    "p5TOV": {
+                      "content": "Полки"
+                    },
+                    "BwG5L": {
+                      "content": "7",
+                      "enabled": true
+                    }
+                  }
+                }
+              ]
+            },
+            "YwTao": {
+              "type": "frame",
+              "id": "y9PK80",
+              "name": "Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "V3xqQR",
+                  "name": "Main",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "fill": "$r-surface",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    32,
+                    48
+                  ],
+                  "children": [
+                    {
+                      "id": "Xc3tX",
+                      "type": "ref",
+                      "ref": "CUzYh",
+                      "name": "Page Header",
+                      "width": "fill_container",
+                      "descendants": {
+                        "P7ik4": {
+                          "content": "ADR_TOPIC_LIST · ПОЛКИ"
+                        },
+                        "NN6Id": {
+                          "content": "Полки решений"
+                        },
+                        "h6IbIc": {
+                          "content": "Полка говорит, о чём решение. У ADR одна полка или ни одной; порядок здесь — порядок групп в списке ADR."
+                        },
+                        "WnZDn": {
+                          "type": "frame",
+                          "id": "y61XS",
+                          "name": "Actions",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "go88I",
+                              "type": "ref",
+                              "ref": "AGZ8E",
+                              "name": "Btn Новая полка",
+                              "descendants": {
+                                "A2sWO": {
+                                  "icon": "plus"
+                                },
+                                "R28EXB": {
+                                  "content": "Новая полка"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "EOKds",
+                      "name": "Shelves",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "iAvZY",
+                          "name": "Shelf Архитектура и стек",
+                          "width": "fill_container",
+                          "stroke": "$r-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "gap": 16,
+                          "padding": [
+                            12,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "i4Alb",
+                              "name": "Order",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "padding": [
+                                2,
+                                0,
+                                0,
+                                8
+                              ],
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "r9Xuv",
+                                  "name": "up",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-up",
+                                  "fill": "$r-line-strong"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "BR0wg",
+                                  "name": "dn",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-down",
+                                  "fill": "$r-ink-3"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "p9Vmg",
+                              "name": "Name",
+                              "width": 220,
+                              "layout": "vertical",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "E38GU",
+                                  "name": "n",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600",
+                                  "content": "Архитектура и стек"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "t4xBfa",
+                                  "name": "c",
+                                  "fill": "$r-ink-3",
+                                  "fontFamily": "$r-font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "2 ADR"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "y8Nuj",
+                              "name": "In",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "Bkp9h",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label ВХОДИТ",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "ВХОДИТ"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "p4ABfX",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Слои, направление зависимостей, язык и веб-фреймворк.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ORJmq",
+                              "name": "Not",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "U0sRmv",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label НЕ СЮДА",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "НЕ СЮДА"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "FFbIN",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink-2",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Где лежат данные — «Хранение».",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "pdGAc",
+                              "name": "Acts",
+                              "children": [
+                                {
+                                  "id": "Jv9oC",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Править",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "pencil"
+                                    },
+                                    "qEukW": {
+                                      "content": "Править"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Y8fVps",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Удалить",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "trash-2"
+                                    },
+                                    "qEukW": {
+                                      "content": "Удалить"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "UwuHX",
+                          "name": "Shelf Хранение",
+                          "width": "fill_container",
+                          "stroke": "$r-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "gap": 16,
+                          "padding": [
+                            12,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "J1Yab8",
+                              "name": "Order",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "padding": [
+                                2,
+                                0,
+                                0,
+                                8
+                              ],
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "TE8J7",
+                                  "name": "up",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-up",
+                                  "fill": "$r-ink-3"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "wiBP8",
+                                  "name": "dn",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-down",
+                                  "fill": "$r-ink-3"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "bEmWk",
+                              "name": "Name",
+                              "width": 220,
+                              "layout": "vertical",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Zb4BW",
+                                  "name": "n",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600",
+                                  "content": "Хранение"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ybMKt",
+                                  "name": "c",
+                                  "fill": "$r-ink-3",
+                                  "fontFamily": "$r-font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "2 ADR"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "iSOn1",
+                              "name": "In",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "v1vLa",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label ВХОДИТ",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "ВХОДИТ"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "yjER3",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "СУБД, профили хранения, где живёт состояние проекта.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "FxVtV",
+                              "name": "Not",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "rKep6",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label НЕ СЮДА",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "НЕ СЮДА"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "DgUCD",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink-2",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Векторный индекс — «Поиск и контекст».",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "i5fqs",
+                              "name": "Acts",
+                              "children": [
+                                {
+                                  "id": "jumKe",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Править",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "pencil"
+                                    },
+                                    "qEukW": {
+                                      "content": "Править"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "NQvoI",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Удалить",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "trash-2"
+                                    },
+                                    "qEukW": {
+                                      "content": "Удалить"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "G78XG",
+                          "name": "Shelf Агент",
+                          "width": "fill_container",
+                          "stroke": "$r-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "fill": "$r-signal-tint",
+                          "gap": 16,
+                          "padding": [
+                            12,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "z9Fsw",
+                              "name": "Order",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "padding": [
+                                2,
+                                0,
+                                0,
+                                8
+                              ],
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "JFzs2",
+                                  "name": "up",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-up",
+                                  "fill": "$r-ink-3"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "tgZTy",
+                                  "name": "dn",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-down",
+                                  "fill": "$r-ink-3"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "dmr1k",
+                              "name": "Name",
+                              "width": 220,
+                              "layout": "vertical",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Z4tveF",
+                                  "name": "n",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600",
+                                  "content": "Агент"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "R0nrVT",
+                                  "name": "c",
+                                  "fill": "$r-ink-3",
+                                  "fontFamily": "$r-font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "3 ADR"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LLpVS",
+                              "name": "In",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "Q8Zib",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label ВХОДИТ",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "ВХОДИТ"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "IzbQA",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Роль встроенного агента, память, шаги прогона.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "aA7U7",
+                              "name": "Not",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "ua2KZ",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label НЕ СЮДА",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "НЕ СЮДА"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "WryEG",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink-2",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Провенанс записей — «Провенанс».",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "F64aF",
+                              "name": "Acts",
+                              "children": [
+                                {
+                                  "id": "w3L6yo",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Править",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "pencil"
+                                    },
+                                    "qEukW": {
+                                      "content": "Править"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "vP9em",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Удалить",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "trash-2"
+                                    },
+                                    "qEukW": {
+                                      "content": "Удалить"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tIMct",
+                          "type": "ref",
+                          "ref": "Mk7xc",
+                          "name": "Delete Confirm",
+                          "width": "fill_container",
+                          "descendants": {
+                            "IQMqm": {
+                              "icon": "trash-2"
+                            },
+                            "UUR7n": {
+                              "content": "Удалить полку «Агент»? 3 ADR переедут в «Без темы». Тела ADR не меняются."
+                            },
+                            "CXjI0": {
+                              "content": "Удалить"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "X4uWq",
+                          "name": "Shelf Безопасность",
+                          "width": "fill_container",
+                          "stroke": "$r-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "gap": 16,
+                          "padding": [
+                            12,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "bE0mm",
+                              "name": "Order",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "padding": [
+                                2,
+                                0,
+                                0,
+                                8
+                              ],
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "o4emO",
+                                  "name": "up",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-up",
+                                  "fill": "$r-ink-3"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "tMuVK",
+                                  "name": "dn",
+                                  "width": 14,
+                                  "height": 14,
+                                  "library": "lucide",
+                                  "icon": "chevron-down",
+                                  "fill": "$r-ink-3"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "uJu4U",
+                              "name": "Name",
+                              "width": 220,
+                              "layout": "vertical",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "iHzyp",
+                                  "name": "n",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600",
+                                  "content": "Безопасность"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "TkMm3",
+                                  "name": "c",
+                                  "fill": "$r-warn",
+                                  "fontFamily": "$r-font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal",
+                                  "content": "пусто · в списке скрыта"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "L9Kom0",
+                              "name": "In",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "of9m4",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label ВХОДИТ",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "ВХОДИТ"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Um0KK",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Токены, роли, доступ удалённых пользователей.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "MgRon",
+                              "name": "Not",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "id": "bjUsp",
+                                  "type": "ref",
+                                  "ref": "sIYVq",
+                                  "name": "Label НЕ СЮДА",
+                                  "descendants": {
+                                    "gRuyr": {
+                                      "content": "НЕ СЮДА"
+                                    },
+                                    "YDdhR": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "fgnQi",
+                                  "name": "v",
+                                  "width": "fill_container",
+                                  "fill": "$r-ink-2",
+                                  "fontFamily": "$r-font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal",
+                                  "lineHeight": 1.45,
+                                  "content": "Синхронизация реплик — «Команда и синхронизация».",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qRvT3",
+                              "name": "Acts",
+                              "children": [
+                                {
+                                  "id": "yeHhb",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Править",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "pencil"
+                                    },
+                                    "qEukW": {
+                                      "content": "Править"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "WW9m5",
+                                  "type": "ref",
+                                  "ref": "GELAC",
+                                  "name": "Btn Удалить",
+                                  "descendants": {
+                                    "h0Hdy": {
+                                      "icon": "trash-2"
+                                    },
+                                    "qEukW": {
+                                      "content": "Удалить"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "x3NnqC",
+                          "name": "No Topic",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "padding": [
+                            12,
+                            0,
+                            12,
+                            30
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "jaMix",
+                              "name": "n",
+                              "fill": "$r-ink-2",
+                              "fontFamily": "$r-font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "600",
+                              "content": "Без темы"
+                            },
+                            {
+                              "type": "text",
+                              "id": "VdKze",
+                              "name": "c",
+                              "fill": "$r-ink-3",
+                              "fontFamily": "$r-font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "content": "3 ADR · всегда последняя"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SFflU",
+                      "name": "Sp",
+                      "width": "fill_container",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "u5TIWE",
+                      "name": "Footer",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "justifyContent": "end",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "eSGYD",
+                          "name": "h",
+                          "fill": "$r-ink-3",
+                          "fontFamily": "$r-font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal",
+                          "content": "То же из терминала"
+                        },
+                        {
+                          "id": "irPfM",
+                          "type": "ref",
+                          "ref": "Z1nj3G",
+                          "name": "Cmd",
+                          "descendants": {
+                            "S6MLfL": {
+                              "content": "cod-doc adr topic move Агент 2 -p cod-doc"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "frame",
+          "id": "ZHgbO",
+          "x": 6080,
+          "y": 1400,
+          "name": "Note · Тёмная тема (WUI-020)",
+          "width": 1440,
+          "stroke": "$r-line",
+          "strokeWidth": 1,
+          "fill": "$r-surface",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "gap": 6,
+          "padding": [
+            20,
+            24
+          ],
+          "children": [
+            {
+              "type": "text",
+              "id": "m0oGUE",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 16,
+              "fontWeight": "600",
+              "lineHeight": 1.5,
+              "content": "Тёмная тема — WUI-020",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "text",
+              "id": "y8YGb3",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink-2",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 13,
+              "fontWeight": "normal",
+              "lineHeight": 1.5,
+              "content": "• Четыре экрана выше — те же инстансы с theme mode: dark; хексов нет, все цвета — r-*. Ещё один тёмный экран — «Redesign · Куратор (тёмная)» на «Redesign · Desktop».",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "text",
+              "id": "Cswvo",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink-2",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 13,
+              "fontWeight": "normal",
+              "lineHeight": 1.5,
+              "content": "• Контраст WCAG (текст/фон), dark: ink/surface 14.6 · ink-2 8.2 · ink-3 4.3 · info 6.5 · warn/warn-soft 7.2 · ok/ok-soft 6.9 · signal 5.6.",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "text",
+              "id": "iIimf",
+              "name": "t",
+              "width": "fill_container",
+              "fill": "$r-ink-2",
+              "fontFamily": "$r-font-ui",
+              "fontSize": 13,
+              "fontWeight": "normal",
+              "lineHeight": 1.5,
+              "content": "• Light для сравнения: ink-3/surface 3.4, ink-3/paper 3.1 — ниже AA 4.5 для мелкого текста. ink-3 сейчас несёт мету 11–12 px (даты, счётчики): в light её стоит затемнить или поднять до ink-2. Решение — отдельной правкой токена.",
               "textGrowth": "fixed-width"
             }
           ]

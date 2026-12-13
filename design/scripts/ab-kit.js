@@ -92,7 +92,12 @@ var AB = (() => {
   };
   const link = (text, mono = false, o = {}) => (mono ? M : T)("Link", text, {fill: "$r-info", ...o});
   // Старый заголовок .page-title (до Ledger): Inter 20/700 над вкладками.
-  const legacyTitle = (text) => T("Page Title", text, {fontSize: 20, fontWeight: "700", fill: "$ab-fg-strong"});
+  // WUI-018: повторы As built — компоненты в «AB · Кит · повторы» (страница «As built · кит»).
+  const legacyTitle = (text) => ({type: "ref", ref: "r3Ite", name: "Page Title", descendants: {yFOh5: {content: text}}});
+  const emptyDot = (glyph, text, hint) => ({type: "ref", ref: "hy24L", name: "Empty", width: "fill_container", descendants: {S4V9g: {content: glyph}, YS3cH: {content: text}, ZpDFU: hint ? {content: hint} : {enabled: false}}});
+  const emptyDashed = (glyph, text, link, cmd) => ({type: "ref", ref: "d0DYl", name: "Empty", width: "fill_container", descendants: {WIHlA: {content: glyph}, b0mwsJ: {content: text}, SZ504: link ? {content: link} : {enabled: false}, w4WiX: {enabled: !!cmd}, iiJue: cmd ? {content: cmd} : {enabled: false}}});
+  const stat = (label, value) => ({type: "ref", ref: "FFBNl", name: "Stat " + label, descendants: {F70dqB: {content: label}, ksrPv: {content: value}}});
+  const nativeSelect = (value, styled = false, width) => ({type: "ref", ref: styled ? "ucgEv" : "V9RHw", name: "Native Select", ...(width ? {width} : {}), descendants: {[styled ? "UnqGf" : "h66asV"]: {content: value}}});
   const seg = (label, items, active) => ({type: "frame", name: "Seg " + label, height: 38, padding: 4, gap: 2, fill: "$ab-bg-alt", stroke: "$r-line", strokeWidth: 1, cornerRadius: 6, alignItems: "center", children: [
     T("Seg Label", label, {fontSize: 11, fill: "$r-ink-2"}),
     ...items.map((it) => ({type: "frame", name: "Seg " + it, height: 30, padding: [0, 12], cornerRadius: 4, alignItems: "center", fill: it === active ? "$r-surface" : "#00000000", stroke: it === active ? "$r-line" : "#00000000", strokeWidth: 1,
@@ -113,5 +118,5 @@ var AB = (() => {
     return s;
   };
   const content = (s) => Get(s, {depth: 1}).children[1].id;
-  return {T, M, C, globalTop, globalScreen, table, link, legacyTitle, seg, display, groupHead, backBar, idChip, select, card, listCard, GROUPS, TAG_COLORS, PRIO, rowMeta, input, tabs, crumbs, header, btn, filter, tag, row, bar, screen, content};
+  return {T, M, C, globalTop, globalScreen, table, link, legacyTitle, emptyDot, emptyDashed, stat, nativeSelect, seg, display, groupHead, backBar, idChip, select, card, listCard, GROUPS, TAG_COLORS, PRIO, rowMeta, input, tabs, crumbs, header, btn, filter, tag, row, bar, screen, content};
 })();
