@@ -23,24 +23,6 @@
     });
   }
 
-  // Палитра ортогональна light/dark. Круг: ledger → soft → default
-  // (classic, без атрибута) → ledger. В localStorage — имя палитры.
-  const PALETTE_KEY = 'cod-doc-palette';
-  const PALETTE_CYCLE = ['ledger', 'soft', 'default'];
-  const paletteToggle = document.getElementById('palette-toggle');
-  if (paletteToggle) {
-    paletteToggle.addEventListener('click', () => {
-      // Чужое значение атрибута (старое имя, расширение) — как classic: иначе
-      // indexOf(-1) всегда давал бы ledger, и выйти из круга было нельзя.
-      const attr = root.getAttribute('data-palette');
-      const current = PALETTE_CYCLE.includes(attr) ? attr : 'default';
-      const next = PALETTE_CYCLE[(PALETTE_CYCLE.indexOf(current) + 1) % PALETTE_CYCLE.length];
-      if (next === 'default') root.removeAttribute('data-palette');
-      else root.setAttribute('data-palette', next);
-      try { localStorage.setItem(PALETTE_KEY, next); } catch (e) { /* ignore */ }
-    });
-  }
-
   // Sync to system preference if user hasn't explicitly chosen.
   try {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');

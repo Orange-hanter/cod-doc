@@ -31,13 +31,6 @@
           resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         }
         document.documentElement.setAttribute('data-theme', resolved);
-        // Палитры: ledger (по умолчанию) → soft → default (classic).
-        var palette = localStorage.getItem('cod-doc-palette');
-        if (palette === 'default') {
-          document.documentElement.removeAttribute('data-palette');
-        } else if (palette === 'soft') {
-          document.documentElement.setAttribute('data-palette', 'soft');
-        }
       } catch (e) { /* localStorage may be denied — fall back to default */ }
     })();
   </script>
@@ -68,12 +61,11 @@
         m = window.mermaid;
       }
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      const isSoft = ['soft', 'ledger'].includes(document.documentElement.getAttribute('data-palette'));
       // startOnLoad вешается на событие load, а оно к этому моменту уже
       // прошло: загрузка выше асинхронная. Поэтому run() явно.
       m.initialize({
         startOnLoad: false,
-        theme: isDark ? 'dark' : (isSoft ? 'neutral' : 'default'),
+        theme: isDark ? 'dark' : 'neutral',
         securityLevel: 'strict',
       });
       return m;
@@ -180,12 +172,6 @@
             aria-label="Live updates: idle"
             title="Live updates: idle">idle</span>
     {% endif %}
-    <button type="button" class="palette-toggle" id="palette-toggle"
-            aria-label="Toggle palette" title="Палитра: Ledger / soft / classic">
-      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0zm0 1.5v13a6.5 6.5 0 0 1 0-13z"/>
-      </svg>
-    </button>
     <button type="button" class="theme-toggle" id="theme-toggle"
             aria-label="Toggle theme" title="Toggle theme">
       <svg class="icon-sun" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

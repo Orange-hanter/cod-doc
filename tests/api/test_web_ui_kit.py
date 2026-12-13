@@ -52,6 +52,16 @@ def test_ledger_is_default_palette() -> None:
     assert "css/_ledger.css" in r.text
 
 
+def test_palette_switch_is_gone() -> None:
+    """ADR-022 D1: палитра одна — ни кнопки, ни чтения сохранённой палитры."""
+    with _client() as client:
+        r = client.get("/ui/kit")
+    assert "palette-toggle" not in r.text
+    assert "cod-doc-palette" not in r.text
+    css = (ROOT / "static" / "css" / "_base.css").read_text(encoding="utf-8")
+    assert '[data-palette="soft"]' not in css
+
+
 def test_every_kit_class_in_templates_has_a_rule() -> None:
     css = (ROOT / "static" / "css" / "_ledger.css").read_text(encoding="utf-8")
     styled = set(_CLASS.findall(css))

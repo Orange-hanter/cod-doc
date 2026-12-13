@@ -2,8 +2,7 @@
  *
  * Пара к макросам `templates/web/_ui/ledger.html`: каждый класс `l-*` здесь
  * отвечает компоненту `R/*` из pencil-библиотеки «Ledger · Библиотека».
- * Цвета — только токены из _base.css (на palette=ledger они свои, на
- * classic/soft — сведены к старой палитре, поэтому кит не ломает их).
+ * Цвета — только токены из _base.css (палитра одна — ledger, ADR-022 D1).
  * Кегль — только calc(Npx * var(--text-scale, 1)): регулятор текста
  * (tests/api/test_web_text_style.py).
  *
@@ -46,7 +45,6 @@
   .l-assist-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .topbar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 }
-[data-palette="ledger"] .topbar .palette-toggle,
 [data-palette="ledger"] .topbar .theme-toggle { color: var(--bar-muted); border-color: var(--bar-line); background: transparent; }
 
 [data-palette="ledger"] nav.tabs a.active { color: var(--fg-strong); border-bottom-color: var(--ink); }
