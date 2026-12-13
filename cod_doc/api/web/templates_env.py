@@ -12,8 +12,15 @@ from fastapi.templating import Jinja2Templates
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import web_role
 from cod_doc.api.web.assist_ui import assist_ui
-from cod_doc.api.web.dates import fmt_date, fmt_datetime, fmt_relative, fmt_tooltip
+from cod_doc.api.web.dates import (
+    fmt_date,
+    fmt_datetime,
+    fmt_day_month,
+    fmt_relative,
+    fmt_tooltip,
+)
 from cod_doc.api.web.navigation import project_tab_groups, project_tabs
+from cod_doc.api.web.plural import ru_count
 from cod_doc.domain.entities import (
     TASK_STATUS_ALIASES,
     DocumentType,
@@ -152,6 +159,8 @@ templates.env.filters["urldecode"] = unquote
 templates.env.filters["relative_time"] = fmt_relative
 templates.env.filters["short_datetime"] = fmt_datetime
 templates.env.filters["short_date"] = fmt_date
+templates.env.filters["day_month"] = fmt_day_month
+templates.env.filters["ru_count"] = ru_count
 templates.env.filters["ts_tooltip"] = fmt_tooltip
 # Avoid passing the same enum dump from every handler — make it a Jinja global.
 templates.env.globals["task_status_options"] = TASK_STATUS_OPTIONS

@@ -56,7 +56,7 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     QuestionStatus,
 )
-from cod_doc.services import question_service
+from cod_doc.services import decision_counts, question_service
 from cod_doc.services.question_service import (
     QuestionAlreadyExistsError,
     QuestionNotFoundError,
@@ -274,6 +274,7 @@ def questions_list(
         {
             "assist_target": assist_target(screen=SCREEN_QUESTIONS_LIST),
             "project": proj.entry,
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             "rows": ordered,
             "groups": _question_groups(ordered, viewer) if status == "open" else [],
             "sort": sort,

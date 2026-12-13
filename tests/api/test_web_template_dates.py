@@ -24,7 +24,7 @@ from pathlib import Path
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "cod_doc" / "templates" / "web"
 
 #: Фильтры из cod_doc/api/web/dates.py. Расширять только вместе с модулем.
-APPROVED_FILTERS = ("relative_time", "short_datetime", "short_date", "ts_tooltip")
+APPROVED_FILTERS = ("relative_time", "short_datetime", "short_date", "day_month", "ts_tooltip")
 
 #: Поля, которые несут время. Совпадение по имени атрибута, а не по типу:
 #: шаблон не знает типов, и в этом вся проблема.

@@ -26,10 +26,12 @@ PROJECT_TABS: Final[tuple[ProjectTab, ...]] = (
     ProjectTab("stories", "Stories", "/stories"),
     ProjectTab("plans", "Plans", "/plans"),
     ProjectTab("roadmap", "Roadmap", "/roadmap"),
-    ProjectTab("adr", "ADRs", "/adr"),
+    ProjectTab("adr", "ADR", "/adr"),
+    ProjectTab("adr_graph", "Граф", "/adr/graph"),
+    ProjectTab("adr_shelves", "Полки", "/adr/shelves"),
     ProjectTab("scenarios", "Scenarios", "/scenarios"),
-    ProjectTab("questions", "Questions", "/questions"),
-    ProjectTab("proposals", "Proposals", "/proposals"),
+    ProjectTab("questions", "Вопросы", "/questions"),
+    ProjectTab("proposals", "Предложения", "/proposals"),
     ProjectTab("metrics", "Metrics", "/metrics"),
     ProjectTab("commits", "Commits", "/commits"),
     ProjectTab("code_refs", "Code refs", "/code-refs"),
@@ -63,7 +65,13 @@ TAB_GROUPS: Final[tuple[TabGroup, ...]] = (
     TabGroup("docs", "Docs", ("docs", "scenarios", "code_refs", "search")),
     TabGroup("work", "Work", ("tasks", "stories")),
     TabGroup("plans", "Plans", ("plans", "roadmap")),
-    TabGroup("decisions", "Decisions", ("adr", "questions", "proposals")),
+    # WUI-026: порядок и подписи — по макету «Решения»; граф и полки — вкладки,
+    # а не кнопки в шапке списка ADR.
+    TabGroup(
+        "decisions",
+        "Decisions",
+        ("questions", "adr", "adr_graph", "adr_shelves", "proposals"),
+    ),
     TabGroup("activity", "Activity", ("activity", "revisions", "commits", "routines")),
 )
 

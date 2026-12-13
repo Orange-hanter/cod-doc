@@ -36,6 +36,7 @@ from cod_doc.services import (
     approval_service,
     curator_ops,
     curator_service,
+    decision_counts,
     question_service,
     request_identity,
 )
@@ -120,6 +121,7 @@ def proposals_list(
         {
             "assist_target": assist_target(screen=SCREEN_PROPOSALS),
             "project": {"name": proj.entry.name},
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             # Не `items`: у словаря в Jinja это метод, и цикл молча пошёл бы по нему.
             "proposals": [_proposal_row(item) for item in page["items"]],
             "total": page["total"],

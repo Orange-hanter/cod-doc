@@ -33,20 +33,23 @@ from cod_doc.api.web.assist_ui import (
 )
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
+from cod_doc.api.web.dates import fmt_day_month
 from cod_doc.api.web.markdown import (
     autolink_adr_refs,
     lead_paragraph,
     outline,
     render_markdown,
 )
+from cod_doc.api.web.plural import ru_count
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import SortKey, SortSpec, SortState, sort_state
 from cod_doc.api.web.templates_env import templates
-from cod_doc.domain.entities import ActorKind, ADRStatus, EntityKind, actor_kind_for_author
+from cod_doc.domain.entities import ADRStatus, EntityKind
 from cod_doc.services import (
     adr_health,
     adr_service,
     adr_topic_service,
+    decision_counts,
     revision_service,
     task_service,
 )
@@ -126,36 +129,29 @@ _GRAPH_CLASSDEF = {
 #: ARG-004: фильтры сводки над списком (``?view=``).
 _LIST_VIEWS = frozenset({"pending", "gaps", "replaced"})
 
-#: Знак слева от номера. У действующего знака нет — строка молчит.
-_STATUS_GLYPH = {
-    "proposed": "!",
-    "superseded": "↻",
-    "deprecated": "⊘",
-    "rejected": "×",
-}
-
-#: Класс цвета знака. Полные имена, а не f-строка: их ищет
-#: ``test_no_dead_adr_selectors`` — у каждого класса есть правило в CSS.
-_GLYPH_CLASS = {
-    "proposed": "adr-glyph-proposed",
-    "superseded": "adr-glyph-superseded",
-    "deprecated": "adr-glyph-deprecated",
-    "rejected": "adr-glyph-rejected",
+#: WUI-026: метка статуса — словом и тоном кита. У действующего в списке
+#: метки нет — строка молчит; на карточке она есть всегда.
+_STATUS_TAG: dict[str, tuple[str, str]] = {
+    "proposed": ("ждёт решения", "warn"),
+    "accepted": ("действует", "ok"),
+    "superseded": ("заменено", "neutral"),
+    "deprecated": ("снято", "neutral"),
+    "rejected": ("отклонено", "neutral"),
 }
 
 #: Находки ``adr_health``, которые список показывает как пробел в записи.
 #: ``adr_stale_proposal`` сюда не входит: долгое ожидание уже видно в
 #: колонке «когда» и в фильтре «ждут решения».
 _GAP_TEXT = {
-    "adr_missing_decided_at": "accepted without a decision date",
-    "adr_empty_decision": "the Decision section is empty",
-    "adr_proposed_has_date": "has a decision date but is not accepted",
-    "adr_depends_on_closed": "depends on a decision that is no longer in force",
+    "adr_missing_decided_at": "принято без даты решения",
+    "adr_empty_decision": "раздел Decision пуст",
+    "adr_proposed_has_date": "есть дата решения, но решение не принято",
+    "adr_depends_on_closed": "опирается на недействующее решение",
 }
 
 
 #: Подпись полки для ADR без темы; это не строка в ``adr_topic``.
-_NO_TOPIC = "No topic"
+_NO_TOPIC = "Без темы"
 
 
 def _shelf_sort_key(
@@ -183,11 +179,11 @@ _ADR_STATUS_RANK: dict[str, int] = {
 }
 ADR_SORT = SortSpec(
     keys={
-        "shelf": SortKey("shelf", lambda it: it["sort"]),
-        "id": SortKey("id", lambda it: natural_key(it["adr_id"])),
-        "title": SortKey("title", lambda it: (it["title"] or "").casefold()),
-        "status": SortKey("status", lambda it: _ADR_STATUS_RANK.get(it["status"])),
-        "date": SortKey("date", lambda it: it["date"], desc_first=True),
+        "shelf": SortKey("по полкам", lambda it: it["sort"]),
+        "id": SortKey("по номеру", lambda it: natural_key(it["adr_id"])),
+        "title": SortKey("по названию", lambda it: (it["title"] or "").casefold()),
+        "status": SortKey("по статусу", lambda it: _ADR_STATUS_RANK.get(it["status"])),
+        "date": SortKey("по дате", lambda it: it["date"], desc_first=True),
     },
     default="shelf",
     tiebreak=lambda it: natural_key(it["adr_id"]),
@@ -261,33 +257,32 @@ def _when(status: str, decided_at: date | None, created: date, today: date) -> d
         days = (today - created).days
         stale = days > adr_health.STALE_PROPOSAL_DAYS
         return {
-            "text": f"waiting {days} d",
+            "text": f"ждёт {days} дн",
             "cls": "adr-when-stale" if stale else "adr-when-waiting",
-            "title": f"proposed {created.isoformat()}",
+            "title": f"заведено {created.isoformat()}",
         }
     if status == "accepted" and decided_at is None:
         return {
-            "text": "no date",
+            "text": "нет даты",
             "cls": "adr-date-missing",
-            "title": "Accepted without a decision date — see routine adr_health",
+            "title": "Принято без даты решения — см. рутину adr_health",
         }
-    return {"text": decided_at.isoformat() if decided_at else "—", "cls": "", "title": ""}
+    if decided_at is None:
+        return {"text": "—", "cls": "", "title": ""}
+    return {"text": fmt_day_month(decided_at, today), "cls": "", "title": decided_at.isoformat()}
 
 
-def _facts(status: str, created: date, author: str, ref: dict[str, int]) -> list[str]:
-    """Строка фактов под заголовком: то, что нужно, чтобы решать, не открывая ADR."""
-    facts = []
-    if status == "proposed":
-        facts.append(f"proposed {created.isoformat()}")
-    # Роль автора — только через резолвер ADR-012, не по префиксу строки.
-    is_agent = actor_kind_for_author(author) == ActorKind.AGENT
-    facts.append("written by an agent" if is_agent else f"by {author}")
-    docs, tasks = ref["docs"], ref["tasks"]
-    facts.append(
-        f"{docs} doc section{'s' if docs != 1 else ''} refer to it" if docs else "no doc references"
-    )
-    facts.append(f"{tasks} linked task{'s' if tasks != 1 else ''}" if tasks else "no tasks")
-    return facts
+def _facts(author: str, ref: dict[str, int], links: int) -> list[str]:
+    """Вторая строка черновика (макет WUI-026): автор · разделы документов · задачи · связи.
+
+    ``reference_counts`` считает секции, а не документы — подпись говорит то же.
+    """
+    return [
+        author,
+        ru_count(ref["docs"], "раздел", "раздела", "разделов"),
+        ru_count(ref["tasks"], "задача", "задачи", "задач"),
+        ru_count(links, "связь", "связи", "связей"),
+    ]
 
 
 def _relation_notes(graph: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
@@ -306,17 +301,17 @@ def _relation_notes(graph: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
         out.setdefault(adr_id, []).append({"label": label, "adr_id": target})
 
     for e in graph["edges"]:
-        add(e["from"], "replaces", e["to"])
-        add(e["to"], "replaced by", e["from"])
+        add(e["from"], "заменяет", e["to"])
+        add(e["to"], "заменено в", e["from"])
     for rel in graph["relations"]:
         src, dst, kind = rel["from"], rel["to"], rel["kind"]
         proposed = status.get(src) == "proposed"
         if kind == "amends":
-            add(src, "will amend" if proposed else "amends", dst)
+            add(src, "уточнит" if proposed else "уточняет", dst)
             if not proposed:
-                add(dst, "amended by", src)
+                add(dst, "уточнён в", src)
         else:
-            add(src, "depends on", dst)
+            add(src, "опирается на", dst)
     return out
 
 
@@ -329,10 +324,10 @@ _GRAPH_RELATION_ARROW = {
 
 #: ARG-005: разделы тела, полноту которых карточка показывает перед решением.
 _RECORD_FIELDS: tuple[tuple[str, str], ...] = (
-    ("context", "Context"),
-    ("decision", "Decision"),
-    ("alternatives", "Alternatives"),
-    ("consequences", "Consequences"),
+    ("context", "Контекст"),
+    ("decision", "Решение"),
+    ("alternatives", "Альтернативы"),
+    ("consequences", "Последствия"),
 )
 
 #: Сколько символов названия альтернативы показывать в блоке «Rejected».
@@ -383,26 +378,26 @@ def _decision_effects(rels: dict[str, list[dict[str, Any]]]) -> list[dict[str, A
             effects.append(
                 {
                     **r,
-                    "text": "gets “amended by” this ADR; both stay in force",
+                    "text": "получит «уточнён в» этим ADR; оба остаются в силе",
                     "warn": r["status"] in _CLOSED_STATUSES,
                 }
             )
         elif r["status"] == "accepted":
-            effects.append({**r, "text": "this ADR relies on it — it is in force", "warn": False})
+            effects.append({**r, "text": "действует — на него можно опереться", "warn": False})
         elif r["status"] == "proposed":
             effects.append(
-                {**r, "text": "is not accepted yet — accept it first or together", "warn": True}
+                {**r, "text": "ещё не принят — примите его раньше или вместе", "warn": True}
             )
         else:
             effects.append(
-                {**r, "text": f"is {r['status']} — revisit this dependency", "warn": True}
+                {**r, "text": f"в статусе {r['status']} — пересмотрите зависимость", "warn": True}
             )
     for r in rels.get("incoming", []):
         if r["kind"] == "depends_on":
             effects.append(
                 {
                     **r,
-                    "text": "depends on this ADR — it can be accepted after this one",
+                    "text": "опирается на этот ADR — его примут после",
                     "warn": False,
                 }
             )
@@ -490,24 +485,21 @@ def adr_list(
     for r in all_rows:
         if not _row_visible(r.adr_id, r.status, status=status, view=view, gaps=gaps):
             continue
-        pending = r.status == "proposed"
-        row_gaps = gaps.get(r.adr_id, [])
+        row_notes = notes.get(r.adr_id, [])
         ref = refs.get(r.adr_id, {"docs": 0, "tasks": 0})
         items.append(
             {
                 "adr_id": r.adr_id,
                 "title": r.title,
                 "status": r.status,
-                "glyph": _STATUS_GLYPH.get(r.status, ""),
-                "glyph_cls": _GLYPH_CLASS.get(r.status, ""),
+                # У действующего метки нет: строка молчит (ARG-004).
+                "tag": _STATUS_TAG.get(r.status) if r.status != "accepted" else None,
                 "author": r.author,
                 "closed": r.status in _CLOSED_STATUSES,
-                "notes": notes.get(r.adr_id, []),
+                "notes": row_notes,
                 "when": _when(r.status, r.decided_at, r.created.date(), today),
-                "facts": _facts(r.status, r.created.date(), r.author, ref)
-                if pending or row_gaps
-                else [],
-                "gaps": row_gaps,
+                "facts": _facts(r.author, ref, len(row_notes)) if r.status == "proposed" else [],
+                "gaps": gaps.get(r.adr_id, []),
                 "topic_id": r.topic_id,
                 "sort": _shelf_sort_key(r.status, r.decided_at, r.created.date(), r.adr_id),
                 "date": r.decided_at or r.created.date(),
@@ -530,6 +522,7 @@ def adr_list(
             "sort": sort,
             "status_filter": status,
             "view": view,
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             "summary": {
                 "total": len(all_rows),
                 "in_force": counts.get("accepted", 0),
@@ -718,6 +711,7 @@ def adr_graph_page(
         {
             "assist_target": assist_target(screen=SCREEN_ADR_GRAPH),
             "project": proj.entry,
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             "graph": graph,
             "mermaid": mermaid_src,
             "has_nodes": bool(graph["nodes"]),
@@ -770,6 +764,7 @@ def adr_shelves_page(
         {
             "assist_target": assist_target(screen=SCREEN_ADR_SHELVES),
             "project": proj.entry,
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             "shelves": [
                 {
                     **adr_topic_service.topic_to_dict(t, adr_count=counts.get(t.row_id, 0)),
@@ -862,7 +857,7 @@ def adr_show(
     if row is None:
         raise HTTPException(status_code=404, detail=f"ADR {adr_id} not found")
     payload = adr_service.adr_to_dict(session, row, include_backlinks=True)
-    payload["status_icon"] = _STATUS_ICON.get(payload["status"], "•")
+    payload["status_tag"] = _STATUS_TAG.get(payload["status"], (payload["status"], "neutral"))
     payload["closed"] = payload["status"] in _CLOSED_STATUSES
     # ADR-049: заголовки внутри раздела — подпункты навигации «On this page».
     sections = [
@@ -951,6 +946,8 @@ def adr_show(
         {
             "project": proj.entry,
             "adr": payload,
+            "created": row.created,
+            "tab_counts": decision_counts.tab_counts(session, project_id),
             "adr_file": adr_file.as_posix() if (proj.entry.root / adr_file).is_file() else None,
             "sections": sections,
             "brief": _decision_brief(payload.get("decision"), slug),
@@ -966,7 +963,6 @@ def adr_show(
             "record": record,
             "record_gaps": [f["name"] for f in record if not f["ok"]],
             "decide": decide,
-            "author_is_agent": actor_kind_for_author(payload["author"]) == ActorKind.AGENT,
             "topics": adr_topic_service.names(session, project_id),
             "assist_target": assist_target("adr", row.adr_id, title=payload["title"]),
             "assist_sessions": subject_sessions(

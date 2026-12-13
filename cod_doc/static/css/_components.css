@@ -1261,8 +1261,6 @@ a.nav-card-title:hover { color: var(--accent); }
 .plans-table { min-width: 880px; }        /* scope + принцип прозой + прогресс-бар 100px */
 .roadmap-table { min-width: 960px; }      /* задача прозой + план + две даты + отметки */
 .tasks-legacy-table { min-width: 700px; }
-.adr-shelves-table { min-width: 720px; } /* порядок + имя с правкой + два текста + число */
-.adr-table { min-width: 560px; } /* знак + ID + заголовок с фактами + «когда»; автор в подсказке (ADO-236) */
 .section-tasks { min-width: 680px; }
 /* Живёт в узком треке `.overview-block` (auto-fit от 340px), поэтому порог
    ниже: здесь прокрутка внутри карточки — норма, а не сигнал о тесноте. */
@@ -1273,7 +1271,6 @@ a.nav-card-title:hover { color: var(--accent); }
 
 .plans-col-when,
 .tasks-legacy-col-when,
-.adr-col-when,
 .question-col-when { white-space: nowrap; }
 
 /* ── Settings form ────────────────────────────────────────────────────── */
@@ -3421,8 +3418,7 @@ details > summary { cursor: pointer; }
 /* Клик по всей строке списка. Растянутая ссылка, а не `onclick`: работает
    без JS и сохраняет обычное поведение ссылки (средняя кнопка, копирование
    адреса). Готового row-link паттерна в приложении не было. */
-.adr-table tbody tr, .scn-table tbody tr, .question-table tbody tr { position: relative; }
-.adr-table .adr-row-link::after,
+.scn-table tbody tr, .question-table tbody tr { position: relative; }
 .scn-table .scn-row-link::after,
 .question-table .question-row-link::after {
   content: "";
@@ -3430,10 +3426,10 @@ details > summary { cursor: pointer; }
   inset: 0;
 }
 /* Заголовок остаётся собственной ссылкой поверх оверлея. */
-.adr-table td a, .scn-table td a, .question-table td a { position: relative; z-index: 1; }
+.scn-table td a, .question-table td a { position: relative; z-index: 1; }
 
 /* ADO-135: возврат к списку виден с любой глубины прокрутки. */
-.adr-back, .scn-back, .question-back {
+.scn-back, .question-back {
   position: sticky;
   top: var(--topbar-h);
   z-index: 2;
@@ -3444,7 +3440,7 @@ details > summary { cursor: pointer; }
 }
 
 /* ADO-149: полоса страницы сущности — ← к родителю слева, ‹ prev · N / M ·
-   next › справа; липнет под топбаром, как .adr-back до неё. Обе части —
+   next › справа; липнет под топбаром, как .scn-back до неё. Обе части —
    пилюли на фоне карточки: на подложке страницы они читаются кнопками, а не
    голым текстом. Фон самой полосы — фон страницы, чтобы контент под ней не
    просвечивал при прокрутке. */
@@ -3570,192 +3566,6 @@ main:has(> .back-bar) .sections-nav {
   top: calc(var(--topbar-h) + var(--backbar-h) + var(--space-3));
 }
 
-/* ARG-004: сводка над списком — счёт и ссылки-фильтры вместо чипов статусов.
-   Ссылка-фильтр выглядит как подчёркнутое пунктиром число; выбранная —
-   сплошным. «Ждут решения» и «с пробелами» — тоном бейджа proposed. */
-.adr-filter { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: baseline; }
-.adr-summary { font-size: calc(13px * var(--text-scale, 1)); color: var(--muted); padding-bottom: var(--space-2); }
-.adr-summary-total { color: var(--fg); font-weight: 600; text-decoration: none; }
-.adr-summary-flt { color: var(--muted); text-decoration: none; border-bottom: 1px dashed currentColor; }
-.adr-summary-warn { color: var(--warning); }
-.adr-summary a:hover { text-decoration: none; color: var(--accent); }
-.adr-summary a.is-active { color: var(--fg-strong); border-bottom-style: solid; }
-
-/* ARG-009: заголовок полки — строка над её решениями. Число решений стоит в
-   колонке «когда», в одну вертикаль с датами (решение сессии в Cursor). */
-.adr-table tr.adr-shelf-head th,
-.adr-table tr.adr-shelf-head td {
-  padding-top: var(--space-4);
-  background: var(--bg-alt);
-  border-bottom: 1px solid var(--border);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.adr-shelf-name { font-size: calc(14px * var(--text-scale, 1)); font-weight: 600; color: var(--fg-strong); }
-.adr-shelf-loose { color: var(--muted); font-weight: 500; }
-.adr-shelf-count { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* Пузырь состава всплывает под «i», а не раздвигает строку: в потоке он
-   выталкивал название полки под себя. */
-.adr-shelf-about { position: relative; display: inline-block; margin-left: var(--space-2); font-weight: 400; vertical-align: middle; }
-.adr-shelf-about > summary {
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 17px;
-  height: 17px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  color: var(--muted);
-  font: italic calc(11px * var(--text-scale, 1))/1 Georgia, serif;
-  cursor: pointer;
-}
-.adr-shelf-about > summary::-webkit-details-marker { display: none; }
-.adr-shelf-about[open] > summary { border-color: var(--accent); color: var(--accent); }
-.adr-shelf-bubble {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 5;
-  width: min(560px, 80vw);
-  box-shadow: var(--shadow-md);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  font-size: calc(13px * var(--text-scale, 1));
-  white-space: normal;
-}
-/* На узком экране таблица прокручивается в .table-scroll, и absolute-пузырь
-   обрезается её правым краем. Скрипт в adr_list.html ставит его fixed по
-   координатам «i» при открытии и закрывает при прокрутке; без JS остаётся
-   absolute — обрезан, но доступен прокруткой таблицы. */
-.adr-shelf-bubble.is-pinned { width: auto; }
-
-/* ARG-010: выбор полки в шапке карточки. */
-.adr-topic-pick { display: inline-flex; align-items: center; gap: var(--space-1); }
-.adr-topic-pick select { font-size: calc(13px * var(--text-scale, 1)); padding: 2px 6px; }
-
-/* ARG-010: страница «Shelves». */
-.adr-shelves-col-order { width: 84px; white-space: nowrap; }
-.adr-shelves-move { display: inline-flex; gap: 4px; }
-.adr-shelves-text { max-width: 320px; font-size: calc(13px * var(--text-scale, 1)); }
-.adr-shelves-hidden { font-size: calc(12px * var(--text-scale, 1)); }
-.adr-shelves-loose td { color: var(--muted); background: var(--bg-alt); }
-
-/* Номер не переносится: на 390px «ADR-» и «001» разъезжались по строкам. */
-.adr-table td.mono { white-space: nowrap; }
-
-/* Знак статуса слева от номера; у действующего пусто. */
-.adr-col-glyph { width: 16px; padding-right: 0; text-align: center; font-weight: 700; }
-.adr-glyph-proposed { color: var(--warning); }
-.adr-glyph-superseded, .adr-glyph-deprecated { color: var(--muted); }
-.adr-glyph-rejected { color: var(--danger); }
-.adr-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* Срок ожидания черновика; после STALE_PROPOSAL_DAYS — янтарь. */
-.adr-when-waiting { color: var(--muted); }
-.adr-when-stale { color: var(--warning); font-weight: 600; }
-
-/* Строка фактов — только у черновиков и записей с пробелами. */
-.adr-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  margin-top: 2px;
-  font-size: calc(12px * var(--text-scale, 1));
-  color: var(--muted);
-}
-.adr-fact-gap { color: var(--warning); }
-
-/* Подсветка связанной строки при наведении на пометку связи. */
-@keyframes adr_row_pulse {
-  0%, 100% { color: var(--fg); }
-  35%, 65% { color: var(--warning); }
-}
-.adr-table tr.is-lit .adr-row-title { animation: adr_row_pulse 1.8s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .adr-table tr.is-lit .adr-row-title { animation: none; color: var(--warning); text-decoration: underline; }
-}
-
-/* ADO-232: пропущенная дата у accepted — пробел в данных, а не «нет даты». */
-.adr-date-missing {
-  padding: 1px 6px;
-  border: 1px dashed var(--warning-border);
-  border-radius: var(--radius-sm);
-  background: var(--warning-soft-bg);
-  color: var(--warning-soft-fg);
-  font-size: calc(12px * var(--text-scale, 1));
-}
-
-/* Строка недействующего решения приглушена, но кликабельна. */
-.adr-row-closed td { color: var(--muted); }
-.adr-row-closed td a:not(.adr-row-link) { color: var(--muted); }
-/* Пометка связи в строке: «· amends ADR-005». */
-.adr-rel { font-size: calc(13px * var(--text-scale, 1)); color: var(--muted); white-space: nowrap; }
-.adr-rel-link { color: var(--muted); border-bottom: 1px dotted currentColor; text-decoration: none; }
-.adr-rel-link:hover, .adr-rel-link:focus-visible { color: var(--warning); text-decoration: none; }
-/* ARG-005: блок «Needs a decision» у черновика — тон бейджа proposed. */
-.adr-decide {
-  margin: 0 0 var(--space-4);
-  border: 1px solid var(--warning-border);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  overflow: hidden;
-}
-.adr-decide-head {
-  padding: var(--space-2) var(--space-4);
-  background: var(--warning-soft-bg);
-  color: var(--warning-soft-fg);
-  font-weight: 600;
-}
-.adr-decide-head span { font-weight: 400; }
-.adr-decide-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
-.adr-decide-col { padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.adr-decide-col + .adr-decide-col { border-left: 1px solid var(--border-soft); }
-@media (max-width: 760px) {
-  .adr-decide-grid { grid-template-columns: minmax(0, 1fr); }
-  .adr-decide-col + .adr-decide-col { border-left: 0; border-top: 1px solid var(--border-soft); }
-}
-.adr-decide-blk { font-size: calc(14px * var(--text-scale, 1)); }
-.adr-decide-blk h3 {
-  margin: 0 0 var(--space-1);
-  font-size: calc(12px * var(--text-scale, 1));
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-.adr-decide-blk ul { margin: 0; padding-left: var(--space-4); }
-.adr-decide-blk p { margin: 0; }
-.adr-decide-warn { color: var(--warning); }
-.adr-decide-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: flex-start;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border-soft);
-  background: var(--bg-alt);
-}
-.adr-decide-confirm > summary { list-style: none; cursor: pointer; }
-.adr-decide-confirm > summary::-webkit-details-marker { display: none; }
-.adr-decide-confirm[open] { flex: 1 1 100%; }
-.adr-decide-form { margin-top: var(--space-3); font-size: calc(14px * var(--text-scale, 1)); }
-.adr-decide-form ul { margin: var(--space-1) 0 var(--space-3); padding-left: var(--space-4); }
-
-/* Полнота записи: заполненный раздел — зелёный, пустой — янтарный. */
-.adr-record { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.adr-record-ok, .adr-record-gap { font-size: calc(12px * var(--text-scale, 1)); padding: 1px 8px; border-radius: 999px; }
-.adr-record-ok { background: var(--success-soft-bg); color: var(--success-soft-fg); }
-.adr-record-gap { background: var(--warning-soft-bg); color: var(--warning-soft-fg); }
-
 /* Полоса связи или предупреждения над телом действующего ADR. */
 .adr-strip {
   margin: 0 0 var(--space-2);
@@ -3779,7 +3589,6 @@ main:has(> .back-bar) .sections-nav {
 }
 .adr-banner-deprecated { border-color: var(--border-strong); background: var(--bg-alt); color: var(--fg); }
 .adr-banner-rejected { border-color: var(--danger-border); background: var(--danger-soft-bg); color: var(--danger-soft-fg); }
-.adr-jump { text-decoration: none; }
 
 /* Карточка: тело слева, липкий сайдбар справа; уже 960px — одна колонка,
    сайдбар уходит под тело. min-width:0 держит широкие таблицы тела внутри
@@ -3797,6 +3606,8 @@ main:has(> .back-bar) .sections-nav {
 .adr-layout code { overflow-wrap: anywhere; }
 .adr-main .doc-body table { display: block; max-width: 100%; overflow-x: auto; }
 .adr-side {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border);
   position: sticky;
   top: calc(var(--topbar-h) + 40px);
   max-height: calc(100vh - var(--topbar-h) - 56px);
@@ -3830,12 +3641,9 @@ main:has(> .back-bar) .sections-nav {
   .adr-side-toggle[open] > summary::before { content: "−"; }
   .adr-side-toggle[open] > summary { margin-bottom: var(--space-3); }
 }
-.adr-side-block {
-  padding: var(--space-3);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-}
+/* WUI-026: панель справа плоская, как в макете — колонка за линией, блоки без рамок. */
+.adr-side-block { padding: 0 0 var(--space-3); border-bottom: 1px solid var(--border-soft); }
+.adr-side-block:last-child { border-bottom: none; }
 .adr-side-label {
   display: flex;
   align-items: center;

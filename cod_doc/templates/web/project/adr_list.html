@@ -1,130 +1,98 @@
 {% extends "base.html" %}
 {% import "_ui/ledger.html" as ui %}
-{% import "_frag/sort.html" as sorting %}
-{% block title %}ADRs · {{ project.name }} — COD-DOC{% endblock %}
+{% block title %}ADR · {{ project.name }} — COD-DOC{% endblock %}
+
+{#- WUI-026: строка решения по макету «ADR · реестр решений». Номер, заголовок,
+    вторая строка — связи (или автор и счётчики у черновика, или пробел записи);
+    справа — метка статуса и «когда». Действующее решение молчит: без метки. -#}
+{%- macro adr_row(it) -%}
+  {%- set _on = assist_ui(project.name).enabled %}
+  {% call ui.row(id=it.adr_id, href="/p/" ~ project.name ~ "/adr/" ~ it.adr_id, title=(it.when.title or it.author), attrs={"data-adr": it.adr_id, "data-assist-kind": "adr" if _on else None, "data-assist-ref": it.adr_id if _on else None}) %}
+    <div class="l-row-body adr-row-body{{ ' adr-row-closed' if it.closed }}">
+      <span class="l-row-text l-clamp-2">{{ it.title }}</span>
+      {%- if it.notes or it.facts or it.gaps %}
+      <span class="l-row-meta adr-row-sub">
+        {%- for g in it.gaps %}<span class="adr-fact-gap">{{ g }}</span>{% endfor -%}
+        {%- for n in it.notes %}<span>{{ n.label }} <a class="l-mono adr-rel-link" data-target="{{ n.adr_id }}" href="/p/{{ project.name }}/adr/{{ n.adr_id }}">{{ n.adr_id }}</a></span>{% endfor -%}
+        {%- if it.facts %}<span>{{ it.facts | join(" · ") }}</span>{% endif -%}
+      </span>
+      {%- endif %}
+    </div>
+    <div class="l-row-aside">
+      {%- if it.tag %}{{ ui.tag(it.tag[0], it.tag[1]) }}{% endif %}
+      <span class="l-mono adr-when {{ it.when.cls }}">{{ it.when.text }}</span>
+    </div>
+  {% endcall %}
+{%- endmacro -%}
+
 {% block content %}
 <nav class="crumbs">
   <a href="/">Projects</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
-  <span>ADRs</span>
+  <span>ADR</span>
 </nav>
 
 {% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-{% call ui.page_header("Architecture Decision Records", eyebrow="adr · " ~ project.name, lead="Decisions whose «why» must survive turnover: context, the choice, rejected alternatives and consequences. A newer ADR replaces an older one instead of editing it.") %}
-  {{ ui.button("Decision graph", "ghost", href="/p/" ~ project.name ~ "/adr/graph") }}
-  {{ ui.button("Shelves", "ghost", href="/p/" ~ project.name ~ "/adr/shelves") }}
-  {{ ui.button("+ New ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}
+{% call ui.page_header("Архитектурные решения", eyebrow="adr · реестр решений", lead="Решения, чьё «почему» должно пережить смену людей. Новый ADR заменяет старый, а не правит его.") %}
+  {{ ui.button("+ Новый ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}
 {% endcall %}
 
-{# ARG-004 (RFC 34 §3.2): сводка вместо чипов статусов. Числа «ждут решения»,
-   «с пробелами», «заменено» — ссылки-фильтры: без JS, как прежние чипы
-   (ADO-133). Остальное — просто счёт. #}
-<nav class="filter-bar adr-filter adr-summary" aria-label="Summary and filters">
-  <a class="adr-summary-total{% if not view and not status_filter %} is-active{% endif %}"
-     href="/p/{{ project.name }}/adr"{% if not view and not status_filter %} aria-current="page"{% endif %}>
-    {{ summary.total }} decisions</a>
-  <span>{{ summary.in_force }} in force</span>
-  {% if summary.pending %}
-    <a class="adr-summary-flt adr-summary-warn{% if view == "pending" %} is-active{% endif %}"
-       href="/p/{{ project.name }}/adr?view=pending"{% if view == "pending" %} aria-current="page"{% endif %}>
-      {{ summary.pending }} awaiting decision</a>
-  {% endif %}
-  {% if summary.gaps %}
-    <a class="adr-summary-flt adr-summary-warn{% if view == "gaps" %} is-active{% endif %}"
-       href="/p/{{ project.name }}/adr?view=gaps"{% if view == "gaps" %} aria-current="page"{% endif %}>
-      {{ summary.gaps }} with gaps in the record</a>
-  {% endif %}
-  {% if summary.replaced %}
-    <a class="adr-summary-flt{% if view == "replaced" %} is-active{% endif %}"
-       href="/p/{{ project.name }}/adr?view=replaced"{% if view == "replaced" %} aria-current="page"{% endif %}>
-      {{ summary.replaced }} replaced</a>
-  {% endif %}
-  {% if summary.withdrawn %}<span>{{ summary.withdrawn }} withdrawn</span>{% endif %}
-</nav>
+{# ARG-004 → WUI-026: сводка — простой текст, фильтры — чипы-ссылки (без JS). #}
+<p class="adr-summary">{{ summary.total | ru_count("решение", "решения", "решений") }} · {{ summary.in_force | ru_count("действует", "действуют", "действуют") }} · {{ summary.pending | ru_count("ждёт", "ждут", "ждут") }} решения · {{ summary.replaced }} заменено
+  {%- if summary.withdrawn %} · {{ summary.withdrawn }} снято или отклонено{% endif %}</p>
+
+{% set _base = "/p/" ~ project.name ~ "/adr" %}
+<div class="adr-toolbar">
+  <input type="search" class="l-input adr-search" data-list-filter=".adr-list"
+         placeholder="Фильтр по названию" aria-label="Фильтр по названию"
+         autocomplete="off" spellcheck="false">
+  <nav class="l-filters adr-chips" aria-label="Фильтры">
+    {{ ui.filter_chip("все", summary.total, href=_base, active=(not view and not status_filter)) }}
+    {{ ui.filter_chip("ждут решения", summary.pending, href=_base ~ "?view=pending", active=(view == "pending")) }}
+    {{ ui.filter_chip("с пробелами", summary.gaps, href=_base ~ "?view=gaps", active=(view == "gaps")) }}
+    {%- if summary.replaced %}
+    {{ ui.filter_chip("заменённые", summary.replaced, href=_base ~ "?view=replaced", active=(view == "replaced")) }}
+    {%- endif %}
+  </nav>
+  {# Порядок строк внутри полок (WUI-006): ссылки, без JS. #}
+  <details class="adr-sort">
+    <summary>{{ sort.spec.keys[sort.key].label }}{% if sort.key != sort.spec.default %} {{ sort.arrow(sort.key) }}{% endif %}</summary>
+    <nav class="adr-sort-menu" aria-label="Порядок">
+      {% for key, sk in sort.spec.keys.items() %}
+        <a href="{{ sort.href(key) }}"{% if sort.key == key %} aria-current="true"{% endif %}>{{ sk.label }}{{ sort.arrow(key) }}</a>
+      {% endfor %}
+    </nav>
+  </details>
+</div>
 
 {# Пусто = нет видимых строк; shelves собраны из тех же items (_group_by_shelf). #}
 {% if not items %}
   {% if status_filter or view %}
-    {% call ui.empty("Nothing matches this filter.", glyph="∅") %}
-      <p class="l-empty-desc"><a href="/p/{{ project.name }}/adr">Show all</a>.</p>
+    {% call ui.empty("Под фильтр ничего не попало.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="{{ _base }}">Показать все</a>.</p>
     {% endcall %}
   {% else %}
     {% call ui.empty("Решений пока нет.", glyph="∅") %}
-      <p class="l-empty-desc"><a href="/p/{{ project.name }}/adr/new">Заведите первое</a>,
-        когда «почему мы сделали так» должно пережить смену команды.</p>
+      <p class="l-empty-desc"><a href="{{ _base }}/new">Заведите первое</a>,
+        когда «почему мы сделали так» должно пережить смену команды,
+        или {{ ui.cmd("cod-doc adr new -p " ~ project.name ~ " -t …") }}</p>
     {% endcall %}
   {% endif %}
 {% else %}
-  <div class="list-controls">
-    {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('shelf') }}" title="Действующие, затем ждущие решения (ARG-009)">↺ Default order</a>{% endif %}
-    {{ sorting.filter(".adr-table", "Filter decisions… (/)") }}
-  </div>
-  <div class="table-scroll">
-  <table class="grid adr-table">
-    <thead>
-      <tr>
-        {{ sorting.th(sort, "status", '<span aria-hidden="true">◇</span><span class="adr-sr">Status</span>'|safe, "adr-col-glyph") }}
-        {{ sorting.th(sort, "id", "ID") }}
-        {{ sorting.th(sort, "title", "Decision") }}
-        {{ sorting.th(sort, "date", "When", "adr-col-when") }}
-      </tr>
-    </thead>
-    {# ARG-009 (RFC 34 §3.4): строки разложены по полкам. Пока полок нет,
-       группа одна и без заголовка — список выглядит плоским. #}
-    {%- set _assist_on = assist_ui(project.name).enabled %}
+  {# ARG-009 (RFC 34 §3.4): строки разложены по полкам; справа в заголовке —
+     состав полки («входит»). Пока полок нет, группа одна и без заголовка. #}
+  <div class="l-list adr-list">
     {% for shelf in shelves %}
-    <tbody data-filter-group>
+      {# shelf — dict: shelf.items в Jinja нашёл бы метод dict.items(), поэтому ключом. #}
       {% if shelf.name %}
-        <tr class="adr-shelf-head">
-          <th colspan="3" scope="rowgroup">
-            <span class="adr-shelf-name{% if shelf.no_topic %} adr-shelf-loose{% endif %}">{{ shelf.name }}</span>
-            {% if shelf.includes or shelf.excludes %}
-            <details class="adr-shelf-about">
-              <summary aria-label="What belongs on {{ shelf.name }}">i</summary>
-              <div class="adr-shelf-bubble">
-                {% if shelf.includes %}<div><b>In.</b> {{ shelf.includes }}</div>{% endif %}
-                {% if shelf.excludes %}<div class="muted"><b>Not here.</b> {{ shelf.excludes }}</div>{% endif %}
-                <a href="/p/{{ project.name }}/adr/shelves">Edit shelves</a>
-              </div>
-            </details>
-            {% endif %}
-          </th>
-          {# shelf — dict: shelf.items в Jinja нашёл бы метод dict.items(), поэтому ключом. #}
-          <td class="adr-col-when adr-shelf-count">{{ shelf["items"]|length }}</td>
-        </tr>
+        {% call ui.group(shelf.name, count=shelf["items"] | length, meta=shelf.includes or None) %}
+          {% for it in shelf["items"] %}{{ adr_row(it) }}{% endfor %}
+        {% endcall %}
+      {% else %}
+        {% for it in shelf["items"] %}{{ adr_row(it) }}{% endfor %}
       {% endif %}
-      {% for it in shelf["items"] %}
-        <tr data-filter-row data-adr="{{ it.adr_id }}"{% if it.closed %} class="adr-row-closed"{% endif %}{% if _assist_on %} data-assist-kind="adr" data-assist-ref="{{ it.adr_id }}"{% endif %}>
-          {# Знак — единственный носитель статуса в строке; у действующего пусто,
-             строка молчит. Для скринридера статус словом. #}
-          <td class="adr-col-glyph {{ it.glyph_cls }}" title="{{ it.status }}">
-            <span aria-hidden="true">{{ it.glyph }}</span><span class="adr-sr">{{ it.status }}</span>
-          </td>
-          {# Ссылка в ID растягивается на строку через ::after (ADO-133). #}
-          <td class="mono"><a class="adr-row-link" href="/p/{{ project.name }}/adr/{{ it.adr_id }}">{{ it.adr_id }}</a></td>
-          <td>
-            <a class="adr-row-title" href="/p/{{ project.name }}/adr/{{ it.adr_id }}">{{ it.title }}</a>
-            {% for n in it.notes %}
-              <span class="adr-rel">· {{ n.label }}
-                <a class="mono adr-rel-link" data-target="{{ n.adr_id }}" href="/p/{{ project.name }}/adr/{{ n.adr_id }}">{{ n.adr_id }}</a></span>
-            {% endfor %}
-            {% if it.facts %}
-              <div class="adr-facts">
-                {% for g in it.gaps %}<span class="adr-fact-gap">{{ g }}</span>{% endfor %}
-                {% for f in it.facts %}<span>{{ f }}</span>{% endfor %}
-              </div>
-            {% endif %}
-          </td>
-          {# ADO-236: автор — в подсказке колонки, а не отдельной колонкой. #}
-          <td class="adr-col-when" title="{{ it.when.title or ('by ' ~ it.author) }}">
-            {%- if it.when.cls %}<span class="{{ it.when.cls }}">{{ it.when.text }}</span>{% else %}{{ it.when.text }}{% endif -%}
-          </td>
-        </tr>
-      {% endfor %}
-    </tbody>
     {% endfor %}
-  </table>
   </div>
   {# ARG-004: наведение или фокус на пометке связи подсвечивает связанную
      строку; гаснет через 2 с после ухода. Без JS пометка — обычная ссылка. #}
@@ -134,8 +102,8 @@
       let timer = null;
       let lit = null;
       const off = () => { if (lit) lit.classList.remove('is-lit'); lit = null; };
-      document.querySelectorAll('.adr-table .adr-rel-link[data-target]').forEach((a) => {
-        const row = document.querySelector(`.adr-table tr[data-adr="${CSS.escape(a.dataset.target)}"]`);
+      document.querySelectorAll('.adr-list .adr-rel-link[data-target]').forEach((a) => {
+        const row = document.querySelector(`.adr-list [data-adr="${CSS.escape(a.dataset.target)}"]`);
         if (!row) return;
         const on = () => { clearTimeout(timer); if (lit !== row) { off(); row.classList.add('is-lit'); lit = row; } };
         const leave = () => { clearTimeout(timer); timer = setTimeout(off, HOLD_MS); };
@@ -144,39 +112,6 @@
         a.addEventListener('mouseleave', leave);
         a.addEventListener('blur', leave);
       });
-    })();
-    // На узком экране таблица прокручивается сама, и пузырь «i» обрезается её
-    // краем: открытый пузырь ставим fixed по координатам «i», а прокрутка
-    // (страницы или таблицы) его закрывает — fixed-блок от «i» бы оторвался.
-    (() => {
-      const narrow = window.matchMedia('(max-width: 640px)');
-      const GAP = 4;
-      const EDGE = 16;
-      const pin = (box) => {
-        const bubble = box.querySelector('.adr-shelf-bubble');
-        if (!bubble) return;
-        if (!box.open || !narrow.matches) {
-          bubble.classList.remove('is-pinned');
-          bubble.style.cssText = '';
-          return;
-        }
-        const anchor = box.querySelector('summary').getBoundingClientRect();
-        bubble.classList.add('is-pinned');
-        // Выше экрана пузырь не бывает: длинный состав прокручивается внутри.
-        const maxHeight = window.innerHeight - 2 * EDGE;
-        bubble.style.cssText = `position:fixed;top:${anchor.bottom + GAP}px;left:${EDGE}px;right:${EDGE}px;max-height:${maxHeight}px;overflow-y:auto`;
-        // Снизу не помещается — над «i»; верх не выше края экрана.
-        const height = bubble.getBoundingClientRect().height;
-        if (anchor.bottom + GAP + height > window.innerHeight - EDGE) {
-          bubble.style.top = `${Math.max(EDGE, anchor.top - GAP - height)}px`;
-        }
-      };
-      const boxes = document.querySelectorAll('.adr-shelf-about');
-      boxes.forEach((box) => box.addEventListener('toggle', () => pin(box)));
-      const closeAll = () => boxes.forEach((box) => { if (box.open && narrow.matches) box.open = false; });
-      window.addEventListener('scroll', closeAll, { passive: true });
-      document.querySelectorAll('.table-scroll').forEach((el) => el.addEventListener('scroll', closeAll, { passive: true }));
-      narrow.addEventListener('change', () => boxes.forEach(pin));
     })();
   </script>
 {% endif %}

@@ -5,13 +5,11 @@
 <nav class="crumbs">
   <a href="/">Projects</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
-  <a href="/p/{{ project.name }}/adr">ADRs</a> /
+  <a href="/p/{{ project.name }}/adr">ADR</a> /
   <span>Graph</span>
 </nav>
 
-{% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
-
-<p class="adr-back"><a href="/p/{{ project.name }}/adr">← Back to ADR list</a></p>
+{% with slug=project.name, active="adr_graph" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {{ ui.page_header("Decision graph", eyebrow="adr graph · " ~ project.name, lead="Each arrow points from the ADR that states the link to the one it is about. Only ADRs with a link are drawn; the rest are listed below.") }}
 

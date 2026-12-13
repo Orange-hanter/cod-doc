@@ -5,7 +5,7 @@
 <nav class="crumbs">
   <a href="/">Projects</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
-  <a href="/p/{{ project.name }}/adr">ADRs</a> /
+  <a href="/p/{{ project.name }}/adr">ADR</a> /
   <span>{{ adr.adr_id }}</span>
 </nav>
 
@@ -15,29 +15,12 @@
    решения липнут под топбаром, а не прячутся внизу. #}
 {% include "_frag/back_bar.html" %}
 
-{# Недействующее решение говорит об этом первой строкой: читатель, пришедший
-   по ссылке из кода, иначе дочитает до конца решение, которое уже заменено. #}
-{% if superseded_by %}
-<div class="adr-banner">
-  <strong>No longer in force.</strong>
-  Replaced by
-  {% for r in superseded_by %}
-    <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> — {{ r.title }}{% if r.reason %} <span class="muted">({{ r.reason }})</span>{% endif %}{% if not loop.last %}; {% endif %}
-  {% endfor %}
-</div>
-{% elif adr.closed %}
-<div class="adr-banner {% if adr.status == "rejected" %}adr-banner-rejected{% else %}adr-banner-deprecated{% endif %}">
-  <strong>No longer in force.</strong> This ADR is <code>{{ adr.status }}</code>.
-</div>
-{% endif %}
-
-{# ADO-136: .task-hero — общий компонент (_task_detail.css:3), не page-scoped.
-   Тон героя намеренно нейтральный: словарь .status-tone-* описывает статусы
-   задач и ни одним именем не пересекается с ADRStatus — статус несёт бейдж. #}
-<header class="task-hero">
-  <div class="task-hero-row">
-    {#- Клик по ключу копирует сводку решения (макрос — _ui/ledger.html). #}
-    {%- import "_ui/ledger.html" as ui %}
+<div class="adr-layout">
+  <article class="adr-main">
+{# WUI-026: шапка по макету — мета-строка (ключ, статус, автор · создан ·
+   полка), заголовок дисплейным шрифтом. Клик по ключу копирует сводку. #}
+<header class="adr-head">
+  <div class="adr-meta">
     {{ ui.copy_chip(adr.adr_id, [
          adr.adr_id ~ " — " ~ adr.title,
          "Проект: " ~ project.name ~ " · статус: " ~ adr.status
@@ -46,120 +29,72 @@
          ("Файл: " ~ adr_file if adr_file else ""),
          "Ссылка: {origin}/p/" ~ project.name ~ "/adr/" ~ adr.adr_id,
          "CLI: cod-doc adr show " ~ adr.adr_id ~ " -p " ~ project.name,
-       ], cls="task-hero-id mono") }}
-    <span class="task-hero-title{% if adr.title | length > 120 %} l-title-long{% endif %}">{{ adr.title }}</span>
-    <span class="task-hero-meta">
-      <span class="badge badge-lg badge-{{ adr.status }}">{{ adr.status_icon }} {{ adr.status }}</span>
+       ]) }}
+    {{ ui.tag(adr.status_tag[0], adr.status_tag[1], title=adr.status) }}
+    <span class="adr-meta-text">
+      {{- adr.author }} · <span title="{{ created | ts_tooltip }}">создан {{ created | day_month }}</span>
+      {%- if adr.decided_at %} · <span title="{{ adr.decided_at | short_date }}">решено {{ adr.decided_at | day_month }}</span>{% endif %}
+      · {% if adr.topic %}полка «{{ adr.topic }}»{% else %}без темы{% endif -%}
     </span>
   </div>
-  <div class="task-hero-row muted">
-    <span class="meta-chip">Decided: {{ adr.decided_at | short_date }}</span>
-    <span class="meta-chip">Author: {{ adr.author }}</span>
-    {# ARG-010: полку меняют здесь, в любом статусе — это место решения, а не
-       его текст. Только из существующих; новую заводят на странице «Shelves». #}
-    {% if topics %}
-    <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/topic" class="adr-topic-pick">
-      <label><span class="adr-sr">Shelf</span>
-        <select name="topic" aria-label="Shelf">
-          <option value=""{% if not adr.topic %} selected{% endif %}>No topic</option>
-          {% for t in topics %}<option value="{{ t }}"{% if t == adr.topic %} selected{% endif %}>{{ t }}</option>{% endfor %}
-        </select>
-      </label>
-      <button type="submit" class="btn btn-sm">Move</button>
-    </form>
-    {% else %}
-    <a class="meta-chip" href="/p/{{ project.name }}/adr/shelves">No shelves yet</a>
-    {% endif %}
-    {% for r in supersedes %}
-      <a class="meta-chip" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">Replaces {{ r.adr_id }}</a>
-    {% endfor %}
-    {% if adr.status == "accepted" %}
-      <span class="meta-chip" title="Body and title are frozen. Amend by superseding; retire by deprecating.">🔒 locked</span>
-    {% endif %}
-    {% if adr.status in ("proposed", "accepted") %}
-      <a class="meta-chip adr-jump" href="#actions">
-        {%- if adr.status == "proposed" %}✎ Edit{% else %}Supersede / deprecate{% endif %} ↓</a>
-    {% endif %}
-  </div>
+  <h1 class="l-page-title{{ ' l-page-title-long' if adr.title | length > 120 }}">{{ adr.title }}</h1>
 </header>
 
-{# ARG-005 (RFC 34 §3.3): у черновика сверху — всё, что нужно, чтобы решить,
-   не дочитывая тело: последствия по связям, отвергнутое, кто опирается,
-   полнота записи. Принятие и отклонение — здесь же, подтверждение внутри
-   страницы, без диалогов браузера. #}
+{# Недействующее решение говорит об этом первой строкой: читатель, пришедший
+   по ссылке из кода, иначе дочитает до конца решение, которое уже заменено. #}
+{% if superseded_by %}
+<div class="adr-banner">
+  <strong>Не действует.</strong>
+  Заменено решением
+  {% for r in superseded_by %}
+    <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> — {{ r.title }}{% if r.reason %} <span class="muted">({{ r.reason }})</span>{% endif %}{% if not loop.last %}; {% endif %}
+  {% endfor %}
+</div>
+{% elif adr.closed %}
+<div class="adr-banner {% if adr.status == "rejected" %}adr-banner-rejected{% else %}adr-banner-deprecated{% endif %}">
+  <strong>Не действует.</strong> Статус ADR — {{ adr.status_tag[0] }}.
+</div>
+{% endif %}
+
+
+{# ARG-005 → WUI-026: у черновика сверху — всё, что нужно, чтобы решить, не
+   дочитывая тело. Строки «Суть перед решением» — только где есть данные. #}
 {% if decide %}
 <section class="adr-decide" aria-labelledby="decide-title">
-  <div class="adr-decide-head" id="decide-title">
-    Needs a decision <span>· waiting {{ decide.waiting }} day{{ "s" if decide.waiting != 1 }}{% if author_is_agent %} · written by an agent{% endif %}</span>
-  </div>
-  <div class="adr-decide-grid">
-    <div class="adr-decide-col">
-      <div class="adr-decide-blk">
-        <h3>If accepted</h3>
-        {% if decide.effects %}
-          <ul>
-            {% for e in decide.effects %}
-              <li{% if e.warn %} class="adr-decide-warn"{% endif %}>
-                <a class="mono" href="/p/{{ project.name }}/adr/{{ e.adr_id }}">{{ e.adr_id }}</a> {{ e.title }} — {{ e.text }}
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="muted">No other ADR is affected.</p>
-        {% endif %}
-      </div>
-      {% if decide.rejected %}
-      <div class="adr-decide-blk">
-        <h3>Rejected alternatives</h3>
-        <ul>{% for a in decide.rejected %}<li>{{ a }}</li>{% endfor %}</ul>
-      </div>
-      {% endif %}
-    </div>
-    <div class="adr-decide-col">
-      <div class="adr-decide-blk">
-        <h3>Who relies on it</h3>
-        <p>
-          {% if decide.doc_sections %}{{ decide.doc_sections }} doc section{{ "s" if decide.doc_sections != 1 }} in {{ decide.doc_count }} document{{ "s" if decide.doc_count != 1 }}{% else %}No doc references{% endif %}
-          · {% if task_links %}{{ task_links|length }} linked task{{ "s" if task_links|length != 1 }}{% else %}no tasks — implementation has not started{% endif %}
-        </p>
-      </div>
-      <div class="adr-decide-blk">
-        <h3>Record</h3>
-        <div class="adr-record">
-          {% for f in record %}<span class="{{ 'adr-record-ok' if f.ok else 'adr-record-gap' }}">{{ f.name }}</span>{% endfor %}
-        </div>
-        {% if record_gaps %}<p class="adr-decide-warn">Empty: {{ record_gaps|join(", ") }}. You can still accept.</p>{% endif %}
-      </div>
-    </div>
-  </div>
-  <div class="adr-decide-foot">
-    <details class="adr-decide-confirm">
-      <summary class="btn btn-primary">Accept…</summary>
-      <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/accept" class="adr-decide-form">
-        <p><b>Accept {{ adr.adr_id }}?</b></p>
-        <ul>
-          <li>Status becomes <code>accepted</code>; the title and body are frozen. To change the decision later, write a new ADR that replaces or amends this one.</li>
-          {% for e in decide.effects %}{% if e.kind == "amends" %}<li>{{ e.adr_id }} gets “amended by {{ adr.adr_id }}”.</li>{% endif %}{% endfor %}
-          {% for e in decide.effects %}{% if e.warn %}<li class="adr-decide-warn">{{ e.adr_id }} {{ e.text }}.</li>{% endif %}{% endfor %}
+  {{ ui.banner("Нужно решение · ждёт " ~ (decide.waiting | ru_count("день", "дня", "дней")) ~ ". Принятие сделает ADR действующим; дату решения поставит сервис.", "warn") }}
+  <h2 class="l-label adr-props-title" id="decide-title">Суть перед решением</h2>
+  <dl class="adr-props">
+    {% if brief %}
+      <div class="adr-prop"><dt>Суть</dt><dd><p class="adr-brief-lead l-clamp-3">{{ brief.lead | safe }}</p></dd></div>
+    {% endif %}
+    {% if decide.effects %}
+      <div class="adr-prop"><dt>При принятии</dt><dd>
+        <ul class="adr-prop-list">
+          {% for e in decide.effects %}
+            <li{% if e.warn %} class="adr-decide-warn"{% endif %}>
+              <a class="l-mono" href="/p/{{ project.name }}/adr/{{ e.adr_id }}">{{ e.adr_id }}</a> {{ e.title }} — {{ e.text }}
+            </li>
+          {% endfor %}
         </ul>
-        <label class="field">
-          <span class="label">Decision date</span>
-          <input name="decided_at" type="date" value="{{ decide.today }}" required>
-        </label>
-        <div class="form-actions"><button type="submit" class="btn btn-primary">Accept {{ adr.adr_id }}</button></div>
-      </form>
-    </details>
-    <details class="adr-decide-confirm">
-      <summary class="btn">Reject…</summary>
-      <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/reject" class="adr-decide-form">
-        <label class="field">
-          <span class="label">Why (goes to the revision)</span>
-          <input name="reason" placeholder="what made it lose">
-        </label>
-        <div class="form-actions"><button type="submit" class="btn btn-danger">Reject {{ adr.adr_id }}</button></div>
-      </form>
-    </details>
-  </div>
+      </dd></div>
+    {% endif %}
+    {% if decide.rejected %}
+      <div class="adr-prop"><dt>Отвергнуто</dt><dd>{{ decide.rejected | join("; ") }}</dd></div>
+    {% endif %}
+    {% if decide.doc_sections or task_links %}
+      <div class="adr-prop"><dt>Ссылаются</dt><dd>
+        {%- if decide.doc_sections %}{{ decide.doc_sections | ru_count("раздел", "раздела", "разделов") }} в {{ decide.doc_count | ru_count("документе", "документах", "документах") }}{% endif %}
+        {%- if decide.doc_sections and task_links %} · {% endif %}
+        {%- if task_links %}{{ task_links | length | ru_count("задача", "задачи", "задач") }}{% endif -%}
+      </dd></div>
+    {% endif %}
+    <div class="adr-prop"><dt>Полнота</dt><dd>
+      <span class="adr-record">
+        {%- for f in record %}<span class="{{ 'adr-record-ok' if f.ok else 'adr-record-gap' }}">{{ f.name }}</span>{% endfor -%}
+      </span>
+      {%- if record_gaps %} <span class="adr-decide-warn">· пусто: {{ record_gaps | join(", ") }}; принять всё равно можно</span>{% endif %}
+    </dd></div>
+  </dl>
 </section>
 {% endif %}
 
@@ -167,28 +102,26 @@
 {% if adr.status == "accepted" %}
   {% for r in relations.outgoing %}
     <div class="adr-strip">
-      {%- if r.kind == "amends" %}Amends <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }}. {{ r.adr_id }} stays in force.
-      {%- else %}Depends on <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }} <span class="muted">({{ r.status }})</span>.{% endif -%}
+      {%- if r.kind == "amends" %}Уточняет <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }}; {{ r.adr_id }} остаётся в силе.
+      {%- else %}Опирается на <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }} <span class="muted">({{ r.status }})</span>.{% endif -%}
     </div>
   {% endfor %}
   {% for r in relations.incoming %}{% if r.kind == "amends" and r.status != "proposed" %}
-    <div class="adr-strip">Amended by <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }}.</div>
+    <div class="adr-strip">Уточнено решением <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }}.</div>
   {% endif %}{% endfor %}
   {% for r in proposed_amendments %}
     <div class="adr-strip adr-strip-warn">
-      <span><b>Proposed amendment.</b> <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }} would amend this decision{% if r.waiting is not none %}; waiting {{ r.waiting }} day{{ "s" if r.waiting != 1 }}{% endif %}.</span>
+      <span><b>Предложено уточнение.</b> <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a> {{ r.title }} уточнит это решение{% if r.waiting is not none %}; ждёт {{ r.waiting | ru_count("день", "дня", "дней") }}{% endif %}.</span>
     </div>
   {% endfor %}
   {% if record_gaps %}
-    <div class="adr-strip adr-strip-warn"><span><b>Incomplete record.</b> Empty: {{ record_gaps|join(", ") }}.</span></div>
+    <div class="adr-strip adr-strip-warn"><span><b>Запись неполная.</b> Пусто: {{ record_gaps|join(", ") }}.</span></div>
   {% endif %}
 {% endif %}
 
-<div class="adr-layout">
-  <article class="adr-main">
     {# ADO-229: читатель, пришедший по ссылке из кода, ищет «что решили»;
        Context идёт первым в теле, поэтому суть поднята над ним. #}
-    {% if brief %}
+    {% if brief and not decide %}
       <section class="task-card adr-brief">
         <div class="task-card-header"><h2>Decision in brief</h2></div>
         <p class="adr-brief-lead">{{ brief.lead | safe }}</p>
@@ -225,8 +158,8 @@
       <div class="task-card-header"><h2>Actions</h2></div>
 
       {% if adr.status == "proposed" %}
-      <details class="adr-action" open>
-        <summary>Edit</summary>
+      <details class="adr-action" id="edit">
+        <summary>Изменить</summary>
         <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/edit" class="settings-form">
           <label class="field">
             <span class="label">Title</span>
@@ -328,6 +261,33 @@
       </p>
       {% endif %}
     </section>
+
+    {# WUI-026: панель решения черновика. Подтверждение — внутри страницы,
+       без диалогов браузера; дату решения ставит сервис (ARG-002). В CLI
+       принятия пока нет (ARG-013) — эквивалент только MCP. #}
+    {% if decide %}
+    <div class="adr-decide-bar">
+      <div class="adr-decide-actions">
+        <details class="adr-decide-confirm">
+          <summary class="l-btn l-btn-primary">Принять</summary>
+          <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/accept" class="adr-decide-form">
+            <p>Статус станет «действует», заголовок и тело замораживаются: менять решение дальше — новым ADR, который заменит или уточнит это.</p>
+            {% for e in decide.effects %}{% if e.warn %}<p class="adr-decide-warn">{{ e.adr_id }} {{ e.text }}.</p>{% endif %}{% endfor %}
+            {{ ui.button("Принять " ~ adr.adr_id, "primary", type="submit") }}
+          </form>
+        </details>
+        <details class="adr-decide-confirm">
+          <summary class="l-btn l-btn-secondary">Отклонить</summary>
+          <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/reject" class="adr-decide-form">
+            <input class="l-input" name="reason" placeholder="Почему — уйдёт в ревизию" aria-label="Причина отклонения">
+            {{ ui.button("Отклонить " ~ adr.adr_id, "danger", type="submit") }}
+          </form>
+        </details>
+        {{ ui.button("Изменить", "ghost", href="#edit") }}
+      </div>
+      {{ ui.cmd("mcp adr_update " ~ adr.adr_id ~ " status=accepted · в CLI нет") }}
+    </div>
+    {% endif %}
   </article>
 
   {# ADO-236: на телефоне сайдбар стоит над телом свёрнутым блоком, а не
@@ -336,11 +296,95 @@
      блок просто остаётся раскрытым. #}
   <aside class="adr-side">
   <details class="adr-side-toggle" open>
-    <summary>On this page · links · history</summary>
+    <summary>Связи · полка · история</summary>
     <div class="adr-side-body">
+    {#- WUI-026: «Связи» по макету — на что опирается, кто ссылается, задачи.
+        Группа без данных молчит; «ссылаются» и «задачи» посчитаны всегда,
+        поэтому их пустота — «нет», а не пропуск. -#}
+    {% set refs = adr.referenced_by %}
+    {% set out_deps = relations.outgoing | selectattr("kind", "equalto", "depends_on") | list %}
+    {% set out_amends = relations.outgoing | selectattr("kind", "equalto", "amends") | list %}
+    {% set ref_total = refs.docs | groupby("doc_key") | list | length + refs.tasks | length + refs.adrs | length + relations.incoming | length %}
+    {% set rel_total = out_deps | length + out_amends | length + supersedes | length + superseded_by | length + ref_total + task_links | length %}
+    <div class="adr-side-block adr-links">
+      <div class="adr-side-label">{{ ui.label("Связи", rel_total) }}</div>
+      {%- macro adr_link(r, note=None) -%}
+        <li><a class="l-mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }} · {{ r.title }}</a>
+          {%- if note %} <span class="adr-side-sub">{{ note }}</span>{% endif %}</li>
+      {%- endmacro -%}
+      {% if out_deps %}
+        <div class="adr-side-sub">опирается на</div>
+        <ul class="adr-side-list adr-side-rel">{% for r in out_deps %}{{ adr_link(r, None if r.status == "accepted" else r.status) }}{% endfor %}</ul>
+      {% endif %}
+      {% if out_amends %}
+        <div class="adr-side-sub">{{ "уточнит" if adr.status == "proposed" else "уточняет" }}</div>
+        <ul class="adr-side-list adr-side-rel">{% for r in out_amends %}{{ adr_link(r) }}{% endfor %}</ul>
+      {% endif %}
+      {% if supersedes %}
+        <div class="adr-side-sub">заменяет</div>
+        <ul class="adr-side-list adr-side-rel">{% for r in supersedes %}{{ adr_link(r) }}{% endfor %}</ul>
+      {% endif %}
+      {% if superseded_by %}
+        <div class="adr-side-sub">заменено в</div>
+        <ul class="adr-side-list adr-side-rel">{% for r in superseded_by %}{{ adr_link(r) }}{% endfor %}</ul>
+      {% endif %}
+      <div class="adr-side-sub">ссылаются</div>
+      {% if ref_total %}
+        <ul class="adr-side-list adr-side-rel adr-side-refs">
+          {% for r in relations.incoming %}
+            {{ adr_link(r, ("предлагает уточнение" if r.status == "proposed" else "уточняет") if r.kind == "amends" else "опирается") }}
+          {% endfor %}
+          {# Одна строка на документ: секций одного документа бывает с десяток. #}
+          {% for doc_key, secs in refs.docs | groupby("doc_key") %}
+            <li><a class="l-clamp-1" href="/p/{{ project.name }}/docs/{{ doc_key }}" data-peek title="{{ secs[0].title }}">{{ secs[0].title }}</a>
+              <div class="adr-side-sub l-clamp-1">
+                {%- for sec in secs %}<a href="/p/{{ project.name }}/docs/{{ doc_key }}#{{ sec.anchor }}" data-peek>§ {{ sec.heading }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
+              </div></li>
+          {% endfor %}
+          {% for t in refs.tasks %}
+            <li><a class="l-mono" href="/p/{{ project.name }}/tasks/{{ t.task_id }}" data-peek>{{ t.task_id }}</a> {{ t.title }}</li>
+          {% endfor %}
+          {% for r in refs.adrs %}{{ adr_link(r) }}{% endfor %}
+        </ul>
+      {% else %}
+        <p class="adr-side-none">нет</p>
+      {% endif %}
+      <div class="adr-side-sub">задачи</div>
+      {% if task_links %}
+        <ul class="adr-side-list adr-side-rel">
+          {% for link in task_links %}
+            <li><a class="l-mono" href="/p/{{ project.name }}/tasks/{{ link.task_id }}" data-peek>{{ link.task_id }}</a>
+              {% if link.title %}{{ link.title }}{% else %}<span class="adr-side-sub">задача не найдена</span>{% endif %}
+              <span class="adr-side-sub">· {{ link.relation | replace("_", " ") }}{% if link.status %} · {{ link.status }}{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="adr-side-none">нет</p>
+      {% endif %}
+      <div class="adr-side-sub">То же из терминала</div>
+      {{ ui.cmd("cod-doc adr relate " ~ adr.adr_id ~ " <ADR> --kind depends_on -p " ~ project.name) }}
+    </div>
+
+    {# ARG-010: полку меняют здесь, в любом статусе — это место решения, а не
+       его текст. Только из существующих; новую заводят на вкладке «Полки». #}
+    <div class="adr-side-block">
+      <div class="adr-side-label">{{ ui.label("Полка") }}</div>
+      {% if topics %}
+      <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/topic" class="adr-topic-pick">
+        <select class="l-select" name="topic" aria-label="Полка">
+          <option value=""{% if not adr.topic %} selected{% endif %}>Без темы</option>
+          {% for t in topics %}<option value="{{ t }}"{% if t == adr.topic %} selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+        {{ ui.button("Переложить", "secondary", size="sm", type="submit") }}
+      </form>
+      {% else %}
+        <a href="/p/{{ project.name }}/adr/shelves">Полок пока нет</a>
+      {% endif %}
+    </div>
+
     {% if sections|length > 1 %}
     <nav class="adr-side-block">
-      <div class="adr-side-label">On this page</div>
+      <div class="adr-side-label">{{ ui.label("На странице") }}</div>
       <ul class="adr-side-list">
         {% for s in sections %}<li><a href="#{{ s.anchor }}">{{ s.title }}</a>
           {%- if s.subs %}<ul class="adr-side-toc">
@@ -351,94 +395,16 @@
     </nav>
     {% endif %}
 
-    {# ARG-005: замены и связи одним блоком — то, что раньше было «Supersede chain». #}
-    {% set rel_total = supersedes|length + superseded_by|length + relations.outgoing|length + relations.incoming|length %}
-    {% if rel_total %}
-    <div class="adr-side-block">
-      <div class="adr-side-label">Relations <span class="count-chip">{{ rel_total }}</span></div>
-      <ul class="adr-side-list adr-side-rel">
-        {% for r in superseded_by %}
-          <li>{{ ui.tag("replaced by", "warn") }} <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
-        {% endfor %}
-        {% for r in supersedes %}
-          <li>{{ ui.tag("replaces") }} <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a><div class="muted adr-side-sub">{{ r.title }}</div></li>
-        {% endfor %}
-        {% for r in relations.outgoing %}
-          <li>{{ ui.tag(("will amend" if adr.status == "proposed" else "amends") if r.kind == "amends" else "depends on") }}
-            <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a>
-            <span class="badge badge-{{ r.status }}">{{ r.status }}</span><div class="muted adr-side-sub">{{ r.title }}</div></li>
-        {% endfor %}
-        {% for r in relations.incoming %}
-          <li>{{ ui.tag(("amendment proposed by" if r.status == "proposed" else "amended by") if r.kind == "amends" else "needed by") }}
-            <a class="mono" href="/p/{{ project.name }}/adr/{{ r.adr_id }}">{{ r.adr_id }}</a>
-            <span class="badge badge-{{ r.status }}">{{ r.status }}</span><div class="muted adr-side-sub">{{ r.title }}</div></li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
-
     {# ADO-231: вход в историю правок этого ADR. #}
     <div class="adr-side-block">
-      <div class="adr-side-label">History <span class="count-chip">{{ history.count }}</span></div>
+      <div class="adr-side-label">{{ ui.label("История", history.count) }}</div>
       {% if history.count %}
-        <a href="{{ history.url }}">All revisions →</a>
-        <div class="muted adr-side-sub" title="{{ history.last_at | ts_tooltip }}">
-          last: {{ history.last_at | relative_time }} by {{ history.last_author }}
+        <a href="{{ history.url }}">Все ревизии →</a>
+        <div class="adr-side-sub" title="{{ history.last_at | ts_tooltip }}">
+          последняя: {{ history.last_at | relative_time }} · {{ history.last_author }}
         </div>
       {% else %}
-        <p class="muted adr-side-sub">No revisions recorded.</p>
-      {% endif %}
-    </div>
-
-    <div class="adr-side-block">
-      <div class="adr-side-label">Tasks <span class="count-chip">{{ task_links|length }}</span></div>
-      {% if task_links %}
-        <ul class="adr-side-list adr-side-rel">
-          {% for link in task_links %}
-            <li>
-              {{ ui.tag(link.relation | replace("_", " ")) }}
-              <a class="mono" href="/p/{{ project.name }}/tasks/{{ link.task_id }}" data-peek>{{ link.task_id }}</a>
-              {% if link.status %}<span class="badge badge-{{ link.status }}">{{ link.status }}</span>{% endif %}
-              {% if link.title %}<div class="adr-side-sub">{{ link.title }}</div>
-              {% else %}<div class="muted adr-side-sub">task not found</div>{% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="muted adr-side-sub">No tasks linked yet.</p>
-      {% endif %}
-    </div>
-
-    {# ADO-230: кто опирается на решение — оценить последствия замены. #}
-    {% set refs = adr.referenced_by %}
-    {% set ref_total = refs.docs|length + refs.tasks|length + refs.adrs|length %}
-    <div class="adr-side-block">
-      <div class="adr-side-label">Referenced by <span class="count-chip">{{ ref_total }}</span></div>
-      {% if ref_total %}
-        <ul class="adr-side-list adr-side-rel">
-          {# Одна строка на документ: секций одного документа бывает с десяток. #}
-          {% for doc_key, secs in refs.docs|groupby("doc_key") %}
-            <li>{{ ui.tag("doc") }}
-              <a href="/p/{{ project.name }}/docs/{{ doc_key }}" data-peek>{{ secs[0].title }}</a>
-              <div class="muted adr-side-sub">
-                {%- for s in secs %}<a class="muted" href="/p/{{ project.name }}/docs/{{ doc_key }}#{{ s.anchor }}" data-peek>§ {{ s.heading }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
-              </div></li>
-          {% endfor %}
-          {% for t in refs.tasks %}
-            <li>{{ ui.tag("task") }}
-              <a class="mono" href="/p/{{ project.name }}/tasks/{{ t.task_id }}" data-peek>{{ t.task_id }}</a>
-              <span class="badge badge-{{ t.status }}">{{ t.status }}</span>
-              <div class="adr-side-sub">{{ t.title }}</div></li>
-          {% endfor %}
-          {% for a in refs.adrs %}
-            <li>{{ ui.tag("adr") }}
-              <a class="mono" href="/p/{{ project.name }}/adr/{{ a.adr_id }}">{{ a.adr_id }}</a>
-              <span class="badge badge-{{ a.status }}">{{ a.status }}</span>
-              <div class="adr-side-sub">{{ a.title }}</div></li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="muted adr-side-sub">Nothing mentions this ADR yet.</p>
+        <p class="adr-side-none">ревизий нет</p>
       {% endif %}
     </div>
     </div>

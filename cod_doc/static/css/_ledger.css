@@ -796,3 +796,151 @@ a.l-cite:hover { background: var(--info-soft-bg); }
   .rel-head { flex-direction: column; gap: 2px; }
   .rel-key { max-width: 100%; }
 }
+
+/* ── WUI-026: экраны «Решения» по макету ─────────────────────────────── */
+/* Число во вкладке раздела: «ADR 14». Нет ключа — нет числа (неизвестно ≠ 0). */
+.l-tab-count { margin-left: 4px; font: calc(11px * var(--text-scale, 1))/1 var(--font-mono); color: var(--muted); }
+
+/* Список ADR: сводка простым текстом, полоса фильтра, строки по полкам. */
+.adr-summary { margin: 0 0 var(--space-3); font-size: calc(14px * var(--text-scale, 1)); color: var(--fg); }
+.adr-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
+.adr-search { width: 220px; }
+.adr-chips { margin: 0; }
+.adr-sort { position: relative; margin-left: auto; font-size: calc(12px * var(--text-scale, 1)); color: var(--muted); }
+.adr-sort > summary { list-style: none; cursor: pointer; }
+.adr-sort > summary::-webkit-details-marker { display: none; }
+.adr-sort > summary::after { content: " ⌄"; }
+.adr-sort-menu {
+  position: absolute;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+}
+.adr-sort-menu a { padding: 4px 8px; color: var(--fg); text-decoration: none; border-radius: var(--radius-sm); }
+.adr-sort-menu a:hover, .adr-sort-menu a[aria-current] { background: var(--bg-soft); }
+.adr-list .l-group-meta { max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.adr-list .l-row { align-items: center; }
+.adr-list .l-row.is-lit { background: var(--bg-soft); }
+.adr-row-body { gap: 2px; }
+.adr-row-closed .l-row-text { color: var(--muted); }
+.adr-row-sub { gap: 0 6px; }
+.adr-row-sub > span + span::before { content: "·"; margin-right: 6px; }
+.adr-rel-link { color: inherit; border-bottom: 1px dotted currentColor; text-decoration: none; }
+.adr-rel-link:hover, .adr-rel-link:focus-visible { color: var(--fg); text-decoration: none; }
+.adr-fact-gap { color: var(--warning); }
+.adr-when { min-width: 64px; text-align: right; color: var(--muted); white-space: nowrap; }
+.adr-when-waiting { color: var(--warning); }
+.adr-when-stale { color: var(--warning); font-weight: 600; }
+.adr-date-missing { color: var(--warning); }
+
+/* Карточка ADR: мета-строка, заголовок, «Суть перед решением», панель решения. */
+.adr-head { display: flex; flex-direction: column; gap: 12px; margin: 0 0 var(--space-4); }
+.adr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.adr-meta-text { font-size: calc(12px * var(--text-scale, 1)); color: var(--muted); }
+.adr-decide { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-4); }
+.adr-props-title { margin: var(--space-2) 0 0; }
+.adr-props { margin: 0; }
+.adr-prop {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+.adr-prop dt { color: var(--muted); }
+.adr-prop dd { margin: 0; min-width: 0; color: var(--fg); }
+.adr-prop .adr-brief-lead { margin: 0; }
+.adr-prop-list { margin: 0; padding: 0; list-style: none; }
+.adr-decide-warn { color: var(--warning); }
+.adr-record { display: inline-flex; flex-wrap: wrap; gap: 0 10px; }
+.adr-record-ok::after { content: " ●"; }
+.adr-record-gap { color: var(--muted); }
+.adr-record-gap::after { content: " ○"; }
+.adr-decide-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-inset);
+}
+.adr-decide-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+.adr-decide-confirm > summary { list-style: none; cursor: pointer; }
+.adr-decide-confirm > summary::-webkit-details-marker { display: none; }
+.adr-decide-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 420px;
+  margin-top: var(--space-2);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+.adr-decide-form p { margin: 0; }
+
+/* Боковая панель «Связи»: пустая группа — «нет», а не пропуск. */
+.adr-links .adr-side-sub { margin-top: var(--space-2); color: var(--muted); }
+.adr-links .l-cmd { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.adr-side-refs a { overflow-wrap: anywhere; }
+.adr-side-none { margin: 2px 0 0; font-size: calc(13px * var(--text-scale, 1)); color: var(--fg); }
+.adr-topic-pick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.adr-topic-pick .l-select { flex: 1 1 140px; min-width: 0; }
+
+/* Полки: строка — порядок, имя, «входит», «не сюда», действия. Правка и
+   подтверждение удаления открываются по якорю (:target), без JS. */
+.adr-shelves { border-top: 1px solid var(--border); }
+.adr-shelf {
+  display: grid;
+  grid-template-columns: 28px minmax(140px, 1fr) minmax(0, 1.6fr) minmax(0, 1.6fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.adr-shelf:target { background: var(--bg-soft); }
+.adr-shelf-move { display: flex; flex-direction: column; }
+.adr-shelf-arrow {
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+}
+.adr-shelf-arrow:hover:not(:disabled) { color: var(--fg); }
+.adr-shelf-arrow:disabled { opacity: 0.35; cursor: default; }
+.adr-shelf-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--fg-strong); }
+.adr-shelf-count { font-size: calc(11px * var(--text-scale, 1)); color: var(--muted); }
+.adr-shelf-empty { font-size: calc(11px * var(--text-scale, 1)); color: var(--warning); }
+.adr-shelf-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: calc(13px * var(--text-scale, 1)); color: var(--fg); }
+.adr-shelf-acts { display: flex; gap: 4px; }
+.adr-shelf-panel { display: none; padding: var(--space-2) 0; }
+.adr-shelf-panel:target { display: block; }
+.adr-shelf-edit:target { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.adr-shelf-edit .l-input { flex: 1 1 200px; }
+.adr-shelf-loose { margin: 0; padding: 10px 0 10px 40px; font-size: calc(14px * var(--text-scale, 1)); color: var(--fg-strong); }
+.adr-shelf-loose .l-mono { margin-left: 6px; font-size: calc(11px * var(--text-scale, 1)); color: var(--muted); }
+.adr-shelf-new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-5) 0 0; }
+.adr-shelf-new .l-label { flex: 1 1 100%; margin: 0; }
+.adr-shelf-new .l-input { flex: 1 1 200px; }
+.adr-shelf-cli { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 0; font-size: calc(12px * var(--text-scale, 1)); color: var(--muted); }
+@media (max-width: 760px) {
+  .adr-shelf { grid-template-columns: 28px minmax(0, 1fr); }
+  .adr-shelf-text, .adr-shelf-acts { grid-column: 2; }
+}

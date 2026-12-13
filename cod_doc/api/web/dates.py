@@ -95,6 +95,20 @@ def fmt_date(value: DateLike, empty: str = "—") -> str:
     return ts.strftime(_SHORT_DATE) if ts else _fallback(value, empty)
 
 
+#: Месяцы в короткой подписи даты: «5 апр».
+_RU_MONTHS = ("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+
+
+def fmt_day_month(value: DateLike, today: date | None = None, empty: str = "—") -> str:
+    """``5 апр`` — короткая дата строки списка (WUI-026); чужой год — ``5 апр 2025``."""
+    ts = coerce(value)
+    if ts is None:
+        return _fallback(value, empty)
+    label = f"{ts.day} {_RU_MONTHS[ts.month - 1]}"
+    year = (today or datetime.now(UTC).date()).year
+    return label if ts.year == year else f"{label} {ts.year}"
+
+
 def fmt_tooltip(value: DateLike, empty: str = "") -> str:
     """``2026-09-17 14:03:22 UTC`` — полное время в ``title=``, не в ячейке."""
     ts = coerce(value)
