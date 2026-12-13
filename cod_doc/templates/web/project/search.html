@@ -16,8 +16,8 @@
   <form method="get" class="search-form">
     <input type="search" name="q" value="{{ q }}" autofocus
            placeholder="e.g. checkout idempotency"
-           class="search-input">
-    <select name="scope">
+           class="l-input search-input">
+    <select class="l-select" name="scope">
       <option value="" {% if not scope %}selected{% endif %}>All scopes</option>
       {% for s in scopes %}
         <option value="{{ s }}" {% if scope == s %}selected{% endif %}>{{ s }}</option>

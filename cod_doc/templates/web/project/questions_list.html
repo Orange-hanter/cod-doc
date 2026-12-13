@@ -62,7 +62,7 @@
     {% if sort.params.sort %}<input type="hidden" name="sort" value="{{ sort.params.sort }}">{% endif %}
     {% if sort.params.dir %}<input type="hidden" name="dir" value="{{ sort.params.dir }}">{% endif %}
     <label>Приоритет
-      <select name="priority" onchange="this.form.submit()">
+      <select class="l-select" name="priority" onchange="this.form.submit()">
         <option value="" {% if not priority_filter %}selected{% endif %}>любой</option>
         {% for p in priority_options %}
           <option value="{{ p }}" {% if priority_filter == p %}selected{% endif %}>{{ p }}</option>
@@ -70,7 +70,7 @@
       </select>
     </label>
     <label>Владелец
-      <select name="owner" onchange="this.form.submit()">
+      <select class="l-select" name="owner" onchange="this.form.submit()">
         <option value="" {% if not owner_filter %}selected{% endif %}>любой</option>
         {% for o in owners %}
           <option value="{{ o }}" {% if owner_filter == o %}selected{% endif %}>{{ o }}</option>
