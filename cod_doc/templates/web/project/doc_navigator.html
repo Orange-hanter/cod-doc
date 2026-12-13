@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Наполненность · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <a href="/p/{{ project.name }}/docs">Docs</a> / <span>Наполненность</span></nav>
 
-<h1>{{ project.name }} · Наполненность разделов</h1>
-
 {% with slug=project.name, active="docs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("Наполненность разделов", eyebrow="doc tree health · " ~ project.name) }}
 
 {% if not seeded %}
   <p class="warn">

@@ -62,7 +62,7 @@
     {% if sort.params.sort %}<input type="hidden" name="sort" value="{{ sort.params.sort }}">{% endif %}
     {% if sort.params.dir %}<input type="hidden" name="dir" value="{{ sort.params.dir }}">{% endif %}
     <label>Приоритет
-      <select name="priority" onchange="this.form.submit()">
+      <select class="l-select" name="priority" onchange="this.form.submit()">
         <option value="" {% if not priority_filter %}selected{% endif %}>любой</option>
         {% for p in priority_options %}
           <option value="{{ p }}" {% if priority_filter == p %}selected{% endif %}>{{ p }}</option>
@@ -70,7 +70,7 @@
       </select>
     </label>
     <label>Владелец
-      <select name="owner" onchange="this.form.submit()">
+      <select class="l-select" name="owner" onchange="this.form.submit()">
         <option value="" {% if not owner_filter %}selected{% endif %}>любой</option>
         {% for o in owners %}
           <option value="{{ o }}" {% if owner_filter == o %}selected{% endif %}>{{ o }}</option>
@@ -85,17 +85,16 @@
 </div>
 
 {% if not rows %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">?</div>
-    <p>
-      {% if status_filter != "open" or priority_filter or owner_filter %}
-        Под фильтр ничего не попало. <a href="/p/{{ project.name }}/questions">Показать открытые</a>.
-      {% else %}
-        Открытых вопросов нет. <a href="/p/{{ project.name }}/questions/new">Задать вопрос</a>
-        или <code>cod-doc question new -p {{ project.name }} -t … -q …</code>
-      {% endif %}
-    </p>
-  </div>
+  {% if status_filter != "open" or priority_filter or owner_filter %}
+    {% call ui.empty("Под фильтр ничего не попало.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/questions">Показать открытые</a>.</p>
+    {% endcall %}
+  {% else %}
+    {% call ui.empty("Открытых вопросов нет.") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/questions/new">Задать вопрос</a>
+        или {{ ui.cmd("cod-doc question new -p " ~ project.name ~ " -t … -q …") }}</p>
+    {% endcall %}
+  {% endif %}
 {% else %}
   <div class="list-controls">
     {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('default') }}" title="Статус → приоритет → ID">↺ Default order</a>{% endif %}

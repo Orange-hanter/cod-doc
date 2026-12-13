@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Routines · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -7,14 +8,11 @@
   <span>Routines</span>
 </nav>
 
-<div class="page-header">
-  <h1>Routines</h1>
-  <div class="page-header-actions">
-    <a class="btn btn-secondary btn-sm" href="/p/{{ project.name }}/run">View agent →</a>
-  </div>
-</div>
-
 {% with slug=project.name, active="routines" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{% call ui.page_header("Routines", eyebrow="routines · " ~ project.name) %}
+  {{ ui.button("View agent →", "ghost", href="/p/" ~ project.name ~ "/run") }}
+{% endcall %}
 
 <p class="muted">
   Cron health-checks. Scheduled tick на <code>routine_service.tick()</code>; финдинги создают
@@ -102,11 +100,7 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="routine-empty">
-  <div class="icon">⏱</div>
-  <p>No routines configured.</p>
-  <p class="muted-tiny">Create one below to start scheduled health checks.</p>
-</div>
+{{ ui.empty("No routines configured.", "Create one below to start scheduled health checks.", glyph="∅") }}
 {% endif %}
 
 <details class="docs-toolbar" style="margin-top: var(--space-5);">

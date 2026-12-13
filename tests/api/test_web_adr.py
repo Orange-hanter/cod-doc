@@ -382,7 +382,7 @@ def test_adr_list_uses_shared_component_vocabulary(adr_client) -> None:
     """Список должен выглядеть как остальные таблицы, а не как голый HTML."""
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr")
-    assert 'class="page-header"' in r.text
+    assert 'class="l-page-header"' in r.text
     assert 'class="filter-bar adr-filter adr-summary"' in r.text
     assert 'class="grid adr-table"' in r.text
 
@@ -489,7 +489,7 @@ def test_adr_list_empty_state_when_filter_matches_nothing(adr_client) -> None:
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}/adr?status=rejected")
     assert r.status_code == 200
-    assert 'class="tasks-empty"' in r.text
+    assert 'class="l-empty"' in r.text
     assert "ADR-001" not in r.text
 
 

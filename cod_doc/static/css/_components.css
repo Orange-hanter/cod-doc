@@ -1867,20 +1867,6 @@ a.nav-card-title:hover { color: var(--accent); }
   line-height: 1.5;
   max-height: 540px;
 }
-.agent-stream-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 200px;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: calc(13px * var(--text-scale, 1));
-  text-align: center;
-  padding: var(--space-5);
-}
-.agent-stream-empty .icon { font-size: calc(28px * var(--text-scale, 1)); opacity: 0.5; margin-bottom: var(--space-2); }
 
 .agent-event {
   display: grid;
@@ -2114,15 +2100,6 @@ a.nav-card-title:hover { color: var(--accent); }
   flex-shrink: 0;
 }
 
-.routine-empty {
-  padding: var(--space-7) var(--space-5);
-  text-align: center;
-  color: var(--muted);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-}
-.routine-empty .icon { font-size: calc(32px * var(--text-scale, 1)); opacity: 0.4; margin-bottom: var(--space-2); }
 
 /* Routines schedule timeline */
 .routines-timeline {
@@ -2671,16 +2648,6 @@ details > summary { cursor: pointer; }
 .plan-chip-scope { font-weight: 500; }
 .plan-chip-ratio { font-size: calc(10px * var(--text-scale, 1)); opacity: 0.75; padding: 0 4px; border-left: 1px solid currentColor; }
 
-/* Empty state */
-.tasks-empty {
-  display: flex; flex-direction: column; align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-7) var(--space-4);
-  text-align: center;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-}
-.tasks-empty-icon { font-size: calc(36px * var(--text-scale, 1)); opacity: 0.5; }
 
 /* ── Kanban board ───────────────────────────────────────────────────────── */
 .kanban {

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Commits · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -10,17 +11,14 @@
 {% with slug=project.name, active="commits" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="commits-page">
-  <header class="commits-header">
-    <h1>🔗 Task ↔ commit links</h1>
-    <p class="muted">
-      Commits whose messages reference task IDs (<code>COD-042</code>,
-      <code>ADR-003</code>, etc.). Scanned from <code>git log</code> in the
-      project root. Click <strong>Re-scan</strong> after pushing new commits.
-    </p>
-    <form method="post" action="/p/{{ project.name }}/commits/import" class="commits-actions">
-      <button type="submit" class="btn btn-primary">Re-scan git log</button>
+  {% set lead %}Commits whose messages reference task IDs (<code>COD-042</code>,
+    <code>ADR-003</code>, etc.). Scanned from <code>git log</code> in the
+    project root. Click <strong>Re-scan</strong> after pushing new commits.{% endset %}
+  {% call ui.page_header("Task ↔ commit links", eyebrow="git log · " ~ project.name, lead=lead) %}
+    <form method="post" action="/p/{{ project.name }}/commits/import">
+      {{ ui.button("Re-scan git log", "primary", type="submit") }}
     </form>
-  </header>
+  {% endcall %}
 
   {% if not has_data %}
     <p class="muted">
@@ -56,9 +54,6 @@
 </div>
 
 <style>
-.commits-page { padding: 16px; }
-.commits-header { margin-bottom: 16px; }
-.commits-actions { margin-top: 8px; }
 .commits-table {
   width: 100%;
   border-collapse: collapse;

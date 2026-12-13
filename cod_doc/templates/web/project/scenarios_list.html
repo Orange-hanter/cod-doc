@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% import "_frag/sort.html" as sorting %}
 {% block title %}Scenarios · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
@@ -10,21 +11,10 @@
 
 {% with slug=project.name, active="scenarios" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<header class="page-header">
-  <div>
-    <h1>🧪 Test scenarios</h1>
-    <p class="muted">
-      Что должно быть верно и как это проверить: предусловия, шаги, ожидаемый
-      результат — по возможности, к документу которой сценарий привязан.
-      Авторская половина RFC&nbsp;24&nbsp;§9: доказан ли сценарий тестом, здесь
-      не видно — вердикты покрытия выводит producer, и живут они отдельно.
-    </p>
-  </div>
-  <div class="page-header-actions">
-    <a class="btn" href="/p/{{ project.name }}/revisions?entity_kind=scenario">🕘 История</a>
-    <a class="btn" href="/p/{{ project.name }}/docs/docs/system/capabilities/test-scenarios">📘 Capability</a>
-  </div>
-</header>
+{% call ui.page_header("Test scenarios", eyebrow="scenarios · " ~ project.name, lead="Что должно быть верно и как это проверить: предусловия, шаги, ожидаемый результат — по возможности, к документу которой сценарий привязан. Авторская половина RFC 24 §9: доказан ли сценарий тестом, здесь не видно — вердикты покрытия выводит producer, и живут они отдельно.") %}
+  {{ ui.button("История", "ghost", href="/p/" ~ project.name ~ "/revisions?entity_kind=scenario") }}
+  {{ ui.button("Capability", "ghost", href="/p/" ~ project.name ~ "/docs/docs/system/capabilities/test-scenarios") }}
+{% endcall %}
 
 {% if not db_available %}
   <p class="warn">DB-проект не инициализирован: <code>.cod-doc/state.db</code> отсутствует или slug не совпадает с <code>project.slug</code> в БД.</p>
@@ -57,7 +47,7 @@
    Образец — adr_list.html: noscript-кнопка + ссылка «clear». #}
 <form class="filter-bar" method="get" action="/p/{{ project.name }}/scenarios">
   <label>Kind:
-    <select name="kind" onchange="this.form.submit()">
+    <select class="l-select" name="kind" onchange="this.form.submit()">
       <option value="" {% if not kind_filter %}selected{% endif %}>any</option>
       {% for k in kind_options %}
         <option value="{{ k }}" {% if kind_filter == k %}selected{% endif %}>{{ k }}</option>
@@ -65,7 +55,7 @@
     </select>
   </label>
   <label>Capability:
-    <select name="group" onchange="this.form.submit()">
+    <select class="l-select" name="group" onchange="this.form.submit()">
       <option value="" {% if not group_filter %}selected{% endif %}>any</option>
       {% for g in group_options %}
         <option value="{{ g }}" {% if group_filter == g %}selected{% endif %}>{{ g }}</option>
@@ -73,7 +63,7 @@
     </select>
   </label>
   <label>Status:
-    <select name="status" onchange="this.form.submit()">
+    <select class="l-select" name="status" onchange="this.form.submit()">
       {% for s in status_options %}
         <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
       {% endfor %}
@@ -95,18 +85,15 @@
 {% endif %}
 
 {% if not blocks %}
-  <div class="tasks-empty">
-    <div class="tasks-empty-icon">🧪</div>
-    <p>
-      {% if kind_filter or group_filter or status_filter != "live" %}
-        Под фильтр ничего не попало.
-        <a href="/p/{{ project.name }}/scenarios">Показать все</a>.
-      {% else %}
-        Сценариев пока нет. Первый добавляется командой
-        <code>cod-doc scenario new -p {{ project.name }} --kind happy_path --doc-key docs/system/capabilities/&lt;возможность&gt; …</code>
-      {% endif %}
-    </p>
-  </div>
+  {% if kind_filter or group_filter or status_filter != "live" %}
+    {% call ui.empty("Под фильтр ничего не попало.", glyph="∅") %}
+      <p class="l-empty-desc"><a href="/p/{{ project.name }}/scenarios">Показать все</a>.</p>
+    {% endcall %}
+  {% else %}
+    {% call ui.empty("Сценариев пока нет.", "Первый добавляется командой", glyph="∅") %}
+      {{ ui.cmd("cod-doc scenario new -p " ~ project.name ~ " --kind happy_path --doc-key docs/system/capabilities/<возможность> …") }}
+    {% endcall %}
+  {% endif %}
 {% else %}
   <div class="split">
     <nav class="sections-nav">

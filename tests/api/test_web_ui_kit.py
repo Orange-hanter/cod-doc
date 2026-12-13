@@ -39,6 +39,8 @@ def test_kit_page_renders_every_section() -> None:
         "l-banner l-banner-warn",
         'class="l-empty"',
         "l-page-title-long",
+        'class="l-input"',
+        'class="l-select"',
     ):
         assert marker in body, marker
     # Длинный narrative режется по строкам, а не по символам: текст целиком в DOM.

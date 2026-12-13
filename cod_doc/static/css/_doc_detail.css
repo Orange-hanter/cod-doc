@@ -129,14 +129,6 @@
 .ds-preamble p { margin: 0 0 var(--space-2); }
 .ds-preamble p:last-child { margin-bottom: 0; }
 .ds-sections { display: flex; flex-direction: column; gap: var(--space-1); }
-.ds-empty-body {
-  border: 2px dashed var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-7) var(--space-5);
-  text-align: center;
-  color: var(--muted);
-}
-.ds-empty-icon { font-size: calc(36px * var(--text-scale, 1)); margin-bottom: var(--space-2); opacity: .5; }
 
 /* Section override for doc-show */
 .ds-body .doc-section {

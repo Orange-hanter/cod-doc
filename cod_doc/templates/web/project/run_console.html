@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Agent · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -7,30 +8,27 @@
   <span>Agent</span>
 </nav>
 
-<div class="page-header">
-  <h1>Agent Console</h1>
-  <div class="page-header-actions">
+{% with slug=project.name, active="run" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{% call ui.page_header("Agent Console", eyebrow="agent_run · " ~ project.name) %}
     {% if daemon_enabled %}
-      <button type="button" class="btn btn-secondary btn-sm" id="agent-console-stop"
+      <button type="button" class="l-btn l-btn-ghost" id="agent-console-stop"
               hx-post="/api/projects/{{ project.name }}/daemon/stop"
               hx-on::after-request="window.location.assign('/p/{{ project.name }}/run')"
               title="Pauses this project only. The global daemon keeps running; next tick skips this project.">
         Stop this project
       </button>
     {% else %}
-      <button type="button" class="btn btn-primary btn-sm" id="agent-console-resume"
+      <button type="button" class="l-btn l-btn-primary" id="agent-console-resume"
               hx-post="/api/projects/{{ project.name }}/daemon/start"
               hx-on::after-request="window.location.assign('/p/{{ project.name }}/run')"
               title="Sets daemon_enabled=true for this project. Other projects are unchanged.">
         Resume this project
       </button>
     {% endif %}
-    <a class="btn btn-secondary btn-sm" href="/p/{{ project.name }}/run">Reset view</a>
-    <a class="btn btn-secondary btn-sm" href="/p/{{ project.name }}/costs">Costs →</a>
-  </div>
-</div>
-
-{% with slug=project.name, active="run" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+    <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/run">Reset view</a>
+    <a class="l-btn l-btn-ghost" href="/p/{{ project.name }}/costs">Costs →</a>
+{% endcall %}
 
 <p class="muted">
   Live timeline оркестратора: thinking, tool_call, tool_result, errors. Подключение по WebSocket
@@ -136,22 +134,14 @@
                write-tool»), хотя шаги просто никогда не писались на диск. Все
                прогоны до этой правки останутся с этим экраном навсегда, поэтому
                он обязан говорить правду. #}
-            <div class="agent-stream-empty">
-              <div class="icon">∅</div>
-              <div>Шаги этого прогона не записаны.</div>
-              <div class="muted-tiny" style="margin-top: 4px;">
-                Шаги пишутся начиная с ADO-115 — у прогонов до неё в журнале только мутации.
-                {% if selected_run and selected_run.status == 'failed' %}
-                  Этот прогон завершился с ошибкой: возможно, он упал до первого шага.
-                {% endif %}
-              </div>
-            </div>
+            <div class="agent-stream-empty">{{ ui.empty("Шаги этого прогона не записаны.", "Шаги пишутся начиная с ADO-115 — у прогонов до неё в журнале только мутации." ~ (" Этот прогон завершился с ошибкой: возможно, он упал до первого шага." if selected_run and selected_run.status == 'failed' else ""), glyph="∅") }}</div>
           {% endif %}
         {% else %}
+          {# cod_doc_app.js убирает .agent-stream-empty при первом событии. #}
           <div class="agent-stream-empty">
-            <div class="icon">⌁</div>
-            <div>Жду первое событие от агента…</div>
-            <div class="muted-tiny" style="margin-top: 4px;">Запусти задачу через <code>cod-doc agent run</code> или дай агенту тикнуть.</div>
+            {% call ui.empty("Жду первое событие от агента…", glyph="⌁") %}
+              <p class="l-empty-desc">Запусти задачу через {{ ui.cmd("cod-doc agent run") }} или дай агенту тикнуть.</p>
+            {% endcall %}
           </div>
         {% endif %}
       </div>

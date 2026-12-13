@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Search · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -10,18 +11,13 @@
 {% with slug=project.name, active="search" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="search-page">
-  <header class="search-header">
-    <h1>🔍 Unified search</h1>
-    <p class="muted">
-      FTS5 over tasks · docs · stories · ADRs. Snippets highlight matches.
-    </p>
-  </header>
+  {{ ui.page_header("Unified search", eyebrow="fts5 · " ~ project.name, lead="FTS5 over tasks · docs · stories · ADRs. Snippets highlight matches.") }}
 
   <form method="get" class="search-form">
     <input type="search" name="q" value="{{ q }}" autofocus
            placeholder="e.g. checkout idempotency"
-           class="search-input">
-    <select name="scope">
+           class="l-input search-input">
+    <select class="l-select" name="scope">
       <option value="" {% if not scope %}selected{% endif %}>All scopes</option>
       {% for s in scopes %}
         <option value="{{ s }}" {% if scope == s %}selected{% endif %}>{{ s }}</option>
@@ -38,9 +34,9 @@
   {% if index_error %}
     <p class="warn">{{ index_error }}</p>
   {% elif result is none %}
-    <p class="muted">Enter a query above to start.</p>
+    {{ ui.empty("Enter a query above to start.", glyph="∅") }}
   {% elif result.total == 0 %}
-    <p class="muted">No hits for <code>{{ q }}</code>.</p>
+    {{ ui.empty("No hits for " ~ q ~ ".", glyph="∅") }}
   {% else %}
     <p class="muted-tiny"><strong>{{ result.total }}</strong> hits</p>
 
@@ -68,7 +64,6 @@
 </div>
 
 <style>
-.search-page { padding: 16px; }
 .search-form { display: flex; gap: 8px; margin-bottom: 8px; }
 .search-input { flex: 1; min-width: 200px; padding: 6px 8px; }
 .search-reindex { margin-bottom: 16px; }

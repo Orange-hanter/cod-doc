@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}{{ adr.adr_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -203,10 +204,7 @@
         {% endfor %}
       </section>
     {% else %}
-      <div class="tasks-empty">
-        <p>Тело решения пустое: нет ни контекста, ни решения.
-          {% if adr.status == "proposed" %}Заполните его в форме ниже.{% endif %}</p>
-      </div>
+      {{ ui.empty("Тело решения пустое: нет ни контекста, ни решения.", "Заполните его в форме ниже." if adr.status == "proposed" else None, glyph="∅") }}
     {% endif %}
 
     {% if adr.diagrams %}

@@ -8,9 +8,9 @@
   <span>Costs</span>
 </nav>
 
-<h1>LLM costs</h1>
-
 {% with slug=project.name, active="costs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+
+{{ ui.page_header("LLM costs", eyebrow="trace_call · " ~ project.name) }}
 
 <p class="muted">
   Per-model breakdown of LLM calls recorded in <code>trace_call</code>.
@@ -65,7 +65,7 @@
 </table>
 </div>
 {% else %}
-<p class="muted">No LLM calls recorded yet for this project. Trace rows are written by the agent during <code>chat()</code> calls.</p>
+{{ ui.empty("No LLM calls recorded yet for this project.", "Trace rows are written by the agent during chat() calls.", glyph="∅") }}
 {% endif %}
 {#- ASI-061: суточный учёт llm_spend — по нему работают лимиты ассистента. Денег нет:
     llm_spend не хранит модель; оценка в USD — в таблице выше. Нет таблицы — блока нет. -#}
