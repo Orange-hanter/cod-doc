@@ -54,6 +54,29 @@ def test_ledger_is_default_palette() -> None:
     assert "css/_ledger.css" in r.text
 
 
+def test_palette_switch_is_gone() -> None:
+    """ADR-022 D1: палитра одна — ни кнопки, ни чтения сохранённой палитры."""
+    with _client() as client:
+        r = client.get("/ui/kit")
+    assert "palette-toggle" not in r.text
+    assert "cod-doc-palette" not in r.text
+    css = (ROOT / "static" / "css" / "_base.css").read_text(encoding="utf-8")
+    assert '[data-palette="soft"]' not in css
+
+
+def test_pt_serif_is_self_hosted() -> None:
+    """ADR-022 D2: каждый url() шрифта в _base.css отдаётся из /static."""
+    css = (ROOT / "static" / "css" / "_base.css").read_text(encoding="utf-8")
+    urls = re.findall(r'url\("\.\./(fonts/[^"]+\.woff2)"\)', css)
+    assert len(urls) == 4, urls  # 400/700 × latin/cyrillic
+    assert '--font-display: "PT Serif"' in css
+    with _client() as client:
+        for rel in urls:
+            r = client.get(f"/static/{rel}")
+            assert r.status_code == 200, rel
+            assert r.content[:4] == b"wOF2", rel
+
+
 def test_every_kit_class_in_templates_has_a_rule() -> None:
     css = (ROOT / "static" / "css" / "_ledger.css").read_text(encoding="utf-8")
     styled = set(_CLASS.findall(css))
@@ -217,3 +240,12 @@ def test_thread_message_unconfirmed_and_escaping() -> None:
     assert 'id="assist-msg-4"' in html and "<p>ok</p>" in html
     assert 'class="l-cite"' in html and "E3" in html
     assert 'name="f"' in html and "Ответить" in html
+
+
+def test_btn_primary_is_ink_not_accent() -> None:
+    """ADR-022: синих кнопок нет — .btn-primary красится чернилами, как .l-btn-primary."""
+    css = (ROOT / "static" / "css" / "_components.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.btn-primary \{([^}]*)\}", css)
+    assert rule is not None
+    assert "var(--ink)" in rule.group(1)
+    assert "--accent" not in rule.group(1)

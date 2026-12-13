@@ -1,6 +1,6 @@
 /* ── Search palette (WUI-006) ──────────────────────────────────────────────
    Cmd/Ctrl+K: a <dialog> near the top of the viewport. Classes are `cmdk-*`,
-   not `palette-*` — `.palette-toggle` is the colour-palette switch. */
+   not `palette-*` — `.palette-toggle` was the colour-palette switch (removed by ADR-022 D1). */
 
 .cmdk-open {
   display: inline-flex;

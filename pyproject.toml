@@ -125,6 +125,8 @@ include = ["cod_doc*"]
     "static/*.svg",
     "static/css/*.css",
     "static/vendor/*.js",
+    "static/fonts/pt-serif/*.woff2",
+    "static/fonts/pt-serif/OFL.txt",
     # Шаблон `alembic revision`. Без него non-editable установка умеет
     # `upgrade`, но не умеет создать новую миграцию.
     "infra/migrations/*.mako",
