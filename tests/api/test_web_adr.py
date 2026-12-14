@@ -1075,6 +1075,43 @@ def test_list_groups_by_shelf_in_order(adr_client) -> None:  # type: ignore[no-u
     assert _shelf_names(pending) == ["Без темы"]
 
 
+def _shelve(client, entry, shelves: list[str], loose: int) -> None:  # type: ignore[no-untyped-def]
+    """ADR-001, ADR-002 и новые черновики — по одному на полку; ``loose`` — без темы."""
+    for _ in range(len(shelves) - 2 + loose):
+        client.post(f"/p/{entry.name}/adr/new", data={"title": "Draft", "status": "proposed"})
+    for i, name in enumerate(shelves, start=1):
+        assert _shelf(client, entry, action="create", name=name) == 303
+        client.post(f"/p/{entry.name}/adr/ADR-{i:03d}/topic", data={"topic": name})
+
+
+def test_list_folds_shelves_beyond_threshold(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-034: после SHELF_FOLD_AFTER полок хвост свёрнут в l-more со счётом."""
+    from cod_doc.api.web.pages.adr import SHELF_FOLD_AFTER
+
+    assert SHELF_FOLD_AFTER == 4
+    client, entry = adr_client
+    _shelve(client, entry, ["A", "B", "C", "D", "E"], loose=1)  # + «Без темы» = 6 полок
+    r = client.get(f"/p/{entry.name}/adr").text
+    head, tail = r.split('<details class="l-more" data-filter-group>', 1)
+    assert "<summary>ещё 2 полки · 2 решения</summary>" in tail
+    assert _shelf_names(head) == ["A", "B", "C", "D"]
+    assert _shelf_names(tail) == ["E", "Без темы"]
+    assert _adr_order(tail) == ["ADR-005", "ADR-006"]
+    # Под чипом-фильтром всё развёрнуто: без принятого ADR-001 полок всё ещё 5.
+    pending = client.get(f"/p/{entry.name}/adr?view=pending").text
+    assert 'class="l-more"' not in pending
+    assert len(_shelf_names(pending)) == 5
+
+
+def test_list_has_no_shelf_tail_at_threshold(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    _shelve(client, entry, ["A", "B", "C"], loose=1)  # + «Без темы» = 4 полки
+    r = client.get(f"/p/{entry.name}/adr").text
+    assert len(_shelf_names(r)) == 4
+    assert 'class="l-more"' not in r
+    assert "ещё" not in r
+
+
 def test_shelf_head_shows_includes(adr_client) -> None:  # type: ignore[no-untyped-def]
     """WUI-026: состав полки («входит») — справа в заголовке группы."""
     client, entry = adr_client

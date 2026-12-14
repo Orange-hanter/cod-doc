@@ -143,6 +143,10 @@ _GAP_TEXT = {
 }
 
 
+#: WUI-034: сколько непустых полок список показывает развёрнутыми; остальные
+#: уходят под строку «ещё N полок · M решений». Под фильтром — все.
+SHELF_FOLD_AFTER = 4
+
 #: Подпись полки для ADR без темы; это не строка в ``adr_topic``.
 _NO_TOPIC = "Без темы"
 
@@ -504,6 +508,7 @@ def adr_list(
         for t in adr_topic_service.list_for_project(session, project_id)
     ]
 
+    shelves = _group_by_shelf(items, topics, sort)
     return templates.TemplateResponse(
         request,
         "project/adr_list.html",
@@ -511,7 +516,8 @@ def adr_list(
             "assist_target": assist_target(screen=SCREEN_ADR_LIST),
             "project": proj.entry,
             "items": items,
-            "shelves": _group_by_shelf(items, topics, sort),
+            "shelves": shelves,
+            "shelf_fold": None if status or view else SHELF_FOLD_AFTER,
             "sort": sort,
             "status_filter": status,
             "view": view,
