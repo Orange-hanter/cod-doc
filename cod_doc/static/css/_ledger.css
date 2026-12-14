@@ -22,7 +22,11 @@
 [data-palette="ledger"] .topbar .brand::before { background: var(--signal); box-shadow: none; border-radius: 5px; }
 [data-palette="ledger"] .topbar nav a { color: var(--bar-muted); }
 [data-palette="ledger"] .topbar nav a:hover { color: var(--bar-fg); background: var(--bar-field); }
-[data-palette="ledger"] .topbar nav a.active { color: var(--bar-fg); background: transparent; box-shadow: inset 0 -2px 0 var(--signal); border-radius: 0; }
+[data-palette="ledger"] .topbar nav a.active { color: var(--bar-fg); background: transparent; box-shadow: inset 0 -2px 0 var(--signal); border-radius: 0; font-weight: 600; }
+/* Пункты — во всю высоту панели: подчёркивание активного лежит на её нижнем крае (макет). */
+[data-palette="ledger"] .topbar nav { align-self: stretch; }
+[data-palette="ledger"] .topbar nav a { display: flex; align-items: center; white-space: nowrap; }
+[data-palette="ledger"] .topbar nav a:hover { border-radius: 0; }
 [data-palette="ledger"] .topbar .cod-user,
 [data-palette="ledger"] .topbar > a { color: var(--bar-muted); }
 [data-palette="ledger"] .topbar .cmdk-open {
@@ -50,7 +54,42 @@
 [data-palette="ledger"] .topbar .theme-toggle { color: var(--bar-muted); border-color: var(--bar-line); background: transparent; }
 
 [data-palette="ledger"] nav.tabs a.active { color: var(--fg-strong); border-bottom-color: var(--ink); }
-[data-palette="ledger"] nav.tabs .tabs-group-current > .tabs-group-label { border-bottom-color: var(--signal); }
+
+/* WUI-040, макет R/Nav/Top Bar: поиск — широкое поле, подпись слева, ⌘K справа. */
+[data-palette="ledger"] .topbar .cmdk-open { width: clamp(180px, 24vw, 320px); }
+.topbar .cmdk-open-label { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Ниже 1200px шесть разделов и поле не помещаются: на 1024 статус и тема уходили
+   за край. Поле сжимается до 32-px кнопки, как на телефоне (_cmdk.css). */
+@media (max-width: 1200px) {
+  [data-palette="ledger"] .topbar .cmdk-open { width: 32px; padding: 0; justify-content: center; }
+  [data-palette="ledger"] .topbar .cmdk-open .cmdk-kbd,
+  [data-palette="ledger"] .topbar .cmdk-open-label { display: none; }
+}
+/* Статус узла — строка на панели, как в макете, а не пилюля. */
+[data-palette="ledger"] .topbar .cod-ws-dot { background: transparent; border-color: transparent; font-family: var(--font-mono);
+  text-transform: none; letter-spacing: 0; }
+[data-palette="ledger"] .topbar .cod-ws-disconnected { color: var(--bar-muted); }
+/* Переключатель проекта: имя + шеврон, меню — реестр проектов и глобальные страницы. */
+.l-switcher { position: relative; margin-left: calc(-1 * var(--space-3)); }
+.l-switcher > summary { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md); list-style: none; cursor: pointer; white-space: nowrap;
+  font-family: var(--font-mono); font-weight: 600; font-size: calc(14px * var(--text-scale, 1)); color: var(--bar-fg); }
+.l-switcher > summary::-webkit-details-marker { display: none; }
+.l-switcher > summary .l-icon { color: var(--bar-muted); }
+.l-switcher > summary:hover, .l-switcher[open] > summary { background: var(--bar-field); }
+.l-switcher-menu { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: 30; display: flex; flex-direction: column;
+  min-width: 200px; max-height: 70vh; overflow-y: auto; padding: var(--space-1); background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
+.l-switcher-menu a { padding: 6px var(--space-3); border-radius: var(--radius-sm); color: var(--fg); font-size: calc(13px * var(--text-scale, 1)); }
+.l-switcher-menu a:hover { background: var(--bg-soft); text-decoration: none; }
+.l-switcher-menu a[aria-current] { font-weight: 600; color: var(--fg-strong); }
+.l-switcher-menu hr { width: 100%; margin: var(--space-1) 0; border: 0; border-top: 1px solid var(--border-soft); }
+/* Вкладки раздела — одна строка во всю ширину под панелью, край — как у контента. */
+.tabs.l-subnav { margin: 0; padding: 0 max(var(--space-6), calc((100% - var(--content-max)) / 2 + var(--space-6)));
+  background: var(--bg); }
+@media (max-width: 860px) {
+  .tabs.l-subnav { padding: 0 var(--space-3); }
+}
 
 /* ── Типографика ──────────────────────────────────────────────────────── */
 .l-display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.01em; color: var(--fg-strong); }

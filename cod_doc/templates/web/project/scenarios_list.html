@@ -1,15 +1,14 @@
 {% extends "base.html" %}
+{% set nav_active = "scenarios" %}
 {% import "_ui/ledger.html" as ui %}
 {% import "_frag/sort.html" as sorting %}
 {% block title %}Scenarios · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Scenarios</span>
 </nav>
-
-{% with slug=project.name, active="scenarios" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Test scenarios", eyebrow="scenarios · " ~ project.name, lead="Что должно быть верно и как это проверить: предусловия, шаги, ожидаемый результат — по возможности, к документу которой сценарий привязан. Авторская половина RFC 24 §9: доказан ли сценарий тестом, здесь не видно — вердикты покрытия выводит producer, и живут они отдельно.") %}
   {{ ui.button("История", "ghost", href="/p/" ~ project.name ~ "/revisions?entity_kind=scenario") }}

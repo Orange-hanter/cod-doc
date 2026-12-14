@@ -1,14 +1,17 @@
 """Адреса веб-UI, которые нужны больше чем одной странице (WUI-006).
 
-Вкладки проекта рисует ``_layout/project_tabs.html``, а палитра поиска
-(``pages/palette.py``) предлагает те же вкладки как переходы. Один список на
-обоих — иначе новая вкладка появилась бы в полосе и потерялась в палитре.
+Разделы проекта рисует верхняя панель ``base.html``, вкладки текущего
+раздела — ``_layout/project_tabs.html``, а палитра поиска (``pages/palette.py``)
+предлагает те же вкладки как переходы. Один список на всех — иначе новая
+вкладка появилась бы в полосе и потерялась в палитре.
 То же с адресами хитов поиска: их строят и страница ``/search``, и палитра.
 """
 
 from __future__ import annotations
 
 from typing import Final, NamedTuple
+
+from cod_doc.api.deps import get_config
 
 
 class ProjectTab(NamedTuple):
@@ -19,27 +22,27 @@ class ProjectTab(NamedTuple):
 
 
 PROJECT_TABS: Final[tuple[ProjectTab, ...]] = (
-    ProjectTab("overview", "Overview", ""),
-    ProjectTab("run", "Agent", "/run"),
-    ProjectTab("docs", "Docs", "/docs"),
-    ProjectTab("tasks", "Tasks", "/tasks"),
-    ProjectTab("stories", "Stories", "/stories"),
-    ProjectTab("plans", "Plans", "/plans"),
-    ProjectTab("roadmap", "Roadmap", "/roadmap"),
+    ProjectTab("overview", "Обзор", ""),
+    ProjectTab("run", "Агент", "/run"),
+    ProjectTab("docs", "Документы", "/docs"),
+    ProjectTab("tasks", "Задачи", "/tasks"),
+    ProjectTab("stories", "Истории", "/stories"),
+    ProjectTab("plans", "Планы", "/plans"),
+    ProjectTab("roadmap", "Дорожная карта", "/roadmap"),
     ProjectTab("adr", "ADR", "/adr"),
     ProjectTab("adr_graph", "Граф", "/adr/graph"),
     ProjectTab("adr_shelves", "Полки", "/adr/shelves"),
-    ProjectTab("scenarios", "Scenarios", "/scenarios"),
+    ProjectTab("scenarios", "Сценарии", "/scenarios"),
     ProjectTab("questions", "Вопросы", "/questions"),
     ProjectTab("proposals", "Предложения", "/proposals"),
-    ProjectTab("metrics", "Metrics", "/metrics"),
-    ProjectTab("commits", "Commits", "/commits"),
-    ProjectTab("code_refs", "Code refs", "/code-refs"),
-    ProjectTab("search", "Search", "/search"),
-    ProjectTab("routines", "Routines", "/routines"),
-    ProjectTab("costs", "Costs", "/costs"),
-    ProjectTab("revisions", "Revisions", "/revisions"),
-    ProjectTab("activity", "Feed", "/activity"),
+    ProjectTab("metrics", "Метрики", "/metrics"),
+    ProjectTab("commits", "Коммиты", "/commits"),
+    ProjectTab("code_refs", "Ссылки в код", "/code-refs"),
+    ProjectTab("search", "Поиск", "/search"),
+    ProjectTab("routines", "Рутины", "/routines"),
+    ProjectTab("costs", "Расходы", "/costs"),
+    ProjectTab("revisions", "Ревизии", "/revisions"),
+    ProjectTab("activity", "Лента", "/activity"),
 )
 
 
@@ -56,23 +59,23 @@ class TabGroup(NamedTuple):
 
 
 #: Разделы проекта (редизайн Ledger, WUI-008): 18 вкладок в одну полосу
-#: переносились в два-три ряда, и активную приходилось искать глазами. Теперь
-#: первая строка — шесть разделов, вторая — вкладки текущего раздела; вкладки
-#: остальных разделов открываются по наведению или фокусу. Каждая вкладка
-#: обязана войти ровно в одну группу — стережёт tests/api/test_web_tabs.py.
+#: переносились в два-три ряда, и активную приходилось искать глазами. Разделы
+#: стоят в верхней панели (WUI-040, макет R/Nav/Top Bar), под ней — одна строка
+#: вкладок текущего раздела. Каждая вкладка обязана войти ровно в одну
+#: группу — стережёт tests/api/test_web_tabs.py.
 TAB_GROUPS: Final[tuple[TabGroup, ...]] = (
-    TabGroup("overview", "Overview", ("overview", "run", "metrics", "costs")),
-    TabGroup("docs", "Docs", ("docs", "scenarios", "code_refs", "search")),
-    TabGroup("work", "Work", ("tasks", "stories")),
-    TabGroup("plans", "Plans", ("plans", "roadmap")),
+    TabGroup("overview", "Обзор", ("overview", "run", "metrics", "costs")),
+    TabGroup("docs", "Документы", ("docs", "scenarios", "code_refs", "search")),
+    TabGroup("work", "Задачи", ("tasks", "stories")),
+    TabGroup("plans", "Планы", ("plans", "roadmap")),
     # WUI-026: порядок и подписи — по макету «Решения»; граф и полки — вкладки,
     # а не кнопки в шапке списка ADR.
     TabGroup(
         "decisions",
-        "Decisions",
+        "Решения",
         ("questions", "adr", "adr_graph", "adr_shelves", "proposals"),
     ),
-    TabGroup("activity", "Activity", ("activity", "revisions", "commits", "routines")),
+    TabGroup("activity", "Активность", ("activity", "revisions", "commits", "routines")),
 )
 
 
@@ -98,6 +101,11 @@ def project_tab_groups(slug: str, active: str) -> list[TabGroupView]:
         )
         for group in TAB_GROUPS
     ]
+
+
+def project_names() -> list[str]:
+    """Слаги проектов реестра — меню переключателя проекта в верхней панели."""
+    return [entry.name for entry in get_config().list_projects()]
 
 
 #: Страница сущности по виду хита FTS. У находки (`finding`) своей страницы

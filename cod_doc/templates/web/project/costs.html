@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "costs" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Costs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Costs</span>
 </nav>
-
-{% with slug=project.name, active="costs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {{ ui.page_header("LLM costs", eyebrow="trace_call · " ~ project.name) }}
 

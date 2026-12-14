@@ -1,16 +1,15 @@
 {% extends "base.html" %}
+{% set nav_active = "tasks" %}
 {% import "_frag/sort.html" as sorting %}
 {% import "_ui/ledger.html" as ui %}
 {% from "_frag/board_task_row.html" import task_row, more_button %}
 {% block title %}Tasks · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Tasks</span>
 </nav>
-
-{% with slug=project.name, active="tasks" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="tasks-page">
 

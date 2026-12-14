@@ -134,7 +134,7 @@
   const sheet = window.matchMedia('(max-width: 899px)');
   function syncSheet() {
     const modal = sheet.matches && isOpen();
-    document.querySelectorAll('body > header.topbar, body > main.content').forEach((el) => {
+    document.querySelectorAll('body > header.topbar, body > nav.l-subnav, body > main.content').forEach((el) => {
       el.inert = modal;
     });
   }

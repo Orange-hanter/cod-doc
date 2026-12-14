@@ -147,4 +147,8 @@ def test_code_refs_tab_in_navigation(code_refs_client) -> None:  # type: ignore[
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200
-    assert f'href="/p/{entry.name}/code-refs"' in r.text
+    # WUI-040: раздел — в верхней панели, вкладка — в строке раздела под ней.
+    assert f'href="/p/{entry.name}/docs"' in r.text.split("</header>", 1)[0]
+    page = client.get(f"/p/{entry.name}/docs")
+    assert page.status_code == 200
+    assert f'href="/p/{entry.name}/code-refs"' in page.text.split('<nav class="tabs', 1)[1]

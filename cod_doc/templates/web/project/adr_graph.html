@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav_active = "adr_graph" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Граф ADR · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
@@ -8,8 +9,6 @@
   <a href="/p/{{ project.name }}/adr">ADR</a> /
   <span>Граф</span>
 </nav>
-
-{% with slug=project.name, active="adr_graph" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {{ ui.page_header("Граф решений", eyebrow="adr · граф · " ~ project.name, lead="Стрелка идёт от ADR, который объявляет связь, к тому, о ком она. На схеме — только связанные решения; остальные перечислены списком.") }}
 

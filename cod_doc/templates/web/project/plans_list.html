@@ -1,11 +1,10 @@
 {% extends "base.html" %}
+{% set nav_active = "plans" %}
 {% import "_ui/ledger.html" as ui %}
 {% import "_frag/sort.html" as sorting %}
 {% block title %}Plans · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Plans</span></nav>
-
-{% with slug=project.name, active="plans" %}{% include "_layout/project_tabs.html" %}{% endwith %}
+<nav class="crumbs"><a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Plans</span></nav>
 
 {{ ui.page_header("Plans", eyebrow="plans · " ~ project.name) }}
 

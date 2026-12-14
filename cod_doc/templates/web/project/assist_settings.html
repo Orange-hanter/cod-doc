@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Ассистент · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Ассистент</span>
 </nav>
-
-{% with slug=project.name, active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {{ ui.page_header("Ассистент проекта", eyebrow="настройки", lead="Уровень доступа и лимиты токенов. Менять может admin проекта.") }}
 

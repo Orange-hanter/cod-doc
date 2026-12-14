@@ -19,7 +19,7 @@ from cod_doc.api.web.dates import (
     fmt_relative,
     fmt_tooltip,
 )
-from cod_doc.api.web.navigation import project_tab_groups, project_tabs
+from cod_doc.api.web.navigation import project_names, project_tab_groups, project_tabs
 from cod_doc.api.web.plural import ru_count
 from cod_doc.domain.entities import (
     TASK_STATUS_ALIASES,
@@ -174,6 +174,7 @@ templates.env.globals["web_author"] = web_author  # «ревизия будет 
 templates.env.globals["web_role"] = web_role  # вход в настройки ассистента — admin (ASI-059)
 templates.env.globals["project_tabs"] = project_tabs
 templates.env.globals["project_tab_groups"] = project_tab_groups
+templates.env.globals["project_names"] = project_names
 # ADO-233: Mermaid вендорен (static/vendor/mermaid.min.js, UMD 11.17.2) —
 # без сети схемы раньше оставались сырым текстом. Пустое значение = локальная
 # сборка через static_url; COD_DOC_MERMAID_SRC по-прежнему переопределяет

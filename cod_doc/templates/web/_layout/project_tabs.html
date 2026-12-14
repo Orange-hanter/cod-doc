@@ -1,8 +1,9 @@
-{# Project tab strip.
+{# Строка вкладок текущего раздела проекта — прямо под верхней панелью.
 
-Variables (set via `{% with %}`):
-- slug   — project name in URL
-- active — slug of the currently-active tab (or empty for none)
+Подключает `base.html`; переменные — из его контекста:
+- _groups — `project_tab_groups(slug, nav_active)`: разделы, текущий помечен;
+- nav_active — ключ активной вкладки; страница задаёт его на верхнем уровне
+  шаблона (`{% set nav_active = "adr" %}`), чтобы его видела и панель;
 - tab_counts — optional {tab key: number}; WUI-026 shows it after the label
   (Decisions pages pass `decision_counts.tab_counts`). No key → no number:
   an unknown count is not a zero.
@@ -10,22 +11,14 @@ Variables (set via `{% with %}`):
 The list lives in `cod_doc/api/web/navigation.py::PROJECT_TABS` (WUI-006):
 the search palette offers the same tabs as jump targets.
 
-WUI-008 (Ledger): вкладки сгруппированы в разделы `TAB_GROUPS`. Первая строка —
-разделы, вторая — вкладки текущего раздела; вкладки остальных разделов
-раскрываются меню по наведению или фокусу (`:focus-within`, без JS). Все
-ссылки лежат в одном `<nav class="tabs">`: и полоса, и тесты видят полный
-список, клавиатура проходит его Tab'ом.
+WUI-040 (макет R/Nav/Top Bar): разделы — в верхней панели, здесь только
+вкладки текущего; страница без раздела (ассистент) строки не получает.
 #}
-<nav class="tabs tabs-grouped" aria-label="Разделы проекта">
-  {%- for group in project_tab_groups(slug, active) -%}
-    <div class="tabs-group{% if group.current %} tabs-group-current{% endif %}">
-      <a class="tabs-group-label" href="{{ group.href }}"{% if group.current %} aria-current="true"{% endif %}>{{ group.label }}</a>
-      <div class="tabs-sub">
-        {%- for slug_id, label, href in group.tabs -%}
-          <a class="{% if active == slug_id %}active{% endif %}" href="{{ href }}">{{ label }}
-            {%- if tab_counts is defined and tab_counts and slug_id in tab_counts %} <span class="l-tab-count">{{ tab_counts[slug_id] }}</span>{% endif %}</a>
-        {%- endfor -%}
-      </div>
-    </div>
+{%- for group in _groups if group.current %}
+<nav class="tabs l-subnav" aria-label="{{ group.label }}">
+  {%- for key, label, href in group.tabs -%}
+    <a class="{% if nav_active == key %}active{% endif %}" href="{{ href }}"{% if nav_active == key %} aria-current="page"{% endif %}>{{ label }}
+      {%- if tab_counts is defined and tab_counts and key in tab_counts %} <span class="l-tab-count">{{ tab_counts[key] }}</span>{% endif %}</a>
   {%- endfor -%}
 </nav>
+{%- endfor %}

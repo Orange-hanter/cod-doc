@@ -1,15 +1,14 @@
 {% extends "base.html" %}
+{% set nav_active = "questions" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}New question · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/questions">Questions</a> /
   <span>New</span>
 </nav>
-
-{% with slug=project.name, active="questions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <p class="question-back"><a href="/p/{{ project.name }}/questions">{{ ui.icon("arrow-left", 14) }} К списку вопросов</a></p>
 

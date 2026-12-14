@@ -1,15 +1,15 @@
 {% extends "base.html" %}
+{% set nav_active = "stories" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}{{ story.story_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/stories">Stories</a> /
   <span>{{ story.story_id }}</span>
 </nav>
 
-{% with slug=project.name, active="stories" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 {% include "_frag/back_bar.html" %}
 
 <header class="task-hero status-tone-{{ story.status }}">

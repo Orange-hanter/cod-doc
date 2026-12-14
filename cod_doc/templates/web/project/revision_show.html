@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav_active = "revisions" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}{{ rev.revision_id }} · Revisions · {{ project.name }} — COD-DOC{% endblock %}
 {#- ASI-075 (RFC 37 §14.2): одна ревизия — полный дифф, пояснения revision.annotated, вход в
@@ -6,11 +7,9 @@
     автоэскейп. -#}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> /
+  <a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/revisions">Revisions</a> / <span class="mono">{{ rev.revision_id }}</span>
 </nav>
-
-{% with slug=project.name, active="revisions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <header class="l-page-header">
   <div class="l-page-header-titles">

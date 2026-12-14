@@ -1,6 +1,7 @@
 {#- ASI-050: сессии ассистента проекта — фильтр по предмету (kind, ref) и статусу,
     группы по статусу (правило длинных списков кита). -#}
 {% extends "base.html" %}
+{% set nav_active = "" %}
 {% import "_ui/ledger.html" as ui %}
 {%- macro session_row(r) -%}
   {% call ui.row(id=r.session_id, href="/p/" ~ slug ~ "/assist/" ~ r.session_id, title=r.title) %}
@@ -18,12 +19,10 @@
 {% block title %}Ассистент · {{ slug }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ slug }}">{{ slug }}</a> /
   <span>Ассистент</span>
 </nav>
-
-{% with active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {{ ui.page_header("Сессии ассистента", eyebrow="assist · " ~ slug, lead=("Предмет " ~ kind ~ ":" ~ ref) if kind and ref else None) }}
 

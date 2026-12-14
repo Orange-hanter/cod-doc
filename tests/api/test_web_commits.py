@@ -128,4 +128,8 @@ def test_commits_tab_in_project_navigation(commits_client) -> None:  # type: ign
     client, entry = commits_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200
-    assert f'href="/p/{entry.name}/commits"' in r.text
+    # WUI-040: раздел — в верхней панели, вкладка — в строке раздела под ней.
+    assert f'href="/p/{entry.name}/activity"' in r.text.split("</header>", 1)[0]
+    page = client.get(f"/p/{entry.name}/activity")
+    assert page.status_code == 200
+    assert f'href="/p/{entry.name}/commits"' in page.text.split('<nav class="tabs', 1)[1]

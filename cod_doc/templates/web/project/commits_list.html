@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "commits" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Commits · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Commits</span>
 </nav>
-
-{% with slug=project.name, active="commits" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="commits-page">
   {% set lead %}Commits whose messages reference task IDs (<code>COD-042</code>,

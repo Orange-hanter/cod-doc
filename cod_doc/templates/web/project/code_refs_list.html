@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "code_refs" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Code refs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Code refs</span>
 </nav>
-
-{% with slug=project.name, active="code_refs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="code-refs-page">
   {% set lead %}Markdown links of the form

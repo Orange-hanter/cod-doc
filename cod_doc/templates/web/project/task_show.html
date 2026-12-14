@@ -1,14 +1,14 @@
 {% extends "base.html" %}
+{% set nav_active = "tasks" %}
 {% block title %}{{ task.task_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/tasks">Tasks</a> /
   <span>{{ task.task_id }}</span>
 </nav>
 
-{% with slug=project.name, active="tasks" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 {% include "_frag/back_bar.html" %}
 
 {% include "_frag/task_detail.html" %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav_active = "plans" %}
 {% import "_ui/ledger.html" as ui %}
 
 {#- Строка задачи секции (кит Ledger, R/Data/Task Row): ID, заголовок в две
@@ -12,13 +13,12 @@
 {% block title %}{{ plan.scope }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/plans">Plans</a> /
   <span>{{ plan.scope }}</span>
 </nav>
 
-{% with slug=project.name, active="plans" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 {% include "_frag/back_bar.html" %}
 
 {{ ui.page_header(plan.scope, eyebrow="plan · " ~ project.name) }}

@@ -2,18 +2,17 @@
     постоянная ссылка, цель хита поиска, вход без JS. Тело — то же, что у панели;
     пока ход активен, страница перезагружается сама (без JS опроса нет). -#}
 {% extends "base.html" %}
+{% set nav_active = "" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}{{ sid or "Ассистент" }} · {{ slug }} — COD-DOC{% endblock %}
 {% block head_extra %}{% if active %}<noscript><meta http-equiv="refresh" content="3"></noscript>{% endif %}{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ slug }}">{{ slug }}</a> /
   <a href="/p/{{ slug }}/assist">Ассистент</a> /
   <span>{{ sid or "новая сессия" }}</span>
 </nav>
-
-{% with active="" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header(assist_session.title if assist_session else target_label, eyebrow="assist · " ~ (sid or "новая сессия")) %}
   {%- if assist_session %}{{ ui.status(assist_session.status.value) }}{% endif %}
