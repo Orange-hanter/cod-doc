@@ -2,9 +2,9 @@
 # Регенерация — не руками:
 #   echo 'graphifyy==<ver>' | UV_NO_CONFIG=1 uv pip compile --no-config --python-version 3.13 \
 #     --generate-hashes --index-url https://pypi.org/simple - -o ops/graphify-requirements.txt
-graphifyy==0.9.125 \
-    --hash=sha256:0f3ddf1fb102f4ea70954b84e7626fac03ea67312dec574a200b7d238ca54ec9 \
-    --hash=sha256:bad185a23e8ac954d9ae9e27f19ecde723781cc80bef568698c95475c35dc6ab
+graphifyy==0.9.129 \
+    --hash=sha256:4fb3789197f0d003f0b9d5c3f4c6921d300de11a78ee80c0a8087ab94de90d84 \
+    --hash=sha256:b69f013759072f0d74b3465e414e73bfbb7513cc6977e98e3dcd98612736bfc6
     # via -r /Users/dakh/.claude/jobs/c0f5a049/tmp/req.in
 networkx==3.7 \
     --hash=sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0 \
