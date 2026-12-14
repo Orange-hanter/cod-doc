@@ -180,6 +180,39 @@ def test_adr_id_chip_copies_projection_path(adr_client) -> None:  # type: ignore
     assert "Файл: docs/adr/ADR-001.md" in _adr_copy_payload(body)
 
 
+def test_accepted_adr_actions_are_russian_kit_buttons(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-032: блок действий принятого ADR — кнопки кита, подтверждение баннером."""
+    client, entry = adr_client
+    r = client.get(f"/p/{entry.name}/adr/ADR-001").text
+    actions = r.split('id="actions"', 1)[1].split("</section>", 1)[0]
+    assert "<h2>Действия</h2>" in actions
+    assert (
+        'class="l-btn l-btn-secondary" href="/p/adr-demo/adr/new?amends=ADR-001">Уточнить новым ADR<'
+        in actions
+    )
+    assert 'class="l-btn l-btn-secondary" href="#supersede">Заменить старое решение<' in actions
+    assert 'class="l-btn l-btn-ghost" href="#deprecate">Снять решение<' in actions
+    assert actions.count("l-btn-primary") <= 1
+    deprecate = actions.split('id="deprecate"', 1)[1].split("</form>", 1)[0]
+    assert '<div class="l-banner l-banner-warn"' in deprecate
+    assert ">Снять</button>" in deprecate and "l-btn-danger" in deprecate
+    assert "cod-doc adr deprecate ADR-001 -p adr-demo" in deprecate
+    supersede = actions.split('id="supersede"', 1)[1].split("</form>", 1)[0]
+    assert '<div class="l-banner l-banner-warn"' in supersede
+    assert "ADR-002 — Use SQLite for local-first (ждёт решения)" in supersede
+    assert "cod-doc adr supersede ADR-001 &lt;ADR&gt; -p adr-demo" in supersede
+    for english in ("Deprecate", "Supersede", "Amend with", "Accepted ADRs"):
+        assert english not in actions, english
+
+
+def test_adr_show_template_has_no_browser_confirm() -> None:
+    """WUI-032: подтверждения на карточке — баннером в странице, не confirm()."""
+    from pathlib import Path
+
+    tpl = Path(__file__).resolve().parents[2] / "cod_doc/templates/web/project/adr_show.html"
+    assert "confirm(" not in tpl.read_text(encoding="utf-8")
+
+
 def test_adr_show_edit_form_for_proposed(adr_client) -> None:  # type: ignore[no-untyped-def]
     """PROPOSED ADRs surface the full edit form."""
     client, entry = adr_client
@@ -217,7 +250,7 @@ def test_adr_deprecate_post_transitions(adr_client) -> None:  # type: ignore[no-
     after = client.get(f"/p/{entry.name}/adr/ADR-001")
     assert "deprecated" in after.text
     # Locked-state notice now appears (terminal status).
-    assert "terminal status" in after.text
+    assert "Статус «снято» конечный" in after.text
 
 
 def test_adr_show_404_for_missing(adr_client) -> None:  # type: ignore[no-untyped-def]

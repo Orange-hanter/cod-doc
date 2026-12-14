@@ -903,7 +903,11 @@ def adr_show(
     # заменённый, отозванный или отклонённый ADR нечего.
     all_rows = adr_service.list_for_project(session, project_id)
     candidates = [
-        {"adr_id": r.adr_id, "title": r.title, "status": r.status}
+        {
+            "adr_id": r.adr_id,
+            "title": r.title,
+            "status": _STATUS_TAG.get(r.status, (r.status, ""))[0],
+        }
         for r in all_rows
         if r.adr_id != adr_id and r.status not in _CLOSED_STATUSES
     ]
