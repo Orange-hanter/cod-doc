@@ -65,15 +65,6 @@ router = APIRouter()
 #: пришлось бы добавлять в каждое место руками.
 STATUS_OPTIONS: list[str] = [s.value for s in ADRStatus]
 
-_STATUS_ICON = {
-    "proposed": "✏️",
-    "accepted": "✅",
-    "superseded": "🔁",
-    "deprecated": "⚠️",
-    "rejected": "❌",
-}
-
-
 #: Статусы, после которых решение больше не действует. Строки таких ADR в
 #: списке приглушены, а карточка открывается баннером «не действует».
 _CLOSED_STATUSES = frozenset({"superseded", "deprecated", "rejected"})
@@ -116,13 +107,15 @@ def _relations(graph: dict[str, Any]) -> dict[str, dict[str, list[dict[str, Any]
 _GRAPH_TITLE_MAX = 40
 
 #: Заливка узлов графа по статусу ADR. Mermaid рисует SVG вне нашего CSS,
-#: поэтому цвета здесь литералами; тон — как у ``.badge-*``.
+#: поэтому цвета здесь литералами; тон — как у метки ``_STATUS_TAG``
+#: (WUI-031): недействующее — серым, сигнальный красный не для статуса.
+_GRAPH_CLOSED = "fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3"
 _GRAPH_CLASSDEF = {
     "proposed": "fill:#fef3c7,stroke:#d97706,color:#78350f",
     "accepted": "fill:#dcfce7,stroke:#16a34a,color:#14532d",
-    "superseded": "fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e,stroke-dasharray:4 3",
-    "deprecated": "fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray:4 3",
-    "rejected": "fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray:4 3",
+    "superseded": _GRAPH_CLOSED,
+    "deprecated": _GRAPH_CLOSED,
+    "rejected": _GRAPH_CLOSED,
 }
 
 
@@ -149,6 +142,10 @@ _GAP_TEXT = {
     "adr_depends_on_closed": "опирается на недействующее решение",
 }
 
+
+#: WUI-034: сколько непустых полок список показывает развёрнутыми; остальные
+#: уходят под строку «ещё N полок · M решений». Под фильтром — все.
+SHELF_FOLD_AFTER = 4
 
 #: Подпись полки для ADR без темы; это не строка в ``adr_topic``.
 _NO_TOPIC = "Без темы"
@@ -317,8 +314,8 @@ def _relation_notes(graph: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
 
 #: ARG-006: стрелка mermaid на каждый вид связи из ``adr_relation``.
 _GRAPH_RELATION_ARROW = {
-    "amends": "-.->|amends|",
-    "depends_on": "==>|depends on|",
+    "amends": "-.->|уточняет|",
+    "depends_on": "==>|опирается на|",
 }
 
 
@@ -511,6 +508,7 @@ def adr_list(
         for t in adr_topic_service.list_for_project(session, project_id)
     ]
 
+    shelves = _group_by_shelf(items, topics, sort)
     return templates.TemplateResponse(
         request,
         "project/adr_list.html",
@@ -518,7 +516,8 @@ def adr_list(
             "assist_target": assist_target(screen=SCREEN_ADR_LIST),
             "project": proj.entry,
             "items": items,
-            "shelves": _group_by_shelf(items, topics, sort),
+            "shelves": shelves,
+            "shelf_fold": None if status or view else SHELF_FOLD_AFTER,
             "sort": sort,
             "status_filter": status,
             "view": view,
@@ -695,7 +694,7 @@ def adr_graph_page(
     for edge in graph["edges"]:
         from_id = edge["from"].replace("-", "_")
         to_id = edge["to"].replace("-", "_")
-        lines.append(f"  {from_id} -->|replaces| {to_id}")
+        lines.append(f"  {from_id} -->|заменяет| {to_id}")
     # Вид связи — начертание стрелки: пунктир «уточняет» (оба действуют),
     # толстая «опирается на» (порядок принятия). Легенда — в шаблоне.
     for rel in graph["relations"]:
@@ -718,7 +717,7 @@ def adr_graph_page(
             "chained": chained,
             "edge_count": len(every_edge),
             "standalone": standalone,
-            "status_icons": _STATUS_ICON,
+            "status_tags": _STATUS_TAG,
         },
     )
 
@@ -910,7 +909,11 @@ def adr_show(
     # заменённый, отозванный или отклонённый ADR нечего.
     all_rows = adr_service.list_for_project(session, project_id)
     candidates = [
-        {"adr_id": r.adr_id, "title": r.title, "status": r.status}
+        {
+            "adr_id": r.adr_id,
+            "title": r.title,
+            "status": _STATUS_TAG.get(r.status, (r.status, ""))[0],
+        }
         for r in all_rows
         if r.adr_id != adr_id and r.status not in _CLOSED_STATUSES
     ]

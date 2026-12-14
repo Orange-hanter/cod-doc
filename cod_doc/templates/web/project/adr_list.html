@@ -82,17 +82,28 @@
 {% else %}
   {# ARG-009 (RFC 34 §3.4): строки разложены по полкам; справа в заголовке —
      состав полки («входит»). Пока полок нет, группа одна и без заголовка. #}
-  <div class="l-list adr-list">
-    {% for shelf in shelves %}
-      {# shelf — dict: shelf.items в Jinja нашёл бы метод dict.items(), поэтому ключом. #}
-      {% if shelf.name %}
-        {% call ui.group(shelf.name, count=shelf["items"] | length, meta=shelf.includes or None) %}
-          {% for it in shelf["items"] %}{{ adr_row(it) }}{% endfor %}
-        {% endcall %}
-      {% else %}
+  {# shelf — dict: shelf.items в Jinja нашёл бы метод dict.items(), поэтому ключом. #}
+  {%- macro shelf_block(shelf) -%}
+    {% if shelf.name %}
+      {% call ui.group(shelf.name, count=shelf["items"] | length, meta=shelf.includes or None) %}
         {% for it in shelf["items"] %}{{ adr_row(it) }}{% endfor %}
-      {% endif %}
-    {% endfor %}
+      {% endcall %}
+    {% else %}
+      {% for it in shelf["items"] %}{{ adr_row(it) }}{% endfor %}
+    {% endif %}
+  {%- endmacro -%}
+  {# WUI-034: хвост полок свёрнут в l-more; быстрый фильтр раскрывает его сам
+     (data-filter-group), под чипом-фильтром роут не передаёт shelf_fold. #}
+  {% set _fold = shelf_fold if shelf_fold and shelves | length > shelf_fold else shelves | length %}
+  <div class="l-list adr-list">
+    {% for shelf in shelves[:_fold] %}{{ shelf_block(shelf) }}{% endfor %}
+    {% if shelves | length > _fold %}
+      {% set _tail = shelves[_fold:] %}
+      <details class="l-more" data-filter-group>
+        <summary>ещё {{ _tail | length | ru_count("полка", "полки", "полок") }} · {{ _tail | map(attribute="items") | map("length") | sum | ru_count("решение", "решения", "решений") }}</summary>
+        <div class="l-more-rows">{% for shelf in _tail %}{{ shelf_block(shelf) }}{% endfor %}</div>
+      </details>
+    {% endif %}
   </div>
   {# ARG-004: наведение или фокус на пометке связи подсвечивает связанную
      строку; гаснет через 2 с после ухода. Без JS пометка — обычная ссылка. #}

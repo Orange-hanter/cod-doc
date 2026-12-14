@@ -180,6 +180,39 @@ def test_adr_id_chip_copies_projection_path(adr_client) -> None:  # type: ignore
     assert "Файл: docs/adr/ADR-001.md" in _adr_copy_payload(body)
 
 
+def test_accepted_adr_actions_are_russian_kit_buttons(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-032: блок действий принятого ADR — кнопки кита, подтверждение баннером."""
+    client, entry = adr_client
+    r = client.get(f"/p/{entry.name}/adr/ADR-001").text
+    actions = r.split('id="actions"', 1)[1].split("</section>", 1)[0]
+    assert "<h2>Действия</h2>" in actions
+    assert (
+        'class="l-btn l-btn-secondary" href="/p/adr-demo/adr/new?amends=ADR-001">Уточнить новым ADR<'
+        in actions
+    )
+    assert 'class="l-btn l-btn-secondary" href="#supersede">Заменить старое решение<' in actions
+    assert 'class="l-btn l-btn-ghost" href="#deprecate">Снять решение<' in actions
+    assert actions.count("l-btn-primary") <= 1
+    deprecate = actions.split('id="deprecate"', 1)[1].split("</form>", 1)[0]
+    assert '<div class="l-banner l-banner-warn"' in deprecate
+    assert ">Снять</button>" in deprecate and "l-btn-danger" in deprecate
+    assert "cod-doc adr deprecate ADR-001 -p adr-demo" in deprecate
+    supersede = actions.split('id="supersede"', 1)[1].split("</form>", 1)[0]
+    assert '<div class="l-banner l-banner-warn"' in supersede
+    assert "ADR-002 — Use SQLite for local-first (ждёт решения)" in supersede
+    assert "cod-doc adr supersede ADR-001 &lt;ADR&gt; -p adr-demo" in supersede
+    for english in ("Deprecate", "Supersede", "Amend with", "Accepted ADRs"):
+        assert english not in actions, english
+
+
+def test_adr_show_template_has_no_browser_confirm() -> None:
+    """WUI-032: подтверждения на карточке — баннером в странице, не confirm()."""
+    from pathlib import Path
+
+    tpl = Path(__file__).resolve().parents[2] / "cod_doc/templates/web/project/adr_show.html"
+    assert "confirm(" not in tpl.read_text(encoding="utf-8")
+
+
 def test_adr_show_edit_form_for_proposed(adr_client) -> None:  # type: ignore[no-untyped-def]
     """PROPOSED ADRs surface the full edit form."""
     client, entry = adr_client
@@ -217,7 +250,7 @@ def test_adr_deprecate_post_transitions(adr_client) -> None:  # type: ignore[no-
     after = client.get(f"/p/{entry.name}/adr/ADR-001")
     assert "deprecated" in after.text
     # Locked-state notice now appears (terminal status).
-    assert "terminal status" in after.text
+    assert "Статус «снято» конечный" in after.text
 
 
 def test_adr_show_404_for_missing(adr_client) -> None:  # type: ignore[no-untyped-def]
@@ -323,7 +356,7 @@ def test_adr_graph_renders_mermaid(adr_client) -> None:  # type: ignore[no-untyp
     assert "ADR_001" in r.text  # node id (dash → underscore)
     assert "ADR_002" in r.text
     # The mermaid edge: literal source has "-->" but Jinja escapes it to "--&gt;".
-    assert "ADR_002 --&gt;|replaces| ADR_001" in r.text
+    assert "ADR_002 --&gt;|заменяет| ADR_001" in r.text
     # Узел окрашен по статусу через classDef, а не эмодзи в подписи.
     assert "]:::superseded" in r.text
     assert "classDef superseded" in r.text
@@ -331,7 +364,7 @@ def test_adr_graph_renders_mermaid(adr_client) -> None:  # type: ignore[no-untyp
 
 def test_adr_graph_draws_only_chained_nodes(adr_client) -> None:  # type: ignore[no-untyped-def]
     """Одиночные ADR в mermaid не идут — иначе стрелку не найти среди
-    несвязанных прямоугольников; они перечислены блоком «Standalone»."""
+    несвязанных прямоугольников; они перечислены блоком «Без связей»."""
     client, entry = adr_client
     create = client.post(
         f"/p/{entry.name}/adr/new",
@@ -348,10 +381,10 @@ def test_adr_graph_draws_only_chained_nodes(adr_client) -> None:  # type: ignore
     mermaid = r.text.split('<div class="mermaid adr-graph-canvas">', 1)[1].split("</div>", 1)[0]
     assert "ADR_001" in mermaid
     assert "ADR_003" not in mermaid
-    assert "Standalone" in r.text
+    assert "Без связей" in r.text
     assert f'href="/p/{entry.name}/adr/ADR-003"' in r.text
     # Схема — под списками, а не над ними.
-    assert r.text.index("Standalone") < r.text.index('<div class="mermaid adr-graph-canvas">')
+    assert r.text.index("Без связей") < r.text.index('<div class="mermaid adr-graph-canvas">')
 
 
 def test_adr_graph_empty_state(adr_client, tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
@@ -799,7 +832,7 @@ def test_adr_list_relation_notes(adr_client) -> None:  # type: ignore[no-untyped
 
 
 def test_adr_graph_draws_relations_with_their_arrows(adr_client) -> None:  # type: ignore[no-untyped-def]
-    """Пунктир — amends, толстая — depends on; узлы связей уходят из Standalone."""
+    """Пунктир — уточняет, толстая — опирается на; узлы связей уходят из «Без связей»."""
     from pathlib import Path
 
     client, entry = adr_client
@@ -832,11 +865,41 @@ def test_adr_graph_draws_relations_with_their_arrows(adr_client) -> None:  # typ
     r = client.get(f"/p/{entry.name}/adr/graph")
     assert r.status_code == 200
     mermaid = r.text.split('<div class="mermaid adr-graph-canvas">', 1)[1].split("</div>", 1)[0]
-    assert "ADR_002 -.-&gt;|amends| ADR_001" in mermaid
-    assert "ADR_003 ==&gt;|depends on| ADR_002" in mermaid
-    # Все три ADR связаны — секции «Standalone» нет вовсе.
-    assert "Standalone" not in r.text
+    assert "ADR_002 -.-&gt;|уточняет| ADR_001" in mermaid
+    assert "ADR_003 ==&gt;|опирается на| ADR_002" in mermaid
+    # Все три ADR связаны — секции «Без связей» нет вовсе.
+    assert "Без связей" not in r.text
     assert "adr-graph-legend" in r.text
+
+
+#: Эмодзи-кодпойнты: астральные пиктограммы, селектор VS16 (делает эмодзи из
+#: ⚠ и ✏) и BMP-символы с эмодзи-отрисовкой по умолчанию (✅ ❌ ⚪ ⭐ …).
+#: Знаки кита (✦ ✕ ⌘ ⌄) сюда не входят — это текстовые глифы.
+_EMOJI = re.compile(
+    "[\U0001f000-\U0001faff\ufe0f\u2705\u274c\u274e\u2753-\u2755\u2757"
+    "\u2795-\u2797\u27b0\u27bf\u231a\u231b\u23e9-\u23ec\u23f0\u23f3"
+    "\u25fd\u25fe\u2614\u2615\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5"
+    "\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2b1b\u2b1c\u2b50\u2b55]"
+)
+
+
+def test_adr_graph_ledger_without_emoji_or_english(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-031: статусы — метки кита словами списка, подписи русские, эмодзи нет."""
+    client, entry = adr_client
+    client.post(f"/p/{entry.name}/adr/new", data={"title": "Alone", "status": "proposed"})
+    client.post(
+        f"/p/{entry.name}/adr/ADR-002/supersede",
+        data={"superseded_adr_id": "ADR-001"},
+        follow_redirects=False,
+    )
+    r = client.get(f"/p/{entry.name}/adr/graph")
+    assert r.status_code == 200
+    assert _EMOJI.findall(r.text) == []
+    assert '<span class="l-tag l-tag-warn">ждёт решения</span>' in r.text
+    assert '<span class="l-tag l-tag-neutral">заменено</span>' in r.text
+    assert 'class="l-legend"' in r.text
+    for english in ("Linked", "Standalone", "Mermaid source", "Decision graph", "badge-"):
+        assert english not in r.text, english
 
 
 # ── ARG-005: карточка — «Needs a decision», принятие, связи ──────────────
@@ -1010,6 +1073,43 @@ def test_list_groups_by_shelf_in_order(adr_client) -> None:  # type: ignore[no-u
     # Фильтр «awaiting decision» оставляет только полку с черновиком.
     pending = client.get(f"/p/{entry.name}/adr?view=pending").text
     assert _shelf_names(pending) == ["Без темы"]
+
+
+def _shelve(client, entry, shelves: list[str], loose: int) -> None:  # type: ignore[no-untyped-def]
+    """ADR-001, ADR-002 и новые черновики — по одному на полку; ``loose`` — без темы."""
+    for _ in range(len(shelves) - 2 + loose):
+        client.post(f"/p/{entry.name}/adr/new", data={"title": "Draft", "status": "proposed"})
+    for i, name in enumerate(shelves, start=1):
+        assert _shelf(client, entry, action="create", name=name) == 303
+        client.post(f"/p/{entry.name}/adr/ADR-{i:03d}/topic", data={"topic": name})
+
+
+def test_list_folds_shelves_beyond_threshold(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-034: после SHELF_FOLD_AFTER полок хвост свёрнут в l-more со счётом."""
+    from cod_doc.api.web.pages.adr import SHELF_FOLD_AFTER
+
+    assert SHELF_FOLD_AFTER == 4
+    client, entry = adr_client
+    _shelve(client, entry, ["A", "B", "C", "D", "E"], loose=1)  # + «Без темы» = 6 полок
+    r = client.get(f"/p/{entry.name}/adr").text
+    head, tail = r.split('<details class="l-more" data-filter-group>', 1)
+    assert "<summary>ещё 2 полки · 2 решения</summary>" in tail
+    assert _shelf_names(head) == ["A", "B", "C", "D"]
+    assert _shelf_names(tail) == ["E", "Без темы"]
+    assert _adr_order(tail) == ["ADR-005", "ADR-006"]
+    # Под чипом-фильтром всё развёрнуто: без принятого ADR-001 полок всё ещё 5.
+    pending = client.get(f"/p/{entry.name}/adr?view=pending").text
+    assert 'class="l-more"' not in pending
+    assert len(_shelf_names(pending)) == 5
+
+
+def test_list_has_no_shelf_tail_at_threshold(adr_client) -> None:  # type: ignore[no-untyped-def]
+    client, entry = adr_client
+    _shelve(client, entry, ["A", "B", "C"], loose=1)  # + «Без темы» = 4 полки
+    r = client.get(f"/p/{entry.name}/adr").text
+    assert len(_shelf_names(r)) == 4
+    assert 'class="l-more"' not in r
+    assert "ещё" not in r
 
 
 def test_shelf_head_shows_includes(adr_client) -> None:  # type: ignore[no-untyped-def]

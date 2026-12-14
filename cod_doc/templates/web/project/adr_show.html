@@ -155,7 +155,7 @@
     {# Действия — в конце, а не над телом: страница ADR читается чаще, чем
        правится, а «Deprecate» над текстом стоял первым, что видел читатель. #}
     <section class="task-card" id="actions">
-      <div class="task-card-header"><h2>Actions</h2></div>
+      <div class="task-card-header"><h2>Действия</h2></div>
 
       {% if adr.status == "proposed" %}
       <details class="adr-action" id="edit">
@@ -190,74 +190,63 @@
       {% endif %}
 
       {% if adr.status == "accepted" %}
+      {# WUI-032: подтверждение замены и снятия — баннер под кнопками по якорю
+         (:target), как удаление полки: без диалога браузера и без JS. #}
       <p class="muted">
-        Accepted ADRs are frozen. To change the decision, record a new ADR
-        that replaces or amends this one; to retire it without a replacement,
-        deprecate it.
+        Принятое решение заморожено. Чтобы изменить его, запишите новый ADR,
+        который заменит или уточнит это; чтобы вывести из действия без
+        замены — снимите его.
       </p>
-      {# ARG-005: новое ADR, которое уточняет это — связь amends ставится сразу. #}
-      <p><a class="btn" href="/p/{{ project.name }}/adr/new?amends={{ adr.adr_id }}">Amend with a new ADR</a></p>
-      <details class="adr-action">
-        <summary>Supersede an older ADR</summary>
-        <p class="muted">
-          Records that {{ adr.adr_id }} replaces an older ADR. The old one is
-          flipped to <code>superseded</code> automatically.
-        </p>
-        <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/supersede" class="settings-form">
-          <label class="field">
-            <span class="label">Old ADR</span>
-            <select name="superseded_adr_id" required>
-              <option value="">—</option>
-              {% for c in candidates %}
-                <option value="{{ c.adr_id }}">{{ c.adr_id }} — {{ c.title }} ({{ c.status }})</option>
-              {% endfor %}
-            </select>
-          </label>
-          <label class="field">
-            <span class="label">Reason (optional)</span>
-            <input name="reason" placeholder="why the replacement">
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn">Mark as superseding</button>
-          </div>
-        </form>
-      </details>
-      <details class="adr-action">
-        <summary>Deprecate</summary>
-        <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/deprecate" class="settings-form"
-              onsubmit="return confirm('Mark {{ adr.adr_id }} as DEPRECATED? This is a terminal status.');">
-          <label class="field">
-            <span class="label">Reason (optional)</span>
-            <input name="reason" placeholder="why it no longer applies">
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-danger">Deprecate</button>
-          </div>
-        </form>
-      </details>
+      <div class="adr-decide-actions">
+        {{ ui.button("Уточнить новым ADR", "secondary", href="/p/" ~ project.name ~ "/adr/new?amends=" ~ adr.adr_id) }}
+        {{ ui.button("Заменить старое решение", "secondary", href="#supersede") }}
+        {{ ui.button("Снять решение", "ghost", href="#deprecate") }}
+      </div>
+      <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/supersede" class="adr-action-panel" id="supersede">
+        <select class="l-select" name="superseded_adr_id" required aria-label="Какое решение заменяет {{ adr.adr_id }}">
+          <option value="">Какое решение заменяет {{ adr.adr_id }}</option>
+          {% for c in candidates %}
+            <option value="{{ c.adr_id }}">{{ c.adr_id }} — {{ c.title }} ({{ c.status }})</option>
+          {% endfor %}
+        </select>
+        <input class="l-input" name="reason" placeholder="Почему заменяет — необязательно" aria-label="Причина замены">
+        {% call ui.banner("Выбранное решение получит статус «заменено» — это необратимо; " ~ adr.adr_id ~ " останется действующим.", "warn") %}
+          {{ ui.button("Отмена", "ghost", size="sm", href="#actions") }}
+          {{ ui.button("Заменить", "danger", size="sm", type="submit") }}
+        {% endcall %}
+        {{ ui.cmd("cod-doc adr supersede " ~ adr.adr_id ~ " <ADR> -p " ~ project.name ~ " --reason …") }}
+      </form>
+      <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/deprecate" class="adr-action-panel" id="deprecate">
+        <input class="l-input" name="reason" placeholder="Почему больше не действует — необязательно" aria-label="Причина снятия">
+        {% call ui.banner("Снять " ~ adr.adr_id ~ "? Статус «снято» необратим: решение перестанет действовать, история останется в ревизиях.", "warn") %}
+          {{ ui.button("Отмена", "ghost", size="sm", href="#actions") }}
+          {{ ui.button("Снять", "danger", size="sm", type="submit") }}
+        {% endcall %}
+        {{ ui.cmd("cod-doc adr deprecate " ~ adr.adr_id ~ " -p " ~ project.name ~ " --reason …") }}
+      </form>
       {% endif %}
 
       {% if adr.status in ("proposed", "accepted") %}
       <details class="adr-action">
-        <summary>Attach diagram</summary>
+        <summary>Прикрепить схему</summary>
         <form method="post" action="/p/{{ project.name }}/adr/{{ adr.adr_id }}/diagram" class="settings-form">
           <label class="field">
-            <span class="label">Title (optional)</span>
+            <span class="label">Заголовок — необязательно</span>
             <input name="title">
           </label>
           <label class="field">
-            <span class="label">Mermaid source</span>
+            <span class="label">Исходник mermaid</span>
             <textarea name="mermaid" rows="6" required placeholder="graph TD;A-->B"></textarea>
           </label>
           <div class="form-actions">
-            <button type="submit" class="btn">Add diagram</button>
+            {{ ui.button("Добавить схему", "secondary", type="submit") }}
           </div>
         </form>
       </details>
       {% else %}
       <p class="muted">
-        This ADR is in terminal status <code>{{ adr.status }}</code>.
-        No further changes are possible. History is preserved in revisions.
+        Статус «{{ adr.status_tag[0] }}» конечный: менять решение больше нельзя,
+        история сохранена в ревизиях.
       </p>
       {% endif %}
     </section>

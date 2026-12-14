@@ -932,6 +932,9 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .adr-shelf-acts { display: flex; gap: 4px; }
 .adr-shelf-panel { display: none; padding: var(--space-2) 0; }
 .adr-shelf-panel:target { display: block; }
+/* WUI-032: замена и снятие принятого ADR — та же раскладка по якорю. */
+.adr-action-panel { display: none; }
+.adr-action-panel:target { display: grid; gap: var(--space-2); padding: var(--space-3) 0 0; }
 .adr-shelf-edit:target { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .adr-shelf-edit .l-input { flex: 1 1 200px; }
 .adr-shelf-loose { margin: 0; padding: 10px 0 10px 40px; font-size: calc(14px * var(--text-scale, 1)); color: var(--fg-strong); }
