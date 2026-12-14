@@ -1,15 +1,3 @@
-/* ── Page header ──────────────────────────────────────────────────────── */
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-  flex-wrap: wrap;
-}
-.page-header h1 { margin: 0; }
-.page-header-actions { display: flex; gap: var(--space-2); align-items: center; }
-
 /* ── Buttons ──────────────────────────────────────────────────────────── */
 .btn {
   display: inline-flex;
@@ -3403,7 +3391,7 @@ details > summary { cursor: pointer; }
 /* ── ADR (ADO-133 / ADO-136 / ADO-135) ────────────────────────────────── */
 /* До ADO-133 вкладка использовала 18 классов `adr-*`, ни у одного из которых
    не было правила: страница рисовалась браузерным дефолтом. Разметка переехала
-   на общий словарь (.page-header / .filter-bar / .grid / .task-card /
+   на общий словарь (.l-page-header / .filter-bar / .grid / .task-card /
    .settings-form / .task-hero); здесь остаётся только то, чему аналога нет. */
 
 /* Статусы ADR. Готовые `badge-*` описывают статусы ЗАДАЧ, `ds-chip-*` —
