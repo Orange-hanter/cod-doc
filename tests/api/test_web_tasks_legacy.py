@@ -64,6 +64,9 @@ def test_legacy_list_status_filter(legacy_client) -> None:
     assert "Legacy gamma" in r.text
     assert "Legacy alpha" not in r.text
     assert "Legacy beta" not in r.text
+    # WUI-036: фильтр — чипы кита с тем же GET-параметром, активен выбранный.
+    active = f'class="l-filter l-filter-active" href="/p/{entry.name}/tasks/legacy?status=done"'
+    assert active in r.text
 
 
 def test_legacy_list_invalid_status_warns(legacy_client) -> None:

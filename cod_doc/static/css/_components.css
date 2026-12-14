@@ -1,15 +1,3 @@
-/* ── Page header ──────────────────────────────────────────────────────── */
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-  flex-wrap: wrap;
-}
-.page-header h1 { margin: 0; }
-.page-header-actions { display: flex; gap: var(--space-2); align-items: center; }
-
 /* ── Buttons ──────────────────────────────────────────────────────────── */
 .btn {
   display: inline-flex;
@@ -1553,27 +1541,6 @@ a.nav-card-title:hover { color: var(--accent); }
   gap: var(--space-1);
   margin: 0;
   white-space: nowrap;
-}
-
-/* ── Filter bar ───────────────────────────────────────────────────────── */
-.filter-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-3);
-  font-size: calc(13px * var(--text-scale, 1));
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.filter-bar select {
-  padding: 4px 10px;
-  font-size: calc(13px * var(--text-scale, 1));
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--fg);
 }
 
 /* ── Badges ───────────────────────────────────────────────────────────── */
@@ -3403,7 +3370,7 @@ details > summary { cursor: pointer; }
 /* ── ADR (ADO-133 / ADO-136 / ADO-135) ────────────────────────────────── */
 /* До ADO-133 вкладка использовала 18 классов `adr-*`, ни у одного из которых
    не было правила: страница рисовалась браузерным дефолтом. Разметка переехала
-   на общий словарь (.page-header / .filter-bar / .grid / .task-card /
+   на общий словарь (.l-page-header / .l-filters / .grid / .task-card /
    .settings-form / .task-hero); здесь остаётся только то, чему аналога нет. */
 
 /* Статусы ADR. Готовые `badge-*` описывают статусы ЗАДАЧ, `ds-chip-*` —

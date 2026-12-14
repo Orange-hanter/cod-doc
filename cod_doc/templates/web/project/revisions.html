@@ -8,8 +8,8 @@
 
 {{ ui.page_header("Revisions", eyebrow="revisions · " ~ project.name) }}
 
-<form class="filter-bar" method="get" action="/p/{{ project.name }}/revisions">
-  <label>Entity:
+<form class="l-filters" method="get" action="/p/{{ project.name }}/revisions">
+  <label class="l-label">Entity
     <select class="l-select" name="entity_kind" onchange="this.form.submit()">
       <option value="" {% if not entity_kind %}selected{% endif %}>(all)</option>
       {% for k in kind_options %}
@@ -18,7 +18,7 @@
     </select>
   </label>
   {% if entity_kind %}
-  <label>ID:
+  <label class="l-label">ID
     <input class="l-input" type="number" name="entity_id" value="{{ entity_id or '' }}" min="1" placeholder="42">
   </label>
   {% endif %}

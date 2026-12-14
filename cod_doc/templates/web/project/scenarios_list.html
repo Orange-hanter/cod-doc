@@ -45,8 +45,8 @@
 
 {# ADO-133: фильтр обязан работать без JS — onchange только ускоряет.
    Образец — adr_list.html: noscript-кнопка + ссылка «clear». #}
-<form class="filter-bar" method="get" action="/p/{{ project.name }}/scenarios">
-  <label>Kind:
+<form class="l-filters" method="get" action="/p/{{ project.name }}/scenarios">
+  <label class="l-label">Kind
     <select class="l-select" name="kind" onchange="this.form.submit()">
       <option value="" {% if not kind_filter %}selected{% endif %}>any</option>
       {% for k in kind_options %}
@@ -54,7 +54,7 @@
       {% endfor %}
     </select>
   </label>
-  <label>Capability:
+  <label class="l-label">Capability
     <select class="l-select" name="group" onchange="this.form.submit()">
       <option value="" {% if not group_filter %}selected{% endif %}>any</option>
       {% for g in group_options %}
@@ -62,7 +62,7 @@
       {% endfor %}
     </select>
   </label>
-  <label>Status:
+  <label class="l-label">Status
     <select class="l-select" name="status" onchange="this.form.submit()">
       {% for s in status_options %}
         <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>

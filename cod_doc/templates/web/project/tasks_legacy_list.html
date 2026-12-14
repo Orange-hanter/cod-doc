@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Legacy tasks · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -79,20 +80,13 @@
 })();
 </script>
 
-<form class="filter-bar" method="get" action="/p/{{ project.name }}/tasks/legacy">
-  <label>Status:
-    <select name="status" onchange="this.form.submit()">
-      <option value="" {% if not status_filter %}selected{% endif %}>(all)</option>
-      {% for s in legacy_status_options %}
-        <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <noscript><button type="submit">Apply</button></noscript>
-  {% if status_filter %}
-    <a class="muted" href="/p/{{ project.name }}/tasks/legacy">clear</a>
-  {% endif %}
-</form>
+{% set _base = "/p/" ~ project.name ~ "/tasks/legacy" %}
+<nav class="l-filters" aria-label="Status">
+  {{ ui.filter_chip("all", href=_base, active=(not status_filter)) }}
+  {%- for s in legacy_status_options %}
+  {{ ui.filter_chip(s, href=_base ~ "?status=" ~ s, active=(status_filter == s)) }}
+  {%- endfor %}
+</nav>
 
 {% if status_invalid %}
   <p class="warn">Неизвестное значение status — фильтр проигнорирован.</p>

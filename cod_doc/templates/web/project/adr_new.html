@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}New ADR · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -10,9 +11,7 @@
 
 {% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<header class="page-header">
-  <div><h1>🏛️ New ADR</h1></div>
-</header>
+{{ ui.page_header("Новый ADR", eyebrow="adr · " ~ project.name, lead="Решение, чьё «почему» должно пережить смену людей.") }}
 
 <form method="post" action="{{ form_action }}" class="settings-form">
     {% if amends %}

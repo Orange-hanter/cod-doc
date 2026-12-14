@@ -127,7 +127,7 @@
 
 /* ── 05 Поля (WUI-024) ─────────────────────────────────────────────────
    Классы, не макросы: поля живут в формах со своими name/onchange/autofocus.
-   Селектор с тегом — чтобы перебить `.filter-bar select`, `.q-filters select`. */
+   Селектор с тегом — чтобы перебить `.q-filters select`. */
 input.l-input, select.l-select {
   box-sizing: border-box;
   height: 36px;

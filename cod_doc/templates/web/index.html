@@ -1,9 +1,8 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}Projects — COD-DOC{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Projects</h1>
-  <div class="page-header-actions">
+{% call ui.page_header("Projects", eyebrow="workspace", lead="Зарегистрированные проекты: документы, задачи и решения в БД.") %}
     <div id="daemon-bar" class="daemon-bar {% if daemon_running %}daemon-running{% else %}daemon-stopped{% endif %}">
       <span class="daemon-dot" aria-hidden="true">●</span>
       <span class="daemon-label">
@@ -21,8 +20,7 @@
                 hx-on::after-request="window.location.reload()">Start</button>
       {% endif %}
     </div>
-  </div>
-</div>
+{% endcall %}
 
 {% if not configured %}
   <p class="warn">API-ключ не настроен. Перейдите в <a href="/settings">Settings</a>.</p>

@@ -40,6 +40,10 @@ PAGES = (
     "metrics",
     "code-refs",
     "search",
+    # WUI-035: формы создания.
+    "adr/new",
+    "questions/new",
+    "docs/new",
 )
 EMOJI = ("🏛️", "🗂️", "🧪", "🔗", "📊", "📎", "🔍")
 
@@ -96,3 +100,25 @@ def test_templates_use_only_the_kit_empty_state() -> None:
         for m in legacy.finditer(tpl.read_text(encoding="utf-8"))
     ]
     assert not hits, hits
+
+
+def _legacy_class_hits(cls: str) -> list[str]:
+    """Вхождения класса `cls` в шаблонах и CSS; `l-page-header` кита не в счёт."""
+    root = Path(__file__).resolve().parents[2] / "cod_doc"
+    pattern = re.compile(rf"(?<![\w-]){re.escape(cls)}")
+    return [
+        f"{f.relative_to(root)}:{n}"
+        for f in [*(root / "templates").rglob("*.html"), *(root / "static").rglob("*.css")]
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
+
+
+def test_legacy_page_header_is_gone() -> None:
+    """WUI-035: шапка экрана — только ui.page_header; `.page-header` не возвращается."""
+    assert not _legacy_class_hits("page-header")
+
+
+def test_legacy_filter_bar_is_gone() -> None:
+    """WUI-036: фильтры — поля и чипы кита; `.filter-bar` не возвращается."""
+    assert not _legacy_class_hits("filter-bar")

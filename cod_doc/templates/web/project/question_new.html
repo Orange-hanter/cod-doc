@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}New question · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -12,9 +13,7 @@
 
 <p class="question-back"><a href="/p/{{ project.name }}/questions">← К списку вопросов</a></p>
 
-<header class="page-header">
-  <div><h1>Новый вопрос</h1></div>
-</header>
+{{ ui.page_header("Новый вопрос", eyebrow="questions · " ~ project.name, lead="Вопрос, варианты ответа и ссылки на документы, код и задачи.") }}
 
 {% if error %}<div class="alert alert-error"><span class="alert-msg">{{ error }}</span></div>{% endif %}
 
