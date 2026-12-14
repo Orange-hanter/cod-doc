@@ -34,6 +34,21 @@
     });
   } catch (e) { /* matchMedia may not exist in some test envs */ }
 
+  // ── Переключатель проекта (WUI-040) ──────────────────────────────────
+  // <details> сам не закрывается: клик мимо меню и Escape его сворачивают.
+  const switcher = document.querySelector('.l-switcher');
+  if (switcher) {
+    document.addEventListener('click', (ev) => {
+      if (switcher.open && !switcher.contains(ev.target)) switcher.open = false;
+    });
+    switcher.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && switcher.open) {
+        switcher.open = false;
+        switcher.querySelector('summary').focus();
+      }
+    });
+  }
+
   // ── Rendering of inserted content (WUI-001) ─────────────────────────
   // Подсветка кода и схемы шли один раз, на загрузке страницы, и всё, что
   // вставлял htmx позже (шторка, сохранённая секция), оставалось сырым.

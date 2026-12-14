@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav_active = "adr" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}ADR · {{ project.name }} — COD-DOC{% endblock %}
 
@@ -27,12 +28,10 @@
 
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>ADR</span>
 </nav>
-
-{% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Архитектурные решения", eyebrow="adr · реестр решений", lead="Решения, чьё «почему» должно пережить смену людей. Новый ADR заменяет старый, а не правит его.") %}
   {{ ui.button(ui.icon("plus") ~ "Новый ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}

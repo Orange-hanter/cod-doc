@@ -408,7 +408,12 @@ def test_project_tabs_include_adr_link(adr_client) -> None:  # type: ignore[no-u
     client, entry = adr_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200
-    assert f'href="/p/{entry.name}/adr"' in r.text
+    # WUI-040: раздел «Решения» в панели ведёт на первую вкладку, ADR — в его строке.
+    section = re.search(r'<a href="([^"]+)">Решения</a>', r.text)
+    assert section is not None
+    page = client.get(section.group(1))
+    assert page.status_code == 200
+    assert f'href="/p/{entry.name}/adr"' in page.text.split('<nav class="tabs', 1)[1]
 
 
 # ── ADO-133 / ADO-136 / ADO-135: вёрстка вкладки ────────────────────────
@@ -1314,9 +1319,7 @@ def test_decisions_tabs_with_counts(adr_client, page: str) -> None:  # type: ign
     _shelf(client, entry, action="create", name="Storage")
     r = client.get(f"/p/{entry.name}/{page}")
     assert r.status_code == 200
-    tabs = re.search(
-        r'<div class="tabs-group tabs-group-current">(.*?)</div>\s*</div>', r.text, re.S
-    )
+    tabs = re.search(r'<nav class="tabs l-subnav"[^>]*>(.*?)</nav>', r.text, re.S)
     assert tabs is not None
     sub = tabs.group(1)
     order = [
@@ -1329,7 +1332,7 @@ def test_decisions_tabs_with_counts(adr_client, page: str) -> None:  # type: ign
     assert 'Полки <span class="l-tab-count">1</span>' in sub
     assert 'Предложения <span class="l-tab-count">0</span>' in sub
     # У графа числа нет: это вид того же реестра.
-    assert re.search(r'href="/p/adr-demo/adr/graph">Граф</a>', sub)
+    assert re.search(r'href="/p/adr-demo/adr/graph"[^>]*>Граф</a>', sub)
 
 
 def test_adr_list_header_keeps_one_primary(adr_client) -> None:  # type: ignore[no-untyped-def]

@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% set nav_active = "overview" %}
 {% import "_ui/ledger.html" as ui %}
 {% from "_frag/overview_ready_row.html" import ready_row %}
 {% block title %}{{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Projects</a> / <span>{{ project.name }}</span></nav>
+<nav class="crumbs"><a href="/">Проекты</a> / <span>{{ project.name }}</span></nav>
 
 {#- WUI-014: Overview на ките Ledger. Шапка: имя проекта, путь моноширинно; у
     выключенного проекта — метка. -#}
@@ -14,8 +15,6 @@
     {{ ui.button("Ассистент: " ~ assist_ui(project.name).level, href="/p/" ~ project.name ~ "/settings/assist", size="sm") }}
   {% endif %}
 {% endcall %}
-
-{% with slug=project.name, active="overview" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {#- Сводка одной строкой вместо восьми карточек. ADO-156: «remaining» — незакрытое
     и не начатое (backlog, todo, blocked, review); отменённая задача закрыта и

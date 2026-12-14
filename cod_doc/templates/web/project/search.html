@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "search" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Search · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Search</span>
 </nav>
-
-{% with slug=project.name, active="search" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 <div class="search-page">
   {{ ui.page_header("Unified search", eyebrow="fts5 · " ~ project.name, lead="FTS5 over tasks · docs · stories · ADRs. Snippets highlight matches.") }}

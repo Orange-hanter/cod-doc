@@ -1,15 +1,14 @@
 {% extends "base.html" %}
+{% set nav_active = "adr_shelves" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Полки ADR · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/adr">ADR</a> /
   <span>Полки</span>
 </nav>
-
-{% with slug=project.name, active="adr_shelves" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Полки решений", eyebrow="adr · полки", lead="Полка говорит, о чём решение. У ADR одна полка или ни одной; порядок здесь — порядок групп в списке ADR.") %}
   {{ ui.button(ui.icon("plus") ~ "Новая полка", "primary", href="#new-shelf") }}

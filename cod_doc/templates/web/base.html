@@ -143,12 +143,36 @@
 {% import "_ui/ledger.html" as ui %}
 <body{% if _slug %} data-project="{{ _slug }}"{% endif %}>
   <header class="topbar">
+  {#- WUI-040, макет R/Nav/Top Bar: в проекте — логотип, переключатель проекта и
+      разделы; `nav_active` страница задаёт на верхнем уровне своего шаблона. #}
+  {% if _slug %}
+    {% set _groups = project_tab_groups(_slug, nav_active if nav_active is defined else "") %}
+    <a class="brand" href="/" aria-label="COD-DOC — все проекты" title="COD-DOC"></a>
+    <details class="l-switcher">
+      <summary>{{ _slug }}{{ ui.icon("chevron-down", 14) }}</summary>
+      <div class="l-switcher-menu">
+        {% for name in project_names() %}
+          <a href="/p/{{ name }}"{% if name == _slug %} aria-current="page"{% endif %}>{{ name }}</a>
+        {% endfor %}
+        <hr>
+        <a href="/">Все проекты</a>
+        <a href="/standards">Стандарты</a>
+        <a href="/settings">Настройки</a>
+      </div>
+    </details>
+    <nav aria-label="Разделы проекта">
+      {% for group in _groups %}
+        <a href="{{ group.href }}"{% if group.current %} class="active" aria-current="true"{% endif %}>{{ group.label }}</a>
+      {% endfor %}
+    </nav>
+  {% else %}
     <a class="brand" href="/">COD-DOC</a>
     <nav>
-      <a href="/"{% if request and request.url.path == '/' %} class="active"{% endif %}>Projects</a>
-      <a href="/standards"{% if request and request.url.path.startswith('/standards') %} class="active"{% endif %}>Standards</a>
-      <a href="/settings"{% if request and request.url.path == '/settings' %} class="active"{% endif %}>Settings</a>
+      <a href="/"{% if request and request.url.path == '/' %} class="active"{% endif %}>Проекты</a>
+      <a href="/standards"{% if request and request.url.path.startswith('/standards') %} class="active"{% endif %}>Стандарты</a>
+      <a href="/settings"{% if request and request.url.path == '/settings' %} class="active"{% endif %}>Настройки</a>
     </nav>
+  {% endif %}
     <span class="topbar-spacer"></span>
     {# 0056: хендл кладёт SessionGate в scope["state"]; без OIDC-фичи атрибута
        нет — Jinja даёт Undefined, блок исчезает (веб как до входа). #}
@@ -159,8 +183,8 @@
     {% endif %}
     {# WUI-006: палитра поиска; хоткей — Cmd/Ctrl+K. #}
     <button type="button" class="cmdk-open" id="cmdk-open"
-            aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl/⌘ K)">
-      {{ ui.icon("search") }}<span class="cmdk-open-label">Search</span><kbd class="cmdk-kbd">⌘K</kbd>
+            aria-keyshortcuts="Control+K Meta+K" title="Поиск (Ctrl/⌘ K)">
+      {{ ui.icon("search") }}<span class="cmdk-open-label">Документ, задача, якорь…</span><kbd class="cmdk-kbd">⌘K</kbd>
     </button>
     {% if _assist and _assist.enabled %}
       <a class="l-assist-open" id="assist-open" aria-keyshortcuts="Control+J Meta+J"
@@ -180,6 +204,7 @@
       <span class="icon-moon">{{ ui.icon("moon") }}</span>
     </button>
   </header>
+  {% if _slug %}{% include "_layout/project_tabs.html" %}{% endif %}
   <div id="alerts">
     {%- set flash_msg = request.cookies.get("flash_message") -%}
     {%- set flash_sev = request.cookies.get("flash_severity") or "error" -%}

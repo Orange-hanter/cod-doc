@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "proposals" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Proposals · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Proposals</span>
 </nav>
-
-{% with slug=project.name, active="proposals" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Предложения", eyebrow="approval · " ~ project.name, lead="Готовые правки куратора и ассистента, которые не применяются сами: одобрение применяет правку сразу, отказ запоминается на 30 дней. Если документ изменили после предложения, одобрение ничего не запишет — правка устарела.") %}
   {{ ui.button("Прогоны", "ghost", href="/p/" ~ project.name ~ "/run") }}

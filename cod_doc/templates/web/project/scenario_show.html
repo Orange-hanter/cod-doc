@@ -1,15 +1,14 @@
 {% extends "base.html" %}
+{% set nav_active = "scenarios" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}{{ scenario.scenario_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/scenarios">Scenarios</a> /
   <span>{{ scenario.scenario_id }}</span>
 </nav>
-
-{% with slug=project.name, active="scenarios" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {# ADO-135: возврат к списку виден с любой глубины прокрутки. #}
 <p class="scn-back"><a href="/p/{{ project.name }}/scenarios">{{ ui.icon("arrow-left", 14) }} Back to scenarios</a></p>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav_active = "questions" %}
 {% import "_frag/sort.html" as sorting %}
 {% import "_ui/ledger.html" as ui %}
 
@@ -24,12 +25,10 @@
 {% block title %}Questions · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Questions</span>
 </nav>
-
-{% with slug=project.name, active="questions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Открытые вопросы", eyebrow="questions · " ~ project.name, lead="Нерешённое в проекте: вопрос, варианты ответа и ссылки на документы, код и задачи. Живут только в БД — в документы не попадают. Ответ фиксируется ADR, выбранным вариантом или текстом.") %}
   {{ ui.button("История", "ghost", href="/p/" ~ project.name ~ "/revisions?entity_kind=question") }}

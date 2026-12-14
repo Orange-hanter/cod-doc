@@ -1,16 +1,15 @@
 {% extends "base.html" %}
+{% set nav_active = "docs" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Docs · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
-<nav class="crumbs"><a href="/">Projects</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> /
+<nav class="crumbs"><a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> /
 {%- if crumb_nodes %}
 <a href="/p/{{ project.name }}/docs">Docs</a>{% for n in crumb_nodes %} / {% if loop.last %}<span>{{ n.title }}</span>{% else %}<a href="/p/{{ project.name }}/docs?group=node&amp;node={{ n.key }}">{{ n.title }}</a>{% endif %}{% endfor %}
 {%- else %}
 <span>Docs</span>
 {%- endif %}
 </nav>
-
-{% with slug=project.name, active="docs" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% if not db_available %}
   <p class="warn">

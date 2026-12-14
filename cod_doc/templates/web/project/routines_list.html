@@ -1,14 +1,13 @@
 {% extends "base.html" %}
+{% set nav_active = "routines" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Routines · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <span>Routines</span>
 </nav>
-
-{% with slug=project.name, active="routines" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Routines", eyebrow="routines · " ~ project.name) %}
   {{ ui.button("View agent " ~ ui.icon("arrow-right", 14), "ghost", href="/p/" ~ project.name ~ "/run") }}

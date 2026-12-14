@@ -120,11 +120,17 @@ def test_project_show_renders(web_client) -> None:
     assert r.headers["content-type"].startswith("text/html")
     # heading + breadcrumb
     assert f">{entry.name}<" in r.text
-    # live tabs render as anchors
+    # live tabs render as anchors: WUI-040 — the overview's own tabs in the
+    # sub-tab row, the other sections' entry tabs in the topbar (their sub-tabs
+    # are checked in test_web_tabs.py).
+    from cod_doc.api.web.navigation import TAB_GROUPS
+
     for live in EXPECTED_LIVE_TABS:
         if live == "overview":
             continue  # path is /p/{slug} (no trailing segment)
-        assert f'href="/p/{entry.name}/{live}"' in r.text
+        group = next(g for g in TAB_GROUPS if live in g.tabs)
+        target = live if group.key == "overview" else group.tabs[0]
+        assert f'href="/p/{entry.name}/{target}"' in r.text
     # disabled tabs → no href, label visible inside <span>
     if EXPECTED_DISABLED_TABS:
         assert 'class="tab-disabled"' in r.text
