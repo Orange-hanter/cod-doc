@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# Наполненность разделов. Фрагмент отдельный, потому что кнопка «Проверить»
    переспрашивает модель и заменяет только его — шапка и вкладки не моргают. #}
 <div id="nav-sections">
@@ -38,7 +39,7 @@
           {% if section.gaps %}
             {% for gap in section.gaps %}
               <p class="nav-gap nav-gap-{{ gap.severity }}">
-                {%- if gap.from_model %}<span class="nav-gap-ai" title="Вердикт модели, не правило">✦</span> {% endif -%}
+                {%- if gap.from_model %}<span class="nav-gap-ai" title="Вердикт модели, не правило">{{ ui.icon("sparkles", 12) }}</span> {% endif -%}
                 <span class="nav-gap-code">{{ gap.code }}</span>
                 {{ gap.body }}
               </p>

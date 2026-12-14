@@ -3467,12 +3467,8 @@ details > summary { cursor: pointer; }
   text-transform: uppercase;
 }
 .back-bar-icon {
+  display: inline-flex;
   flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   transition: transform var(--motion-fast);
 }
 .back-bar-back:hover .back-bar-icon,

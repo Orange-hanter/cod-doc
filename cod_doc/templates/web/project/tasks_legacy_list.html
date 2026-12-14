@@ -52,7 +52,7 @@
           ${data.errors.length ? `<li style="color:var(--danger)">Errors: ${data.errors.join('; ')}</li>` : ''}
           ${data.plan_scope ? `<li>Plan scope: <code>${data.plan_scope}</code></li>` : ''}
         </ul>
-        ${!dryRun && data.imported > 0 ? `<p><a href="/p/${slug}/tasks">→ View imported tasks</a></p>` : ''}`;
+        ${!dryRun && data.imported > 0 ? `<p><a href="/p/${slug}/tasks">View imported tasks</a></p>` : ''}`;
       if (!dryRun && data.imported > 0) setTimeout(() => location.reload(), 3000);
     } catch (e) {
       status.textContent = `Error: ${e.message}`;
@@ -139,14 +139,14 @@
   <nav class="pager">
     {% if has_prev %}
       {% set prev_offset = [offset - limit, 0] | max %}
-      <a href="/p/{{ project.name }}/tasks/legacy?{% if status_filter %}status={{ status_filter }}&{% endif %}limit={{ limit }}&offset={{ prev_offset }}">← prev</a>
+      <a href="/p/{{ project.name }}/tasks/legacy?{% if status_filter %}status={{ status_filter }}&{% endif %}limit={{ limit }}&offset={{ prev_offset }}">{{ ui.icon("arrow-left", 14) }} prev</a>
     {% else %}
-      <span class="muted">← prev</span>
+      <span class="muted">{{ ui.icon("arrow-left", 14) }} prev</span>
     {% endif %}
     {% if has_next %}
-      <a href="/p/{{ project.name }}/tasks/legacy?{% if status_filter %}status={{ status_filter }}&{% endif %}limit={{ limit }}&offset={{ offset + limit }}">next →</a>
+      <a href="/p/{{ project.name }}/tasks/legacy?{% if status_filter %}status={{ status_filter }}&{% endif %}limit={{ limit }}&offset={{ offset + limit }}">next {{ ui.icon("arrow-right", 14) }}</a>
     {% else %}
-      <span class="muted">next →</span>
+      <span class="muted">next {{ ui.icon("arrow-right", 14) }}</span>
     {% endif %}
   </nav>
 {% endif %}

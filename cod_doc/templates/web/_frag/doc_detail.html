@@ -12,7 +12,7 @@
   <form method="post" action="/p/{{ project.name }}/docs-accept" class="ds-banner-action">
     <input type="hidden" name="doc_key" value="{{ doc.doc_key }}">
     <input type="hidden" name="new_status" value="active">
-    <button type="submit" class="l-btn l-btn-primary l-btn-sm">✓ Accept → active</button>
+    <button type="submit" class="l-btn l-btn-primary l-btn-sm">{{ ui.icon("check", 14) }} Accept as active</button>
   </form>
 {%- endmacro %}
 <div class="ds-banners">
@@ -134,7 +134,7 @@
 {# ── Links ──────────────────────────────────────────────────────────────── #}
 <section class="ds-links"{% if not peek %} id="doc-links"{% endif %}>
   <div class="ds-links-head">
-    {{ ui.label("Links", "↑ " ~ outgoing_links | length ~ " · ↓ " ~ incoming_links | length) }}
+    {{ ui.label("Links", ui.icon("arrow-up", 12) ~ " " ~ outgoing_links | length ~ " · " ~ ui.icon("arrow-down", 12) ~ " " ~ incoming_links | length) }}
     <span class="muted-tiny">Use <code>[label](other-doc-key)</code> in section bodies to build links.</span>
   </div>
   <div class="ds-links-grid">

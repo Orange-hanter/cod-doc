@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}{{ scenario.scenario_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -11,7 +12,7 @@
 {% with slug=project.name, active="scenarios" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {# ADO-135: возврат к списку виден с любой глубины прокрутки. #}
-<p class="scn-back"><a href="/p/{{ project.name }}/scenarios">← Back to scenarios</a></p>
+<p class="scn-back"><a href="/p/{{ project.name }}/scenarios">{{ ui.icon("arrow-left", 14) }} Back to scenarios</a></p>
 
 {# ADO-136: герой и карточки, не h1 с одной muted-строкой.
    `.status-tone-*` намеренно не используется — это словарь статусов задач,

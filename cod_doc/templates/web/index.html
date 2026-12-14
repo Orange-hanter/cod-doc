@@ -164,7 +164,7 @@
   {# "Add project" placeholder card #}
   <button type="button" class="project-card-add"
           onclick="document.getElementById('add-project-drawer').open = true; document.getElementById('ap-name').focus();">
-    <span class="add-icon">+</span>
+    <span class="add-icon">{{ ui.icon("plus", 20) }}</span>
     Add project
   </button>
 </div>
@@ -173,7 +173,7 @@
 <div class="project-grid">
   <button type="button" class="project-card-add"
           onclick="document.getElementById('add-project-drawer').open = true; document.getElementById('ap-name').focus();">
-    <span class="add-icon">+</span>
+    <span class="add-icon">{{ ui.icon("plus", 20) }}</span>
     Add your first project
   </button>
 </div>
@@ -182,15 +182,15 @@
 {% if page.has_prev or page.has_next %}
 <nav class="pagination" aria-label="projects pagination">
   {% if page.has_prev %}
-    <a href="/?limit={{ page.limit }}&amp;offset={{ page.prev_offset }}">‹ Prev</a>
+    <a href="/?limit={{ page.limit }}&amp;offset={{ page.prev_offset }}">{{ ui.icon("chevron-left", 14) }} Prev</a>
   {% else %}
-    <span class="page-disabled">‹ Prev</span>
+    <span class="page-disabled">{{ ui.icon("chevron-left", 14) }} Prev</span>
   {% endif %}
   <span class="page-summary muted">{{ page.showing_from }}–{{ page.showing_to }} of {{ page.total }}</span>
   {% if page.has_next %}
-    <a href="/?limit={{ page.limit }}&amp;offset={{ page.next_offset }}">Next ›</a>
+    <a href="/?limit={{ page.limit }}&amp;offset={{ page.next_offset }}">Next {{ ui.icon("chevron-right", 14) }}</a>
   {% else %}
-    <span class="page-disabled">Next ›</span>
+    <span class="page-disabled">Next {{ ui.icon("chevron-right", 14) }}</span>
   {% endif %}
 </nav>
 {% endif %}

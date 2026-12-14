@@ -13,7 +13,7 @@
 
 {% with slug=project.name, active="questions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<p class="question-back"><a href="/p/{{ project.name }}/questions">← К списку вопросов</a></p>
+<p class="question-back"><a href="/p/{{ project.name }}/questions">{{ ui.icon("arrow-left", 14) }} К списку вопросов</a></p>
 
 {% if error %}<div class="alert alert-error"><span class="alert-msg">{{ error }}</span></div>{% endif %}
 
@@ -146,7 +146,7 @@
             {% set state = "ok" if l.resolved is true else ("broken" if l.resolved is false else "unknown") %}
             <li class="q-link q-link-{{ state }}">
               <span class="q-link-state"
-                    title="{% if state == 'ok' %}цель существует, проверено {{ l.last_checked | short_date }}{% elif state == 'broken' %}{{ l.broken_reason }}{% else %}не проверяется{% endif %}">{% if state == "ok" %}✓{% elif state == "broken" %}✗{% else %}·{% endif %}</span>
+                    title="{% if state == 'ok' %}цель существует, проверено {{ l.last_checked | short_date }}{% elif state == 'broken' %}{{ l.broken_reason }}{% else %}не проверяется{% endif %}">{% if state == "ok" %}{{ ui.icon("check", 14) }}{% elif state == "broken" %}{{ ui.icon("x", 14) }}{% else %}·{% endif %}</span>
               <span class="q-kind">{{ l.to_kind }}</span>
               <div class="q-link-body">
                 <div class="q-link-target">
@@ -178,7 +178,7 @@
                 <input type="hidden" name="to_kind" value="{{ l.to_kind }}">
                 <input type="hidden" name="to_ref" value="{{ l.to_ref }}">
                 <input type="hidden" name="relation" value="{{ l.relation }}">
-                <button type="submit" class="btn btn-xs btn-ghost" title="убрать ссылку" aria-label="убрать ссылку">✕</button>
+                <button type="submit" class="btn btn-xs btn-ghost" title="убрать ссылку" aria-label="убрать ссылку">{{ ui.icon("x", 14) }}</button>
               </form>
             </li>
           {% endfor %}

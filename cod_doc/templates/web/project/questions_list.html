@@ -97,7 +97,7 @@
   {% endif %}
 {% else %}
   <div class="list-controls">
-    {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('default') }}" title="Статус → приоритет → ID">↺ Default order</a>{% endif %}
+    {% if not sort.is_default %}<a class="view-btn" href="{{ sort.href('default') }}" title="Порядок: статус, приоритет, ID">↺ Default order</a>{% endif %}
     {{ sorting.toggle(sort) }}
     {{ sorting.filter(".question-list", "Filter questions… (/)") }}
   </div>

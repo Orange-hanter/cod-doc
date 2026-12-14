@@ -4,9 +4,8 @@ Variables: `nav` — `api/web/back_nav.BackNav`; нет `nav` (фрагмент
 шторки, `?peek=1`) — нет и полосы: у шторки свой заголовок и Esc.
 `data-back` даёт ссылке `history.back()`, когда предыдущая запись
 истории и есть родитель (`cod_doc_app.js`); без JS это обычная ссылка. -#}
-{%- macro chevron(dir) -%}
-<svg class="back-bar-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="{{ 'M10 3.5 5.5 8l4.5 4.5' if dir == 'left' else 'M6 3.5 10.5 8 6 12.5' }}"/></svg>
-{%- endmacro -%}
+{%- import "_ui/ledger.html" as ui -%}
+{%- macro chevron(dir) -%}<span class="back-bar-icon">{{ ui.icon("chevron-left" if dir == "left" else "chevron-right", 14) }}</span>{%- endmacro -%}
 {%- if nav %}
 <nav class="back-bar" aria-label="Page navigation">
   <a class="back-bar-back" href="{{ nav.back.href }}" data-back title="{{ 'Back to where you came from' if nav.has_context else 'Back to the list' }}">

@@ -86,8 +86,8 @@ def test_legacy_list_pagination_clamps_limit(legacy_client) -> None:
     assert "Legacy alpha" in r.text
     assert "Legacy beta" in r.text
     assert "Legacy gamma" not in r.text
-    # Pager with "next →" present
-    assert "next →" in r.text
+    # Pager with "next" present
+    assert 'next <svg class="l-icon"' in r.text
     # 4 total, showing 1-2
     assert "of 4" in r.text
 
@@ -100,7 +100,7 @@ def test_legacy_list_pagination_offset_page_two(legacy_client) -> None:
     assert "Legacy delta" in r.text
     assert "Legacy alpha" not in r.text
     # Pager with prev link, no next
-    assert "← prev" in r.text
+    assert "</svg> prev" in r.text
 
 
 def test_legacy_list_empty_yaml(tmp_path: Path) -> None:

@@ -28,7 +28,7 @@ and an id target would hit the page behind. #}
       {{ ui.tag(task.priority, _prio_tone, title="priority") }}
       {{ ui.tag("type: " ~ task.type, "neutral", title="type") }}
       {% if plan %}
-        <a class="task-head-link" href="/p/{{ project.name }}/plans/{{ plan.plan_id }}" title="plan">{{ ui.tag("↳ " ~ plan.scope, "info") }}</a>
+        <a class="task-head-link" href="/p/{{ project.name }}/plans/{{ plan.plan_id }}" title="plan">{{ ui.tag(ui.icon("corner-down-right", 12) ~ " " ~ plan.scope, "info") }}</a>
       {% endif %}
       {#- ADO-148: коммит и PR закрытия — ссылки на хостинг, когда у проекта
           задан repo_url (`cod-doc project repo-url`); без него — текст. #}
@@ -81,7 +81,7 @@ and an id target would hit the page behind. #}
               hx-vals='{"view": "detail"}'
               hx-target="closest .task-head"
               hx-swap="outerHTML">
-        ✓ Mark done
+        {{ ui.icon("check", 14) }} Mark done
       </button>
       {#- ADO-148: необязательно — коммит, PR и итог закрытия. Кнопка выше
           отправляет и эти поля: они в той же форме. #}

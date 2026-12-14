@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# Dependency-chain view for one plan.
    - Header strip:  plan scope · counts · done · critical path length · ready-to-start count
    - Critical path: clickable chip sequence (T-001 → T-003 → T-005)
@@ -44,7 +45,7 @@
       <div class="chain-cp-flow">
         {% for tid in chain.critical_strip %}
           <a class="chain-cp-node" href="#card-{{ tid }}">{{ tid }}</a>
-          {% if not loop.last %}<span class="chain-cp-arrow">→</span>{% endif %}
+          {% if not loop.last %}<span class="chain-cp-arrow">{{ ui.icon("arrow-right", 12) }}</span>{% endif %}
         {% endfor %}
       </div>
     </div>
@@ -97,7 +98,7 @@
               {% if t.prereq_ids %}
                 <div class="chain-card-prereqs">
                   {% for pid in t.prereq_ids %}
-                    <a class="chain-ref chain-ref-up" href="#card-{{ pid }}">↑ {{ pid }}</a>
+                    <a class="chain-ref chain-ref-up" href="#card-{{ pid }}">{{ ui.icon("arrow-up", 12) }} {{ pid }}</a>
                   {% endfor %}
                 </div>
               {% endif %}
@@ -122,7 +123,7 @@
               {% if t.dep_ids %}
                 <div class="chain-card-deps">
                   {% for did in t.dep_ids %}
-                    <a class="chain-ref chain-ref-down" href="#card-{{ did }}">↓ {{ did }}</a>
+                    <a class="chain-ref chain-ref-down" href="#card-{{ did }}">{{ ui.icon("arrow-down", 12) }} {{ did }}</a>
                   {% endfor %}
                 </div>
               {% endif %}

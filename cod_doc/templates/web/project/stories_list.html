@@ -185,7 +185,7 @@
              href="{{ board_href(actors_only=None if actors_only else '1') }}">Только исполнитель</a>
         </nav>
       {% endif %}
-      {% if tag %}{{ ui.chip(tag ~ " ✕", href=board_href(tag=None), tone="info", title="Снять фильтр по тегу") }}{% endif %}
+      {% if tag %}{{ ui.chip(tag ~ " " ~ ui.icon("x", 12), href=board_href(tag=None), tone="info", title="Снять фильтр по тегу") }}{% endif %}
 
       <div class="list-controls">
         {{ sorting.toggle(sort) }}

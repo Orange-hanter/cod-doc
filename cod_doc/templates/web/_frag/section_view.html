@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# Read-only rendered section. Reused by doc_show.html and after a successful patch.
 
 `id="section-{anchor}"` is the HTMX swap target; `id="{anchor}"` on the inner
@@ -29,7 +30,7 @@ document, and two `id="api"` in one DOM would make `#api` ambiguous.
     {% if assist_ui(project.name).enabled %}
     <button type="button" class="section-assist-btn" title="Спросить ассистента о секции"
             aria-label="Спросить ассистента о секции"
-            data-assist-kind="section" data-assist-ref="{{ doc.doc_key }}#{{ s.anchor }}">✦</button>
+            data-assist-kind="section" data-assist-ref="{{ doc.doc_key }}#{{ s.anchor }}">{{ ui.icon("sparkles", 14) }}</button>
     {% endif %}
     {% if s.open_comments and s.open_comments > 0 %}
       <a class="section-comment-badge"
@@ -59,7 +60,7 @@ document, and two `id="api"` in one DOM would make `#api` ambiguous.
               <form method="post"
                     action="/p/{{ project.name }}/docs/{{ doc.doc_key }}/comments/{{ c.row_id }}/resolve"
                     class="inline-form">
-                <button type="submit" class="btn btn-ghost btn-xs" title="Resolve">✓</button>
+                <button type="submit" class="btn btn-ghost btn-xs" title="Resolve">{{ ui.icon("check", 14, label="Resolve") }}</button>
               </form>
             {% else %}
               <form method="post"
@@ -72,7 +73,7 @@ document, and two `id="api"` in one DOM would make `#api` ambiguous.
                   action="/p/{{ project.name }}/docs/{{ doc.doc_key }}/comments/{{ c.row_id }}/delete"
                   class="inline-form"
                   onsubmit="return confirm('Удалить комментарий?');">
-              <button type="submit" class="btn btn-ghost btn-xs" title="Delete">✕</button>
+              <button type="submit" class="btn btn-ghost btn-xs" title="Delete">{{ ui.icon("trash-2", 14, label="Delete") }}</button>
             </form>
           </div>
         </div>

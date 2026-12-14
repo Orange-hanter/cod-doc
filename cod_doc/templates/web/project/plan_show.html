@@ -101,7 +101,7 @@
                 hx-post="/p/{{ project.name }}/tasks/{{ t.task_id }}/complete"
                 hx-target="#task-{{ t.task_id }}"
                 hx-swap="outerHTML"
-                title="Mark done">✓</button>
+                title="Mark done">{{ ui.icon("check", 14) }}</button>
       </form>
     </li>
     {% endfor %}

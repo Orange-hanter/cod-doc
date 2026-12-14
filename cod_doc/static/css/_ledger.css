@@ -65,6 +65,10 @@
 .l-clamp-2 { -webkit-line-clamp: 2; line-clamp: 2; }
 .l-clamp-3 { -webkit-line-clamp: 3; line-clamp: 3; }
 
+/* ── 04 Иконки ───────────────────────────────────────────────────────── */
+/* Линия текста: низ иконки на базовой линии строки, в flex не сжимается. */
+.l-icon { display: inline-block; flex-shrink: 0; vertical-align: -0.125em; }
+
 /* ── 05 Действия ──────────────────────────────────────────────────────── */
 .l-btn {
   display: inline-flex;
@@ -574,6 +578,8 @@ a.l-ov-drift:hover { border-color: var(--border-strong); }
 .l-kit-stage-block { display: block; }
 .l-kit-caption { padding: 10px 14px; border-top: 1px solid var(--border); font-size: calc(12px * var(--text-scale, 1)); color: var(--muted); }
 .l-kit-caption code { font-weight: 600; color: var(--fg); }
+.l-kit-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
+.l-kit-icon { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--fg); font-size: calc(12px * var(--text-scale, 1)); }
 .l-kit-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .l-kit-swatch { display: flex; flex-direction: column; gap: 4px; font-size: calc(11px * var(--text-scale, 1)); }
 .l-kit-swatch > span:first-child { height: 40px; border-radius: var(--radius-md); border: 1px solid var(--border); }

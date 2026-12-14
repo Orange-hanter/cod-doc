@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui/ledger.html" as ui %}
 {% block title %}{{ story.story_id }} · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
@@ -28,19 +29,19 @@
 
     {# Inline status promotion. Available transitions depend on current state. #}
     {% set transitions = {
-      "draft":     [("accepted", "✓ Accept"), ("deferred", "⏸ Defer")],
-      "accepted":  [("delivered", "✓ Delivered"), ("deferred", "⏸ Defer"), ("draft", "↩ Back to draft")],
-      "delivered": [("accepted", "↩ Reopen")],
-      "deferred":  [("draft", "↩ Reactivate"), ("accepted", "✓ Accept")],
+      "draft":     [("accepted", ui.icon("check"), "Accept"), ("deferred", ui.icon("pause"), "Defer")],
+      "accepted":  [("delivered", ui.icon("check"), "Delivered"), ("deferred", ui.icon("pause"), "Defer"), ("draft", ui.icon("undo-2"), "Back to draft")],
+      "delivered": [("accepted", ui.icon("undo-2"), "Reopen")],
+      "deferred":  [("draft", ui.icon("undo-2"), "Reactivate"), ("accepted", ui.icon("check"), "Accept")],
     } %}
     {% if transitions[story.status] %}
       <div class="story-promote-bar">
-        {% for new_status, label in transitions[story.status] %}
+        {% for new_status, glyph, label in transitions[story.status] %}
           <form method="post" action="/p/{{ project.name }}/stories/{{ story.story_id }}/status" style="display:inline">
             <input type="hidden" name="new_status" value="{{ new_status }}">
             <button type="submit"
                     class="btn btn-sm {% if new_status == 'accepted' or new_status == 'delivered' %}btn-success{% else %}btn-secondary{% endif %}">
-              {{ label }}
+              {{ glyph }} {{ label }}
             </button>
           </form>
         {% endfor %}

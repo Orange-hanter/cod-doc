@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# COD-078: AI-generated document draft preview fragment.
    Injected into #gen-preview via HTMX after generation. #}
 
@@ -6,7 +7,7 @@
     {% if 'error' in notice.lower() or 'AI error' in notice %}
       <span>⚠</span>
     {% else %}
-      <span>✓</span>
+      <span>{{ ui.icon("check", 14) }}</span>
     {% endif %}
     {{ notice }}
   </div>
@@ -85,7 +86,7 @@
 
   <div class="draft-actions">
     <button type="submit" class="btn btn-primary btn-lg">💾 Save document</button>
-    <span class="muted-tiny">Saved as <code>draft</code> — promote via ✓ Accept on the doc page.</span>
+    <span class="muted-tiny">Saved as <code>draft</code> — promote via Accept on the doc page.</span>
   </div>
 
 </form>

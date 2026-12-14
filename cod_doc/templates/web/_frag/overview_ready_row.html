@@ -17,7 +17,7 @@
       {%- if t.status not in ("done", "cancelled") %}
       <form method="post" action="/p/{{ slug }}/tasks/{{ t.task_id }}/complete">
         <input type="hidden" name="view" value="overview">
-        {{ ui.button("✓ Закрыть", kind="secondary", size="sm", type="submit", attrs={
+        {{ ui.button(ui.icon("check") ~ "Закрыть", kind="secondary", size="sm", type="submit", attrs={
           "hx-post": "/p/" ~ slug ~ "/tasks/" ~ t.task_id ~ "/complete",
           "hx-target": "#ready-" ~ t.task_id,
           "hx-swap": "outerHTML",
