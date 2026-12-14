@@ -1,29 +1,29 @@
 {% extends "base.html" %}
 {% import "_ui/ledger.html" as ui %}
-{% block title %}ADR graph · {{ project.name }} — COD-DOC{% endblock %}
+{% block title %}Граф ADR · {{ project.name }} — COD-DOC{% endblock %}
 {% block content %}
 <nav class="crumbs">
-  <a href="/">Projects</a> /
+  <a href="/">Проекты</a> /
   <a href="/p/{{ project.name }}">{{ project.name }}</a> /
   <a href="/p/{{ project.name }}/adr">ADR</a> /
-  <span>Graph</span>
+  <span>Граф</span>
 </nav>
 
 {% with slug=project.name, active="adr_graph" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-{{ ui.page_header("Decision graph", eyebrow="adr graph · " ~ project.name, lead="Each arrow points from the ADR that states the link to the one it is about. Only ADRs with a link are drawn; the rest are listed below.") }}
+{{ ui.page_header("Граф решений", eyebrow="adr · граф · " ~ project.name, lead="Стрелка идёт от ADR, который объявляет связь, к тому, о ком она. На схеме — только связанные решения; остальные перечислены списком.") }}
 
   {% if has_nodes %}
     {# Схема — внизу: сначала списки со ссылками, по которым переходят, потом
        картинка, которая их иллюстрирует. #}
     {% if chained %}
       <section class="task-card">
-        <div class="task-card-header"><h2>Linked</h2><span class="count-chip">{{ chained|length }}</span></div>
+        <div class="task-card-header"><h2>Связанные</h2><span class="count-chip">{{ chained|length }}</span></div>
         <ul class="adr-graph-nodes">
         {% for n in chained %}
           <li>
             <a class="mono" href="/p/{{ project.name }}/adr/{{ n.adr_id }}">{{ n.adr_id }}</a>
-            <span class="badge badge-{{ n.status }}">{{ status_icons.get(n.status, "•") }} {{ n.status }}</span>
+            {% set t = status_tags.get(n.status, (n.status, "neutral")) %}{{ ui.tag(t[0], t[1]) }}
             {{ n.title }}
           </li>
         {% endfor %}
@@ -35,12 +35,12 @@
 
     {% if standalone %}
       <section class="task-card">
-        <div class="task-card-header"><h2>Standalone</h2><span class="count-chip">{{ standalone|length }}</span></div>
+        <div class="task-card-header"><h2>Без связей</h2><span class="count-chip">{{ standalone|length }}</span></div>
         <ul class="adr-graph-nodes">
         {% for n in standalone %}
           <li>
             <a class="mono" href="/p/{{ project.name }}/adr/{{ n.adr_id }}">{{ n.adr_id }}</a>
-            <span class="badge badge-{{ n.status }}">{{ status_icons.get(n.status, "•") }} {{ n.status }}</span>
+            {% set t = status_tags.get(n.status, (n.status, "neutral")) %}{{ ui.tag(t[0], t[1]) }}
             {{ n.title }}
           </li>
         {% endfor %}
@@ -50,13 +50,16 @@
 
     {% if chained %}
       <section class="task-card">
-        <div class="task-card-header"><h2>Graph</h2><span class="count-chip">{{ edge_count }}</span></div>
+        <div class="task-card-header"><h2>Схема</h2><span class="count-chip">{{ edge_count }}</span></div>
         <div class="mermaid adr-graph-canvas">{{ mermaid }}</div>
         {# ARG-006: начертание стрелки = вид связи. #}
+        {# WUI-031: цвет узла = тон метки статуса (ui.legend); начертание
+           стрелки киту не выразить свотчем — оно своей строкой ниже. #}
+        <p class="adr-graph-swatches">{{ ui.legend("действует", "ok") }} {{ ui.legend("ждёт решения", "warn") }} {{ ui.legend("не действует", "neutral") }}</p>
         <ul class="adr-graph-legend">
-          <li><span class="adr-graph-arrow" aria-hidden="true"></span><b>replaces</b> — the old decision is no longer in force</li>
-          <li><span class="adr-graph-arrow adr-graph-arrow-amends" aria-hidden="true"></span><b>amends</b> — both stay in force, the new one changes the scope of the old</li>
-          <li><span class="adr-graph-arrow adr-graph-arrow-depends" aria-hidden="true"></span><b>depends on</b> — cannot be accepted before the other one</li>
+          <li><span class="adr-graph-arrow" aria-hidden="true"></span><b>заменяет</b> — старое решение больше не действует</li>
+          <li><span class="adr-graph-arrow adr-graph-arrow-amends" aria-hidden="true"></span><b>уточняет</b> — оба действуют, новое меняет охват старого</li>
+          <li><span class="adr-graph-arrow adr-graph-arrow-depends" aria-hidden="true"></span><b>опирается на</b> — нельзя принять раньше другого</li>
         </ul>
         {# ADO-234: `click` в mermaid запрещён securityLevel:'strict', а его не
            ослабить — диаграммы ADR пишут пользователи. Переход навешиваем
@@ -84,7 +87,7 @@
           });
         </script>
         <details>
-          <summary>Mermaid source</summary>
+          <summary>Исходник схемы (mermaid)</summary>
           <pre><code class="language-mermaid">{{ mermaid }}</code></pre>
         </details>
       </section>

@@ -323,7 +323,7 @@ def test_adr_graph_renders_mermaid(adr_client) -> None:  # type: ignore[no-untyp
     assert "ADR_001" in r.text  # node id (dash → underscore)
     assert "ADR_002" in r.text
     # The mermaid edge: literal source has "-->" but Jinja escapes it to "--&gt;".
-    assert "ADR_002 --&gt;|replaces| ADR_001" in r.text
+    assert "ADR_002 --&gt;|заменяет| ADR_001" in r.text
     # Узел окрашен по статусу через classDef, а не эмодзи в подписи.
     assert "]:::superseded" in r.text
     assert "classDef superseded" in r.text
@@ -331,7 +331,7 @@ def test_adr_graph_renders_mermaid(adr_client) -> None:  # type: ignore[no-untyp
 
 def test_adr_graph_draws_only_chained_nodes(adr_client) -> None:  # type: ignore[no-untyped-def]
     """Одиночные ADR в mermaid не идут — иначе стрелку не найти среди
-    несвязанных прямоугольников; они перечислены блоком «Standalone»."""
+    несвязанных прямоугольников; они перечислены блоком «Без связей»."""
     client, entry = adr_client
     create = client.post(
         f"/p/{entry.name}/adr/new",
@@ -348,10 +348,10 @@ def test_adr_graph_draws_only_chained_nodes(adr_client) -> None:  # type: ignore
     mermaid = r.text.split('<div class="mermaid adr-graph-canvas">', 1)[1].split("</div>", 1)[0]
     assert "ADR_001" in mermaid
     assert "ADR_003" not in mermaid
-    assert "Standalone" in r.text
+    assert "Без связей" in r.text
     assert f'href="/p/{entry.name}/adr/ADR-003"' in r.text
     # Схема — под списками, а не над ними.
-    assert r.text.index("Standalone") < r.text.index('<div class="mermaid adr-graph-canvas">')
+    assert r.text.index("Без связей") < r.text.index('<div class="mermaid adr-graph-canvas">')
 
 
 def test_adr_graph_empty_state(adr_client, tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
@@ -799,7 +799,7 @@ def test_adr_list_relation_notes(adr_client) -> None:  # type: ignore[no-untyped
 
 
 def test_adr_graph_draws_relations_with_their_arrows(adr_client) -> None:  # type: ignore[no-untyped-def]
-    """Пунктир — amends, толстая — depends on; узлы связей уходят из Standalone."""
+    """Пунктир — уточняет, толстая — опирается на; узлы связей уходят из «Без связей»."""
     from pathlib import Path
 
     client, entry = adr_client
@@ -832,11 +832,41 @@ def test_adr_graph_draws_relations_with_their_arrows(adr_client) -> None:  # typ
     r = client.get(f"/p/{entry.name}/adr/graph")
     assert r.status_code == 200
     mermaid = r.text.split('<div class="mermaid adr-graph-canvas">', 1)[1].split("</div>", 1)[0]
-    assert "ADR_002 -.-&gt;|amends| ADR_001" in mermaid
-    assert "ADR_003 ==&gt;|depends on| ADR_002" in mermaid
-    # Все три ADR связаны — секции «Standalone» нет вовсе.
-    assert "Standalone" not in r.text
+    assert "ADR_002 -.-&gt;|уточняет| ADR_001" in mermaid
+    assert "ADR_003 ==&gt;|опирается на| ADR_002" in mermaid
+    # Все три ADR связаны — секции «Без связей» нет вовсе.
+    assert "Без связей" not in r.text
     assert "adr-graph-legend" in r.text
+
+
+#: Эмодзи-кодпойнты: астральные пиктограммы, селектор VS16 (делает эмодзи из
+#: ⚠ и ✏) и BMP-символы с эмодзи-отрисовкой по умолчанию (✅ ❌ ⚪ ⭐ …).
+#: Знаки кита (✦ ✕ ⌘ ⌄) сюда не входят — это текстовые глифы.
+_EMOJI = re.compile(
+    "[\U0001f000-\U0001faff\ufe0f\u2705\u274c\u274e\u2753-\u2755\u2757"
+    "\u2795-\u2797\u27b0\u27bf\u231a\u231b\u23e9-\u23ec\u23f0\u23f3"
+    "\u25fd\u25fe\u2614\u2615\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5"
+    "\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2b1b\u2b1c\u2b50\u2b55]"
+)
+
+
+def test_adr_graph_ledger_without_emoji_or_english(adr_client) -> None:  # type: ignore[no-untyped-def]
+    """WUI-031: статусы — метки кита словами списка, подписи русские, эмодзи нет."""
+    client, entry = adr_client
+    client.post(f"/p/{entry.name}/adr/new", data={"title": "Alone", "status": "proposed"})
+    client.post(
+        f"/p/{entry.name}/adr/ADR-002/supersede",
+        data={"superseded_adr_id": "ADR-001"},
+        follow_redirects=False,
+    )
+    r = client.get(f"/p/{entry.name}/adr/graph")
+    assert r.status_code == 200
+    assert _EMOJI.findall(r.text) == []
+    assert '<span class="l-tag l-tag-warn">ждёт решения</span>' in r.text
+    assert '<span class="l-tag l-tag-neutral">заменено</span>' in r.text
+    assert 'class="l-legend"' in r.text
+    for english in ("Linked", "Standalone", "Mermaid source", "Decision graph", "badge-"):
+        assert english not in r.text, english
 
 
 # ── ARG-005: карточка — «Needs a decision», принятие, связи ──────────────

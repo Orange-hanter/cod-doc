@@ -3708,6 +3708,7 @@ main:has(> .back-bar) .sections-nav {
   font-size: calc(13px * var(--text-scale, 1));
   color: var(--muted);
 }
+.adr-graph-swatches { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-3) 0 0; }
 .adr-graph-legend li { display: flex; align-items: center; gap: var(--space-2); }
 .adr-graph-legend b { color: var(--fg); font-weight: 600; white-space: nowrap; }
 .adr-graph-arrow {
