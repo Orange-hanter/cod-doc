@@ -53886,7 +53886,7 @@
               "fontSize": 13,
               "fontWeight": "normal",
               "lineHeight": 1.5,
-              "content": "• Контраст WCAG (текст/фон), dark: ink/surface 14.6 · ink-2 8.2 · ink-3 4.3 · info 6.5 · warn/warn-soft 7.2 · ok/ok-soft 6.9 · signal 5.6.",
+              "content": "• Контраст WCAG (текст/фон), dark: ink/surface 14.6 · ink-2 8.2 · ink-3 5.3 (paper 5.7) · info 6.5 · warn/warn-soft 7.2 · ok/ok-soft 6.9 · signal 5.6.",
               "textGrowth": "fixed-width"
             },
             {
@@ -53899,7 +53899,7 @@
               "fontSize": 13,
               "fontWeight": "normal",
               "lineHeight": 1.5,
-              "content": "• Light для сравнения: ink-3/surface 3.4, ink-3/paper 3.1 — ниже AA 4.5 для мелкого текста. ink-3 сейчас несёт мету 11–12 px (даты, счётчики): в light её стоит затемнить или поднять до ink-2. Решение — отдельной правкой токена.",
+              "content": "• WUI-037: ink-3 поднят до AA. Light #8A8A93 → #686871: surface 5.5, paper 5.0, bg-soft 4.7 (было 3.4 / 3.1). Dark #807F7A → #8F8E89: surface 5.3, paper 5.7. В вебе мета идёт токеном --muted (#55555E, 7.4) — правка нужна была только макету.",
               "textGrowth": "fixed-width"
             }
           ]
@@ -131822,13 +131822,13 @@
       "type": "color",
       "value": [
         {
-          "value": "#8A8A93",
+          "value": "#686871",
           "theme": {
             "mode": "light"
           }
         },
         {
-          "value": "#807F7A",
+          "value": "#8F8E89",
           "theme": {
             "mode": "dark"
           }
