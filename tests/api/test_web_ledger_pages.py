@@ -117,3 +117,8 @@ def _legacy_class_hits(cls: str) -> list[str]:
 def test_legacy_page_header_is_gone() -> None:
     """WUI-035: шапка экрана — только ui.page_header; `.page-header` не возвращается."""
     assert not _legacy_class_hits("page-header")
+
+
+def test_legacy_filter_bar_is_gone() -> None:
+    """WUI-036: фильтры — поля и чипы кита; `.filter-bar` не возвращается."""
+    assert not _legacy_class_hits("filter-bar")
