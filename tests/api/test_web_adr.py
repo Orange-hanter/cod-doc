@@ -1252,6 +1252,9 @@ def test_adr_draft_page_banner_and_action_bar(adr_client) -> None:  # type: igno
     assert f'action="/p/{entry.name}/adr/ADR-002/accept"' in bar
     assert f'action="/p/{entry.name}/adr/ADR-002/reject"' in bar
     assert 'href="#edit"' in bar
+    # WUI-038: браузер не раскрывает <details> по хэшу — это делает скрипт страницы.
+    assert '<details class="adr-action" id="edit">' in r
+    assert "location.hash === '#edit'" in r and "edit.open = true" in r
     assert "mcp adr_update ADR-002 status=accepted · в CLI нет" in bar
     # Строки «Суть перед решением» — только где есть данные: альтернатив нет.
     props = r.split('class="adr-props"', 1)[1].split("</dl>", 1)[0]
