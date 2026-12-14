@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# WUI-006: палитра поиска. Открывается Cmd/Ctrl+K (или `/`, если на странице
    нет быстрого фильтра) и кнопкой в topbar. Результаты — GET /palette,
    их вставляет cod_doc_palette.js. Нативный <dialog> + showModal(): Esc,
@@ -7,7 +8,7 @@
    «Ctrl» вне macOS. #}
 <dialog id="cmdk" class="cmdk" aria-label="Search">
   <form class="cmdk-form" method="dialog" role="search">
-    <span class="cmdk-icon" aria-hidden="true">⌕</span>
+    <span class="cmdk-icon">{{ ui.icon("search", 18) }}</span>
     <input type="search" class="cmdk-input" name="q"
            placeholder="{% if _slug %}Search {{ _slug }} or jump to a tab…{% else %}Jump to a project…{% endif %}"
            role="combobox" aria-label="Search" aria-controls="cmdk-results"

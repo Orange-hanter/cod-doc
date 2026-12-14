@@ -125,7 +125,7 @@
       <section class="task-card adr-brief">
         <div class="task-card-header"><h2>Decision in brief</h2></div>
         <p class="adr-brief-lead">{{ brief.lead | safe }}</p>
-        <a class="adr-brief-more" href="#decision">Read full decision ↓</a>
+        <a class="adr-brief-more" href="#decision">Read full decision {{ ui.icon("arrow-down", 14) }}</a>
       </section>
     {% endif %}
 
@@ -388,7 +388,7 @@
     <div class="adr-side-block">
       <div class="adr-side-label">{{ ui.label("История", history.count) }}</div>
       {% if history.count %}
-        <a href="{{ history.url }}">Все ревизии →</a>
+        <a href="{{ history.url }}">Все ревизии {{ ui.icon("arrow-right", 14) }}</a>
         <div class="adr-side-sub" title="{{ history.last_at | ts_tooltip }}">
           последняя: {{ history.last_at | relative_time }} · {{ history.last_author }}
         </div>

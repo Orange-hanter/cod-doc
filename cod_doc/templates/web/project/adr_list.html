@@ -35,7 +35,7 @@
 {% with slug=project.name, active="adr" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Архитектурные решения", eyebrow="adr · реестр решений", lead="Решения, чьё «почему» должно пережить смену людей. Новый ADR заменяет старый, а не правит его.") %}
-  {{ ui.button("+ Новый ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}
+  {{ ui.button(ui.icon("plus") ~ "Новый ADR", "primary", href="/p/" ~ project.name ~ "/adr/new") }}
 {% endcall %}
 
 {# ARG-004 → WUI-026: сводка — простой текст, фильтры — чипы-ссылки (без JS). #}

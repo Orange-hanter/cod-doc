@@ -90,18 +90,18 @@
 
   <aside class="t-deps">
     <div class="l-list">
-      {% call ui.group("Blocked by", count=forward | length, meta="↑ must complete BEFORE", filter=False, attrs={"data-task-group": "blocked-by"}) %}
+      {% call ui.group("Blocked by", count=forward | length, meta=ui.icon("arrow-up", 12) ~ " must complete BEFORE", filter=False, attrs={"data-task-group": "blocked-by"}) %}
         {% if forward %}
           {#- Длинные цепочки (у живых задач до двух десятков) — хвост под «ещё». -#}
           {%- macro _dep(e) %}{{ dep_row(e, _slug) }}{% endmacro %}
           {{ ui.rows_with_more(forward, _dep, visible=8) }}
         {% else %}
-          {{ ui.empty("Зависимостей нет — задача готова к старту.", glyph="✓") }}
+          {{ ui.empty("Зависимостей нет — задача готова к старту.") }}
         {% endif %}
       {% endcall %}
     </div>
     <div class="l-list">
-      {% call ui.group("Unblocks", count=reverse | length, meta="↓ depends on this", filter=False, attrs={"data-task-group": "unblocks"}) %}
+      {% call ui.group("Unblocks", count=reverse | length, meta=ui.icon("arrow-down", 12) ~ " depends on this", filter=False, attrs={"data-task-group": "unblocks"}) %}
         {% if reverse %}
           {#- Длинные цепочки (у живых задач до двух десятков) — хвост под «ещё». -#}
           {%- macro _dep(e) %}{{ dep_row(e, _slug) }}{% endmacro %}
@@ -131,7 +131,7 @@
   {% call ui.group("Revision history", count=history | length, filter=False, attrs={"data-task-group": "history"}) %}
     {% if history %}
       {{ ui.rows_with_more(history, rev_row, visible=10) }}
-      <div class="t-group-foot"><a href="/p/{{ _slug }}/revisions?entity_kind=task">all task revisions →</a></div>
+      <div class="t-group-foot"><a href="/p/{{ _slug }}/revisions?entity_kind=task">all task revisions {{ ui.icon("arrow-right", 12) }}</a></div>
     {% else %}
       {{ ui.empty("Ревизий по этой задаче пока нет.", glyph="–") }}
     {% endif %}

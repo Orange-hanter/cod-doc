@@ -12,7 +12,7 @@
 {% with slug=project.name, active="adr_shelves" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Полки решений", eyebrow="adr · полки", lead="Полка говорит, о чём решение. У ADR одна полка или ни одной; порядок здесь — порядок групп в списке ADR.") %}
-  {{ ui.button("+ Новая полка", "primary", href="#new-shelf") }}
+  {{ ui.button(ui.icon("plus") ~ "Новая полка", "primary", href="#new-shelf") }}
 {% endcall %}
 
 {# ARG-010 (RFC 34 §3.4) → WUI-026: полками управляют здесь, список только
@@ -26,8 +26,8 @@
       <input type="hidden" name="action" value="move">
       <input type="hidden" name="name" value="{{ s.name }}">
       <input type="hidden" name="from_position" value="{{ s.position }}">
-      <button class="adr-shelf-arrow" name="position" value="{{ s.position - 1 }}"{% if loop.first %} disabled{% endif %}{% if s.focus == 'up' %} autofocus{% endif %} aria-label="Выше: {{ s.name }}{% if loop.first %} (уже первая){% endif %}">⌃</button>
-      <button class="adr-shelf-arrow" name="position" value="{{ s.position + 1 }}"{% if loop.last %} disabled{% endif %}{% if s.focus == 'down' %} autofocus{% endif %} aria-label="Ниже: {{ s.name }}{% if loop.last %} (уже последняя){% endif %}">⌄</button>
+      <button class="adr-shelf-arrow" name="position" value="{{ s.position - 1 }}"{% if loop.first %} disabled{% endif %}{% if s.focus == 'up' %} autofocus{% endif %} aria-label="Выше: {{ s.name }}{% if loop.first %} (уже первая){% endif %}">{{ ui.icon("chevron-up") }}</button>
+      <button class="adr-shelf-arrow" name="position" value="{{ s.position + 1 }}"{% if loop.last %} disabled{% endif %}{% if s.focus == 'down' %} autofocus{% endif %} aria-label="Ниже: {{ s.name }}{% if loop.last %} (уже последняя){% endif %}">{{ ui.icon("chevron-down") }}</button>
     </form>
     <div class="adr-shelf-name">
       <b>{{ s.name }}</b>

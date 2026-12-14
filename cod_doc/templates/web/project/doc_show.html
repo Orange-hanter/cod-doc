@@ -43,7 +43,7 @@
               <form method="post"
                     action="/p/{{ project.name }}/docs/{{ doc.doc_key }}/comments/{{ c.row_id }}/resolve"
                     class="inline-form">
-                <button type="submit" class="l-btn l-btn-ghost l-btn-sm">✓ Resolve</button>
+                <button type="submit" class="l-btn l-btn-ghost l-btn-sm">{{ ui.icon("check", 14) }} Resolve</button>
               </form>
             {% else %}
               <form method="post"
@@ -56,7 +56,7 @@
                   action="/p/{{ project.name }}/docs/{{ doc.doc_key }}/comments/{{ c.row_id }}/delete"
                   class="inline-form"
                   onsubmit="return confirm('Удалить комментарий?');">
-              <button type="submit" class="l-btn l-btn-ghost l-btn-sm">✕</button>
+              <button type="submit" class="l-btn l-btn-ghost l-btn-sm">{{ ui.icon("trash-2", 14, label="Удалить комментарий") }}</button>
             </form>
           </div>
         </div>
@@ -133,8 +133,8 @@
               <code class="mono">{{ s.to_doc_key }}</code>
               <span class="ds-sugg-score">{{ s.score }}</span>
               <div class="ds-sugg-actions">
-                <button class="l-btn l-btn-primary l-btn-sm sugg-accept" data-row-id="{{ s.row_id }}">✓ Accept</button>
-                <button class="l-btn l-btn-secondary l-btn-sm sugg-reject" data-row-id="{{ s.row_id }}">✗</button>
+                <button class="l-btn l-btn-primary l-btn-sm sugg-accept" data-row-id="{{ s.row_id }}">{{ ui.icon("check", 14) }} Accept</button>
+                <button class="l-btn l-btn-secondary l-btn-sm sugg-reject" data-row-id="{{ s.row_id }}">{{ ui.icon("x", 14, label="Reject") }}</button>
               </div>
             </li>
           {% endfor %}

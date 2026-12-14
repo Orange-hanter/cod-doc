@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# AI task-audit panel — rendered by POST /p/{slug}/tasks/audit.
    Issue task_ids render as `#card-<id>` anchors so clicking jumps the
    user to that card on the board, with a CSS flash via `:target`. #}
@@ -49,7 +50,7 @@
         {% endfor %}
       </div>
     {% else %}
-      <p class="audit-clean">✓ Никаких проблем не обнаружено.</p>
+      <p class="audit-clean">{{ ui.icon("check", 14) }} Никаких проблем не обнаружено.</p>
     {% endif %}
 
     {% if audit.strengths or audit.recommendations %}

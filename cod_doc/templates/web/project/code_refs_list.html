@@ -45,7 +45,7 @@
                 {% if loop.first %}
                   <code class="code-ref-path">{{ group.file_path }}</code>
                 {% else %}
-                  <span class="muted-tiny">↳</span>
+                  <span class="muted-tiny">{{ ui.icon("corner-down-right", 14) }}</span>
                 {% endif %}
               </td>
               <td>{% if ref.symbol %}<code>{{ ref.symbol }}</code>{% else %}—{% endif %}</td>

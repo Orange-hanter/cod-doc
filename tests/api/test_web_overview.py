@@ -326,7 +326,7 @@ def test_complete_post_htmx_overview_swaps_same_ready_row(overview_client) -> No
     assert "l-tag-ok" in r.text
     assert ">done<" in r.text
     # Закрытую задачу второй раз «закрыть» нечего — кнопки в строке нет.
-    assert "✓ Закрыть" not in r.text
+    assert "</svg>Закрыть</button>" not in r.text
 
 
 def test_complete_post_form_redirects_to_overview(overview_client) -> None:
@@ -549,7 +549,7 @@ def test_ready_row_button_says_what_it_does(overview_client) -> None:
     """ADO-152: по пиктограмме было не понять действие, а скринридер читал «галочка»."""
     client, entry = overview_client
     r = client.get(f"/p/{entry.name}")
-    assert "✓ Закрыть" in r.text, "у кнопки нет видимой подписи"
+    assert "</svg>Закрыть</button>" in r.text, "у кнопки нет видимой подписи"
     assert "aria-label=" in r.text, "у кнопки нет доступного имени"
     assert 'title="Mark done"' not in r.text, "остался прежний невидимый title"
 

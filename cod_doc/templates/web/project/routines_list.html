@@ -11,7 +11,7 @@
 {% with slug=project.name, active="routines" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
 {% call ui.page_header("Routines", eyebrow="routines · " ~ project.name) %}
-  {{ ui.button("View agent →", "ghost", href="/p/" ~ project.name ~ "/run") }}
+  {{ ui.button("View agent " ~ ui.icon("arrow-right", 14), "ghost", href="/p/" ~ project.name ~ "/run") }}
 {% endcall %}
 
 <p class="muted">
@@ -167,7 +167,7 @@
       if (action === 'run') {
         status.textContent = `Routine "${name}" ran: status=${data.status}, findings=${data.findings_count}`;
       } else if (action === 'toggle') {
-        status.textContent = `Routine "${name}" → ${data.enabled ? 'enabled' : 'disabled'}`;
+        status.textContent = `Routine "${name}": ${data.enabled ? 'enabled' : 'disabled'}`;
       }
       setTimeout(() => location.reload(), 800);
     } catch (e) {

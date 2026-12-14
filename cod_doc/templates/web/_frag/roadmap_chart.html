@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {#- RFC 36 §3.5: шкала дорожной карты. Координаты посчитаны сервером
 (`api/web/roadmap_chart.py`), здесь — только отрисовка.
 
@@ -22,7 +23,7 @@ Variables:
       <div class="rm-label">
         {%- if reorder %}
         <span class="rm-move">
-          {%- for direction, mark, label, enabled in (("up", "↑", "Выше", g.can_up), ("down", "↓", "Ниже", g.can_down)) %}
+          {%- for direction, mark, label, enabled in (("up", ui.icon("arrow-up", 14), "Выше", g.can_up), ("down", ui.icon("arrow-down", 14), "Ниже", g.can_down)) %}
           <form method="post" action="/p/{{ project.name }}/roadmap/plans/{{ g.key }}/move"
                 hx-post="/p/{{ project.name }}/roadmap/plans/{{ g.key }}/move"
                 hx-target="#roadmap-body" hx-swap="outerHTML">

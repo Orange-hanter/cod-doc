@@ -26,7 +26,7 @@
 {% block content %}
 <div class="l-kit">
   {% call ui.page_header("Кит Ledger", eyebrow="_ui/ledger.html · _ledger.css", lead="Компоненты веб-интерфейса cod-doc. Каждый блок — макрос с образцом на данных масштаба Restate/Orakul. Тему переключает кнопка в шапке.") %}
-    {{ ui.button("Primary", "primary") }}
+    {{ ui.button(ui.icon("plus") ~ "Primary", "primary") }}
   {% endcall %}
 
   <section class="l-kit-section">
@@ -36,6 +36,16 @@
         <div class="l-kit-swatch"><span style="background: var({{ var }})"></span><code>{{ var }}</code><span class="l-muted">{{ use }}</span></div>
       {% endfor %}
     </div>
+  </section>
+
+  <section class="l-kit-section">
+    <h2>04 · Иконки</h2>
+    <div class="l-kit-icons">
+      {% for name in ui.ICONS %}
+        <div class="l-kit-icon">{{ ui.icon(name, 20) }}<code>{{ name }}</code></div>
+      {% endfor %}
+    </div>
+    <div class="l-kit-caption"><code>ui.icon(name, size=16, label=None)</code> — Lucide, 24×24, цвет — currentColor. Без label декоративная (aria-hidden), с label — role="img" и &lt;title&gt;. Иконка в кнопке: <code>ui.button(ui.icon("plus") ~ "Новый ADR", "primary")</code>.</div>
   </section>
 
   <section class="l-kit-section">

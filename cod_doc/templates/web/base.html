@@ -140,6 +140,7 @@
 {% set _at = assist_target if assist_target is defined else None %}
 {% set _route = request.scope.get("route") if request is defined else None %}
 {% set _screen = (_at.screen if _at and _at.screen) or (_route.name if _route else "") %}
+{% import "_ui/ledger.html" as ui %}
 <body{% if _slug %} data-project="{{ _slug }}"{% endif %}>
   <header class="topbar">
     <a class="brand" href="/">COD-DOC</a>
@@ -159,13 +160,13 @@
     {# WUI-006: палитра поиска; хоткей — Cmd/Ctrl+K. #}
     <button type="button" class="cmdk-open" id="cmdk-open"
             aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl/⌘ K)">
-      <span aria-hidden="true">⌕</span><span class="cmdk-open-label">Search</span><kbd class="cmdk-kbd">⌘K</kbd>
+      {{ ui.icon("search") }}<span class="cmdk-open-label">Search</span><kbd class="cmdk-kbd">⌘K</kbd>
     </button>
     {% if _assist and _assist.enabled %}
       <a class="l-assist-open" id="assist-open" aria-keyshortcuts="Control+J Meta+J"
          title="Ассистент (⌘J / Ctrl+J)" aria-label="Ассистент"
          href="/p/{{ _slug }}/assist/new{% if _at and _at.kind %}?kind={{ _at.kind | urlencode }}&amp;ref={{ _at.ref | urlencode }}{% elif _screen %}?screen={{ _screen | urlencode }}{% endif %}">
-        <span aria-hidden="true">✦</span><kbd class="cmdk-kbd">⌘J</kbd></a>
+        {{ ui.icon("sparkles") }}<kbd class="cmdk-kbd">⌘J</kbd></a>
     {% endif %}
     {% if _slug %}
       <span id="cod-ws-dot" class="cod-ws-dot cod-ws-disconnected"
@@ -175,12 +176,8 @@
     {% endif %}
     <button type="button" class="theme-toggle" id="theme-toggle"
             aria-label="Toggle theme" title="Toggle theme">
-      <svg class="icon-sun" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM7 0h2v2H7V0zm0 14h2v2H7v-2zM0 7v2h2V7H0zm14 0v2h2V7h-2zM2.222 2.222l1.414 1.414L2.222 5.05.808 3.636l1.414-1.414zm9.342 9.342 1.414 1.414-1.414 1.414-1.414-1.414 1.414-1.414zM12.95 2.222l1.414 1.414-1.414 1.414-1.414-1.414 1.414-1.414zm-9.342 9.342 1.414 1.414L3.636 14.4 2.222 12.99l1.414-1.414z"/>
-      </svg>
-      <svg class="icon-moon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M6 .278a.77.77 0 0 1 .08.858A7.2 7.2 0 0 0 5.5 4.5a7.5 7.5 0 0 0 7.5 7.5 7.2 7.2 0 0 0 3.364-.78.77.77 0 0 1 .858.08.77.77 0 0 1 .085.987A8 8 0 1 1 5.013.193.77.77 0 0 1 6 .278z"/>
-      </svg>
+      <span class="icon-sun">{{ ui.icon("sun") }}</span>
+      <span class="icon-moon">{{ ui.icon("moon") }}</span>
     </button>
   </header>
   <div id="alerts">

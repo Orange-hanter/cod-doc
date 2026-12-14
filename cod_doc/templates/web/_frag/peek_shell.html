@@ -1,3 +1,4 @@
+{%- import "_ui/ledger.html" as ui -%}
 {# Peek sheet (WUI-001): task and document cards open over the current page.
 
 The body is filled by cod_doc_peek.js from `<canonical url>?peek=1`. Native
@@ -11,8 +12,8 @@ page sits under the modal.
   <div class="peek-head">
     <span class="peek-grip" aria-hidden="true"></span>
     <h2 id="peek-title" class="peek-title"></h2>
-    <a class="peek-full btn btn-sm btn-secondary" href="#" data-no-peek>Open full page ↗</a>
-    <button type="button" class="peek-close" aria-label="Close">✕</button>
+    <a class="peek-full btn btn-sm btn-secondary" href="#" data-no-peek>Open full page {{ ui.icon("external-link", 14) }}</a>
+    <button type="button" class="peek-close" aria-label="Close">{{ ui.icon("x") }}</button>
   </div>
   <div class="peek-guard" role="status" hidden>
     Unsaved edit — press Esc again to discard it.

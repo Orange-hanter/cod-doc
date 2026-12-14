@@ -51,7 +51,7 @@
           {% for s in sources %}
             <label class="gen-source-card" title="{{ s.doc_key }}">
               <input type="checkbox" name="source" value="{{ s.doc_key }}" {% if s.preselected %}checked{% endif %}>
-              <div class="gen-source-check">✓</div>
+              <div class="gen-source-check">{{ ui.icon("check", 14) }}</div>
               <div class="gen-source-meta">
                 <span class="gen-source-key mono">{{ s.doc_key }}</span>
                 <span class="gen-source-title">{{ s.title }}</span>

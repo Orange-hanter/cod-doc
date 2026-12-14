@@ -170,7 +170,7 @@
       const result = await r.json();
       if (!r.ok) throw new Error(result.detail || JSON.stringify(result));
       importStatus.textContent =
-        `✓ Imported ${result.imported}` +
+        `Imported ${result.imported}` +
         (result.errors.length ? ` · ${result.errors.length} errors: ${result.errors.join('; ')}` : '');
       // Rescan to reflect new state
       scanBtn.click();

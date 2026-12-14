@@ -28,8 +28,8 @@
 </header>
 
 <nav class="l-rev-nav" aria-label="Ревизии сущности">
-  {%- if prev_id %}<a href="/p/{{ project.name }}/revisions/{{ prev_id }}" rel="prev">← предыдущая</a>{% endif %}
-  {%- if next_id %}<a href="/p/{{ project.name }}/revisions/{{ next_id }}" rel="next">следующая →</a>{% endif %}
+  {%- if prev_id %}<a href="/p/{{ project.name }}/revisions/{{ prev_id }}" rel="prev">{{ ui.icon("arrow-left", 14) }} предыдущая</a>{% endif %}
+  {%- if next_id %}<a href="/p/{{ project.name }}/revisions/{{ next_id }}" rel="next">следующая {{ ui.icon("arrow-right", 14) }}</a>{% endif %}
 </nav>
 
 <section class="l-rev-diff" aria-label="Дифф">

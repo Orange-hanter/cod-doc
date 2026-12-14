@@ -11,7 +11,7 @@
 
 {% with slug=project.name, active="questions" %}{% include "_layout/project_tabs.html" %}{% endwith %}
 
-<p class="question-back"><a href="/p/{{ project.name }}/questions">← К списку вопросов</a></p>
+<p class="question-back"><a href="/p/{{ project.name }}/questions">{{ ui.icon("arrow-left", 14) }} К списку вопросов</a></p>
 
 {{ ui.page_header("Новый вопрос", eyebrow="questions · " ~ project.name, lead="Вопрос, варианты ответа и ссылки на документы, код и задачи.") }}
 
