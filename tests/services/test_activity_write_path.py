@@ -596,7 +596,8 @@ def test_commit_link_import_emits_event(engine_with_schema, tmp_path: Path) -> N
         assert ev.payload["linked"] == 1
 
 
-def test_link_resolver_sync_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_recalculation_emits_no_events(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """DEBT-071: ``link`` выводится из тел секций — пересчёт журнал не пишет."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -609,21 +610,17 @@ def test_link_resolver_sync_emits_event(engine_with_schema) -> None:  # type: ig
             heading="Intro",
             level=1,
             position=0,
-            body="See [[doc-1#intro]].",
+            body="See [[doc:doc-1]].",
             author="human:test",
         )
-        link_resolver.sync_section(session, sec.row_id)
+        (link,) = link_resolver.sync_section(session, sec.row_id)
+        link_resolver.resolve_section(session, sec.row_id)
+        assert link_resolver.resolve(session, link.row_id).resolved
+        assert link_resolver.verify_section(session, sec.row_id).ok == 1
+        kinds = session.execute(select(ActivityEventModel.kind)).scalars().all()
 
-    with transactional(factory) as session:
-        events = list(
-            session.execute(
-                select(ActivityEventModel).where(
-                    ActivityEventModel.kind == "link.synced",
-                    ActivityEventModel.scope_id == str(sec.row_id),
-                )
-            ).scalars()
-        )
-        assert len(events) >= 1
+    assert "doc.section_added" in kinds
+    assert not [k for k in kinds if k.startswith("link.")]
 
 
 def test_repair_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

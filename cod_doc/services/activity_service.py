@@ -15,7 +15,6 @@ Canonical ``kind`` values (partial list — see proposal 09 / PCA-912):
     story.created / story.status_changed / story.criterion_added /
     story.criterion_met / story.linked
     comment.created / comment.status_changed / comment.deleted
-    link.synced / link.resolved / link.verified
     scenario.created / scenario.updated / scenario.retired /
     scenario.steps_set / scenario.linked / scenario.unlinked / scenario.exported
     question.created / question.updated / question.resolved / question.dropped /

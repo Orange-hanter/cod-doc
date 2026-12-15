@@ -3,6 +3,11 @@
 Replaces stored `link` rows from a section's current parse output, then
 looks each link's target up in the DB and stamps `to_*` / `resolved` /
 `broken_reason` accordingly.
+
+``link`` — производное состояние: оно целиком выводится из тел секций, поэтому
+пересчёт не пишет ``activity_event`` (DEBT-071). Событие на каждый проход давало
+больше 98% журнала, а состояние и так лежит в самой строке (``resolved``,
+``broken_reason``, ``last_checked``).
 """
 
 from __future__ import annotations
@@ -25,7 +30,6 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.infra.repositories import LinkRepository
-from cod_doc.services import activity_service, request_identity
 from cod_doc.services.markdown_parse import slugify
 
 from ._section_helpers import _link_or_raise, _project_id_for_section, _section_or_raise
@@ -44,43 +48,6 @@ _BODY_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _BODY_HTML_ID_RE = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
 _BODY_ATTR_ID_RE = re.compile(r"\{#([^}\s]+)\}")
 _HEADING_ATTR_RE = re.compile(r"\s*\{#[^}]*\}\s*$")
-
-
-#: Автор служебных записей производной таблицы ``link``.
-_SYSTEM_AUTHOR = "system"
-
-
-def _emit_system(
-    session: Session,
-    project_id: int,
-    kind: str,
-    author: str,
-    *,
-    scope_kind: str,
-    scope_id: str,
-    payload: dict[str, object],
-    summary: str,
-) -> None:
-    """Событие пересчёта ``link`` — от сервера, а не от владельца токена.
-
-    ``link`` выводится из тел секций: пересчёт идёт либо каскадом записи,
-    право на которую уже проверено (``SectionWritten``), либо в чтении
-    (``curator_next``, ``ctx_drift_gate``, ``link_verify``). Под
-    Bearer-токеном ``activity_service.emit`` сверял бы ``author="system"`` с
-    владельцем и падал SYNC-202: чтение рушилось, а каскад записи
-    ``doc_service`` глотал как best-effort — ссылки молча протухали.
-    """
-    with request_identity.suspended():
-        activity_service.emit_for_write(
-            session,
-            project_id,
-            kind,
-            author,
-            scope_kind=scope_kind,
-            scope_id=scope_id,
-            payload=payload,
-            summary=summary,
-        )
 
 
 def _extract_label(raw: str) -> str | None:
@@ -704,17 +671,6 @@ def sync_section(session: Session, section_id: int) -> list[Link]:
         inserted.append(m)
     session.flush()
 
-    _emit_system(
-        session,
-        project_id,
-        "link.synced",
-        _SYSTEM_AUTHOR,
-        scope_kind="section",
-        scope_id=str(section_id),
-        payload={"link_count": len(inserted)},
-        summary=f"Section {section_id}: links synced ({len(inserted)} parsed)",
-    )
-
     return [repo._to_domain(m) for m in inserted]
 
 
@@ -730,17 +686,6 @@ def resolve(session: Session, link_row_id: int) -> Link:
         mark_checked=False,
     )
     session.flush()
-
-    _emit_system(
-        session,
-        model.project_id,
-        "link.resolved",
-        _SYSTEM_AUTHOR,
-        scope_kind="link",
-        scope_id=str(link_row_id),
-        payload={"resolved": model.resolved, "broken_reason": model.broken_reason},
-        summary=f"Link {link_row_id} resolved",
-    )
 
     repo = LinkRepository(session)
     return repo._to_domain(model)
@@ -768,20 +713,6 @@ def resolve_section(session: Session, section_id: int) -> list[Link]:
         out.append(repo._to_domain(model))
     session.flush()
 
-    _emit_system(
-        session,
-        project_id,
-        "link.resolved",
-        _SYSTEM_AUTHOR,
-        scope_kind="section",
-        scope_id=str(section_id),
-        payload={
-            "link_count": len(out),
-            "resolved": sum(1 for link in out if link.resolved),
-        },
-        summary=f"Section {section_id}: {len(out)} link(s) resolved",
-    )
-
     return out
 
 
@@ -808,19 +739,6 @@ def verify_section(session: Session, section_id: int) -> VerifyReport:
         else:
             broken += 1
     session.flush()
-
-    _emit_system(
-        session,
-        project_id,
-        "link.verified",
-        _SYSTEM_AUTHOR,
-        scope_kind="section",
-        scope_id=str(section_id),
-        payload={"ok": ok, "broken": broken, "skipped": skipped},
-        summary=(
-            f"Section {section_id}: links verified ({ok} ok, {broken} broken, {skipped} skipped)"
-        ),
-    )
 
     return VerifyReport(section_id=section_id, ok=ok, broken=broken, skipped=skipped)
 
