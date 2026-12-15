@@ -423,6 +423,10 @@ Cross-project guard: `/p/B/plans/<id-from-A>` → 404, не утечка.
   явный дефис `-` = удалить; непустая строка = заменить. То же правило
   действует для `embedding_api_key`.
 - POST → 303 на `/settings`, форма работает без JS.
+- «Обновить список моделей» (`POST /settings/models/refresh`, только с loopback)
+  забирает `GET <base_url>/models` выбранного провайдера в
+  `$COD_DOC_HOME/model_catalog.json`; конфиг не меняется. То же из CLI —
+  `cod-doc models refresh [--provider <id>]`, просмотр — `cod-doc models list`.
 
 ---
 

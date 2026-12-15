@@ -449,16 +449,17 @@ PROVIDERS: tuple[ChatProvider, ...] = (
 )
 
 
-def _norm_base_url(url: str) -> str:
+def norm_base_url(url: str) -> str:
+    """Адрес endpoint для сравнения: регистр, хвостовой слэш, localhost."""
     value = url.strip().rstrip("/").lower()
     return value.replace("://localhost", "://127.0.0.1")
 
 
 def matching_provider(base_url: str) -> ChatProvider:
     """Provider whose endpoint equals ``base_url``, else the custom one."""
-    norm = _norm_base_url(base_url)
+    norm = norm_base_url(base_url)
     for provider in PROVIDERS:
-        if provider.base_url and _norm_base_url(provider.base_url) == norm:
+        if provider.base_url and norm_base_url(provider.base_url) == norm:
             return provider
     return PROVIDERS[-1]
 

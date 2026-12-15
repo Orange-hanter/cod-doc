@@ -80,6 +80,25 @@
 
     <fieldset>
       <legend>Models</legend>
+      <div class="settings-refresh">
+        <button type="button" class="btn" id="models-refresh" onclick="refreshModels(this)">Обновить список моделей</button>
+        <small class="muted" id="models-status" role="status">
+          {% for p in providers %}
+            <span data-provider="{{ p.provider_id }}" {% if p.provider_id != active_provider %}hidden{% endif %}>
+              {%- if model_lists[p.provider_id].fetched -%}
+                Список провайдера от {{ model_lists[p.provider_id].fetched }}, моделей: {{ model_lists[p.provider_id].total }}.
+              {%- else -%}
+                Показан встроенный список. Кнопка запросит актуальный у провайдера.
+              {%- endif -%}
+            </span>
+          {% endfor %}
+        </small>
+      </div>
+      {% if models_gone %}
+        <p class="settings-note settings-gone" id="models-gone">
+          Нет в списке провайдера: <code>{{ models_gone | join(", ") }}</code>. Вызовы этой модели могут возвращать ошибку.
+        </p>
+      {% endif %}
       <div class="settings-group" id="bundle-group" {% if not show_bundles %}hidden{% endif %}>
         <h3>Preset</h3>
         <div class="settings-presets" role="radiogroup" aria-label="Model preset">
@@ -109,10 +128,10 @@
             <span class="label">Preset</span>
             <select id="model-preset" onchange="syncModelPreset(this)">
               {% for p in providers %}
-                {% if p.models %}
-                  <optgroup label="{{ p.label }}" data-provider="{{ p.provider_id }}"
+                {% for g in model_lists[p.provider_id].main %}
+                  <optgroup label="{{ g.label }}" data-provider="{{ p.provider_id }}"
                             {% if p.provider_id != active_provider %}hidden disabled{% endif %}>
-                    {% for m in p.models %}
+                    {% for m in g.models %}
                       <option value="{{ m.model_id }}"
                               data-provider="{{ p.provider_id }}"
                               data-notes="{{ m.notes }}"
@@ -122,14 +141,14 @@
                       </option>
                     {% endfor %}
                   </optgroup>
-                {% endif %}
+                {% endfor %}
               {% endfor %}
               <option value="__custom__" {% if model_is_custom %}selected{% endif %}>
                 Other — type model ID
               </option>
             </select>
             <small class="muted" id="model-notes">
-              {% for p in providers %}{% for m in p.models %}{% if config.model == m.model_id and p.provider_id == active_provider %}{{ m.notes }}{% endif %}{% endfor %}{% endfor %}
+              {% for g in model_lists[active_provider].main %}{% for m in g.models %}{% if config.model == m.model_id %}{{ m.notes }}{% endif %}{% endfor %}{% endfor %}
             </small>
           </label>
           <label class="field" id="model-id-field" {% if not model_is_custom %}hidden{% endif %}>
@@ -151,10 +170,10 @@
                 Same as main model
               </option>
               {% for p in providers %}
-                {% if p.models %}
-                  <optgroup label="{{ p.label }}" data-provider="{{ p.provider_id }}"
+                {% for g in model_lists[p.provider_id].lite %}
+                  <optgroup label="{{ g.label }}" data-provider="{{ p.provider_id }}"
                             {% if p.provider_id != active_provider %}hidden disabled{% endif %}>
-                    {% for m in p.models if m.lite %}
+                    {% for m in g.models %}
                       <option value="{{ m.model_id }}"
                               data-provider="{{ p.provider_id }}"
                               data-notes="{{ m.notes }}"
@@ -164,7 +183,7 @@
                       </option>
                     {% endfor %}
                   </optgroup>
-                {% endif %}
+                {% endfor %}
               {% endfor %}
               <option value="__custom__" {% if lite_is_custom %}selected{% endif %}>
                 Other — type model ID
@@ -174,7 +193,7 @@
               {% if not config.lite_model %}
                 Пусто — UI-подсказки идут в основную модель.
               {% else %}
-                {% for p in providers %}{% for m in p.models %}{% if config.lite_model == m.model_id and p.provider_id == active_provider %}{{ m.notes }}{% endif %}{% endfor %}{% endfor %}
+                {% for g in model_lists[active_provider].lite %}{% for m in g.models %}{% if config.lite_model == m.model_id %}{{ m.notes }}{% endif %}{% endfor %}{% endfor %}
               {% endif %}
             </small>
           </label>
@@ -614,6 +633,80 @@
     }
   }
 
+  function showModelsStatus(providerId, text, isError) {
+    const box = document.getElementById("models-status");
+    for (const row of box.querySelectorAll("span")) {
+      const mine = row.dataset.provider === providerId;
+      row.hidden = !mine;
+      if (mine && text) {
+        row.textContent = text;
+        row.classList.toggle("settings-refresh-error", Boolean(isError));
+      }
+    }
+  }
+
+  // Списки приходят от провайдера: только textContent/dataset, без innerHTML.
+  function replaceModels(selectId, providerId, groups) {
+    const select = document.getElementById(selectId);
+    const other = select.querySelector('option[value="__custom__"]');
+    for (const old of select.querySelectorAll(`optgroup[data-provider="${providerId}"]`)) old.remove();
+    for (const group of groups) {
+      const box = document.createElement("optgroup");
+      box.label = group.label;
+      box.dataset.provider = providerId;
+      for (const model of group.models) {
+        const opt = document.createElement("option");
+        opt.value = model.model_id;
+        opt.textContent = model.label;
+        opt.dataset.provider = providerId;
+        opt.dataset.notes = model.notes;
+        box.append(opt);
+      }
+      select.insertBefore(box, other);
+    }
+  }
+
+  async function refreshModels(button) {
+    const provider = checkedProvider();
+    if (!provider) return;
+    const id = provider.value;
+    const body = new FormData();
+    body.set("base_url", document.getElementById("base-url").value);
+    body.set("api_key", document.querySelector('input[name="api_key"]').value);
+    button.disabled = true;
+    showModelsStatus(id, "Запрашиваю список…");
+    try {
+      const response = await fetch("/settings/models/refresh", { method: "POST", body });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "";
+        throw new Error(data.error || detail || `HTTP ${response.status}`);
+      }
+      // Адрес в Custom мог совпасть со встроенным провайдером: список — туда, где нажали.
+      const model = document.getElementById("model-id").value;
+      const lite = document.getElementById("lite-model-id").value;
+      replaceModels("model-preset", id, data.main);
+      replaceModels("lite-preset", id, data.lite);
+      const current = checkedProvider().value;
+      filterModels("model-preset", current);
+      filterModels("lite-preset", current);
+      setSelectTo("model-preset", "model-id", "model-notes", model);
+      if (lite) setSelectTo("lite-preset", "lite-model-id", "lite-notes", lite);
+      const gone = document.getElementById("models-gone");
+      if (gone) gone.remove();
+      const removed = data.removed.length ? ` Пропали: ${data.removed.join(", ")}.` : "";
+      const missing = ["model", "lite"].filter(
+        (kind) => document.getElementById(`${kind}-preset`).value === "__custom__"
+      ).length && current === id ? " Текущей модели в списке нет." : "";
+      showModelsStatus(id, `Обновлено, моделей: ${data.total}, новых: ${data.added}.${removed}${missing}`);
+      showModelsStatus(current);
+    } catch (error) {
+      showModelsStatus(id, `Не обновлено. ${error.message}`, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function checkedProvider() {
     return document.querySelector('input[name="chat_provider"]:checked');
   }
@@ -630,6 +723,7 @@
     document.getElementById("bundle-group").hidden = radio.dataset.bundles !== "1";
     filterModels("model-preset", radio.value);
     filterModels("lite-preset", radio.value);
+    showModelsStatus(radio.value);
     if (resetModels) {
       const select = document.getElementById("model-preset");
       const first = [...select.options].find(

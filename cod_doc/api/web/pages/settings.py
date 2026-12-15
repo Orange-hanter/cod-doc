@@ -2,19 +2,35 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from typing import Any
+
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from cod_doc.api.deps import get_config
 from cod_doc.api.web.templates_env import templates
 from cod_doc.core.embeddings.catalog import PRESETS as EMBEDDING_PRESETS
 from cod_doc.core.embeddings.registry import list_embedding_adapters
 from cod_doc.core.embeddings.settings import DEFAULT_BATCH_SIZE
-from cod_doc.services import model_catalog
+from cod_doc.services import model_catalog, model_catalog_live
 
 from ._helpers import _masked_api_key, ensure_loopback_client
 
 router = APIRouter()
+
+
+def _model_lists(
+    provider: model_catalog.ChatProvider, snapshot: model_catalog_live.Snapshot | None
+) -> dict[str, Any]:
+    """Списки выпадашек провайдера — одни и те же для шаблона и для JSON обновления."""
+    return {
+        "main": [asdict(g) for g in model_catalog_live.groups(provider, snapshot)],
+        "lite": [asdict(g) for g in model_catalog_live.groups(provider, snapshot, lite=True)],
+        # дата в UTC: время суток для «насколько список старый» не нужно
+        "fetched": snapshot.fetched_at[:10] if snapshot else "",
+        "total": len(snapshot.models) if snapshot else 0,
+    }
 
 
 @router.get("/settings", response_class=HTMLResponse)
@@ -26,10 +42,21 @@ def settings_show(request: Request) -> HTMLResponse:
         if provider.allows_bundles
         else None
     )
-    source_model = model_catalog.find_source_model(provider, cfg.model)
-    lite_source = (
-        model_catalog.find_source_model(provider, cfg.lite_model) if cfg.lite_model else None
-    )
+    # Custom хранит список по своему адресу, остальные — по адресу из каталога.
+    snapshots = {
+        p.provider_id: model_catalog_live.load(p.base_url or cfg.base_url)
+        for p in model_catalog.PROVIDERS
+        if p.base_url or p is provider
+    }
+    model_lists = {
+        p.provider_id: _model_lists(p, snapshots.get(p.provider_id))
+        for p in model_catalog.PROVIDERS
+    }
+    active_lists = model_lists[provider.provider_id]
+    main_ids = {m["model_id"] for g in active_lists["main"] for m in g["models"]}
+    lite_ids = {m["model_id"] for g in active_lists["lite"] for m in g["models"]}
+    snapshot = snapshots.get(provider.provider_id)
+    gone = [m for m in (cfg.model, cfg.lite_model) if m and snapshot and not snapshot.has(m)]
     embedding_presets = [
         {
             "model_id": preset.model_id,
@@ -79,9 +106,10 @@ def settings_show(request: Request) -> HTMLResponse:
             "show_bundles": provider.allows_bundles,
             "show_api_key": provider.needs_key,
             "show_base_url": provider.provider_id == "custom",
-            "model_is_custom": source_model is None,
-            "lite_is_custom": bool(cfg.lite_model)
-            and (lite_source is None or not lite_source.lite),
+            "model_lists": model_lists,
+            "models_gone": list(dict.fromkeys(gone)),
+            "model_is_custom": cfg.model not in main_ids,
+            "lite_is_custom": bool(cfg.lite_model) and cfg.lite_model not in lite_ids,
             "bundles": model_catalog.BUNDLES,
             "active_bundle": bundle.bundle_id if bundle else "",
             "embedding_presets": embedding_presets,
@@ -153,3 +181,35 @@ def settings_save(
     cfg.doc_max_tokens_default = max(1024, doc_max_tokens_default)
     cfg.save()
     return RedirectResponse(url="/settings", status_code=303)
+
+
+@router.post("/settings/models/refresh")
+def settings_models_refresh(
+    request: Request,
+    base_url: str = Form(...),
+    api_key: str = Form(""),
+) -> JSONResponse:
+    """Забрать список моделей у провайдера; конфиг не меняется.
+
+    Адрес и ключ — из формы, ещё не сохранённые. Без введённого ключа берётся
+    сохранённый, но только если он от этого же адреса.
+    """
+    ensure_loopback_client(request)  # ходит по адресу из формы и может отправить ключ
+    typed = api_key.strip()
+    key = (
+        typed
+        if typed not in {"", "-"}
+        else model_catalog_live.saved_key_for(get_config(), base_url)
+    )
+    try:
+        result = model_catalog_live.refresh(base_url, key)
+    except model_catalog_live.ModelListError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    return JSONResponse(
+        {
+            "provider": result.provider.provider_id,
+            "added": len(result.added),
+            "removed": list(result.removed),
+            **_model_lists(result.provider, result.snapshot),
+        }
+    )
