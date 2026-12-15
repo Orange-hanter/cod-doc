@@ -18,7 +18,6 @@ MIN_REASON = 20
 #: Путь от ``cod_doc/`` → почему блок здесь допустим.
 ALLOWED: dict[str, str] = {
     "services/access_service.py": "служебный журнал хранилища доступа: роль admin проверена до блока",
-    "services/link_service/resolver.py": "пересчёт производной таблицы link от author=system",
     "services/routine_service.py": "прогон рутины от routine:<name>; право запуска проверено до блока",
     "services/assist_service/audit.py": "события assist.* от agent:assist; единственная точка эмита",
 }

@@ -1,7 +1,7 @@
 """Служебная запись ссылок под Bearer-токеном (SYNC-202 на `author='system'`).
 
 Таблица ``link`` — производная: её пересчитывает сервер, а не владелец
-токена. ``link_service.resolver`` пишет activity от ``"system"``; под
+токена. ``link_service.resolver`` писал activity от ``"system"`` (до DEBT-071); под
 привязанным владельцем токена ``activity_service.emit`` сверял этот author с
 токеном и падал ``SYNC-202: author 'system' не принадлежит токену``. Так на
 удалённом MCP падали ``curator_next`` (сборщик ``links`` гоняет
