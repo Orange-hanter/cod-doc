@@ -170,15 +170,12 @@ def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[s
 
 
 def _get_project_root(session: Session, project_id: int) -> Path | None:
-    """Return the on-disk root for a project_id via the project.root_path column."""
-    from pathlib import Path
-
+    """Корень рабочей копии проекта (``project_root.resolve``); ``None`` — проекта нет."""
     from cod_doc.infra.models.project import ProjectModel
+    from cod_doc.services import project_root
 
-    proj_model = session.get(ProjectModel, project_id)
-    if proj_model is None:
-        return None
-    return Path(proj_model.root_path).expanduser().resolve()
+    project = session.get(ProjectModel, project_id)
+    return project_root.resolve(project) if project is not None else None
 
 
 def _check_curator_sweep(
@@ -250,7 +247,9 @@ def _check_link_integrity(
 ) -> dict[str, Any]:
     """PCA-920: Verify resolved links for all sections; report broken ones.
 
-    Delegates to ``link_service.verify_section`` for each section.
+    Delegates to ``link_service.verify_section`` for each section. ``limit``
+    режет строки ``findings``, а не обход: проверяются все секции, и
+    ``findings_count`` — по всему корпусу (как ``doc_drift``, AFT-003).
     """
     from sqlalchemy import select as _select
 
@@ -262,7 +261,7 @@ def _check_link_integrity(
             _select(SectionModel.row_id)
             .join(DocumentModel, DocumentModel.row_id == SectionModel.document_id)
             .where(DocumentModel.project_id == project_id)
-            .limit(limit)
+            .order_by(SectionModel.row_id)
         )
         .scalars()
         .all()
@@ -277,9 +276,10 @@ def _check_link_integrity(
             total_broken += report.broken
 
     return {
-        "findings": broken_detail,
+        "findings": broken_detail[:limit],
         "findings_count": total_broken,
         "sections_checked": len(sec_ids),
+        "truncated": len(broken_detail) > limit,
     }
 
 

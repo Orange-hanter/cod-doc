@@ -22,6 +22,8 @@ from cod_doc.services import routine_service as routines
 from cod_doc.services.routine_service import RoutineNotFoundError
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy.orm import Session
 
 
@@ -319,6 +321,85 @@ def test_doc_drift_routine_limit_caps_findings_not_count(engine_with_schema, tmp
     assert result["findings_count"] == 2
     assert result["truncated"] is True
     assert result["total_docs"] == 3
+
+
+def _register(slug: str, root: Path) -> None:
+    from cod_doc.config import Config, ProjectEntry
+
+    cfg = Config.load()
+    cfg.add_project(ProjectEntry(name=slug, path=str(root)))
+    cfg.save()
+
+
+def _exported_doc(session: Session, project_id: int, root: Path, body: str | None = None) -> int:
+    doc = doc_service.create(
+        session,
+        project_id=project_id,
+        doc_key="guide",
+        type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE,
+        title="Guide",
+        owner="docs",
+        author="human:test",
+    )
+    if body is not None:
+        for n in range(3):
+            doc_service.add_section(
+                session,
+                project_id=project_id,
+                document_id=doc.row_id,
+                position=n,
+                anchor=f"s{n}",
+                heading=f"S{n}",
+                level=2,
+                body=body,
+                author="human:test",
+            )
+    projection_service.export_document(session, doc.row_id, root_path=root, author="human:test")
+    return doc.row_id
+
+
+def test_disk_checks_use_the_registry_root(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """DEBT-070: ``root_path`` остался от другой машины — корень даёт реестр."""
+    from cod_doc.services.assist_service import curator_items
+
+    root = tmp_path / "checkout"
+    root.mkdir()
+    (root / "MASTER.md").write_text("📁 [gone](/gone.md) | 🗃️ [DB: x] | 🔑 sha:000000000000\n")
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session, slug="moved", root_path=str(tmp_path / "other-machine"))
+        _exported_doc(session, proj_id, root)
+        before = routines._check_doc_drift(session, proj_id)
+        assert before["counts"]["missing"] == 1  # в реестре проекта нет — прежнее поведение
+
+        _register("moved", root)
+        assert routines._check_doc_drift(session, proj_id)["findings_count"] == 0
+        assert routines._check_stale_refs(session, proj_id)["findings_count"] == 1
+        assert curator_items.paths_for(session, proj_id) == ("moved", root.resolve())
+
+
+def test_registry_root_absent_on_disk_falls_back(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session, slug="stale", root_path=str(tmp_path))
+        _exported_doc(session, proj_id, tmp_path)
+        _register("stale", tmp_path / "no-such-dir")
+        assert routines._check_doc_drift(session, proj_id)["findings_count"] == 0
+
+
+def test_link_integrity_limit_caps_rows_not_scan(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """DEBT-070: хвост секций за ``limit`` раньше не проверялся вовсе."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session, root_path=str(tmp_path))
+        _exported_doc(session, proj_id, tmp_path, body="see [x](nowhere.md)")
+        result = routines._check_link_integrity(session, proj_id, limit=1)
+
+    assert result["sections_checked"] == 3
+    assert result["findings_count"] == 3
+    assert len(result["findings"]) == 1
+    assert result["truncated"] is True
 
 
 def test_doc_unplaced_routine_reports_the_inbox(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
