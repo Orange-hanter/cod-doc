@@ -73,6 +73,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /` | Список проектов + пагинация + stats | `Config.list_projects()` + `Project.batch_stats()` + `task_service.summarize_for_project` | ✅ | WEB-001 |
 | `GET /settings` | Просмотр конфига (API-ключ маскирован) | `Config.load` | ✅ | WEB-060 |
 | `POST /settings` | Сохранение конфига | `Config.save` | ✅ | WEB-060 |
+| `POST /settings/models/refresh` | Список моделей провайдера в кэш узла, JSON | `model_catalog_live.refresh` | ✅ | — |
 | `GET /standards` | Каталог встроенных skills/стандартов | `skill_service.list_skills` | ✅ | OBI-standards |
 | `GET /standards/{name}` | Деталь skill'а / стандарта | `skill_service.get_skill` | ✅ | OBI-standards |
 | `GET /ui/kit` | Каталог кита Ledger: макросы `_ui/ledger.html` на образцовых данных | — (без БД) | ✅ | WUI-007 |

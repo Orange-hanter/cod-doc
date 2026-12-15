@@ -349,3 +349,64 @@ def test_settings_post_local_ollama_fills_placeholder_key(settings_client) -> No
     )
     assert cfg.api_key == "ollama"
     assert cfg.base_url == "http://127.0.0.1:11434/v1"
+
+
+# ── обновление списка моделей ────────────────────────────────────────────
+
+
+@pytest.fixture
+def models_api(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    import httpx
+
+    calls: list[dict[str, object]] = []
+
+    def fake_get(url: str, **kwargs: object) -> httpx.Response:
+        calls.append({"url": url, **kwargs})
+        return httpx.Response(
+            200, json={"data": [{"id": "vendor/fresh"}]}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    return calls
+
+
+def test_models_refresh_updates_page_and_leaves_config(settings_client, models_api) -> None:
+    client, cfg = settings_client
+    assert 'value="vendor/fresh"' not in client.get("/settings").text
+    r = client.post("/settings/models/refresh", data={"base_url": cfg.base_url})
+    assert r.status_code == 200
+    assert r.json()["main"][0]["models"][0]["model_id"] == "vendor/fresh"
+    assert models_api[0]["headers"] == {"Authorization": "Bearer sk-or-secret-12345"}
+    assert cfg.model == "anthropic/claude-3-haiku"
+    body = client.get("/settings").text
+    assert body.count('value="vendor/fresh"') == 2  # основная и лёгкая
+    assert 'id="models-gone"' in body  # модели из конфига у провайдера нет
+
+
+def test_models_refresh_does_not_send_saved_key_elsewhere(settings_client, models_api) -> None:
+    client, _ = settings_client
+    client.post("/settings/models/refresh", data={"base_url": "https://evil.example/v1"})
+    assert models_api[0]["headers"] == {}
+
+
+def test_models_refresh_reports_error(settings_client) -> None:
+    client, _ = settings_client
+    r = client.post("/settings/models/refresh", data={"base_url": "file:///etc/passwd"})
+    assert r.status_code == 502
+    assert "https://host/v1" in r.json()["error"]
+
+
+def test_settings_numbers_pass_browser_validation(settings_client) -> None:
+    """Значение мимо сетки min/step браузер не отправит: Save молча не сработает."""
+    import re
+
+    client, _ = settings_client
+    checked = 0
+    for tag in re.findall(r'<input type="number"[^>]*>', client.get("/settings").text):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+        if not attrs["value"]:
+            continue
+        low = int(attrs.get("min", 0))
+        assert (int(attrs["value"]) - low) % int(attrs.get("step", 1)) == 0, tag
+        checked += 1
+    assert checked >= 5

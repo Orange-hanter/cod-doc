@@ -114,6 +114,7 @@ cod-doc ctx next -p cod-doc --json       # doc card куратора: очере
 cod-doc approval list|show|approve|deny -p cod-doc  # предложения куратора (doc_patch): approve исполняет правку
 cod-doc ingest ai_review -p cod-doc --from-pr 123   # findings из артефакта PR через gh; далее finding_promote
 cod-doc ctx drift -p orakul --pr 562 --comment      # drift-гейт PR: находки → идемпотентный комментарий (--dry-run для проверки)
+cod-doc models refresh [--provider ollama-cloud]   # список LLM-моделей провайдера для /settings → $COD_DOC_HOME/model_catalog.json
 cod-doc completion zsh                   # печатает готовый _cod-doc; установка — scripts/install-zsh-completion.sh
 ```
 

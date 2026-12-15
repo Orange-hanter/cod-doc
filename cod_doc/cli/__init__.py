@@ -89,6 +89,8 @@ cod-doc embed status       — провайдер эмбеддингов: рез
 cod-doc embed probe        — живой вызов эмбеддера (размерность, цена, задержка)
 cod-doc embed models       — каталог моделей эмбеддингов провайдера
 cod-doc embed reset        — удалить векторную коллекцию (смена модели)
+cod-doc models refresh     — обновить список LLM-моделей у провайдера
+cod-doc models list        — последний полученный список
 cod-doc completion zsh     — напечатать zsh-completion (установка — scripts/)
 cod-doc update             — самообновление установки (алиас upgrade): рантайм,
                              схема, сервисы, починка состояния проектов
@@ -116,6 +118,7 @@ from cod_doc.cli.cmd_hash import hash
 from cod_doc.cli.cmd_hub import hub
 from cod_doc.cli.cmd_import import import_cmd
 from cod_doc.cli.cmd_ingest import ingest
+from cod_doc.cli.cmd_models import models
 from cod_doc.cli.cmd_project import project
 from cod_doc.cli.cmd_reindex import reindex
 from cod_doc.cli.cmd_roadmap import roadmap
@@ -219,6 +222,7 @@ main.add_command(structure)
 main.add_command(adapter)
 main.add_command(adr)
 main.add_command(embed)
+main.add_command(models)
 main.add_command(reindex)
 main.add_command(search_cmd)
 main.add_command(completion)
