@@ -8,16 +8,16 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from cod_doc.infra.models import ProjectModel
-from cod_doc.services import curator_service
+from cod_doc.services import curator_service, project_root
 
 from .errors import AssistTargetError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -51,7 +51,7 @@ def curator_item_key(item: Mapping[str, Any]) -> str | None:
 def queue(
     session: Session, project_id: int, *, skip_links: bool, limit: int = QUEUE_LIMIT
 ) -> list[dict[str, str]]:
-    """Очередь ``curator_service.next`` (по умолчанию вся); пути — из строки проекта."""
+    """Очередь ``curator_service.next`` (по умолчанию вся); корень — ``project_root``."""
     slug, root = paths_for(session, project_id)
     card = curator_service.next(
         session, project_id=project_id, root_path=root, master_path=root / "MASTER.md",
@@ -61,10 +61,10 @@ def queue(
 
 
 def paths_for(session: Session, project_id: int) -> tuple[str, Path]:
-    """``(слаг, корень рабочей копии)`` из строки проекта; ``MASTER.md`` лежит в корне."""
+    """``(слаг, корень рабочей копии)``; ``MASTER.md`` лежит в корне."""
     project = session.get(ProjectModel, project_id)
     assert project is not None
-    return project.slug, Path(project.root_path).expanduser().resolve()
+    return project.slug, project_root.resolve(project)
 
 
 def find_item(session: Session, project_id: int, key: str) -> dict[str, str]:
