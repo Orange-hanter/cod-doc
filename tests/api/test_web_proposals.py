@@ -375,14 +375,31 @@ def test_proposals_page_lazy_loads_queue(demo_client: TestClient, queue_calls: l
     assert queue_calls == []  # обход секций — только в запросе фрагмента
 
 
-def test_queue_fragment_survives_missing_root(
+def test_queue_fragment_uses_registry_root(
     demo_client: TestClient, queue_calls: list[Any], tmp_path: Path
 ) -> None:
+    """DEBT-070: ``root_path`` от другой машины — очередь строится по пути реестра."""
+
     def detach(s: Any, pid: int) -> None:
         row = s.get(ProjectModel, pid)
         row.root_path = str(tmp_path / "gone")
 
     with_db(detach)
+    r = demo_client.get("/p/demo/proposals/queue")
+    assert r.status_code == 200, r.text
+    assert "рабочая копия проекта не найдена на узле" not in r.text
+    assert [c["root_path"].is_dir() for c in queue_calls] == [True]
+
+
+def test_queue_fragment_survives_missing_root(
+    demo_client: TestClient,
+    queue_calls: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cod_doc.services.assist_service import curator_items
+
+    monkeypatch.setattr(curator_items, "paths_for", lambda *_: ("demo", tmp_path / "gone"))
     r = demo_client.get("/p/demo/proposals/queue")
     assert r.status_code == 200, r.text
     assert "рабочая копия проекта не найдена на узле" in r.text
