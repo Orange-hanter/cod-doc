@@ -394,3 +394,19 @@ def test_models_refresh_reports_error(settings_client) -> None:
     r = client.post("/settings/models/refresh", data={"base_url": "file:///etc/passwd"})
     assert r.status_code == 502
     assert "https://host/v1" in r.json()["error"]
+
+
+def test_settings_numbers_pass_browser_validation(settings_client) -> None:
+    """Значение мимо сетки min/step браузер не отправит: Save молча не сработает."""
+    import re
+
+    client, _ = settings_client
+    checked = 0
+    for tag in re.findall(r'<input type="number"[^>]*>', client.get("/settings").text):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+        if not attrs["value"]:
+            continue
+        low = int(attrs.get("min", 0))
+        assert (int(attrs["value"]) - low) % int(attrs.get("step", 1)) == 0, tag
+        checked += 1
+    assert checked >= 5

@@ -253,7 +253,7 @@
         <label class="field">
           <span class="label">Docs, heavy</span>
           <input type="number" name="doc_max_tokens_heavy"
-                 value="{{ config.doc_max_tokens_heavy }}" min="1024" step="1024" required>
+                 value="{{ config.doc_max_tokens_heavy }}" min="1024" step="1" required>
           <small class="muted">
             architecture, module-spec и module-subdoc. Пишет основная модель.
           </small>
@@ -261,7 +261,7 @@
         <label class="field">
           <span class="label">Docs, default</span>
           <input type="number" name="doc_max_tokens_default"
-                 value="{{ config.doc_max_tokens_default }}" min="1024" step="1024" required>
+                 value="{{ config.doc_max_tokens_default }}" min="1024" step="1" required>
           <small class="muted">
             vision, guide, standard, decision и остальные типы.
             Если задана лёгкая модель, пишет она.
