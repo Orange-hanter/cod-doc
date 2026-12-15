@@ -49,7 +49,7 @@ def revert(session: Session, revision_id: str, *, author: str, project_id: int) 
       `op=complete`: same (restores `old_status` from diff).
       `op=affects_files`: restore the old set via
       TaskService.update_affects_files(mode='replace') (AFT-021).
-    * **SECTION** — unified-diff body: restore old body via difflib.restore +
+    * **SECTION** — unified diff applied backwards to the current body +
       DocService.patch_section.
     * **DOCUMENT** — `op=rename`: restore old doc_key via DocService.rename.
 
@@ -190,41 +190,93 @@ def _revert_task_affects_files(
     )
 
 
-_HUNK_HEADER_RE = re.compile(r"@@[^@]+@@")
+_HUNK_HEADER_RE = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def _restore_original_from_unified(diff: str) -> str:
-    """Extract the 'from' content (body BEFORE the patch) of a unified diff.
+def _reverse_hunk(
+    diff: str, pos: int, old_count: int, new_lines: list[str]
+) -> tuple[list[str], int] | None:
+    """Старые строки ханка и позиция за ним; ``None`` — ``new_lines`` не его новая сторона.
 
-    Handles the storage format produced by DocService._unified_diff, where
-    difflib.unified_diff is called with lineterm='' + "".join(). This means
-    the three header lines (---, +++, @@) are NOT separated by newlines from
-    each other or from the first content line — the only newlines come from
-    the content itself.
-
-    Strategy: locate the end of the last @@ hunk-header, then parse the
-    content lines that follow. Content lines start with +, -, space, or \\
-    and run to the next newline (or end of string).
+    Diff пишется с ``lineterm=""``: строка без перевода в конце (последняя в
+    теле) склеена со следующей — ``-было+стало``. По самому тексту это не
+    разобрать, поэтому новая сторона берётся из тела секции, а diff её
+    подтверждает. За последней старой строкой могут идти только добавленные,
+    то есть хвост ханка известен целиком.
     """
-    m = _HUNK_HEADER_RE.search(diff)
-    if not m:
-        return ""
+    old: list[str] = []
+    i = 0
+    while len(old) < old_count or i < len(new_lines):
+        if i < len(new_lines) and diff.startswith("+" + new_lines[i], pos):
+            pos += 1 + len(new_lines[i])
+            i += 1
+        elif (
+            len(old) < old_count and i < len(new_lines) and diff.startswith(" " + new_lines[i], pos)
+        ):
+            old.append(new_lines[i])
+            pos += 1 + len(new_lines[i])
+            i += 1
+        elif len(old) < old_count and diff.startswith("-", pos):
+            line = diff[pos + 1 :].splitlines(keepends=True)[0]
+            end = pos + 1 + len(line)
+            tail = "".join("+" + rest for rest in new_lines[i:])
+            if len(old) == old_count - 1 and not diff.startswith(tail, end):
+                # Склейка: старая строка кончается там, где начинается хвост.
+                end = len(diff) - len(tail)
+                if end <= pos or not diff.endswith(tail):
+                    return None
+                line = diff[pos + 1 : end]
+            old.append(line)
+            pos = end
+        else:
+            return None
+    return old, pos
 
-    content = diff[m.end() :]
-    # Each content line starts with a diff prefix and runs to the next '\n'.
-    # Use re.findall with a sentinel '\n' appended to catch the final line.
-    content_lines = re.findall(r"(?:[-+ \\][^\n]*)(?:\n|$)", content + "\n")
 
-    result = []
-    for line in content_lines:
-        if line.startswith(("-", "---")):
-            # '-' alone is an original line; '---' is a nested diff header (skip).
-            if not line.startswith("---"):
-                result.append(line[1:])
-        elif line.startswith(" "):
-            result.append(line[1:])
-        # '+' lines are new-only → skip
-    return "".join(result)
+def _restore_section_body(body: str, diff: str) -> str | None:
+    """Наложить обратный diff на ``body``; ``None`` — он не ложится однозначно.
+
+    В diff лежит не тело, а изменённые строки с тремя строками контекста,
+    поэтому остальной текст обязан прийти из текущего тела. Если секцию правили
+    позже, ханк ищется по содержимому: подходит место, указанное в заголовке,
+    иначе единственное подходящее.
+    """
+    lines = body.splitlines(keepends=True)
+    header = _HUNK_HEADER_RE.search(diff)
+    if header is None:
+        return None
+    result: list[str] = []
+    done = 0  # строки тела, уже перенесённые в result
+    shift = 0  # насколько предыдущий ханк оказался не на своём месте
+    while header is not None:
+        old_count, new_count = (int(header[g]) if header[g] else 1 for g in (1, 3))
+        # У пустого диапазона difflib указывает строку ПЕРЕД ним.
+        expected = int(header[2]) - (1 if new_count else 0) + shift
+        fits = {
+            start: parsed
+            for start in range(done, len(lines) - new_count + 1)
+            if (
+                parsed := _reverse_hunk(
+                    diff, header.end(), old_count, lines[start : start + new_count]
+                )
+            )
+        }
+        if not new_count and lines:
+            return None  # пустая новая сторона бывает только у опустошённой секции
+        if expected in fits:
+            start = expected
+        elif len(fits) == 1:
+            (start,) = fits
+        else:
+            return None
+        old, pos = fits[start]
+        result += lines[done:start] + old
+        done = start + new_count
+        shift += start - expected
+        header = _HUNK_HEADER_RE.match(diff, pos)
+        if header is None and pos != len(diff):
+            return None
+    return "".join(result + lines[done:])
 
 
 #: Заголовок SECTION-ревизии: ``--- <откуда>+++ section:<doc_key>#<anchor>@@ -…``
@@ -259,7 +311,10 @@ def _section_label_anchor(diff: str) -> str | None:
 def _revert_section(
     session: Session, model: RevisionModel, *, author: str, project_id: int
 ) -> None:
-    """Restore section body by reversing the stored unified diff.
+    """Undo one section revision by applying its diff backwards to the current body.
+
+    Текст вне diff'а и более поздние правки остаются; diff, который на текущее
+    тело не ложится, — отказ, а не запись обрывка.
 
     ADO-213: ``section.row_id`` без AUTOINCREMENT, и после удаления секции
     SQLite может отдать её id следующей новой — старые ревизии удалённой
@@ -268,8 +323,6 @@ def _revert_section(
     ``doc_key`` не сверяется намеренно — он меняется при переименовании
     документа, и легитимные старые ревизии тогда отказывали бы.
     """
-    old_body = _restore_original_from_unified(model.diff)
-
     sec = session.get(SectionModel, model.entity_id)
     if sec is None:
         raise LookupError(f"section #{model.entity_id} not found")
@@ -291,6 +344,12 @@ def _revert_section(
             f"revision {model.revision_id} was written for {written_for}, but section "
             f"row {model.entity_id} now holds anchor {sec.anchor!r} — the row id was "
             "reused after a delete, or the revision cannot be matched to it (ADO-213)"
+        )
+    old_body = _restore_section_body(sec.body, model.diff)
+    if old_body is None:
+        raise RevertNotSupportedError(
+            f"revision {model.revision_id} no longer applies to section {sec.anchor!r}: the lines "
+            "it changed were edited later — restore the text with a section patch"
         )
 
     _docs.patch_section(
