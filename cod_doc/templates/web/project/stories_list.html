@@ -206,6 +206,15 @@
         {% for grp in groups %}
           {% if grp.label %}
             {% call ui.group(grp.label, count=grp.stories | length, meta=grp.meta, open=(not grp.collapsed and (not _many or loop.index <= 3)), attrs={"data-hue": grp.hue if group_by == 'persona' else None}) %}
+              {#- COR-030: границы модуля — под заголовком группы. #}
+              {%- set _m = grp.module %}
+              {%- if _m and (_m.responsibility or _m.out_of_scope or _m.spec_doc_key) %}
+                <div class="section-summary">
+                  {%- if _m.responsibility %}<p class="section-summary-text"><span class="l-row-label">Отвечает за</span> {{ _m.responsibility }}</p>{% endif -%}
+                  {%- if _m.out_of_scope %}<p class="section-summary-text"><span class="l-row-label">Не отвечает за</span> {{ _m.out_of_scope }}</p>{% endif -%}
+                  {%- if _m.spec_doc_key %}<p class="section-summary-text"><span class="l-row-label">Спецификация</span> <a href="/p/{{ project.name }}/docs/{{ _m.spec_doc_key }}" class="l-mono" data-peek>{{ _m.spec_doc_key }}</a></p>{% endif -%}
+                </div>
+              {%- endif %}
               {# Section AI summary — only for section grouping (each section
                  has a stable key the summary service can use). Persona / flat
                  views skip this, and so does the "No section" bucket: it has no

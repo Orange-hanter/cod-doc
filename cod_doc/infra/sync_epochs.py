@@ -81,6 +81,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0062_persona": True,
         # user_story.persona — уезжающая колонка удалена (RFC 42 §4.3, PER-015).
         "0063_drop_story_persona": True,
+        # story_section.responsibility/out_of_scope/spec_doc_id — уезжающие колонки (COR-030).
+        "0064_story_section_boundaries": True,
     }
 )
 

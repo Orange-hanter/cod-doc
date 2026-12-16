@@ -539,6 +539,7 @@ DOC_REFS: Mapping[str, tuple[DocRef, ...]] = MappingProxyType(
         "plan": (DocRef("parent_doc_id", nullable=True), DocRef("completed_log_id", nullable=True)),
         "plan_section": (DocRef("doc_id", nullable=True),),
         "module": (DocRef("spec_doc_id", nullable=True),),
+        "story_section": (DocRef("spec_doc_id", nullable=True),),
         # group_key по умолчанию — basename doc_key (scenario_service.create): пока
         # ссылка придержана, он уезжать не должен, каким бы ни был (fail-closed).
         "scenario": (
@@ -1277,7 +1278,9 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
         "section": frozenset({"document_id", "anchor", "heading", "level", "body", "content_hash"}),
         "story_acceptance": frozenset({"story_id", "criterion", "met", "superseded_by"}),
         "story_link": frozenset({"story_id", "to_kind", "to_ref", "relation"}),
-        "story_section": frozenset({"project_id", "key", "title"}),
+        "story_section": frozenset(
+            {"project_id", "key", "title", "responsibility", "out_of_scope", "spec_doc_id"}
+        ),
         "story_tag": frozenset({"story_id", "tag_id"}),
         "structure_waiver": frozenset(
             {

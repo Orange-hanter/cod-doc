@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
@@ -19,6 +20,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+
+if TYPE_CHECKING:
+    from .documents import DocumentModel
 
 
 class StorySectionModel(RankMixin, SyncUidMixin, Base):
@@ -39,6 +43,14 @@ class StorySectionModel(RankMixin, SyncUidMixin, Base):
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
+    responsibility: Mapped[str | None] = mapped_column(Text, nullable=True)
+    out_of_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Документ с текущим поведением модуля (как ``module.spec_doc_id``).
+    spec_doc_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("document.row_id", ondelete="SET NULL"), nullable=True
+    )
+
+    spec_doc: Mapped[DocumentModel | None] = relationship(lazy="joined")
 
 
 class PersonaModel(SyncUidMixin, Base):

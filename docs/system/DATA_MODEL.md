@@ -288,6 +288,10 @@ CREATE TABLE story_section (
   key        TEXT    NOT NULL,             -- 'module-1', 'annex'
   title      TEXT    NOT NULL,             -- «Управление запасами»
   position   INTEGER NOT NULL,
+  -- COR-030 (0064): границы модуля и документ с его текущим поведением.
+  responsibility TEXT,
+  out_of_scope   TEXT,
+  spec_doc_id    INTEGER REFERENCES document(row_id) ON DELETE SET NULL,
   UNIQUE(project_id, key)
 );
 

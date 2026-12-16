@@ -447,9 +447,11 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="story_section_list")
     def story_section_list(project: str) -> list[dict[str, Any]]:
-        """List story sections (product modules) with how many stories each holds."""
+        """List story sections (product modules): title, boundaries (responsibility,
+        out_of_scope, spec_doc_key) and how many stories each holds."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
+        from cod_doc.services.serializers import story_section_to_dict
 
         sf, _ = session_factory(project)
         with transactional(sf) as session:
@@ -461,13 +463,7 @@ def register(mcp: FastMCP) -> None:
         for st in all_stories:
             counts[st.section_id] = counts.get(st.section_id, 0) + 1
         return [
-            {
-                "key": sec.key,
-                "title": sec.title,
-                "position": sec.position,
-                "stories": counts.get(sec.row_id, 0),
-            }
-            for sec in sections
+            {**story_section_to_dict(sec), "stories": counts.get(sec.row_id, 0)} for sec in sections
         ]
 
     @mcp.tool(name="story_section_create")
@@ -477,14 +473,21 @@ def register(mcp: FastMCP) -> None:
         title: str,
         position: int | None = None,
         author: str = "mcp",
+        responsibility: str | None = None,
+        out_of_scope: str | None = None,
+        spec_doc_key: str | None = None,
     ) -> dict[str, Any]:
         """Create a story section (product module).
 
         key: slug of lowercase letters, digits and dashes (e.g. 'module-1').
         position: display order; defaults to the end of the list.
+        responsibility / out_of_scope: what the module is and is not responsible for.
+        spec_doc_key: document describing its current behaviour.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
+        from cod_doc.services.doc_errors import DocumentNotFoundError
+        from cod_doc.services.serializers import story_section_to_dict
         from cod_doc.services.story_service import SectionAlreadyExistsError
         from cod_doc.services.validation import ValidationError
 
@@ -498,13 +501,132 @@ def register(mcp: FastMCP) -> None:
                     key=key,
                     title=title,
                     position=position,
+                    responsibility=responsibility,
+                    out_of_scope=out_of_scope,
+                    spec_doc_key=spec_doc_key,
                     author=author,
                 )
         except ValidationError as exc:
             raise ValueError(str(exc)) from exc
         except SectionAlreadyExistsError:
             raise ValueError(f"Section '{key}' already exists in {project}.") from None
-        return {"key": sec.key, "title": sec.title, "position": sec.position}
+        except DocumentNotFoundError:
+            raise ValueError(f"Document '{spec_doc_key}' not found in {project}.") from None
+        return story_section_to_dict(sec)
+
+    @mcp.tool(name="story_section_update")
+    def story_section_update(
+        project: str,
+        key: str,
+        title: str | None = None,
+        responsibility: str | None = None,
+        out_of_scope: str | None = None,
+        spec_doc_key: str | None = None,
+        author: str = "mcp",
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Update a story section (product module): title and boundaries. key is immutable.
+
+        Omitted field = unchanged; empty string = clear (title can't be cleared).
+        responsibility / out_of_scope: what the module is and is not responsible for.
+        spec_doc_key: document describing its current behaviour.
+        Same values again write nothing.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.doc_errors import DocumentNotFoundError
+        from cod_doc.services.serializers import story_section_to_dict
+        from cod_doc.services.story_service import SectionNotFoundError
+        from cod_doc.services.validation import ValidationError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                sec = story_service.update_section(
+                    session,
+                    project_id=require_project_id(session, project),
+                    key=key,
+                    title=... if title is None else title,
+                    responsibility=... if responsibility is None else responsibility,
+                    out_of_scope=... if out_of_scope is None else out_of_scope,
+                    spec_doc_key=... if spec_doc_key is None else spec_doc_key,
+                    author=author,
+                    reason=reason,
+                )
+        except ValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        except SectionNotFoundError:
+            raise ValueError(f"Section '{key}' not found in {project}.") from None
+        except DocumentNotFoundError:
+            raise ValueError(f"Document '{spec_doc_key}' not found in {project}.") from None
+        return story_section_to_dict(sec)
+
+    @mcp.tool(name="story_section_merge")
+    def story_section_merge(
+        project: str,
+        source_key: str,
+        target_key: str,
+        author: str = "mcp",
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Merge one story section (product module) into another: every story of source
+        moves to target, then source is deleted.
+
+        Target boundaries are not changed. Returns {target, source, moved_story_ids};
+        source carries the deleted module's title and boundaries — move what is still
+        needed with story_section_update.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.serializers import story_section_to_dict
+        from cod_doc.services.story_service import SectionNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                merged = story_service.merge_sections(
+                    session,
+                    project_id=require_project_id(session, project),
+                    source_key=source_key,
+                    target_key=target_key,
+                    author=author,
+                    reason=reason,
+                )
+        except SectionNotFoundError as exc:
+            raise ValueError(f"Section '{exc.args[0]}' not found in {project}.") from None
+        return {
+            "target": story_section_to_dict(merged.target),
+            "source": story_section_to_dict(merged.source),
+            "moved_story_ids": merged.moved_story_ids,
+        }
+
+    @mcp.tool(name="story_section_delete")
+    def story_section_delete(
+        project: str, key: str, author: str = "mcp", reason: str | None = None
+    ) -> dict[str, Any]:
+        """Delete an empty story section (product module).
+
+        A module that still holds stories is refused with their count: use
+        story_section_merge or story_set_section first.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import story_service
+        from cod_doc.services.serializers import story_section_to_dict
+        from cod_doc.services.story_service import SectionNotFoundError
+
+        sf, _ = session_factory(project)
+        try:
+            with transactional(sf) as session:
+                sec = story_service.delete_section(
+                    session,
+                    project_id=require_project_id(session, project),
+                    key=key,
+                    author=author,
+                    reason=reason,
+                )
+        except SectionNotFoundError:
+            raise ValueError(f"Section '{key}' not found in {project}.") from None
+        return {"deleted": story_section_to_dict(sec)}
 
     @mcp.tool(name="story_set_section")
     def story_set_section(

@@ -158,6 +158,10 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
             title=model.title,
             position=model.position,
             rank=model.rank,
+            responsibility=model.responsibility,
+            out_of_scope=model.out_of_scope,
+            spec_doc_id=model.spec_doc_id,
+            spec_doc_key=model.spec_doc.doc_key if model.spec_doc else None,
         )
 
     def _to_model(self, entity: StorySection) -> StorySectionModel:
@@ -167,6 +171,9 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
             "title": entity.title,
             "position": entity.position,
             "rank": entity.rank,
+            "responsibility": entity.responsibility,
+            "out_of_scope": entity.out_of_scope,
+            "spec_doc_id": entity.spec_doc_id,
         }
         if entity.row_id is not None:
             kwargs["row_id"] = entity.row_id

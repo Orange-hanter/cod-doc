@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -213,3 +214,40 @@ def test_story_show_resolves_section_pointwise() -> None:
         "зови story_service.get_section_by_id"
     )
     assert "list_sections" not in source, "story show снова перебирает список секций"
+
+
+def test_section_update_show_merge_delete(tmp_path: Path) -> None:
+    """COR-030: границы, слияние и удаление модуля из терминала."""
+    runner = _init_project(tmp_path)
+
+    def run(*args: str, code: int = 0) -> str:
+        r = runner.invoke(main, ["story", "section", *args, "-p", PROJECT])
+        assert r.exit_code == code, r.output
+        return r.output
+
+    run("add", "stock", "Запасы", "--responsibility", "Остатки", "--out-of-scope", "Закупки")
+    run("add", "supply", "Снабжение")
+    _make_story(runner, "US-001", "--section", "stock")
+
+    run("update", "stock", "--out-of-scope", "", "--title", "Склад")
+    shown = json.loads(run("show", "stock", "--json"))
+    assert (shown["title"], shown["responsibility"], shown["out_of_scope"]) == (
+        "Склад",
+        "Остатки",
+        None,
+    )
+    assert shown["story_ids"] == ["US-001"]
+    assert json.loads(run("list", "--json"))[0]["responsibility"] == "Остатки"
+
+    assert "1 stories" in run("delete", "stock", code=1)
+    assert "nope" in run("update", "supply", "--spec-doc", "nope", code=1)
+    assert "not found" in run("show", "nope", code=1)
+
+    merged = json.loads(run("merge", "stock", "supply", "--json"))
+    assert merged["moved_story_ids"] == ["US-001"]
+    assert merged["source"]["responsibility"] == "Остатки"
+    run("update", "supply", "--responsibility", "Закупки")
+    assert "1 stories" in run("delete", "supply", code=1)
+    run("add", "empty", "Пусто")
+    run("delete", "empty")
+    assert [s["key"] for s in json.loads(run("list", "--json"))] == ["supply", None]

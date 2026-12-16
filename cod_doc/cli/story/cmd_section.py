@@ -2,18 +2,54 @@
 
 from __future__ import annotations
 
+import json
 import sys
-from typing import TYPE_CHECKING
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
 import click
 
+from cod_doc.cli._common import printable, require_project_id_click
 from cod_doc.cli._common import require_project_id as _require_project_id
 
 from ._common import _make_session, console
 from ._group import story
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sqlalchemy.orm import Session
+
     from cod_doc.config import Config
+
+_JSON = click.option("--json", "as_json", is_flag=True, help="Machine-readable output")
+_REASON = click.option("--reason", default=None)
+
+
+@contextmanager
+def _section_session(project: str, ctx: click.Context) -> Iterator[tuple[Session, int]]:
+    """Транзакция проекта; отказ сервиса — одно сообщение и код 1, без traceback."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services.story_service import SectionNotFoundError
+
+    try:
+        with transactional(_make_session(project, ctx.obj["config"])) as session:
+            yield session, require_project_id_click(session, project)
+    except SectionNotFoundError as exc:
+        raise click.ClickException(f"Section '{exc.args[0]}' not found in {project}.") from None
+    except (LookupError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+def _emit(payload: object) -> None:
+    """``--json`` идёт через click.echo: rich перенёс бы и разметил значения (ADO-176)."""
+    click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _echo_section(sec: dict[str, Any]) -> None:
+    for field, value in sec.items():
+        if value is not None:
+            click.echo(f"{field}: {printable(str(value))}")
 
 
 @story.group("section")
@@ -26,6 +62,9 @@ def story_section() -> None:
 @click.argument("title")
 @click.option("--project", "-p", required=True, help="Project slug")
 @click.option("--position", type=int, default=None, help="Order; defaults to end of list")
+@click.option("--responsibility", default=None, help="What the module is responsible for")
+@click.option("--out-of-scope", default=None, help="What it is explicitly not responsible for")
+@click.option("--spec-doc", default=None, help="doc_key of the document with current behaviour")
 @click.option("--author", default="cli", show_default=True)
 @click.pass_context
 def section_add(
@@ -34,11 +73,15 @@ def section_add(
     title: str,
     project: str,
     position: int | None,
+    responsibility: str | None,
+    out_of_scope: str | None,
+    spec_doc: str | None,
     author: str,
 ) -> None:
     """Create a story section. KEY is a slug: lowercase, digits, dashes."""
     from cod_doc.infra.db import transactional
     from cod_doc.services import story_service
+    from cod_doc.services.doc_errors import DocumentNotFoundError
     from cod_doc.services.story_service import SectionAlreadyExistsError
     from cod_doc.services.validation import ValidationError
 
@@ -54,6 +97,9 @@ def section_add(
                 key=key,
                 title=title,
                 position=position,
+                responsibility=responsibility,
+                out_of_scope=out_of_scope,
+                spec_doc_key=spec_doc,
                 author=author,
             )
     except ValidationError as exc:
@@ -62,6 +108,8 @@ def section_add(
     except SectionAlreadyExistsError:
         console.print(f"[red]Section '{key}' already exists in {project}.[/red]")
         sys.exit(1)
+    except DocumentNotFoundError:
+        raise click.ClickException(f"Document '{spec_doc}' not found in {project}.") from None
 
     console.print(
         f"[green]✅ Created section [bold]{section.key}[/bold] "
@@ -75,12 +123,11 @@ def section_add(
 @click.pass_context
 def section_list(ctx: click.Context, project: str, as_json: bool) -> None:
     """List story sections with their story counts."""
-    import json as json_mod
-
     from rich.table import Table
 
     from cod_doc.infra.db import transactional
     from cod_doc.services import story_service
+    from cod_doc.services.serializers import story_section_to_dict
 
     cfg: Config = ctx.obj["config"]
     sf = _make_session(project, cfg)
@@ -101,21 +148,12 @@ def section_list(ctx: click.Context, project: str, as_json: bool) -> None:
         # внутри строкового значения; заголовки секций русские и длинные,
         # так что до переноса тут недалеко. Гейт —
         # tests/cli/test_json_output_is_parseable.py.
-        click.echo(
-            json_mod.dumps(
-                [
-                    {
-                        "key": sec.key,
-                        "title": sec.title,
-                        "position": sec.position,
-                        "stories": counts.get(sec.row_id, 0),
-                    }
-                    for sec in sections
-                ]
-                + [{"key": None, "title": "No section", "position": None, "stories": unsectioned}],
-                ensure_ascii=False,
-                indent=2,
-            )
+        _emit(
+            [
+                {**story_section_to_dict(sec), "stories": counts.get(sec.row_id, 0)}
+                for sec in sections
+            ]
+            + [{"key": None, "title": "No section", "position": None, "stories": unsectioned}]
         )
         return
 
@@ -129,6 +167,146 @@ def section_list(ctx: click.Context, project: str, as_json: bool) -> None:
     if unsectioned:
         table.add_row("[dim]—[/dim]", "[dim]No section[/dim]", "", str(unsectioned))
     console.print(table)
+
+
+@story_section.command("show")
+@click.argument("key")
+@click.option("--project", "-p", required=True, help="Project slug")
+@_JSON
+@click.pass_context
+def section_show(ctx: click.Context, key: str, project: str, as_json: bool) -> None:
+    """Show a product module: title, boundaries, spec document and its stories."""
+    from cod_doc.services import story_service
+    from cod_doc.services.serializers import story_section_to_dict
+
+    with _section_session(project, ctx) as (session, project_id):
+        section = story_service.get_section(session, project_id, key) if key else None
+        if section is None:
+            raise story_service.SectionNotFoundError(key)
+        story_ids = [
+            s.story_id
+            for s in story_service.list_for_project(session, project_id)
+            if s.section_id == section.row_id
+        ]
+    row = {**story_section_to_dict(section), "story_ids": story_ids}
+    if as_json:
+        _emit(row)
+    else:
+        _echo_section({**row, "story_ids": ", ".join(story_ids) or None})
+
+
+@story_section.command("update")
+@click.argument("key")
+@click.option("--project", "-p", required=True, help="Project slug")
+@click.option("--title", default=None)
+@click.option("--responsibility", default=None, help="What the module is responsible for")
+@click.option("--out-of-scope", default=None, help="What it is explicitly not responsible for")
+@click.option("--spec-doc", default=None, help="doc_key of the document with current behaviour")
+@click.option("--author", default="cli", show_default=True)
+@_REASON
+@_JSON
+@click.pass_context
+def section_update(
+    ctx: click.Context,
+    key: str,
+    project: str,
+    title: str | None,
+    responsibility: str | None,
+    out_of_scope: str | None,
+    spec_doc: str | None,
+    author: str,
+    reason: str | None,
+    as_json: bool,
+) -> None:
+    """Update title and boundaries of module KEY. Omitted = unchanged, "" = clear."""
+    from cod_doc.services import story_service
+    from cod_doc.services.serializers import story_section_to_dict
+
+    with _section_session(project, ctx) as (session, project_id):
+        section = story_service.update_section(
+            session,
+            project_id=project_id,
+            key=key,
+            title=... if title is None else title,
+            responsibility=... if responsibility is None else responsibility,
+            out_of_scope=... if out_of_scope is None else out_of_scope,
+            spec_doc_key=... if spec_doc is None else spec_doc,
+            author=author,
+            reason=reason,
+        )
+    (_emit if as_json else _echo_section)(story_section_to_dict(section))
+
+
+@story_section.command("merge")
+@click.argument("source_key")
+@click.argument("target_key")
+@click.option("--project", "-p", required=True, help="Project slug")
+@click.option("--author", default="cli", show_default=True)
+@_REASON
+@_JSON
+@click.pass_context
+def section_merge(
+    ctx: click.Context,
+    source_key: str,
+    target_key: str,
+    project: str,
+    author: str,
+    reason: str | None,
+    as_json: bool,
+) -> None:
+    """Move every story of SOURCE_KEY to TARGET_KEY, then delete SOURCE_KEY.
+
+    Target boundaries stay as they are; the deleted module's ones are printed.
+    """
+    from cod_doc.services import story_service
+    from cod_doc.services.serializers import story_section_to_dict
+
+    with _section_session(project, ctx) as (session, project_id):
+        merged = story_service.merge_sections(
+            session,
+            project_id=project_id,
+            source_key=source_key,
+            target_key=target_key,
+            author=author,
+            reason=reason,
+        )
+    source = story_section_to_dict(merged.source)
+    if as_json:
+        _emit(
+            {
+                "target": story_section_to_dict(merged.target),
+                "source": source,
+                "moved_story_ids": merged.moved_story_ids,
+            }
+        )
+        return
+    click.echo(f"merged {source_key} → {target_key}: {len(merged.moved_story_ids)} stories")
+    click.echo("deleted module:")
+    _echo_section(source)
+
+
+@story_section.command("delete")
+@click.argument("key")
+@click.option("--project", "-p", required=True, help="Project slug")
+@click.option("--author", default="cli", show_default=True)
+@_REASON
+@_JSON
+@click.pass_context
+def section_delete(
+    ctx: click.Context, key: str, project: str, author: str, reason: str | None, as_json: bool
+) -> None:
+    """Delete an empty module KEY; one that holds stories is refused (see merge)."""
+    from cod_doc.services import story_service
+    from cod_doc.services.serializers import story_section_to_dict
+
+    with _section_session(project, ctx) as (session, project_id):
+        section = story_service.delete_section(
+            session, project_id=project_id, key=key, author=author, reason=reason
+        )
+    if as_json:
+        _emit({"deleted": story_section_to_dict(section)})
+    else:
+        click.echo(f"deleted {section.key}")
 
 
 @story.command("set-section")

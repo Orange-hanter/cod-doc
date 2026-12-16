@@ -861,6 +861,25 @@ def _build_story_context(
         return packet
     if (taken := budget.take(story.narrative)) is not None:
         packet.core["narrative"] = taken
+    if section is not None:
+        head = {
+            "key": section.key,
+            "title": section.title,
+            "spec_doc_key": section.spec_doc.doc_key if section.spec_doc else None,
+        }
+        if budget.afford(_entries_cost((head,))):
+            bounds = _take_bodies(
+                budget,
+                (
+                    ("responsibility", section.responsibility),
+                    ("out_of_scope", section.out_of_scope),
+                ),
+            )
+            packet.core["module"] = {
+                **head,
+                "responsibility": bounds.get("responsibility"),
+                "out_of_scope": bounds.get("out_of_scope"),
+            }
     packet.core["criteria"] = _affordable(
         [{"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance],
         budget,

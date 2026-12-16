@@ -11,6 +11,8 @@ Public API:
   `set_criterion_superseded` — manage acceptance criteria.
 - `create_section` / `list_sections` / `get_section` / `assign_section` —
   реестр продуктовых модулей и привязка истории к секции (ADO-143).
+- `update_section` / `merge_sections` / `delete_section` — границы модуля,
+  слияние и удаление пустого (COR-030).
 - `link` — attach story to task / document / module with a relation kind;
   hard-errors on broken refs and de-dupes existing edges.
 - `set_personas` / `get_personas` / `personas_by_story` / `role_labels` — исполнители (acted_by) и адресаты (concerns) истории с
@@ -32,6 +34,8 @@ from ._types import (
     BrokenLinkError,
     CoverageStatus,
     SectionAlreadyExistsError,
+    SectionHasStoriesError,
+    SectionMerge,
     SectionNotFoundError,
     StoryAlreadyExistsError,
     StoryCoverage,
@@ -63,11 +67,14 @@ from .personas import StoryRoles, get_personas, personas_by_story, role_labels, 
 from .sections import (
     assign_section,
     create_section,
+    delete_section,
     get_section,
     get_section_by_id,
     list_sections,
+    merge_sections,
     section_keys,
     sections_by_id,
+    update_section,
 )
 from .tags import get_tags, set_tags, tags_by_story
 
@@ -76,6 +83,8 @@ __all__ = [
     "BrokenLinkError",
     "CoverageStatus",
     "SectionAlreadyExistsError",
+    "SectionHasStoriesError",
+    "SectionMerge",
     "SectionNotFoundError",
     "StoryAlreadyExistsError",
     "StoryCoverage",
@@ -87,6 +96,7 @@ __all__ = [
     "coverage",
     "create",
     "create_section",
+    "delete_section",
     "get",
     "get_personas",
     "get_section",
@@ -98,6 +108,7 @@ __all__ = [
     "list_links",
     "list_sections",
     "list_tasks",
+    "merge_sections",
     "next_position",
     "next_story_id",
     "personas_by_story",
@@ -112,5 +123,6 @@ __all__ = [
     "set_tags",
     "tags_by_story",
     "update_criterion",
+    "update_section",
     "update_status",
 ]

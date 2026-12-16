@@ -638,6 +638,12 @@ class StorySection:
     row_id: int | None = None
     #: Дробный ранг (RFC 29 §3.2, CLO-004); ``None`` — поставит ``ordering``.
     rank: str | None = None
+    #: Границы модуля (COR-030): за что отвечает и за что явно нет.
+    responsibility: str | None = None
+    out_of_scope: str | None = None
+    spec_doc_id: int | None = None
+    #: Ключ документа ``spec_doc_id`` — только чтение, заполняет репозиторий.
+    spec_doc_key: str | None = None
 
 
 @dataclass(slots=True)
