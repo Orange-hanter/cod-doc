@@ -186,6 +186,9 @@ def register(mcp: FastMCP) -> None:
         ``task_checkout`` + ``context_get`` + skill-body inlining into ONE
         call. Replaces the typical 5-call cold-start sequence.
 
+        Takes the top of the project queue, in the order of ``roadmap_get``
+        (see ``task_next_ready``); ``critical`` does not jump the queue.
+
         Idempotent on (project, agent_id): if the caller already holds a
         checkout in this project, returns that task's card with
         ``idempotent_replay: true`` (this branch never scans the ready

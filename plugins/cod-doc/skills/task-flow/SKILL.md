@@ -32,8 +32,11 @@ activity events.
 
 ## Цикл
 
-1. **Очередь** — `plan_ready(project, plan_scope)` или `task_next_ready`.
-   Зависимости уже учтены, бери верх списка. CLI:
+1. **Очередь** — `task_next_ready` по проекту или `plan_ready(project, plan_scope)`
+   внутри одного плана. Зависимости уже учтены, бери верх. По проекту порядок даёт
+   единая очередь (`queue_list`, `roadmap_get`), а не приоритет: `critical` внизу
+   очереди ждёт, срочное наверх ставит человек (`queue_move`). В `plan_ready` —
+   приоритет, затем task_id. CLI (по плану):
    `cod-doc plan ready <scope> -p <slug> --json`.
 2. **Захват — атомарный `task_checkout(project, task_id, agent="claude-<тема>")`**
    (CLI: `cod-doc task checkout <TASK_ID> -p <slug> --agent <имя>`).

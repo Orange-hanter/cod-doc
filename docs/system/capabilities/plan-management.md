@@ -225,7 +225,7 @@ CLI-зеркало: `cod-doc plan create|list|progress|show|ready|audit|export|f
 ## 11. UI (TUI/веб)
 
 Web: страницы плана под `/p/{slug}/…` (`cod_doc/api/web/pages/plans.py`,
-overview считает `ready_for_project` по всем планам проекта). TUI
+overview считает `ready_service.ready_batch_for_project` по всем планам проекта). TUI
 `cod-doc dashboard` — legacy. Виджетов «Stale plans» / «Broken
 dependencies» как отдельных поверхностей нет.
 
@@ -233,9 +233,15 @@ dependencies» как отдельных поверхностей нет.
 
 Все планы проекта — строки в одной SQLite. Ready-set:
 
-- по плану — MCP `plan_ready` / CLI `cod-doc plan ready`
+- по плану — MCP `plan_ready` / CLI `cod-doc plan ready`; порядок —
+  приоритет, затем task_id
 - по проекту — MCP `task_next_ready` (опциональный `plan_scope`); web
-  overview зовёт `plan_service.ready_for_project`
+  overview и `agent_pick` — та же выборка `ready_service.ready_batch_for_project`
+
+Порядок по проекту — единая очередь (COR-043), как у `roadmap_get`: место в
+очереди, секция, приоритет, task_id; готовая задача, которая держит работу выше,
+идёт на её месте. `critical` очередь не обгоняет: срочное наверх ставит человек
+(`queue_move`). При цикле зависимостей порядок тот же, но без подтягивания.
 
 Тулов `task.ready` / `task.critical_path` / `task.dependency_chain` нет.
 Critical path и цепочки — `plan_critical_path` / `plan_forward_chain` /

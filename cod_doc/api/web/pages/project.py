@@ -23,6 +23,7 @@ from cod_doc.services import project_service as projects
 from cod_doc.services import revision_service as revisions
 from cod_doc.services import task_service as task_svc
 from cod_doc.services.ai_text import AIBackendError
+from cod_doc.services.ready_service import ready_batch_for_project
 from cod_doc.services.task_service import id_prefix_from_scope
 
 from ._helpers import MASTER_PREVIEW_LINES, _preview
@@ -104,8 +105,10 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
                     }
                 )
 
-            # COD-075: ready batch across all plans in one SQL — was N+1.
-            for t in plans.ready_for_project(session, project_db_id, limit=OVERVIEW_READY_LIMIT):
+            # COR-043: верх единой очереди — то же, что возьмёт агент.
+            for t in ready_batch_for_project(
+                session, project_db_id, limit=OVERVIEW_READY_LIMIT
+            ).tasks:
                 ready_tasks.append(
                     {
                         "task_id": t.task_id,

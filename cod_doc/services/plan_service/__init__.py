@@ -7,7 +7,8 @@ writes a revision and an activity event in the caller's transaction
 
 Public API (COD-012):
 - `recalc` — derived status for the plan and each of its sections.
-- `ready` — `ready_tasks` view filtered by plan, priority-ordered.
+- `ready` — `ready_tasks` view filtered by plan, priority-ordered; project-wide
+  work in queue order is `ready_service` (COR-043).
 - `audit` — integrity checks: cycle detection + done-drift.
 - `export` — markdown projections (Progress Overview / Next Batch / Mermaid).
 
@@ -55,6 +56,7 @@ from .audit import audit
 from .export import export, freeze_projection
 from .graph import chain_layout, critical_path, forward_chain, reverse_chain
 from .reads import (
+    foreign_row_ids,
     get_by_scope,
     get_for_project,
     get_section_by_letter,
@@ -63,10 +65,9 @@ from .reads import (
     list_sections,
     plan_scopes,
     progress_for_project,
+    project_root_path,
     ready,
     ready_batch,
-    ready_batch_for_project,
-    ready_for_project,
     recalc,
     recalc_for_project,
     require_plan_in_project,
@@ -120,6 +121,7 @@ __all__ = [
     "ensure_module_section",
     "ensure_stream_plan",
     "export",
+    "foreign_row_ids",
     "forward_chain",
     "freeze_projection",
     "get_by_scope",
@@ -132,10 +134,9 @@ __all__ = [
     "move_section",
     "plan_scopes",
     "progress_for_project",
+    "project_root_path",
     "ready",
     "ready_batch",
-    "ready_batch_for_project",
-    "ready_for_project",
     "recalc",
     "recalc_for_project",
     "remove_module_sections",

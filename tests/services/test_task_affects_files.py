@@ -34,10 +34,10 @@ from cod_doc.infra.models import (
     ProjectModel,
     RevisionModel,
 )
-from cod_doc.services import plan_service as plans
 from cod_doc.services import revert_service, task_doc_service
 from cod_doc.services import revision_service as rev
 from cod_doc.services import task_service as tasks
+from cod_doc.services.ready_service import ready_batch_for_project
 from cod_doc.services.task_service import TaskNotFoundError
 from tests._task_scope import sole_project_id
 
@@ -1132,7 +1132,7 @@ def test_task_turns_local_after_paths_change(engine_with_schema, monkeypatch) ->
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session, ["/elsewhere/a.py", "/elsewhere/b.py"])
-        foreign = plans.ready_batch_for_project(session, pid)
+        foreign = ready_batch_for_project(session, pid)
         assert [t.task_id for t in foreign.tasks] == []
         assert foreign.skipped_foreign == 1
 
@@ -1146,7 +1146,7 @@ def test_task_turns_local_after_paths_change(engine_with_schema, monkeypatch) ->
     got = _tool(mcp, "task_get")(project="af", task_id=_TASK)
     assert got["affects_files"] == ["/repo/proj/src/dispute.py", "test/dispute/"]
     with transactional(factory) as session:
-        local = plans.ready_batch_for_project(session, pid)
+        local = ready_batch_for_project(session, pid)
         assert [t.task_id for t in local.tasks] == [_TASK]
         assert local.skipped_foreign == 0
     # ``dict | None`` FastMCP отдаёт обёрнутым в ``{"result": …}``.
@@ -1158,7 +1158,7 @@ def test_task_turns_foreign_after_paths_change(engine_with_schema) -> None:  # t
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session, ["src/a.py"])
-        local = plans.ready_batch_for_project(session, pid)
+        local = ready_batch_for_project(session, pid)
         assert [t.task_id for t in local.tasks] == [_TASK]
         assert local.skipped_foreign == 0
 
@@ -1171,6 +1171,6 @@ def test_task_turns_foreign_after_paths_change(engine_with_schema) -> None:  # t
             author="human:t",
         )
 
-        foreign = plans.ready_batch_for_project(session, pid)
+        foreign = ready_batch_for_project(session, pid)
         assert [t.task_id for t in foreign.tasks] == []
         assert foreign.skipped_foreign == 1

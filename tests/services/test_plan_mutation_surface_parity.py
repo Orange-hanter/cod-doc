@@ -80,9 +80,9 @@ SPEC = ServiceSpec(
             "section_progress_for_project",
             "progress_for_project",
             "list_plans_summary",
-            "ready_batch_for_project",
-            "ready_for_project",
             "recalc",
+            "foreign_row_ids",
+            "project_root_path",
             "ready_batch",
             "ready",
             # audit.py, export.py (без freeze_projection — см. докстринг)

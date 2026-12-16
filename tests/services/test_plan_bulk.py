@@ -1,4 +1,4 @@
-"""COD-075: bulk progress + ready_for_project — single-query aggregates."""
+"""COD-075: bulk progress + ready_batch_for_project — constant-query aggregates."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from cod_doc.infra.repositories import (
     ProjectRepository,
 )
 from cod_doc.services import plan_service, task_service
+from cod_doc.services.ready_service import ready_batch_for_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -83,32 +84,28 @@ def test_recalc_for_project_returns_one_entry_per_plan(
     assert all(v.sections == [] for v in out.values())
 
 
-def test_ready_for_project_aggregates_across_plans(
+def test_ready_batch_for_project_aggregates_across_plans(
     engine_with_schema,  # type: ignore[no-untyped-def]
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p_id, _, _ = _seed_two_plans(session)
-        # Top 3 ready: should pull HIGH from each plan first (priority order).
-        out = plan_service.ready_for_project(session, p_id, limit=3)
+        # COR-043: сначала весь первый план очереди, затем второй.
+        out = ready_batch_for_project(session, p_id, limit=4).tasks
     titles = [t.title for t in out]
-    # Two HIGH-priority "task-0" entries land first; third one is a LOW.
-    assert sum("task-0" in t for t in titles) == 2
-    assert len(titles) == 3
+    assert titles == ["bulk-a-task-0", "bulk-a-task-1", "bulk-a-task-2", "bulk-b-task-0"]
 
 
-def test_ready_for_project_priority_order(
+def test_ready_batch_for_project_queue_before_priority(
     engine_with_schema,  # type: ignore[no-untyped-def]
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p_id, _, _ = _seed_two_plans(session)
-        out = plan_service.ready_for_project(session, p_id)
+        out = ready_batch_for_project(session, p_id).tasks
     priorities = [t.priority.value for t in out]
-    # All HIGH-priority tasks come before LOW.
-    high_count = priorities.count("high")
-    assert priorities[:high_count] == ["high"] * high_count
-    assert all(p == "low" for p in priorities[high_count:])
+    # Приоритет решает внутри места в очереди, а не между местами.
+    assert priorities == ["high", "low", "low"] * 2
 
 
 def test_recalc_for_project_handles_empty_plan(
