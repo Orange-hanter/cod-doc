@@ -38,7 +38,7 @@ from cod_doc.domain.entities import EntityKind
 from cod_doc.infra.hlc import self_replica
 from cod_doc.infra.models import ProjectModel, TaskModel
 from cod_doc.infra.repositories.base import require_int_project_id
-from cod_doc.services import activity_service
+from cod_doc.services import activity_service, doc_events, task_events
 from cod_doc.services.sync_service import checkout_lease
 
 # SVC-004: классы живут в листовом `task_errors`; здесь реэкспорт под прежними именами.
@@ -193,6 +193,7 @@ def checkout(
         },
         activity_summary=f"Task {task_id} checked out by {agent}",
     )
+    doc_events.publish(task_events.TaskCheckedOut(session, m.project_id, task_id, agent))
     if target is not None:
         remote = target[1]
         activity_service.emit_for_write(

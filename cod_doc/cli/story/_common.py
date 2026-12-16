@@ -19,19 +19,11 @@ log = get_logger("cli.story")
 
 _STATUS_ICON = {
     "draft": "✏️",
-    "accepted": "✅",
-    "delivered": "🚀",
-    "deferred": "⏸️",
-}
-
-#: `CoverageStatus.IN_PROGRESS` печатается через дефис, задача после
-#: бэкфилла ADO-156 — через подчёркивание. Оба ключа рядом, чтобы таблица
-#: не зависела от того, чьё написание сюда придёт.
-_COVERAGE_ICON = {
-    "draft": "✏️",
-    "accepted": "✅",
-    "in-progress": "🔵",
+    "ready": "🟢",
     "in_progress": "🔵",
+    "ready_for_review": "🟡",  # только у покрытия (`CoverageStatus`)
+    "in_review": "👀",
+    "accepted": "✅",
     "delivered": "🚀",
     "deferred": "⏸️",
 }

@@ -327,6 +327,8 @@ def test_query_count_not_above_task_get(
         counts = _relation_selects(
             engine, lambda call=call, kwargs=kwargs: call(project=PROJECT, **kwargs)
         )
-        assert counts == {"affected_file": 1, "story_link": 1}, name
+        # COR-033: checkout-нога complete() ищет готовую историю задачи — ещё один запрос.
+        started = name == "task_complete"
+        assert counts == {"affected_file": 1, "story_link": 1 + started}, name
         assert counts["affected_file"] <= ref["affected_file"], name
-        assert counts["story_link"] <= ref["story_link"], name
+        assert counts["story_link"] <= ref["story_link"] + started, name

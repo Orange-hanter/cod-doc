@@ -494,7 +494,7 @@ cod-doc story show my-app US-001
 cod-doc story add-criterion my-app US-001 "Email with reset link is sent within 60s"
 cod-doc story coverage my-app US-001         # related tasks/docs
 cod-doc story link my-app US-001 --task MYP-001
-cod-doc story status my-app US-001 accepted
+cod-doc story status my-app US-001 ready
 ```
 
 ### link

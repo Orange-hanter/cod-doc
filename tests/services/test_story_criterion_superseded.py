@@ -1,9 +1,9 @@
-"""DEBT-022: снятый (superseded) критерий не держит историю вне ``delivered``.
+"""DEBT-022: снятый (superseded) критерий не держит историю вне ``ready_for_review``.
 
 Факт из orakul (2026-11-22): при решении «критерий заменён / перенесён» в 11
 историй добавили критерии-примечания; старые критерии и сами примечания с
 ``met=false`` оставались в знаменателе покрытия, и истории не могли стать
-``delivered``. Снятый критерий остаётся в истории как след решения, но в
+``ready_for_review``. Снятый критерий остаётся в истории как след решения, но в
 покрытие не входит, а ``story_get`` показывает, чем он заменён.
 """
 
@@ -50,7 +50,7 @@ def _story(session: Session, pid: int, story_id: str, acceptance: list[str]) -> 
         acted_by=role(session, pid, "Owner"),
         narrative="As X, I want Y, so Z.",
         priority=Priority.MEDIUM,
-        status=UserStoryStatus.ACCEPTED,
+        status=UserStoryStatus.READY,
         author=AUTHOR,
         acceptance=acceptance,
     )
@@ -69,7 +69,7 @@ def _supersede(session: Session, pid: int, position: int, by: str | None) -> Any
     )
 
 
-def test_superseded_criterion_leaves_denominator_and_unblocks_delivered(
+def test_superseded_criterion_leaves_denominator_and_unblocks_review(
     engine_with_schema: Engine,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -109,7 +109,7 @@ def test_superseded_criterion_leaves_denominator_and_unblocks_delivered(
         assert (ac.superseded_by, ac.met) == ("US-002", False)
 
         cov = stories.coverage(session, "US-001", project_id=pid)
-        assert cov.status is stories.CoverageStatus.DELIVERED
+        assert cov.status is stories.CoverageStatus.READY_FOR_REVIEW
         assert (cov.acceptance_total, cov.acceptance_met, cov.acceptance_superseded) == (1, 1, 1)
 
         # Возврат в силу — критерий снова держит историю.

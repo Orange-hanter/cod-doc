@@ -15,7 +15,7 @@
 <header class="task-hero status-tone-{{ story.status }}">
   <div class="task-hero-row task-hero-top">
     <span class="task-hero-id mono">{{ story.story_id }}</span>
-    <span class="badge badge-lg badge-{{ story.status }}">{{ story.status }}</span>
+    {{ ui.tag(story.status_label, ui.tone_of(story.status)) }}
     <div class="task-hero-meta">
       <span class="meta-chip prio-chip prio-{{ story.priority }}">⚑ {{ story.priority }}</span>
       {%- if story.roles.acted_by %}
@@ -27,26 +27,27 @@
       {%- for t in story.tags %}<a class="meta-chip mono" href="/p/{{ project.name }}/stories?tag={{ t | urlencode }}">{{ t }}</a>{% endfor %}
     </div>
 
-    {# Inline status promotion. Available transitions depend on current state. #}
-    {% set transitions = {
-      "draft":     [("accepted", ui.icon("check"), "Accept"), ("deferred", ui.icon("pause"), "Defer")],
-      "accepted":  [("delivered", ui.icon("check"), "Delivered"), ("deferred", ui.icon("pause"), "Defer"), ("draft", ui.icon("undo-2"), "Back to draft")],
-      "delivered": [("accepted", ui.icon("undo-2"), "Reopen")],
-      "deferred":  [("draft", ui.icon("undo-2"), "Reactivate"), ("accepted", ui.icon("check"), "Accept")],
-    } %}
-    {% if transitions[story.status] %}
-      <div class="story-promote-bar">
-        {% for new_status, glyph, label in transitions[story.status] %}
-          <form method="post" action="/p/{{ project.name }}/stories/{{ story.story_id }}/status" style="display:inline">
-            <input type="hidden" name="new_status" value="{{ new_status }}">
-            <button type="submit"
-                    class="btn btn-sm {% if new_status == 'accepted' or new_status == 'delivered' %}btn-success{% else %}btn-secondary{% endif %}">
-              {{ glyph }} {{ label }}
-            </button>
+    {# COR-033: переходы — из story_status_machine; возврат раскрывает поле причины. #}
+    <div class="story-promote-bar">
+      {% for tr in story.transitions %}
+        {% set action = "/p/" ~ project.name ~ "/stories/" ~ story.story_id ~ "/status" %}
+        {% if tr.needs_reason %}
+          <details class="adr-decide-confirm">
+            <summary class="btn btn-sm btn-secondary">{{ tr.label }}</summary>
+            <form method="post" action="{{ action }}" class="adr-decide-form">
+              <input type="hidden" name="new_status" value="{{ tr.status }}">
+              <input class="l-input" name="reason" required placeholder="Причина" aria-label="Причина: {{ tr.label }}">
+              {{ ui.button(tr.label, "danger", size="sm", type="submit") }}
+            </form>
+          </details>
+        {% else %}
+          <form method="post" action="{{ action }}">
+            <input type="hidden" name="new_status" value="{{ tr.status }}">
+            <button type="submit" class="btn btn-sm {% if tr.status in ('accepted', 'delivered') %}btn-success{% else %}btn-secondary{% endif %}">{{ tr.label }}</button>
           </form>
-        {% endfor %}
-      </div>
-    {% endif %}
+        {% endif %}
+      {% endfor %}
+    </div>
   </div>
   <h1 class="task-hero-title{% if story.narrative | length > 120 %} l-title-long{% endif %}">{{ story.narrative }}</h1>
 </header>

@@ -34,7 +34,7 @@ def _make_story(
     project_id: int,
     *,
     story_id: str = "US-001",
-    status: UserStoryStatus = UserStoryStatus.ACCEPTED,
+    status: UserStoryStatus = UserStoryStatus.READY,
     acceptance: list[str] | None = None,
 ):
     return stories.create(
@@ -91,7 +91,7 @@ def test_create_persists_story_and_writes_revision(engine_with_schema) -> None: 
 
         assert story.row_id is not None
         assert story.story_id == "US-001"
-        assert story.status is UserStoryStatus.ACCEPTED
+        assert story.status is UserStoryStatus.READY
 
         history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj)
         # PER-015: исполнитель — ребро acted_by, и его ревизия идёт следом за create.
@@ -206,16 +206,16 @@ def test_update_status_writes_revision_and_chains(engine_with_schema) -> None:  
             session,
             project_id=story.project_id,
             story_id=story.story_id,
-            new_status=UserStoryStatus.DELIVERED,
+            new_status=UserStoryStatus.IN_PROGRESS,
             author="human:test",
         )
-        assert updated.status is UserStoryStatus.DELIVERED
+        assert updated.status is UserStoryStatus.IN_PROGRESS
 
         history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=proj)
         assert len(history) == 3  # create, relation.added (acted_by), status
         diff = json.loads(history[2].diff)
         assert diff["op"] == "status"
-        assert diff["new"] == "delivered"
+        assert diff["new"] == "in_progress"
         assert history[2].parent_revision_id == history[1].revision_id
 
 
@@ -228,7 +228,7 @@ def test_update_status_no_op_writes_no_revision(engine_with_schema) -> None:  # 
             session,
             project_id=story.project_id,
             story_id=story.story_id,
-            new_status=UserStoryStatus.ACCEPTED,
+            new_status=UserStoryStatus.READY,
             author="human:test",
         )
         assert (
@@ -249,7 +249,7 @@ def test_update_status_concurrency_conflict(engine_with_schema) -> None:  # type
             session,
             project_id=story.project_id,
             story_id=story.story_id,
-            new_status=UserStoryStatus.DELIVERED,
+            new_status=UserStoryStatus.IN_PROGRESS,
             author="other",
         )
 

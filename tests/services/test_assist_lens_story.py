@@ -74,7 +74,7 @@ def factory(engine_with_schema: Any) -> sessionmaker[Session]:
 
 @pytest.fixture
 def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
-    """US-001 принята: два критерия (первый выполнен, у второго нет сценария), задача TSK-001."""
+    """US-001 готова к работе: два критерия (первый выполнен, у второго нет сценария), задача TSK-001."""
     with transactional(factory) as s:
         p = ProjectModel(slug="p", title="P", root_path=str(tmp_path), config_json={})
         s.add(p)
@@ -92,7 +92,7 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
             s, project_id=pid, plan_id=plan.row_id, section_id=sec.row_id, task_id="TSK-001",
             title="Форма оплаты", type=TaskType.FEATURE, priority=Priority.MEDIUM, author=AUTHOR,
         )  # fmt: skip
-        _story(s, pid, "US-001", UserStoryStatus.ACCEPTED, "Карта принимается", "Чек приходит")
+        _story(s, pid, "US-001", UserStoryStatus.READY, "Карта принимается", "Чек приходит")
         story_service.set_criterion_met(
             s, project_id=pid, story_id="US-001", position=0, met=True, author=AUTHOR
         )
@@ -121,7 +121,7 @@ def _packet(s: Session, pid: int, target: TargetRef = US1, budget: int = 50_000)
 def test_context_packet(s: Session, pid: int) -> None:
     lens, info = lenses.resolve_target(s, pid, US1)
     assert (lens.name, info.ref, info.graph_ref, info.state) == (
-        "story", "US-001", "story:US-001", "accepted",
+        "story", "US-001", "story:US-001", "ready",
     )  # fmt: skip
     packet = _packet(s, pid)
     items = {i.ref: i for i in packet.items}
@@ -157,7 +157,7 @@ def test_gaps(s: Session, pid: int) -> None:
 
     _story(s, pid, "US-002", UserStoryStatus.DRAFT)
     assert set(_rules(s, pid, "US-002")) == {"story.no_criteria"}  # draft: покрытие не судим
-    _story(s, pid, "US-003", UserStoryStatus.ACCEPTED, "Один")
+    _story(s, pid, "US-003", UserStoryStatus.READY, "Один")
     _scenario(s, pid, ScenarioLinkKind.CRITERION, "US-003#0")
     assert set(_rules(s, pid, "US-003")) == {"story.coverage_incomplete"}  # нет задач
 
@@ -167,9 +167,14 @@ def test_gaps(s: Session, pid: int) -> None:
         s, project_id=pid, story_id="US-001", position=1, met=True, author=AUTHOR
     )
     task_service.complete(s, project_id=pid, task_id="TSK-001", author=AUTHOR)
-    story_service.update_status(
-        s, project_id=pid, story_id="US-001", new_status=UserStoryStatus.DELIVERED, author=AUTHOR
-    )
+    for step in (
+        UserStoryStatus.IN_REVIEW,  # в работу историю перевёл complete
+        UserStoryStatus.ACCEPTED,
+        UserStoryStatus.DELIVERED,
+    ):
+        story_service.update_status(
+            s, project_id=pid, story_id="US-001", new_status=step, author=AUTHOR
+        )
     assert _rules(s, pid, "US-001") == {}
 
 

@@ -26,7 +26,7 @@
         {%- for p in s.acted_by %}<span class="story-role story-role-{{ p.hue }}" title="Исполнитель">{{ p.title }}</span>{% endfor -%}
         {%- for p in s.concerns %}<span class="story-role story-role-minor story-role-{{ p.hue }}" title="Касается">{{ p.title }}</span>{% endfor -%}
         {%- if s.mark %}{{ ui.tag(s.mark, "warn" if s.mark == "правило системы" else "info") }}{% endif -%}
-        {{ ui.status(s.status) }}
+        {{ ui.tag(s.status_label, ui.tone_of(s.status)) }}
         {%- for t in s.tags %}<a class="l-tag l-tag-neutral" href="{{ board_href(tag=t) }}" title="Только истории с тегом {{ t }}">{{ t }}</a>{% endfor -%}
         <span class="l-mono" title="{{ s.tasks_done }} из {{ s.tasks_total }} задач закрыто">задачи {{ s.tasks_done }}/{{ s.tasks_total }}</span>
         <span class="l-mono l-prio-{{ s.priority }}">{{ s.priority }}</span>
@@ -151,17 +151,11 @@
       <h2 class="stories-section-title">
         Existing stories
         <span class="count-chip">{{ totals.stories }}</span>
-        {% if totals.draft %}
-          <span class="ds-chip ds-chip-draft">{{ totals.draft }} draft</span>
-        {% endif %}
-        {% if totals.delivered %}
-          <span class="ds-chip ds-chip-active">{{ totals.delivered }} delivered</span>
-        {% endif %}
       </h2>
 
       {# Обе панели переносят чужой параметр: смена Group не должна сбрасывать
          Sort и наоборот (ADO-140). #}
-      {% set _sort_q = (("&" ~ sort.query) if sort.query else "") ~ (("&tag=" ~ (tag | urlencode)) if tag else "") %}
+      {% set _sort_q = (("&" ~ sort.query) if sort.query else "") ~ (("&tag=" ~ (tag | urlencode)) if tag else "") ~ (("&status=" ~ (status | urlencode)) if status else "") %}
 
       <nav class="view-toggle stories-group-toggle" aria-label="Group stories">
         <span class="muted-tiny" style="padding: 0 var(--space-2); align-self:center;">Group:</span>
@@ -192,8 +186,17 @@
       </div>
     </div>
 
-    {% if not stories and tag %}
+    {% if status_counts %}
+      <nav class="l-filters" aria-label="Состояние">
+        {{ ui.filter_chip("все", totals.stories, href=board_href(status=None), active=not status) }}
+        {%- for c in status_counts %}{{ ui.filter_chip(c.label, c.count, href=board_href(status=c.status), active=(status == c.status)) }}{% endfor %}
+      </nav>
+    {% endif %}
+
+    {% if not totals.stories and tag %}
       {{ ui.empty("Нет историй с тегом " ~ tag, "Сними фильтр, чтобы увидеть все истории.", glyph="∅") }}
+    {% elif not stories and totals.stories %}
+      {{ ui.empty("Нет историй в этом состоянии", "Сними фильтр, чтобы увидеть все истории.", glyph="∅") }}
     {% elif not stories %}
       {{ ui.empty("Stories ещё не созданы", "Сгенерируй из документации выше или импортируй вручную.", glyph="＋") }}
     {% else %}

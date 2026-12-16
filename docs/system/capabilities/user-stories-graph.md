@@ -5,7 +5,7 @@ status: draft
 source_of_truth: true
 owner: cod-doc core
 created: 2026-04-19
-last_updated: 2026-09-26
+last_updated: 2026-12-16
 related_docs:
   - ../DATA_MODEL.md
   - ../standards/task-plan.md
@@ -34,8 +34,8 @@ COD-DOC:
   выставляется с обеих машинных поверхностей: `story_set_criterion_met`
   (MCP) и `cod-doc story set-criterion` (CLI). До ADO-145 у
   `set_criterion_met` не было ни одного вызывающего: флаг существовал в
-  схеме, но выставить его было нечем, и `CoverageStatus.DELIVERED` был
-  недостижим для любой истории с критериями.
+  схеме, но выставить его было нечем, и полное покрытие было
+  недостижимо для любой истории с критериями.
 - Секции (`story_section`) — реестр продуктовых модулей проекта; история
   ссылается на секцию через `user_story.section_id`. До ADO-143 секция
   угадывалась регексом по прозе нарратива и на нелатинском корпусе не
@@ -96,17 +96,42 @@ manually register each agent.
 запросом, а не отдельным методом; заводить его — отдельное решение, а не
 правка документа.
 
-## 4. Покрытие (derived)
+## 4. Состояния и покрытие
 
-Статус истории выводится из связей:
+### 4.1. Состояния (COR-033)
 
-- `accepted` — история утверждена продуктом, но не имеет `implemented_by` задач.
-- `in-progress` — ≥ 1 задача в `in-progress` или `done`.
-- `delivered` — все `implemented_by` задачи `done` **и** все `acceptance` met.
-- `deferred` — story snooze; не фигурирует в ready списках.
-- `draft` — черновик, не готов к разработке.
+Хранимое `user_story.status`; единственный источник переходов —
+`cod_doc/services/story_status_machine.py`.
 
-Автоматический расчёт `PlanService.recalc_story_coverage()` — дергается на каждое изменение task или criterion.
+| Состояние | Смысл | Куда можно |
+|---|---|---|
+| `draft` | черновик | `ready`, `deferred` |
+| `ready` | готова к работе: согласована, можно брать | `in_progress`, `draft`, `deferred` |
+| `in_progress` | в работе | `in_review`, `ready`, `deferred` |
+| `in_review` | на приёмке | `accepted`, `in_progress` (с причиной) |
+| `accepted` | принята: человек принял результат | `delivered`, `in_progress` (с причиной) |
+| `delivered` | доставлена | `accepted` (с причиной) |
+| `deferred` | отложена | `draft`, `ready` |
+
+- `accepted` ставит только человек (`actor_kind_for_author` → `human`). До
+  COR-033 слово значило «требование согласовано» — теперь это `ready`.
+- Создать историю можно в `draft`, `ready` и `deferred`.
+- Checkout задачи, связанной `implemented_by`, переводит историю из `ready` в
+  `in_progress` в той же транзакции; автор — взявший задачу. Так же работает
+  `task_complete` из `todo`. Прочие состояния не трогаются.
+
+### 4.2. Покрытие (derived)
+
+`draft`, `deferred`, `in_review`, `accepted`, `delivered` отдаются как хранятся:
+приёмка и доставка — решения, из задач и отметок они не выводятся. При хранимом
+`ready` или `in_progress`:
+
+- `ready_for_review` — все реализующие задачи закрыты, хотя бы одна `done`, все
+  действующие критерии met;
+- `in_progress` — есть задача `done`, в работе или на проверке;
+- `ready` — иначе.
+
+Покрытие считается при чтении и нигде не хранится.
 
 ## 5. Граф зависимостей — общая модель
 

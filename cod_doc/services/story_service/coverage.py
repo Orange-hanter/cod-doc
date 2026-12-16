@@ -22,7 +22,7 @@ def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCovera
     all_acceptance = StoryAcceptanceRepository(session).list_for_story(model.row_id)
     # DEBT-022: снятый критерий — след решения, не обязательство: в знаменатель
     # не входит, иначе заменённый и невыполнимый критерий держал бы историю
-    # вне DELIVERED навсегда.
+    # вне приёмки навсегда.
     acceptance = [a for a in all_acceptance if a.superseded_by is None]
     acceptance_total = len(acceptance)
     acceptance_met = sum(1 for a in acceptance if a.met)
@@ -32,7 +32,7 @@ def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCovera
     tasks_done = sum(1 for t in impl_tasks if t.status.value == TaskStatus.DONE.value)
     # ADO-078: тот же дефект, что в `plan_service`, — «закрыто» было сведено к
     # `done`, и стори, чья последняя реализующая задача отменена, не доходила
-    # до DELIVERED никогда. `cancelled` тоже терминален
+    # до конца никогда. `cancelled` тоже терминален
     # (`task_status_machine.TERMINAL_STATUSES`), работы не требует и потому не
     # держит стори открытой.
     tasks_cancelled = sum(1 for t in impl_tasks if t.status.value == TaskStatus.CANCELLED.value)
@@ -43,24 +43,25 @@ def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCovera
         1 for t in impl_tasks if canonical_task_status(t.status) == TaskStatus.IN_PROGRESS_NEW.value
     )
 
-    pinned = {UserStoryStatus.DRAFT, UserStoryStatus.DEFERRED}
-    if UserStoryStatus(model.status) in pinned:
+    if model.status not in (UserStoryStatus.READY, UserStoryStatus.IN_PROGRESS):
+        # COR-033: приёмка и доставка — решения, их из задач и отметок не выводят.
         derived = CoverageStatus(model.status)
     elif (
-        # `tasks_done > 0` — намеренно строже, чем у плана. DELIVERED несёт
-        # утверждение «поставлено», а стори, все задачи которой отменены (и
-        # тем более без критериев приёмки, где `0 == 0`), не поставлена
-        # ничего. Такая стори остаётся ACCEPTED — работы нет, поставки тоже.
+        # `tasks_done > 0` — намеренно строже, чем у плана: истории, все задачи
+        # которой отменены, показывать на приёмке нечего.
         tasks_done > 0
         and tasks_done + tasks_cancelled == tasks_total
         and acceptance_met == acceptance_total
     ):
-        derived = CoverageStatus.DELIVERED
-    elif tasks_done > 0 or tasks_in_progress > 0:
+        derived = CoverageStatus.READY_FOR_REVIEW
+    elif (
+        tasks_done > 0
+        or tasks_in_progress > 0
+        or any(t.status is TaskStatus.IN_REVIEW for t in impl_tasks)
+    ):
         derived = CoverageStatus.IN_PROGRESS
     else:
-        # Either no impl tasks, or all impl tasks pending and acceptance not all met.
-        derived = CoverageStatus.ACCEPTED
+        derived = CoverageStatus.READY
 
     return StoryCoverage(
         story_id=story_id,

@@ -10,7 +10,7 @@ import click
 
 from cod_doc.cli._common import require_project_id as _require_project_id
 
-from ._common import _COVERAGE_ICON, _make_session, console
+from ._common import _STATUS_ICON, _make_session, console
 from ._group import story
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ def story_coverage(ctx: click.Context, story_id: str, project: str, as_json: boo
         )
         return
 
-    icon = _COVERAGE_ICON.get(cov.status.value, "⚪")
+    icon = _STATUS_ICON.get(cov.status.value, "⚪")
     console.rule(f"[bold]Coverage — {cov.story_id}[/bold]")
     console.print(f"  Status:      {icon} {cov.status.value}")
     console.print(

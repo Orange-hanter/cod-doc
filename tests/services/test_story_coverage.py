@@ -31,7 +31,7 @@ def _make_story(
     project_id: int,
     *,
     story_id: str = "US-001",
-    status: UserStoryStatus = UserStoryStatus.ACCEPTED,
+    status: UserStoryStatus = UserStoryStatus.READY,
     acceptance: list[str] | None = None,
 ):
     return stories.create(
@@ -112,13 +112,13 @@ def test_coverage_deferred_pinned(engine_with_schema) -> None:  # type: ignore[n
         assert cov.status is stories.CoverageStatus.DEFERRED
 
 
-def test_coverage_accepted_when_no_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_ready_when_no_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
-        story = _make_story(session, proj, status=UserStoryStatus.ACCEPTED)
+        story = _make_story(session, proj, status=UserStoryStatus.READY)
         cov = stories.coverage(session, story.story_id, project_id=story.project_id)
-        assert cov.status is stories.CoverageStatus.ACCEPTED
+        assert cov.status is stories.CoverageStatus.READY
         assert cov.tasks_total == 0
 
 
@@ -157,7 +157,7 @@ def test_coverage_in_progress_when_any_task_started(engine_with_schema) -> None:
         assert cov.tasks_done == 0
 
 
-def test_coverage_delivered_requires_all_done_and_acceptance_met(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_ready_for_review_requires_all_done_and_acceptance_met(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -191,7 +191,7 @@ def test_coverage_delivered_requires_all_done_and_acceptance_met(engine_with_sch
         cov = stories.coverage(session, story.story_id, project_id=story.project_id)
         assert cov.status is stories.CoverageStatus.IN_PROGRESS
 
-        # Mark final criterion met → delivered.
+        # Mark final criterion met → ready_for_review.
         stories.set_criterion_met(
             session,
             project_id=story.project_id,
@@ -201,7 +201,7 @@ def test_coverage_delivered_requires_all_done_and_acceptance_met(engine_with_sch
             author="human:test",
         )
         cov = stories.coverage(session, story.story_id, project_id=story.project_id)
-        assert cov.status is stories.CoverageStatus.DELIVERED
+        assert cov.status is stories.CoverageStatus.READY_FOR_REVIEW
         assert cov.acceptance_total == 2
         assert cov.acceptance_met == 2
 

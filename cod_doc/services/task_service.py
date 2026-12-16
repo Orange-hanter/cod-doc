@@ -76,9 +76,11 @@ from cod_doc.infra.sql_helpers import ensure_outer_transaction, priority_sql_ord
 from cod_doc.services import (
     activity_service,
     checkout_service,
+    doc_events,
     event_bus,
     plan_service,
     search_service,
+    task_events,
     validation,
 )
 from cod_doc.services import revision_service as rev
@@ -855,6 +857,10 @@ def update_status(
         summary=f"Task {task_id}: {old_status} → {target_status}",
     )
     search_service.index_task(session, model)
+    if via_checkout:
+        doc_events.publish(
+            task_events.TaskCheckedOut(session, model.project_id, model.task_id, author)
+        )
 
     t = TaskRepository(session).get(model.row_id)
     assert t is not None

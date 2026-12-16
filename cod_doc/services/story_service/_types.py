@@ -62,8 +62,11 @@ class CoverageStatus(StrEnum):
     """Derived coverage state. See [user-stories-graph.md §4]."""
 
     DRAFT = "draft"
+    READY = "ready"
+    IN_PROGRESS = "in_progress"
+    READY_FOR_REVIEW = "ready_for_review"  # единственное, чего нет среди состояний истории
+    IN_REVIEW = "in_review"
     ACCEPTED = "accepted"
-    IN_PROGRESS = "in-progress"
     DELIVERED = "delivered"
     DEFERRED = "deferred"
 
