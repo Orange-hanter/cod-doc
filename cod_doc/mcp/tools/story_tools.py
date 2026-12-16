@@ -155,8 +155,8 @@ def register(mcp: FastMCP) -> None:
         accepted → delivered, in_progress
         delivered → accepted
         deferred → draft, ready
-        ready = agreed, may be worked on; accepted = a human accepted the result,
-        so only a human author (human:<id>) may set it.
+        ready = agreed, may be worked on; accepted = a human accepted the result:
+        always refused here whatever the author (the web story page or the CLI does it).
         reason is required for in_review → in_progress, accepted → in_progress and
         delivered → accepted. Task checkout moves ready → in_progress by itself.
         """
@@ -164,6 +164,18 @@ def register(mcp: FastMCP) -> None:
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
         from cod_doc.services.story_service import StoryNotFoundError
+        from cod_doc.services.story_status_machine import StoryStatusError
+
+        # Автора называет сама модель, а токен — владельца, чей агент им пользуется:
+        # ни то, ни другое не доказывает, что решает человек.
+        if new_status == UserStoryStatus.ACCEPTED:
+            raise StoryStatusError(
+                "через MCP историю не принимают, каким бы ни был author: приёмка — решение "
+                f"человека. Он принимает её на странице /p/{project}/stories/{story_id} или "
+                f"командой cod-doc story status {story_id} accepted -p {project} "
+                "--author human:<имя>. Если история согласована и её можно брать в работу, "
+                "это `ready`"
+            )
 
         sf, _ = session_factory(project)
         try:

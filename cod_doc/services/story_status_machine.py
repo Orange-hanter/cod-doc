@@ -11,9 +11,7 @@ from typing import Final
 
 from cod_doc.domain.entities import (
     STORY_INITIAL_STATUSES,
-    ActorKind,
     UserStoryStatus,
-    actor_kind_for_author,
 )
 
 _S = UserStoryStatus
@@ -53,19 +51,28 @@ class StoryStatusError(ValueError):
     """Переход, начальное состояние или автор перехода не разрешены."""
 
 
+def may_accept(author: str) -> bool:
+    """Право поставить `accepted`: только явный ``human:<id>``, остальным — отказ.
+
+    Правило авторизации, а не вывод роли: ``actor_kind_for_author`` классифицирует
+    журнал и всё незнакомое относит к человеку — для права это дыра. Автор при этом
+    назван самим вызывающим, поэтому MCP отказывает раньше, при любом авторе.
+    """
+    prefix, _, ident = author.partition(":")
+    return prefix == "human" and bool(ident.strip())
+
+
 def validate_transition(
     current: UserStoryStatus, target: UserStoryStatus, *, author: str, reason: str | None
 ) -> None:
     """``StoryStatusError``, если переход нельзя сделать. Повтор состояния сюда не доходит."""
     # Раньше таблицы: агент, ставящий `accepted` в прежнем смысле, должен узнать про `ready`.
-    if target is _S.ACCEPTED:
-        kind = actor_kind_for_author(author)
-        if kind is not ActorKind.HUMAN:
-            raise StoryStatusError(
-                f"`accepted` («принята») ставит только человек: приёмка — его решение, "
-                f"а автор {author!r} — {kind.value}. Если история согласована и её можно "
-                "брать в работу, это теперь `ready`"
-            )
+    if target is _S.ACCEPTED and not may_accept(author):
+        raise StoryStatusError(
+            "`accepted` («принята») ставит только явно названный человек, автор "
+            f"`human:<имя>` (в CLI — --author human:<имя>), а не {author!r}. Если история "
+            "согласована и её можно брать в работу, это теперь `ready`"
+        )
     allowed = ALLOWED_TRANSITIONS[current]
     if target not in allowed:
         raise StoryStatusError(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -34,11 +35,9 @@ def test_mcp_and_cli_walk_the_same_path(project: str) -> None:  # noqa: F811
     assert _status("in_progress") == "in_progress"
     assert _cli("story", "status", SID, "in_review")[0] == 0
 
-    with pytest.raises(ValueError, match="`ready`") as exc:
-        _status("accepted")  # автор по умолчанию — mcp
-    code, out = _cli("story", "status", SID, "accepted", "--author", "mcp")
+    code, out = _cli("story", "status", SID, "accepted")  # автор по умолчанию — cli
     assert code == 1
-    assert str(exc.value) in " ".join(out.split())
+    assert "--author human:<имя>" in out
 
     for attempt in (lambda: _status("draft"), lambda: _status("in_progress")):
         with pytest.raises(ValueError, match=r"in_review"):
@@ -46,8 +45,30 @@ def test_mcp_and_cli_walk_the_same_path(project: str) -> None:  # noqa: F811
     code, out = _cli("story", "status", SID, "in_progress")
     assert code == 1
     assert "reason" in out
-    assert _cli("story", "status", SID, "accepted")[0] == 0  # `cli` — человек
+    assert _cli("story", "status", SID, "accepted", "--author", "human:dakh")[0] == 0
     assert _status("in_progress", reason="не то") == "in_progress"
+
+
+@pytest.mark.parametrize("author", ["mcp", "human:x", "human:web"])
+@pytest.mark.parametrize("via", ["direct", "tool_call_safe"])
+def test_mcp_never_accepts(project: str, author: str, via: str) -> None:  # noqa: F811
+    """Автора в MCP называет сама модель, поэтому имя человека там ничего не доказывает."""
+    for to in ("ready", "in_progress", "in_review"):
+        _status(to)
+    args = {"project": "p", "story_id": SID, "new_status": "accepted", "author": author}
+    tools = mcp._tool_manager._tools
+    if via == "direct":
+        with pytest.raises(ValueError) as exc:
+            tools["story_update_status"].fn(**args)
+        text = str(exc.value)
+    else:
+        out = asyncio.run(tools["tool_call_safe"].fn("story_update_status", args))
+        assert out["ok"] is False
+        text = out["error"]["message"]
+    assert f"/p/p/stories/{SID}" in text
+    assert f"cod-doc story status {SID} accepted -p p --author human:<имя>" in text
+    assert "`ready`" in text
+    assert tools["story_get"].fn(project="p", story_id=SID)["status"] == "in_review"
 
 
 def test_create_refuses_results_of_work(project: str) -> None:  # noqa: F811

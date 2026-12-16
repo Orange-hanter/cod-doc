@@ -48,7 +48,7 @@ def story_status(
     delivered   → accepted (--reason)
     deferred    → draft, ready
 
-    Only a human author may set accepted.
+    accepted needs an explicit human author: --author human:<name>.
     """
     from cod_doc.infra.db import transactional
     from cod_doc.services import story_service

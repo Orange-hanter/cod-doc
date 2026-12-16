@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.domain.entities import (
-    ActorKind,
     EntityKind,
     Priority,
     StoryLinkKind,
@@ -17,7 +16,6 @@ from cod_doc.domain.entities import (
     TaskStatus,
     TaskType,
     UserStoryStatus,
-    actor_kind_for_author,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, UserStoryModel
@@ -145,24 +143,27 @@ def test_reason_only_for_returns(session: Session, pid: int, current: str, to: s
     assert _move(session, pid, to, reason="оплата не проходит") == to
 
 
-@pytest.mark.parametrize("author", [AGENT, "mcp", "system", "routine:x", "orchestrator-run-a"])
+@pytest.mark.parametrize(
+    "author",
+    [
+        AGENT, "mcp", "system", "routine:x", "orchestrator-run-a",
+        # `actor_kind_for_author` относит их к человеку — для права принять этого мало.
+        "", "cli", "claude-opus-5", "human", "human:", "human:  ", "robot:x", "Human-x:y",
+    ],
+)  # fmt: skip
 @pytest.mark.parametrize("current", ["in_review", "delivered", "draft"])
 def test_only_a_human_accepts(session: Session, pid: int, current: str, author: str) -> None:
-    """Подсказка про `ready` видна и там, где перехода нет: так звали `accepted` раньше."""
+    """Отказ по умолчанию; подсказка про `ready` видна и там, где перехода нет: так звали `accepted` раньше."""
     _story(session, pid, current)
-    with pytest.raises(StoryStatusError, match=r"только человек.*`ready`"):
+    with pytest.raises(StoryStatusError, match=r"human:<имя>.*`ready`"):
         _move(session, pid, "accepted", author=author, reason="r")
     assert _status(session, pid) == current
 
 
-def test_human_accepts_and_default_authors(session: Session, pid: int) -> None:
+def test_named_human_accepts(session: Session, pid: int) -> None:
     _story(session, pid, "in_review")
     assert _move(session, pid, "accepted", author="human:web") == "accepted"
     assert _move(session, pid, "accepted", author=AGENT) == "accepted"  # то же состояние — no-op
-    kinds = {a: actor_kind_for_author(a) for a in ("cli", "mcp", "human:web")}
-    assert kinds == {
-        "cli": ActorKind.HUMAN, "mcp": ActorKind.SYSTEM, "human:web": ActorKind.HUMAN,
-    }  # fmt: skip
 
 
 @pytest.mark.parametrize("status", list(S))
