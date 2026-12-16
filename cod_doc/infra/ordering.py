@@ -26,11 +26,13 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from sqlalchemy import event, inspect, select
+from sqlalchemy import event, func, inspect, select
 from sqlalchemy.orm import RelationshipDirection, Session
 
 from cod_doc.infra import rank as _rank
 from cod_doc.infra.models.base import RankMixin
+from cod_doc.infra.models.plans import PlanModel, TaskModel
+from cod_doc.infra.models.stories import UserStoryModel
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -100,6 +102,22 @@ def rank_between(left: str | None, right: str | None) -> str:
         if left is not None and right is not None and left.rstrip("0") == right.rstrip("0"):
             return left
         raise
+
+
+def queue_last(session: Session, project_id: int) -> str | None:
+    """Последний ранг очереди проекта (COR-033) — общий для планов, историй и задач поддержки.
+
+    Считаются и строки не в очереди: вернувшись, они не делят ранг с новыми.
+    """
+    ranks = [
+        session.scalar(select(func.max(rank)).where(owner == project_id))
+        for rank, owner in (
+            (PlanModel.rank, PlanModel.project_id),
+            (UserStoryModel.queue_rank, UserStoryModel.project_id),
+            (TaskModel.queue_rank, TaskModel.project_id),
+        )
+    ]
+    return max((r for r in ranks if r), default=None)
 
 
 def place[M: RankMixin](ordered: list[M], row: M, index: int | None) -> list[M]:
@@ -280,6 +298,11 @@ def _rank_group(
         tie = (tie_col, getattr(obj, tie_col)) if tie_col else None
         index = index_for_position(ordered, pos, tie=tie)
         obj.rank = rank_at(ordered, index)
+        if isinstance(obj, PlanModel):
+            # Новый план — в конец всей очереди, а не к историям за последним планом.
+            tail = ordered[-1].rank if ordered else None
+            last = max(tail or "", queue_last(session, obj.project_id) or "")
+            obj.rank = rank_between(last or None, None)
         ordered.insert(index, obj)
 
 

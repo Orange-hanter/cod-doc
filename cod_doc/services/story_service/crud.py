@@ -39,6 +39,7 @@ from cod_doc.infra.sql_helpers import is_unique_violation
 from cod_doc.services import (
     activity_service,
     persona_lookup,
+    queue_service,
     search_service,
     story_status_machine,
     validation,
@@ -155,6 +156,8 @@ def create(
             )
         session.flush()
 
+    story_model = session.get_one(UserStoryModel, story.row_id)
+    entered = queue_service.enter(session, story_model)
     rev.write(
         session,
         project_id=project_id,
@@ -167,6 +170,7 @@ def create(
             status=status.value,
             acceptance_count=len(acceptance or []),
             section=section_key,
+            **entered,
         ),
         reason=reason or "create",
     )
@@ -182,13 +186,12 @@ def create(
             "acceptance_count": len(acceptance or []),
             "priority": priority.value,
             "section": section_key,
+            **entered,
         },
         summary=f"Story {story_id} created",
     )
     # CUR-012: keep the FTS index current without a manual reindex.
-    story_model = session.get(UserStoryModel, story.row_id)
-    if story_model is not None:
-        search_service.index_story(session, story_model)
+    search_service.index_story(session, story_model)
     set_personas(
         session,
         project_id=project_id,
@@ -324,6 +327,7 @@ def update_status(
 
     model.status = new_status.value
     model.last_updated = datetime.now(UTC)
+    entered = queue_service.enter(session, model)
     session.flush()
 
     rev.write(
@@ -332,7 +336,7 @@ def update_status(
         entity_kind=EntityKind.STORY,
         entity_id=model.row_id,
         author=author,
-        diff=_diff("status", old=old_status, new=new_status.value),
+        diff=_diff("status", old=old_status, new=new_status.value, **entered),
         reason=reason,
         expected_parent_revision_id=expected_parent_revision_id,
     )
@@ -343,7 +347,12 @@ def update_status(
         author,
         scope_kind="story",
         scope_id=story_id,
-        payload={"old_status": old_status, "new_status": new_status.value, "reason": reason},
+        payload={
+            "old_status": old_status,
+            "new_status": new_status.value,
+            "reason": reason,
+            **entered,
+        },
         summary=f"Story {story_id}: {old_status} → {new_status.value}",
     )
     search_service.index_story(session, model)

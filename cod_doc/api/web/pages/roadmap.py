@@ -3,7 +3,8 @@
 Порядок работ всего проекта и прогноз «когда очередь дойдёт» по недельной
 пропускной способности. Даты — не сроки: подпись шкалы и легенда говорят это
 прямо (контракт C-19). Перестановка планов — кнопки «выше/ниже» у строки
-плана (``plan_service.move_plan``, htmx), ответ — перерисованный холст.
+плана (``plan_service.move_plan``, htmx), ответ — перерисованный холст. Над ним —
+единая очередь работ (``queue_service``, COR-033), формы без JS.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from cod_doc.api.web.fragments._shared import _is_htmx
 from cod_doc.api.web.roadmap_chart import plans_chart
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.roadmap import FORECAST_WINDOW_WEEKS
-from cod_doc.services import plan_service, roadmap_service
+from cod_doc.services import plan_service, queue_service, roadmap_service
 from cod_doc.services.plan_service import PlanNotFoundError
 from cod_doc.services.serializers import roadmap_to_dict
 
@@ -50,19 +51,24 @@ def _context(
     history: bool,
     backlog: bool,
 ) -> dict[str, Any]:
+    plan_ids = {p.scope: p.row_id for p in plan_service.list_for_project(session, project_id)}
+    queue = {
+        "work_queue": queue_service.items(session, project_id=project_id),
+        "hints": queue_service.transfer_hints(session, project_id=project_id),
+        "plan_ids": plan_ids,
+    }
     try:
         built = roadmap_service.build(
             session, project_id=project_id, asof=asof, include_backlog=backlog
         )
     except roadmap_service.RoadmapCycleError as exc:
-        return {"cycle": str(exc), "chart": None, "payload": None, "warnings": []}
+        return {**queue, "cycle": str(exc), "chart": None, "payload": None, "warnings": []}
     since = asof - timedelta(weeks=FORECAST_WINDOW_WEEKS)
     facts = (
         roadmap_service.history(session, project_id=project_id, asof=asof, since=since)
         if history
         else ()
     )
-    plan_ids = {p.scope: p.row_id for p in plan_service.list_for_project(session, project_id)}
     chart = plans_chart(
         built,
         task_href=lambda task_id: f"/p/{slug}/tasks/{task_id}",
@@ -74,6 +80,7 @@ def _context(
     )
     payload = roadmap_to_dict(built)
     return {
+        **queue,
         "cycle": None,
         "chart": chart,
         "payload": payload,
@@ -175,7 +182,42 @@ def roadmap_move_plan(
                 **context,
             },
         )
-    query = "&".join(k for k, on in (("history=1", history), ("backlog=1", backlog)) if on)
     return RedirectResponse(
-        url=f"/p/{proj.entry.name}/roadmap" + (f"?{query}" if query else ""), status_code=303
+        url=_page_url(proj.entry.name, history=history, backlog=backlog), status_code=303
     )
+
+
+@router.post("/p/{slug}/queue/move")
+def roadmap_move_queue_item(
+    slug: str,
+    db: ProjectDb,
+    item: Annotated[str, Form()],
+    position: Annotated[int, Form()],
+    history: Annotated[bool, Form()] = False,
+    backlog: Annotated[bool, Form()] = False,
+) -> RedirectResponse:
+    """Поставить место очереди работ (``вид:ref``) на позицию; автор — ``human:web`` (COR-033)."""
+    proj = get_project(slug)
+    session, project_id = db
+    try:
+        kind, ref = queue_service.parse_address(item)
+        queue_service.move(
+            session,
+            project_id=project_id,
+            kind=kind,
+            ref=ref,
+            position=position,
+            author="human:web",
+            reason="web queue reorder",
+        )
+        session.commit()
+    except queue_service.QueueError as exc:
+        session.rollback()
+        raise ValidationWebError(str(exc)) from exc
+    url = _page_url(proj.entry.name, history=history, backlog=backlog)
+    return RedirectResponse(url=f"{url}#work-queue", status_code=303)
+
+
+def _page_url(name: str, *, history: bool, backlog: bool) -> str:
+    query = "&".join(k for k, on in (("history=1", history), ("backlog=1", backlog)) if on)
+    return f"/p/{name}/roadmap" + (f"?{query}" if query else "")

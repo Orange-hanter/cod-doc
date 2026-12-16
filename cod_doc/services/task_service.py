@@ -79,6 +79,7 @@ from cod_doc.services import (
     doc_events,
     event_bus,
     plan_service,
+    queue_service,
     search_service,
     task_events,
     validation,
@@ -701,6 +702,11 @@ def create(
         )
         session.flush()
 
+    # Задача поддержки — сама место в очереди; задачу истории и плана ведут они.
+    entered: dict[str, str] = {}
+    if story_model is None and inserted_model is not None:
+        entered = queue_service.enter(session, inserted_model)
+
     rev.write(
         session,
         project_id=project_id,
@@ -709,7 +715,7 @@ def create(
         author=author,
         # Статус берётся из самой записи, а не из литерала: иначе ревизия
         # рассказывает про строку, которой в `task.status` нет (ADO-156).
-        diff=_task_diff("create", task_id=task_id, status=task.status.value),
+        diff=_task_diff("create", task_id=task_id, status=task.status.value, **entered),
         reason=reason or "create",
     )
     activity_service.emit_for_write(
@@ -719,7 +725,12 @@ def create(
         author,
         scope_kind="task",
         scope_id=task_id,
-        payload={"title": task.title, "type": task.type.value, "priority": task.priority.value},
+        payload={
+            "title": task.title,
+            "type": task.type.value,
+            "priority": task.priority.value,
+            **entered,
+        },
         summary=f"Task {task_id} created",
     )
     if (slug := _project_slug(session, project_id)) is not None:

@@ -1,7 +1,7 @@
 """Дорожная карта: очередь работ проекта и прогноз во времени (RFC 36 §3.3–3.4).
 
-Три слоя (§3.1): факт (``created``/``completed_at``) и порядок (ранг плана,
-ранг секции, приоритет, рёбра ``blocks``) читаются из БД, прогноз —
+Три слоя (§3.1): факт (``created``/``completed_at``) и порядок (место в очереди
+работ — ``queue_service``, ранг секции, приоритет, рёбра ``blocks``) читаются из БД, прогноз —
 вычисляется здесь и **нигде не хранится**. Модуль только читает: ни ревизий,
 ни событий, ни записи в сессию (контракт C-11).
 
@@ -46,6 +46,7 @@ from cod_doc.domain.roadmap import (
     PlanForecast,
     Queue,
     QueueFlag,
+    QueueItemKind,
     QueueRow,
     QueueUnit,
     Roadmap,
@@ -58,6 +59,7 @@ from cod_doc.infra.models import (
     TaskMetricsModel,
     TaskModel,
 )
+from cod_doc.services import queue_service
 from cod_doc.services.plan_service.audit import _find_cycles
 
 if TYPE_CHECKING:
@@ -101,21 +103,23 @@ class _Node:
     plan_scope: str
     plan_principle: str | None
     plan_rank: str | None
-    plan_key: tuple[str, str, int]
+    plan_key: queue_service.QueueKey
+    item: queue_service.Address
+    item_key: queue_service.QueueKey
     section_letter: str
     section_key: tuple[str, int]
     type: str
     estimate: float | None
 
 
-_Key = tuple[int, tuple[str, str, int], tuple[str, int], int, str]
+_Key = tuple[int, queue_service.QueueKey, tuple[str, int], int, str]
 
 
 def _key(node: _Node) -> _Key:
-    """Ключ порядка: в работе — первыми, затем план, секция, приоритет, task_id."""
+    """Ключ порядка: в работе — первыми, затем место в очереди, секция, приоритет, task_id."""
     return (
         0 if node.status in _WORKING else 1,
-        node.plan_key,
+        node.item_key,
         node.section_key,
         _PRIORITY_ORDER.get(node.priority, len(_PRIORITY_ORDER)),
         node.task_id,
@@ -141,11 +145,14 @@ def _load_nodes(session: Session, project_id: int, *, include_backlog: bool) -> 
             PlanSectionModel.row_id,
             TaskModel.type,
             TaskModel.estimate_person_hours,
+            TaskModel.queue_rank,
+            TaskModel.uid,
         )
         .join(PlanModel, PlanModel.row_id == TaskModel.plan_id)
         .join(PlanSectionModel, PlanSectionModel.row_id == TaskModel.section_id)
         .where(TaskModel.project_id == project_id)
     ).all()
+    owners = queue_service.story_owners(session, project_id)
     nodes: list[_Node] = []
     for (
         row_id,
@@ -164,10 +171,24 @@ def _load_nodes(session: Session, project_id: int, *, include_backlog: bool) -> 
         section_row_id,
         task_type,
         estimate,
+        queue_rank,
+        uid,
     ) in rows:
         status = canonical_task_status(raw_status)
         if status in _CLOSED or (status == TaskStatus.BACKLOG.value and not include_backlog):
             continue
+        plan_key = queue_service.sort_key(
+            QueueItemKind.PLAN, scope, rank=plan_rank, uid=plan_uid, priority=None
+        )
+        item, item_key = queue_service.item_of_task(
+            task_id,
+            owners,
+            plan=scope,
+            plan_key=plan_key,
+            task_key=queue_service.sort_key(
+                QueueItemKind.TASK, task_id, rank=queue_rank, uid=uid, priority=priority
+            ),
+        )
         nodes.append(
             _Node(
                 row_id=row_id,
@@ -180,7 +201,9 @@ def _load_nodes(session: Session, project_id: int, *, include_backlog: bool) -> 
                 plan_scope=scope,
                 plan_principle=principle,
                 plan_rank=plan_rank,
-                plan_key=(plan_rank or _NO_RANK, plan_uid or "", plan_id),
+                plan_key=plan_key,
+                item=item,
+                item_key=item_key,
                 section_letter=letter,
                 section_key=(section_rank or _NO_RANK, section_row_id),
                 type=task_type,
@@ -328,10 +351,12 @@ def _topological(nodes: Iterable[int], dependents: dict[int, list[int]]) -> list
 def sequence(session: Session, *, project_id: int, include_backlog: bool = False) -> Queue:
     """Очередь работ всего проекта (RFC 36 §3.3; контракты C-01, C-07, C-11, C-15).
 
+    Место задачи — место её истории, плана или самой задачи поддержки в очереди
+    работ (``queue_service.item_of_task``); внутри места — секция, приоритет, task_id.
     Открытые задачи всех планов и рёбра ``blocks`` между ними, включая
     межплановые; ребро на закрытую задачу выполнено. Порядок — алгоритм Кана
     с кучей по эффективному ключу: блокер встаёт раньше каждой задачи, которую
-    держит, даже из плана с меньшим рангом, и несёт ``pulled_by``. Цикл —
+    держит, даже с более дальнего места, и несёт ``pulled_by``. Цикл —
     ``RoadmapCycleError`` со всеми циклами, частичной очереди нет.
     """
     nodes = {n.row_id: n for n in _load_nodes(session, project_id, include_backlog=include_backlog)}
@@ -397,6 +422,7 @@ def sequence(session: Session, *, project_id: int, include_backlog: bool = False
                 flags=frozenset(flags),
                 weight=weight,
                 duration_source=duration_source,
+                queue_item=node.item,
             )
         )
         for child in dependents.get(row_id, ()):
