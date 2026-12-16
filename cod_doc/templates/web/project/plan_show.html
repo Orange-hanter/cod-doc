@@ -80,7 +80,7 @@
   <p class="muted">Факт — от заведения до закрытия задачи; открытые задачи — прогноз, когда до них дойдёт очередь
     проекта (<a href="/p/{{ project.name }}/roadmap">дорожная карта</a>). Даты прогноза — не сроки.</p>
   {%- if timeline.cycle %}<p class="warn">Прогноза нет: {{ timeline.cycle }}</p>{% endif %}
-  {% with chart=timeline.chart, reorder=False, open_rows=True %}{% include "_frag/roadmap_chart.html" %}{% endwith %}
+  {% with chart=timeline.chart, open_rows=True %}{% include "_frag/roadmap_chart.html" %}{% endwith %}
 </section>
 
 <section class="overview-block">

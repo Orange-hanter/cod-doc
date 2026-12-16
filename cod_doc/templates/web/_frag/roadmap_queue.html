@@ -1,4 +1,4 @@
-{#- COR-033: единая очередь работ. Variables: work_queue, hints, plan_ids, project,
+{#- COR-033: единая очередь работ. Variables: work_queue, hints, plan_ids, story_labels, project,
 history, backlog. Формы — обычный POST, без JS. -#}
 {% import "_ui/ledger.html" as ui %}
 {%- set _kinds = {"story": "история", "plan": "RFC", "task": "поддержка"} -%}
@@ -13,7 +13,7 @@ history, backlog. Формы — обычный POST, без JS. -#}
       <span class="l-row-meta">
         {{ ui.tag(_kinds[q.kind]) }}
         {%- if q.module %}<span class="l-mono">{{ q.module }}</span>{% endif %}
-        {{ ui.status(q.status) }}
+        {{ ui.tag(story_labels[q.status] if q.kind == "story" else q.status, ui.tone_of(q.status)) }}
         {%- if q.blocked %}{{ ui.tag("ждёт", "warn", "Ни одну открытую задачу нельзя взять") }}{% endif %}
         <span class="l-mono">открыто {{ q.open_tasks }} из {{ q.total_tasks }}</span>
       </span>

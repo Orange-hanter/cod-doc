@@ -2,9 +2,8 @@
 
 Порядок работ всего проекта и прогноз «когда очередь дойдёт» по недельной
 пропускной способности. Даты — не сроки: подпись шкалы и легенда говорят это
-прямо (контракт C-19). Перестановка планов — кнопки «выше/ниже» у строки
-плана (``plan_service.move_plan``, htmx), ответ — перерисованный холст. Над ним —
-единая очередь работ (``queue_service``, COR-033), формы без JS.
+прямо (контракт C-19). Порядок меняют в единой очереди работ над графиком
+(``queue_service``, COR-033), формы без JS.
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ from cod_doc.domain.roadmap import FORECAST_WINDOW_WEEKS
 from cod_doc.services import plan_service, queue_service, roadmap_service
 from cod_doc.services.plan_service import PlanNotFoundError
 from cod_doc.services.serializers import roadmap_to_dict
+from cod_doc.services.story_status_machine import STATUS_LABELS
 
 if TYPE_CHECKING:
     from datetime import date
@@ -56,6 +56,7 @@ def _context(
         "work_queue": queue_service.items(session, project_id=project_id),
         "hints": queue_service.transfer_hints(session, project_id=project_id),
         "plan_ids": plan_ids,
+        "story_labels": STATUS_LABELS,
     }
     try:
         built = roadmap_service.build(
@@ -132,7 +133,8 @@ def roadmap_move_plan(
 
     Соседи — планы, видимые на дорожной карте (с открытыми задачами); план
     встаёт перед верхним соседом или после нижнего — ``plan_service.move_plan``,
-    ревизия и событие ``plan.moved`` от ``human:web``.
+    ревизия и событие ``plan.moved`` от ``human:web``. Страницы этот роут больше
+    не зовут: кнопки — у очереди работ (COR-033).
     """
     proj = get_project(slug)
     session, project_id = db

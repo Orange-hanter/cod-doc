@@ -119,7 +119,10 @@ def test_three_surfaces_show_the_same_queue(client: TestClient) -> None:
     assert len(_tool("queue_list", limit=2)["items"]) == 2
     assert json.loads(_cli("queue", "hints", "--json")) == mcp["transfer_hints"]
     assert [h["waiting"] for h in mcp["transfer_hints"]] == ["US-001"]
-    assert "US-001" in _cli("queue", "list")
+    table = _cli("queue", "list")
+    assert "US-001" in table
+    assert "готова" in table and "ready" not in table
+    assert {i["status"] for i in cli if i["kind"] == "story"} == {"ready"}  # JSON — как в БД
     assert "передать задачу" in _cli("queue", "hints")
 
     html = _page(client)
@@ -127,8 +130,9 @@ def test_three_surfaces_show_the_same_queue(client: TestClient) -> None:
     assert "Показать ещё 3 из 33" in html
     assert mcp["transfer_hints"][0]["text"] in html
     assert "&lt;b&gt;US-001" in html and "<b>US-001" not in html
-    for word in ("история", "RFC", "поддержка", "stock", "открыто 1 из 1"):
+    for word in ("история", "RFC", "поддержка", "stock", "открыто 1 из 1", "готова к работе"):
         assert word in html
+    assert ">ready<" not in html
 
 
 def test_move_from_every_surface(client: TestClient) -> None:

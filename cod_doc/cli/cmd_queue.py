@@ -53,7 +53,9 @@ def queue() -> None:
 @click.pass_context
 def queue_list(ctx: click.Context, project: str, as_json: bool) -> None:
     """Очередь по порядку: вид, модуль, состояние, открытые задачи."""
+    from cod_doc.domain.entities import UserStoryStatus
     from cod_doc.services import queue_service
+    from cod_doc.services.story_status_machine import STATUS_LABELS
 
     with _open(ctx, project) as (session, project_id):
         items = queue_service.items(session, project_id=project_id)
@@ -64,13 +66,16 @@ def queue_list(ctx: click.Context, project: str, as_json: bool) -> None:
     for col in ("#", "Вид", "Место", "Модуль", "Состояние", "Открыто"):
         table.add_column(col)
     for item in items:
+        status = (
+            STATUS_LABELS[UserStoryStatus(item.status)] if item.kind == "story" else item.status
+        )
         # Данные проекта — в Text: строку Table читает как rich-разметку.
         table.add_row(
             str(item.position),
             _KINDS[item.kind],
             Text(f"{item.ref} {item.title}"),
             Text(item.module or "—"),
-            item.status + (" ⛔" if item.blocked else ""),
+            status + (" ⛔" if item.blocked else ""),
             f"{item.open_tasks}/{item.total_tasks}",
         )
     console.print(table)

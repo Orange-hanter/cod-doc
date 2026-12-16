@@ -81,8 +81,6 @@ class Group:
     summary: tuple[Bar, ...]
     note: str
     rows: tuple[Row, ...]
-    can_up: bool
-    can_down: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,8 +239,7 @@ def plans_chart(
     working = {b.task_id: b for b in history if b.status.value != "done"}
 
     groups = []
-    plans = roadmap.queue.plans
-    for i, plan in enumerate(plans):
+    for plan in roadmap.queue.plans:
         when = plan_dates.get(plan.scope)
         summary: tuple[Bar, ...] = ()
         if when is not None and when.p50_start is not None and when.p50_finish is not None:
@@ -282,8 +279,6 @@ def plans_chart(
                 summary=summary,
                 note="" if summary else NO_DATE,
                 rows=tuple(rows),
-                can_up=i > 0,
-                can_down=i < len(plans) - 1,
             )
         )
     return Chart(
@@ -352,8 +347,6 @@ def sections_chart(
                 summary=(),
                 note="",
                 rows=tuple(rows),
-                can_up=False,
-                can_down=False,
             )
         )
     return Chart(

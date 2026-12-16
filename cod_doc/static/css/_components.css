@@ -4127,7 +4127,6 @@ main:has(> .back-bar) .sections-nav {
 .rm-task-link { color: inherit; }
 .rm-marks { color: var(--muted-strong); }
 .rm-move { display: inline-flex; gap: 2px; }
-.rm-move form { margin: 0; }
 .rm-btn {
   border: 1px solid var(--border);
   background: var(--bg);
