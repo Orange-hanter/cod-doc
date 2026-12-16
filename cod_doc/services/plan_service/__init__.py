@@ -56,6 +56,7 @@ from .audit import audit
 from .export import export, freeze_projection
 from .graph import chain_layout, critical_path, forward_chain, reverse_chain
 from .reads import (
+    foreign_row_ids,
     get_by_scope,
     get_for_project,
     get_section_by_letter,
@@ -64,6 +65,7 @@ from .reads import (
     list_sections,
     plan_scopes,
     progress_for_project,
+    project_root_path,
     ready,
     ready_batch,
     recalc,
@@ -119,6 +121,7 @@ __all__ = [
     "ensure_module_section",
     "ensure_stream_plan",
     "export",
+    "foreign_row_ids",
     "forward_chain",
     "freeze_projection",
     "get_by_scope",
@@ -131,6 +134,7 @@ __all__ = [
     "move_section",
     "plan_scopes",
     "progress_for_project",
+    "project_root_path",
     "ready",
     "ready_batch",
     "recalc",

@@ -450,7 +450,7 @@ def task_order(session: Session, *, project_id: int) -> list[str]:
     try:
         return [row.task_id for row in sequence(session, project_id=project_id).rows]
     except RoadmapCycleError:
-        nodes = _load_nodes(session, project_id, include_backlog=False)
+        nodes: list[_Node] = _load_nodes(session, project_id, include_backlog=False)
         return [node.task_id for node in sorted(nodes, key=_key)]
 
 

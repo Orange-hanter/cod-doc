@@ -292,7 +292,7 @@ def list_plans_summary(
     ]
 
 
-def _foreign_row_ids(session: Session, row_ids: list[int], root_path: str) -> set[int]:
+def foreign_row_ids(session: Session, row_ids: list[int], root_path: str) -> set[int]:
     """row_id задач, у которых есть ``affects_files`` и ВСЕ они вне ``root_path``.
 
     RFC 27 F13: задачи с файлами только в чужом репо coding-агенту в этом
@@ -311,7 +311,7 @@ def _foreign_row_ids(session: Session, row_ids: list[int], root_path: str) -> se
     return {tid for tid, paths in paths_by_task.items() if is_foreign(paths, root_path)}
 
 
-def _project_root_path(session: Session, project_id: int) -> str:
+def project_root_path(session: Session, project_id: int) -> str:
     project = session.get(ProjectModel, project_id)
     return project.root_path if project is not None else ""
 
@@ -409,8 +409,8 @@ def ready_batch(
     items.sort(key=lambda t: (_PRIORITY_ORDER.get(t.priority.value, 99), t.task_id))
     skipped_foreign = 0
     if local_only:
-        root_path = _project_root_path(session, plan.project_id)
-        foreign = _foreign_row_ids(session, row_ids, root_path)
+        root_path = project_root_path(session, plan.project_id)
+        foreign = foreign_row_ids(session, row_ids, root_path)
         kept = [t for t in items if t.row_id not in foreign]
         skipped_foreign = len(items) - len(kept)
         items = kept

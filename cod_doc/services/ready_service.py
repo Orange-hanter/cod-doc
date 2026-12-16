@@ -14,8 +14,7 @@ from sqlalchemy import select, text
 from cod_doc.infra.models import TaskModel
 from cod_doc.infra.repositories import TaskRepository
 from cod_doc.services import roadmap_service
-from cod_doc.services.plan_service import ReadyBatch
-from cod_doc.services.plan_service.reads import _foreign_row_ids, _project_root_path
+from cod_doc.services.plan_service import ReadyBatch, foreign_row_ids, project_root_path
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -54,7 +53,7 @@ def ready_batch_for_project(
     row_ids = [ready[task_id] for task_id in order if task_id in ready]
     foreign: set[int] = set()
     if local_only:
-        foreign = _foreign_row_ids(session, row_ids, _project_root_path(session, project_id))
+        foreign = foreign_row_ids(session, row_ids, project_root_path(session, project_id))
         row_ids = [row_id for row_id in row_ids if row_id not in foreign]
     if limit is not None and limit > 0:
         row_ids = row_ids[:limit]
