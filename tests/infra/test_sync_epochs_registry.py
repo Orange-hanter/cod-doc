@@ -15,6 +15,9 @@
 
 Красное: ревизия после базы без записи в реестре; запись не в порядке
 цепочки; «не открывает» при уезжающем изменении; «открывает» без него.
+
+Исключение — ``MEANING_CHANGES``: схема прежняя, а значение уезжающей колонки
+стало значить другое. По схеме такого не увидеть, поэтому список явный.
 """
 
 from __future__ import annotations
@@ -31,6 +34,9 @@ from tests._alembic import run_alembic
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+
+#: Ревизия → что сменило смысл. Запись обязана открывать эпоху.
+MEANING_CHANGES = {"0066_story_states": "user_story.status: accepted — «человек принял результат»"}
 
 Shape = dict[str, dict[str, str]]
 
@@ -83,6 +89,9 @@ def mismatches(classification: Mapping[str, bool], facts: Mapping[str, list[str]
     for rev, changes in facts.items():
         if rev not in classification:
             out.append(f"{rev}: нет в sync_epochs.MIGRATIONS — реши, открывает ли она эпоху")
+        elif rev in MEANING_CHANGES:
+            if not classification[rev]:
+                out.append(f"{rev}: меняет смысл ({MEANING_CHANGES[rev]}), а эпоху не открывает")
         elif classification[rev] and not changes:
             out.append(f"{rev}: записана открывающей эпоху, но уезжающие колонки не меняет")
         elif not classification[rev] and changes:
@@ -133,6 +142,12 @@ def test_gate_catches_a_wrong_or_missing_decision(facts: dict[str, list[str]]) -
     ]
 
 
+def test_meaning_change_must_open_an_epoch(facts: dict[str, list[str]]) -> None:
+    assert facts["0066_story_states"] == []
+    closed = {**sync_epochs.MIGRATIONS, "0066_story_states": False}
+    assert len(mismatches(closed, facts)) == 1
+
+
 def test_dropped_column_counts_as_shipped_change() -> None:
     before: Shape = {"task": {"row_id": "INTEGER", "legacy": "TEXT"}}
     assert shipped_changes(before, {"task": {"row_id": "INTEGER"}}) == [
@@ -145,7 +160,8 @@ def test_dropped_column_counts_as_shipped_change() -> None:
 
 def test_epoch_of_a_schema() -> None:
     head = sync_epochs.code_head()
-    assert sync_epochs.epoch_of(head) == "0065_plan_section_module"
+    assert sync_epochs.epoch_of(head) == "0066_story_states"
+    assert sync_epochs.epoch_of("0065_plan_section_module") == "0065_plan_section_module"
     assert sync_epochs.epoch_of("0064_story_section_boundaries") == "0064_story_section_boundaries"
     assert sync_epochs.epoch_of("0063_drop_story_persona") == "0063_drop_story_persona"
     assert sync_epochs.epoch_of("0062_persona") == "0062_persona"
@@ -180,6 +196,7 @@ def test_epochs_opened_between() -> None:
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0050_sync_rank", head) == [
         "0054_plan_rank",
@@ -190,6 +207,7 @@ def test_epochs_opened_between() -> None:
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0055_task_estimate", head) == [
         "0058_relation_graph",
@@ -198,6 +216,7 @@ def test_epochs_opened_between() -> None:
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0058_relation_graph", head) == [
         "0061_story_acceptance_superseded",
@@ -205,25 +224,33 @@ def test_epochs_opened_between() -> None:
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0061_story_acceptance_superseded", head) == [
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0062_persona", head) == [
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0063_drop_story_persona", head) == [
         "0064_story_section_boundaries",
         "0065_plan_section_module",
+        "0066_story_states",
     ]
     assert sync_epochs.epochs_opened_between("0064_story_section_boundaries", head) == [
-        "0065_plan_section_module"
+        "0065_plan_section_module",
+        "0066_story_states",
     ]
-    assert sync_epochs.epochs_opened_between("0065_plan_section_module", head) == []
+    assert sync_epochs.epochs_opened_between("0065_plan_section_module", head) == [
+        "0066_story_states"
+    ]
+    assert sync_epochs.epochs_opened_between("0066_story_states", head) == []
     assert sync_epochs.epochs_opened_between(None, head) == []
     assert sync_epochs.epochs_opened_between("9999_newer_than_code", head) == []

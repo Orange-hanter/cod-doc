@@ -71,8 +71,8 @@ def _cancel(session: Session, task_id: str) -> None:
     )
 
 
-def test_delivered_when_last_open_task_is_cancelled(engine_with_schema) -> None:
-    """Живой симптом: одна задача сделана, вторая отменена — стори поставлена."""
+def test_ready_for_review_when_last_open_task_is_cancelled(engine_with_schema) -> None:
+    """Живой симптом: одна задача сделана, вторая отменена — стори можно на приёмку."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -86,7 +86,7 @@ def test_delivered_when_last_open_task_is_cancelled(engine_with_schema) -> None:
             acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
-            status=UserStoryStatus.ACCEPTED,
+            status=UserStoryStatus.READY,
             author="human:test",
         )
         _link_task(session, story.story_id, "TST-001", project_id=proj)
@@ -99,14 +99,14 @@ def test_delivered_when_last_open_task_is_cancelled(engine_with_schema) -> None:
 
         cov = stories.coverage(session, story.story_id, project_id=story.project_id)
 
-    assert cov.status is stories.CoverageStatus.DELIVERED
+    assert cov.status is stories.CoverageStatus.READY_FOR_REVIEW
     assert cov.tasks_done == 1, "cancelled не должен прибавляться к done"
     assert cov.tasks_cancelled == 1
     assert cov.tasks_total == 2
 
 
-def test_all_tasks_cancelled_is_not_delivered(engine_with_schema) -> None:
-    """Стори без единой сделанной задачи не «поставлена», даже если открытых нет."""
+def test_all_tasks_cancelled_is_not_ready_for_review(engine_with_schema) -> None:
+    """Стори без единой сделанной задачи не готова к приёмке, даже если открытых нет."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -119,7 +119,7 @@ def test_all_tasks_cancelled_is_not_delivered(engine_with_schema) -> None:
             acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
-            status=UserStoryStatus.ACCEPTED,
+            status=UserStoryStatus.READY,
             author="human:test",
         )
         _link_task(session, story.story_id, "TST-010", project_id=proj)
@@ -127,7 +127,7 @@ def test_all_tasks_cancelled_is_not_delivered(engine_with_schema) -> None:
 
         cov = stories.coverage(session, story.story_id, project_id=story.project_id)
 
-    assert cov.status is stories.CoverageStatus.ACCEPTED
+    assert cov.status is stories.CoverageStatus.READY
     assert cov.tasks_cancelled == 1
     assert cov.tasks_done == 0
 
@@ -147,7 +147,7 @@ def test_cancelled_does_not_shortcut_unmet_acceptance(engine_with_schema) -> Non
             acted_by=role(session, proj, "Owner"),
             narrative="As X, I want Y, so Z.",
             priority=Priority.MEDIUM,
-            status=UserStoryStatus.ACCEPTED,
+            status=UserStoryStatus.READY,
             author="human:test",
             acceptance=["A1.", "A2."],
         )

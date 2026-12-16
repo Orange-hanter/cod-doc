@@ -112,8 +112,8 @@ def test_mcp_story_update_status_returns_section_key(
         )
     tools = _mcp_tools(monkeypatch, factory)
 
-    out = tools["story_update_status"](project=slug, story_id=STORY, new_status="accepted")
-    assert out["status"] == "accepted"
+    out = tools["story_update_status"](project=slug, story_id=STORY, new_status="ready")
+    assert out["status"] == "ready"
     assert out["section"] == f"sec-{slug}"
     assert tools["story_get"](project=slug, story_id=STORY)["section"] == f"sec-{slug}"
 

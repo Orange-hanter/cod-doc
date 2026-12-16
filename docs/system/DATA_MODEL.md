@@ -305,7 +305,7 @@ CREATE TABLE user_story (
   story_id     TEXT    NOT NULL,           -- 'US-014'
   persona      TEXT    NOT NULL,           -- 'Agency Owner','Platform Admin'
   narrative    TEXT    NOT NULL,           -- 'As X, I want Y, so Z'
-  status       TEXT    NOT NULL,           -- draft|accepted|delivered|deferred
+  status       TEXT    NOT NULL,           -- draft|ready|in_progress|in_review|accepted|delivered|deferred (COR-033)
   priority     TEXT    NOT NULL,
   created      TEXT NOT NULL,
   last_updated TEXT NOT NULL,

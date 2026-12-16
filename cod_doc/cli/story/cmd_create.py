@@ -9,6 +9,7 @@ import click
 from rich.markup import escape
 
 from cod_doc.cli._common import require_project_id as _require_project_id
+from cod_doc.domain.entities import STORY_INITIAL_STATUSES
 
 from ._common import _make_session, console
 from ._group import story
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 )
 @click.option(
     "--status",
-    type=click.Choice(["draft", "accepted", "delivered", "deferred"]),
+    type=click.Choice([s.value for s in STORY_INITIAL_STATUSES]),
     default="draft",
     show_default=True,
 )

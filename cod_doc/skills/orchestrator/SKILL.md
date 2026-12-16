@@ -138,13 +138,18 @@ feature/bug/refactor задач продукта.
   `story_section_delete`.
 - `story_set_criterion_met` — выставить/снять флаг acceptance-критерия.
   До него флаг существовал в схеме, но выставить его было нечем, и
-  покрытие истории не могло дойти до `delivered`.
+  покрытие истории не могло дойти до `ready_for_review`.
+- `story_update_status` — черновик → готова к работе → в работе → на приёмке →
+  принята → доставлена (`draft` → `ready` → `in_progress` → `in_review` →
+  `accepted` → `delivered`, в стороне `deferred`). `accepted` значит «человек
+  принял результат»: через MCP его не поставить, человек делает это на странице
+  истории или в CLI. «Согласована, можно брать» — `ready`.
 - `story_update_criterion` / `story_remove_criterion` — переформулировать
   или удалить критерий по `position`. `position` — адрес, не индекс:
   правка текста не снимает `met`, удаление оставляет дыру в нумерации.
 - `story_supersede_criterion` — снять критерий с заменой (`<story>#<n>` или
   `<story>`): он остаётся следом решения, но выходит из знаменателя
-  `story_coverage` и не держит историю вне `delivered`. Для «заменён /
+  `story_coverage` и не держит историю вне `ready_for_review`. Для «заменён /
   перенесён» — он, а не критерий-примечание.
 
 Для куратора это read-инструмент: `story_section_list` даёт карту

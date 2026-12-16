@@ -218,10 +218,24 @@ AFFECTS_FILES_MODES: tuple[str, ...] = tuple(m.value for m in AffectsFilesMode)
 
 
 class UserStoryStatus(StrEnum):
+    """Переходы — ``services/story_status_machine.py``; порядок членов — порядок показа."""
+
     DRAFT = "draft"
-    ACCEPTED = "accepted"
+    READY = "ready"
+    IN_PROGRESS = "in_progress"
+    IN_REVIEW = "in_review"
+    ACCEPTED = "accepted"  # человек принял результат (COR-033), а не «согласовано»
     DELIVERED = "delivered"
     DEFERRED = "deferred"
+
+
+#: В чём история может быть создана. В domain, а не в машине состояний, — из-за
+#: ``click.Choice``: `import cod_doc.cli` не тянет services (ADO-179).
+STORY_INITIAL_STATUSES: Final = (
+    UserStoryStatus.DRAFT,
+    UserStoryStatus.READY,
+    UserStoryStatus.DEFERRED,
+)
 
 
 class PersonaKind(StrEnum):

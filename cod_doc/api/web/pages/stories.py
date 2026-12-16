@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlencode
 
@@ -35,6 +36,12 @@ from cod_doc.services import ai_generate, persona_lookup, trace_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
 from cod_doc.services.ai_text import AIBackendError
+from cod_doc.services.story_status_machine import (
+    ALLOWED_TRANSITIONS,
+    REASON_REQUIRED,
+    STATUS_LABELS,
+    StoryStatusError,
+)
 
 router = APIRouter()
 
@@ -238,7 +245,7 @@ def _section_of(id_hint: str) -> str:
 # ADO-140: ключи сортировки карточек внутри группы; с WUI-006 — общий
 # механизм `sorting` (появилось направление `dir`). Неизвестное значение
 # ранга уезжает в конец.
-_STATUS_RANK: dict[str, int] = {"draft": 0, "accepted": 1, "delivered": 2, "deferred": 3}
+_STATUS_RANK: dict[str, int] = {s.value: i for i, s in enumerate(UserStoryStatus)}
 STORY_SORT = SortSpec(
     keys={
         "id": SortKey("id", lambda s: natural_key(s["story_id"])),
@@ -252,19 +259,55 @@ STORY_SORT = SortSpec(
 
 
 def _status_meta(items: list[dict[str, Any]]) -> str:
-    """Сводка статусов группы для свёрнутого заголовка: «18 accepted · 4 draft».
+    """Сводка статусов группы для свёрнутого заголовка: «черновик 4 · готова к работе 18».
 
     Правило масштаба 1 (доска «Ledger · Масштаб»): у Restate до 55 историй в
     секции, и свёрнутая группа обязана сказать, что внутри, без раскрытия.
     Порядок — по рангу статуса, а не по частоте: строки не прыгают между
     рендерами.
     """
-    counts: dict[str, int] = {}
-    for item in items:
-        counts[item["status"]] = counts.get(item["status"], 0) + 1
-    unknown = len(_STATUS_RANK)  # неизвестный статус — в конец сводки
-    ordered = sorted(counts, key=lambda status: (_STATUS_RANK.get(status, unknown), status))
-    return " · ".join(f"{counts[status]} {status}" for status in ordered)
+    return " · ".join(f"{c['label']} {c['count']}" for c in _status_counts(items))
+
+
+def _status_counts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Встретившиеся состояния историй со счётчиком, по порядку пути истории."""
+    counts = Counter(item["status"] for item in items)
+    return [
+        {"status": s.value, "label": STATUS_LABELS[s], "count": counts[s.value]}
+        for s in UserStoryStatus
+        if counts[s.value]
+    ]
+
+
+#: Подпись кнопки перехода — по цели; у возвратов, где цель значит другое, своя.
+_ACTION_LABELS = {
+    UserStoryStatus.DRAFT: "В черновик",
+    UserStoryStatus.READY: "Готова к работе",
+    UserStoryStatus.IN_PROGRESS: "В работу",
+    UserStoryStatus.IN_REVIEW: "На приёмку",
+    UserStoryStatus.ACCEPTED: "Принять",
+    UserStoryStatus.DELIVERED: "Доставлена",
+    UserStoryStatus.DEFERRED: "Отложить",
+}
+_RETURN_LABELS = {
+    UserStoryStatus.IN_PROGRESS: "Вернуть в работу",
+    UserStoryStatus.ACCEPTED: "Снять доставку",
+}
+
+
+def _transitions(status: UserStoryStatus) -> list[dict[str, Any]]:
+    """Кнопки страницы истории: все переходы из ``status``."""
+    out = []
+    for target in ALLOWED_TRANSITIONS[status]:
+        needs_reason = (status, target) in REASON_REQUIRED
+        out.append(
+            {
+                "status": target.value,
+                "label": (_RETURN_LABELS if needs_reason else _ACTION_LABELS)[target],
+                "needs_reason": needs_reason,
+            }
+        )
+    return out
 
 
 # PER-009: на карточке чипами — только теги рынка и юрформы (RFC 42 §3.3).
@@ -340,13 +383,15 @@ def stories_list(
     group_order: str = "count",
     actors_only: bool = False,
     tag: str = "",
+    status: str = "",
 ) -> HTMLResponse:
     """Stories list with parsed narratives, task counts, plan chips, grouping.
 
     ``group_by`` ∈ {section, persona, none}: section groups by the story's
     stored section (ADO-143), persona by acted_by/concerns edges (PER-009,
     ``_persona_groups``; ``group_order`` ∈ {count, title}, ``actors_only``);
-    none shows a single flat grid. ``tag`` keeps only stories with that tag.
+    none shows a single flat grid. ``tag`` keeps only stories with that tag,
+    ``status`` — only stories in that state.
 
     ``sort`` ∈ {id, priority, status, updated} (+ ``dir``) orders cards
     **inside** each group (ADO-140, WUI-006); an unknown value falls back
@@ -519,6 +564,7 @@ def stories_list(
                 "parsed": parsed,
                 "section": section,
                 "status": s.status.value,
+                "status_label": STATUS_LABELS[s.status],
                 "priority": s.priority.value,
                 "tasks_total": tasks_total,
                 "tasks_done": tasks_done,
@@ -526,6 +572,12 @@ def stories_list(
                 "last_updated": s.last_updated.isoformat() if s.last_updated else "",
             }
         )
+
+    # Счётчики — до фильтра по состоянию: чипы показывают, куда ещё можно перейти.
+    status_counts = _status_counts(enriched)
+    total = len(enriched)
+    if status:
+        enriched = [s for s in enriched if s["status"] == status]
 
     # Build groups for the template — always emit a sorted list so the order
     # is deterministic across renders.
@@ -620,14 +672,9 @@ def stories_list(
             "actors_only": actors_only,
             "tag": tag,
             "board_href": board_href,
-            "totals": {
-                "stories": len(enriched),
-                "draft": sum(1 for s in enriched if s["status"] == "draft"),
-                # `active` тут никогда не было среди UserStoryStatus
-                # (draft/accepted/delivered/deferred), поэтому чип всегда был
-                # нулём и не рендерился. Считаем реально существующий статус.
-                "delivered": sum(1 for s in enriched if s["status"] == "delivered"),
-            },
+            "status": status,
+            "status_counts": status_counts,
+            "totals": {"stories": total},
             "context_docs": context_docs,
             "context_docs_fresh": context_docs_fresh,
             "context_types": context_types,
@@ -825,6 +872,8 @@ def story_show(
                 "persona": roles["persona"],
                 "narrative": story.narrative,
                 "status": story.status.value,
+                "status_label": STATUS_LABELS[story.status],
+                "transitions": _transitions(story.status),
                 "priority": story.priority.value,
                 "roles": roles,
                 "tags": stories.get_tags(session, project_id=project_db_id, story_id=story_id),
@@ -1046,8 +1095,9 @@ def story_update_status(
     story_id: str,
     db: Annotated[tuple[Session, int], Depends(get_project_db)],
     new_status: str = Form(...),
+    reason: str = Form(""),
 ) -> Response:
-    """Promote a story between statuses (draft → accepted, etc.)."""
+    """Перевести историю в другое состояние; правила — ``story_status_machine``."""
     proj = get_project(slug)
     session, project_db_id = db
     story = stories.get(session, story_id, project_id=project_db_id)
@@ -1057,13 +1107,16 @@ def story_update_status(
         target = UserStoryStatus(new_status.strip().lower())
     except ValueError as exc:
         raise HTTPException(400, f"Unknown status: {new_status}") from exc
-    stories.update_status(
-        session,
-        project_id=project_db_id,
-        story_id=story_id,
-        new_status=target,
-        author="human:web",
-        reason="status-promote",
-    )
+    try:
+        stories.update_status(
+            session,
+            project_id=project_db_id,
+            story_id=story_id,
+            new_status=target,
+            author="human:web",
+            reason=reason.strip() or None,
+        )
+    except StoryStatusError as exc:
+        raise HTTPException(409, str(exc)) from exc
     session.commit()
     return RedirectResponse(url=f"/p/{proj.entry.name}/stories/{story_id}", status_code=303)

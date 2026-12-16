@@ -73,8 +73,8 @@ def test_stored_sections_replace_the_unsorted_bucket(stories_client) -> None:  #
         entry,
         pid,
         [
-            ("US-001", "Управляющий", RU, Priority.HIGH, UserStoryStatus.ACCEPTED, "module-1"),
-            ("US-002", "Финконтролёр", RU, Priority.LOW, UserStoryStatus.ACCEPTED, "module-2"),
+            ("US-001", "Управляющий", RU, Priority.HIGH, UserStoryStatus.READY, "module-1"),
+            ("US-002", "Финконтролёр", RU, Priority.LOW, UserStoryStatus.READY, "module-2"),
         ],
         sections=[("module-1", "Управление запасами"), ("module-2", "Закупки")],
     )
@@ -104,8 +104,8 @@ def test_sections_render_in_registry_order(stories_client) -> None:  # noqa: F81
         entry,
         pid,
         [
-            ("US-001", "A", RU, Priority.HIGH, UserStoryStatus.ACCEPTED, "zebra"),
-            ("US-002", "B", RU, Priority.HIGH, UserStoryStatus.ACCEPTED, "alpha"),
+            ("US-001", "A", RU, Priority.HIGH, UserStoryStatus.READY, "zebra"),
+            ("US-002", "B", RU, Priority.HIGH, UserStoryStatus.READY, "alpha"),
         ],
         # zebra заведена первой, значит position=1 и она должна быть выше alpha.
         sections=[("zebra", "Первая секция"), ("alpha", "Вторая секция")],
@@ -129,8 +129,8 @@ def test_sort_by_priority_puts_critical_first(stories_client) -> None:  # noqa: 
         entry,
         pid,
         [
-            ("US-001", "Low one", RU, Priority.LOW, UserStoryStatus.ACCEPTED, None),
-            ("US-002", "Critical one", RU, Priority.CRITICAL, UserStoryStatus.ACCEPTED, None),
+            ("US-001", "Low one", RU, Priority.LOW, UserStoryStatus.READY, None),
+            ("US-002", "Critical one", RU, Priority.CRITICAL, UserStoryStatus.READY, None),
         ],
     )
 
@@ -147,8 +147,8 @@ def test_unknown_sort_falls_back_to_id(stories_client) -> None:  # noqa: F811
         entry,
         pid,
         [
-            ("US-001", "A", RU, Priority.LOW, UserStoryStatus.ACCEPTED, None),
-            ("US-002", "B", RU, Priority.CRITICAL, UserStoryStatus.ACCEPTED, None),
+            ("US-001", "A", RU, Priority.LOW, UserStoryStatus.READY, None),
+            ("US-002", "B", RU, Priority.CRITICAL, UserStoryStatus.READY, None),
         ],
     )
     r = client.get(f"/p/{entry.name}/stories?group_by=none&sort=nonsense")
@@ -172,21 +172,29 @@ def test_group_toggle_keeps_sort_and_vice_versa(stories_client) -> None:  # noqa
     assert "group_by=persona&amp;sort=priority" in r2.text
 
 
-def test_delivered_chip_counts_a_real_status(stories_client) -> None:  # noqa: F811
-    """Чип считал статус 'active', которого нет в UserStoryStatus, — всегда 0."""
+def test_status_chips_count_and_filter(stories_client) -> None:  # noqa: F811
+    """COR-033: чип — счётчик и фильтр; счётчики от фильтра не зависят, порядок — путь истории."""
     client, entry, pid, _ = stories_client
     _seed(
         entry,
         pid,
         [
-            ("US-001", "A", RU, Priority.HIGH, UserStoryStatus.DELIVERED, None),
+            ("US-001", "A", RU, Priority.HIGH, UserStoryStatus.READY, None),
             ("US-002", "B", RU, Priority.HIGH, UserStoryStatus.DRAFT, None),
         ],
     )
-    r = client.get(f"/p/{entry.name}/stories")
-    assert "1 delivered" in r.text
-    assert "1 draft" in r.text
-    assert "active</span>" not in r.text
+
+    def page(query: str = "") -> tuple[list[tuple[str, str]], bool, bool]:
+        text = client.get(f"/p/{entry.name}/stories{query}").text
+        chips = re.findall(r'class="l-filter[^>]*>([^<]+) <span class="l-filter-count">(\d+)', text)
+        return chips, 'data-story-id="US-001"' in text, 'data-story-id="US-002"' in text
+
+    chips = [("все", "2"), ("черновик", "1"), ("готова к работе", "1")]
+    assert page() == (chips, True, True)
+    assert page("?status=ready") == (chips, True, False)
+    assert page("?status=in_review") == (chips, False, False)
+    by_status = client.get(f"/p/{entry.name}/stories?group_by=none&sort=status").text
+    assert by_status.index('data-story-id="US-002"') < by_status.index('data-story-id="US-001"')
 
 
 def test_russian_narrative_now_renders_want_and_so_that(stories_client) -> None:  # noqa: F811
@@ -201,7 +209,7 @@ def test_russian_narrative_now_renders_want_and_so_that(stories_client) -> None:
                 "Управляющий",
                 "Как управляющий, я хочу получать алёрты, чтобы избегать стоп-листов",
                 Priority.HIGH,
-                UserStoryStatus.ACCEPTED,
+                UserStoryStatus.READY,
                 None,
             )
         ],
@@ -426,7 +434,7 @@ def test_group_shows_module_boundaries_escaped(stories_client) -> None:  # noqa:
     _seed(
         entry,
         pid,
-        [("US-001", "A", RU, Priority.HIGH, UserStoryStatus.ACCEPTED, "stock")],
+        [("US-001", "A", RU, Priority.HIGH, UserStoryStatus.READY, "stock")],
         sections=[("stock", "Запасы")],
     )
     url = f"/p/{entry.name}/stories?group_by=section"

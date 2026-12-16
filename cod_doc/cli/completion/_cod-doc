@@ -4773,7 +4773,7 @@ _cod-doc() {
     '*--concerns=[Role in whose interest; key, title or alias (repeatable)]:concerns' \
     '(--narrative)--narrative=[Story narrative (as a ... I want ... so that ...)]:narrative' \
     '(--priority)--priority=:priority:(critical high medium low)' \
-    '(--status)--status=:status:(draft accepted delivered deferred)' \
+    '(--status)--status=:status:(draft ready deferred)' \
     '*'{-a+,--acceptance=}'[Acceptance criterion (repeatable; -a '\''crit 1'\'' -a '\''crit 2'\'')]:acceptance-criteria' \
     '(--section)--section=[Story section key (slug)]:section-key' \
     '(--author)--author=:author' \
@@ -5028,10 +5028,10 @@ _cod-doc() {
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--author)--author=:author' \
-    '(--reason)--reason=:reason' \
+    '(--reason)--reason=[Required for the returns marked below]:reason' \
     '(- *)--help[Show this message and exit.]' \
     '1:story-id:_cod_doc_stories' \
-    '2:status:(draft accepted delivered deferred)' && ret=0
+    '2:status:(draft ready in_progress in_review accepted delivered deferred)' && ret=0
   return ret
 }
 

@@ -59,7 +59,7 @@ def _make_story(
     project_id: int,
     *,
     story_id: str = "US-001",
-    status: UserStoryStatus = UserStoryStatus.ACCEPTED,
+    status: UserStoryStatus = UserStoryStatus.READY,
     acceptance: list[str] | None = None,
 ):
     return stories.create(

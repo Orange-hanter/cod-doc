@@ -510,7 +510,7 @@ def _(w: World) -> Expect:
         w.session,
         project_id=w.pid,
         story_id="US-001",
-        new_status=UserStoryStatus.ACCEPTED,
+        new_status=UserStoryStatus.READY,
         author=AUTHOR,
     )
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]

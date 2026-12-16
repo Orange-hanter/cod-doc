@@ -84,7 +84,7 @@ def test_gaps_for_task(demo: None) -> None:
 def _story(s: Session, pid: int) -> None:
     story_service.create(
         s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "p"), narrative="n", priority=Priority.LOW,
-        author=ALICE, status=UserStoryStatus.ACCEPTED,
+        author=ALICE, status=UserStoryStatus.READY,
     )  # fmt: skip
 
 

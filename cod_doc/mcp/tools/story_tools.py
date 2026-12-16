@@ -92,7 +92,8 @@ def register(mcp: FastMCP) -> None:
         dry_run: bool = False,
     ) -> dict[str, Any]:
         """Create a user story. story_id format: US-NNN (e.g. US-001).
-        priority: critical|high|medium|low. status: draft|accepted|delivered|deferred.
+        priority: critical|high|medium|low. status: draft|ready|deferred
+        (other states are reached with story_update_status).
         acceptance: optional list of acceptance criteria strings.
         section: optional story-section key (see story_section_list); unknown
             key is an error, not a silently unsorted story.
@@ -146,11 +147,35 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
     ) -> dict[str, Any]:
-        """Update a story's status. new_status: draft | accepted | delivered | deferred."""
+        """Move a story along its path. Transitions (anything else is an error):
+        draft → ready, deferred
+        ready → in_progress, draft, deferred
+        in_progress → in_review, ready, deferred
+        in_review → accepted, in_progress
+        accepted → delivered, in_progress
+        delivered → accepted
+        deferred → draft, ready
+        ready = agreed, may be worked on; accepted = a human accepted the result:
+        always refused here whatever the author (the web story page or the CLI does it).
+        reason is required for in_review → in_progress, accepted → in_progress and
+        delivered → accepted. Task checkout moves ready → in_progress by itself.
+        """
         from cod_doc.domain.entities import UserStoryStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
         from cod_doc.services.story_service import StoryNotFoundError
+        from cod_doc.services.story_status_machine import StoryStatusError
+
+        # Автора называет сама модель, а токен — владельца, чей агент им пользуется:
+        # ни то, ни другое не доказывает, что решает человек.
+        if new_status == UserStoryStatus.ACCEPTED:
+            raise StoryStatusError(
+                "через MCP историю не принимают, каким бы ни был author: приёмка — решение "
+                f"человека. Он принимает её на странице /p/{project}/stories/{story_id} или "
+                f"командой cod-doc story status {story_id} accepted -p {project} "
+                "--author human:<имя>. Если история согласована и её можно брать в работу, "
+                "это `ready`"
+            )
 
         sf, _ = session_factory(project)
         try:
@@ -248,7 +273,9 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="story_coverage")
     def story_coverage(project: str, story_id: str) -> dict[str, Any]:
         """Return derived coverage status for a story (task progress + acceptance met).
-        status: draft | accepted | in-progress | delivered | deferred.
+        status: ready | in_progress | ready_for_review (all tasks closed, all criteria
+        met) are derived while the stored state is ready or in_progress; draft |
+        deferred | in_review | accepted | delivered are returned as stored.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
@@ -284,8 +311,8 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Mark an acceptance criterion met (or unmet) by its position.
 
-        Coverage only reports `delivered` once every criterion is met and every
-        linked task is done, so this is what closes a story out.
+        Coverage reports `ready_for_review` once every criterion is met and every
+        linked task is closed; acceptance itself is a human's story_update_status.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
@@ -415,7 +442,7 @@ def register(mcp: FastMCP) -> None:
         `<story_id>` (the story it moved to); it must exist in the project.
         null reinstates the criterion. A superseded criterion stays visible in
         story_get but leaves the story_coverage denominator, so it no longer
-        blocks `delivered`; its `met` flag is kept.
+        blocks `ready_for_review`; its `met` flag is kept.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service

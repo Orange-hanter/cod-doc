@@ -668,3 +668,57 @@ def test_key_shared_by_task_and_story_stays_text(stories_client) -> None:
     body = client.get(f"/p/{entry.name}/stories/US-001").text
     assert "см. US-001" in body
     assert ">US-001</a>" not in body
+
+
+# ── COR-033: переходы состояния ───────────────────────────────────────
+
+
+def test_story_page_offers_allowed_transitions(stories_client) -> None:
+    """Кнопка на каждый переход, поле причины — у возвратов; отказ машины — 409, а не 500."""
+    client, entry, project_db_id, _ = stories_client
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    with transactional(make_session_factory(engine)) as session:
+        story_service.create(
+            session,
+            project_id=project_db_id,
+            story_id="US-001",
+            acted_by=role(session, project_db_id, "dev"),
+            narrative="n",
+            priority=Priority.LOW,
+            author="human:test",
+        )
+    engine.dispose()
+    url = f"/p/{entry.name}/stories/US-001"
+
+    def buttons() -> list[tuple[str, bool, str]]:
+        """(цель, требует ли причину, подпись) каждой формы перехода."""
+        forms = re.findall(
+            rf'action="{url}/status".*?</form>', client.get(url).text, flags=re.DOTALL
+        )
+        return [
+            (
+                re.search(r'name="new_status" value="(\w+)"', f).group(1),
+                'name="reason" required' in f,
+                re.search(r"<button[^>]*>([^<]+)</button>", f).group(1),
+            )
+            for f in forms
+        ]
+
+    def move(to: str, reason: str = "") -> int:
+        data = {"new_status": to, "reason": reason}
+        return client.post(f"{url}/status", data=data, follow_redirects=False).status_code
+
+    assert buttons() == [("ready", False, "Готова к работе"), ("deferred", False, "Отложить")]
+    assert move("accepted") == 409
+    assert [move(to) for to in ("ready", "in_progress", "in_review")] == [303] * 3
+    assert "l-tag-warn" in client.get(url).text
+    assert buttons() == [
+        ("accepted", False, "Принять"),
+        ("in_progress", True, "Вернуть в работу"),
+    ]
+    assert move("in_progress", "  ") == 409
+    assert move("accepted") == 303
+    assert "l-tag-ok" in client.get(url).text
+    assert move("delivered") == 303
+    assert buttons() == [("accepted", True, "Снять доставку")]
+    assert move("accepted", "сбой оплаты") == 303

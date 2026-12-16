@@ -36,7 +36,13 @@ from cod_doc.infra.repositories import (
     UserStoryRepository,
 )
 from cod_doc.infra.sql_helpers import is_unique_violation
-from cod_doc.services import activity_service, persona_lookup, search_service, validation
+from cod_doc.services import (
+    activity_service,
+    persona_lookup,
+    search_service,
+    story_status_machine,
+    validation,
+)
 from cod_doc.services import revision_service as rev
 from cod_doc.services.sync_service import leases
 
@@ -79,6 +85,7 @@ def create(
     исполнитель обязателен и берётся из справочника. Пустой справочник — отказ с
     командой, которая его заводит, а не роль, созданная молча.
     """
+    story_status_machine.validate_initial(status)
     if not persona_lookup.all_for_project(session, project_id):
         raise StoryPersonasError(
             f"{story_id}: справочник ролей проекта пуст — заведите роль: "
@@ -304,12 +311,16 @@ def update_status(
     reason: str | None = None,
     expected_parent_revision_id: str | object | None = rev.NO_PARENT_CHECK,
 ) -> UserStory:
+    """Сменить состояние по ``story_status_machine``; то же состояние ничего не пишет."""
     model = _require_story(session, story_id, project_id=project_id)
     old_status = model.status
     if old_status == new_status.value:
         s = UserStoryRepository(session).get_by_story_id(story_id, project_id=project_id)
         assert s is not None
         return s
+    story_status_machine.validate_transition(
+        UserStoryStatus(old_status), new_status, author=author, reason=reason
+    )
 
     model.status = new_status.value
     model.last_updated = datetime.now(UTC)

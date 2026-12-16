@@ -57,7 +57,7 @@ def _make_story(session: Session, project_id: int, story_id: str = "US-001", **k
         acted_by=role(session, project_id, "Управляющий"),
         narrative="Как управляющий, я хочу X, чтобы Y.",
         priority=Priority.MEDIUM,
-        status=UserStoryStatus.ACCEPTED,
+        status=UserStoryStatus.READY,
         author="human:test",
         **kw,
     )
