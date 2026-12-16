@@ -135,6 +135,7 @@ def _key(node: _Node) -> _Key:
 
 
 def _load_nodes(session: Session, project_id: int, *, include_backlog: bool) -> list[_Node]:
+    """Открытые задачи проекта списком; словарь по row_id строит sequence()."""
     rows = session.execute(
         select(
             TaskModel.row_id,
@@ -450,8 +451,8 @@ def task_order(session: Session, *, project_id: int) -> list[str]:
     try:
         return [row.task_id for row in sequence(session, project_id=project_id).rows]
     except RoadmapCycleError:
-        nodes: list[_Node] = _load_nodes(session, project_id, include_backlog=False)
-        return [node.task_id for node in sorted(nodes, key=_key)]
+        open_tasks: list[_Node] = _load_nodes(session, project_id, include_backlog=False)
+        return [task.task_id for task in sorted(open_tasks, key=_key)]
 
 
 def _plan_bars(nodes: dict[int, _Node], rows: Sequence[QueueRow]) -> tuple[PlanBar, ...]:

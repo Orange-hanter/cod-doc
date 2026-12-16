@@ -171,6 +171,5 @@ def test_overview_shows_ready_work_in_queue_order(client: TestClient) -> None:
     assert last["title"] == f"поддержка {EXTRA - 1}"
     _cli("queue", "move", f"task:{last['ref']}", "--position", "1")
     page = client.get(f"/p/{SLUG}").text
-    ready = page[page.index("Готовы к старту") : page.index("Планы", page.index("Готовы к старту"))]
-    titles = list(dict.fromkeys(re.findall(r"rfc task|общая|поддержка \d+", ready)))
+    titles = re.findall(r'id="ready-[^"]+".*?l-clamp-2">([^<]+)<', page, re.DOTALL)
     assert titles == [last["title"], "rfc task", "общая", "поддержка 0", "поддержка 1"]
