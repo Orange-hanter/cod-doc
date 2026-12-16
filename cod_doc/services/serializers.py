@@ -51,8 +51,8 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
 
     When ``session`` is provided, blocked_by/affects_files/story_id are
     populated from related tables (`dependency`, `affected_file`,
-    `story_link`), and ``plan_scope`` / ``section_letter`` are resolved
-    from `plan` / `plan_section` (RFC 27 F7 — один запрос на строку).
+    `story_link`), and ``plan_scope`` / ``section_letter`` / ``module_key`` are
+    resolved from `plan` / `plan_section` (RFC 27 F7 — один запрос на строку).
     Without session, they default to empty/None (legacy behaviour for
     callers that don't care about graph relations).
     """
@@ -66,6 +66,7 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
         "section_id": t.section_id,
         "plan_scope": None,
         "section_letter": None,
+        "module_key": None,
         "description": t.description,
         "acceptance": t.acceptance,
         "blocked_reason": t.blocked_reason,
@@ -86,19 +87,22 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
             DependencyModel,
             PlanModel,
             PlanSectionModel,
+            StorySectionModel,
             TaskModel,
         )
         from cod_doc.services.story_lookup import story_id_for_task
 
         plan_row = session.execute(
-            select(PlanModel.scope, PlanSectionModel.letter)
+            select(PlanModel.scope, PlanSectionModel.letter, StorySectionModel.key)
             .select_from(PlanModel)
             .outerjoin(PlanSectionModel, PlanSectionModel.row_id == t.section_id)
+            .outerjoin(StorySectionModel, StorySectionModel.row_id == PlanSectionModel.module_id)
             .where(PlanModel.row_id == t.plan_id)
         ).one_or_none()
         if plan_row is not None:
             result["plan_scope"] = plan_row[0]
             result["section_letter"] = plan_row[1]
+            result["module_key"] = plan_row[2]
         result["blocked_by"] = list(
             session.execute(
                 select(TaskModel.task_id)

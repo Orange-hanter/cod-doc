@@ -175,9 +175,10 @@ def section_list(ctx: click.Context, project: str, as_json: bool) -> None:
 @_JSON
 @click.pass_context
 def section_show(ctx: click.Context, key: str, project: str, as_json: bool) -> None:
-    """Show a product module: title, boundaries, spec document and its stories."""
-    from cod_doc.services import story_service
+    """Show a product module: boundaries, spec document, stories and support tasks."""
+    from cod_doc.services import story_service, task_service
     from cod_doc.services.serializers import story_section_to_dict
+    from cod_doc.services.story_lookup import story_id_for_task
 
     with _section_session(project, ctx) as (session, project_id):
         section = story_service.get_section(session, project_id, key) if key else None
@@ -188,11 +189,18 @@ def section_show(ctx: click.Context, key: str, project: str, as_json: bool) -> N
             for s in story_service.list_for_project(session, project_id)
             if s.section_id == section.row_id
         ]
+        support = [
+            {"task_id": t.task_id, "status": t.status.value, "title": t.title}
+            for t in task_service.list_for_project(session, project_id, module=key)
+            if story_id_for_task(session, project_id=project_id, task_id=t.task_id) is None
+        ]
     row = {**story_section_to_dict(section), "story_ids": story_ids}
     if as_json:
-        _emit(row)
-    else:
-        _echo_section({**row, "story_ids": ", ".join(story_ids) or None})
+        _emit({**row, "support_tasks": support})
+        return
+    _echo_section({**row, "story_ids": ", ".join(story_ids) or None})
+    for t in support:
+        click.echo(f"support task: {t['task_id']} [{t['status']}] {printable(t['title'])}")
 
 
 @story_section.command("update")
@@ -326,7 +334,10 @@ def story_set_section(
     author: str,
     reason: str | None,
 ) -> None:
-    """Assign STORY_ID to section KEY (or --clear to detach)."""
+    """Assign STORY_ID to section KEY (or --clear to detach).
+
+    The story's tasks in the `stream` plan follow it; detaching leaves them.
+    """
     from cod_doc.infra.db import transactional
     from cod_doc.services import story_service
     from cod_doc.services.story_service import SectionNotFoundError, StoryNotFoundError

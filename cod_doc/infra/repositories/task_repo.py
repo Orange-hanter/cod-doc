@@ -106,6 +106,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
         type: TaskType | None = None,
         plan_id: int | None = None,
         section_id: int | None = None,
+        module_id: int | None = None,
         completed_since: datetime | None = None,
         updated_since: datetime | None = None,
         has_commit: bool | None = None,
@@ -133,6 +134,8 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
             conds.append(TaskModel.plan_id == plan_id)
         if section_id is not None:
             conds.append(TaskModel.section_id == section_id)
+        if module_id is not None:
+            conds.append(TaskModel.section.has(module_id=module_id))
         if completed_since is not None:
             # NULL не проходит: задача без completed_at не «закрыта после …».
             conds.append(TaskModel.completed_at >= completed_since)
@@ -159,6 +162,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
         type: TaskType | None = None,
         plan_id: int | None = None,
         section_id: int | None = None,
+        module_id: int | None = None,
         completed_since: datetime | None = None,
         updated_since: datetime | None = None,
         has_commit: bool | None = None,
@@ -172,6 +176,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
             type=type,
             plan_id=plan_id,
             section_id=section_id,
+            module_id=module_id,
             completed_since=completed_since,
             updated_since=updated_since,
             has_commit=has_commit,
@@ -196,6 +201,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
         type: TaskType | None = None,
         plan_id: int | None = None,
         section_id: int | None = None,
+        module_id: int | None = None,
         completed_since: datetime | None = None,
         updated_since: datetime | None = None,
         has_commit: bool | None = None,
@@ -208,6 +214,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
             type=type,
             plan_id=plan_id,
             section_id=section_id,
+            module_id=module_id,
             completed_since=completed_since,
             updated_since=updated_since,
             has_commit=has_commit,

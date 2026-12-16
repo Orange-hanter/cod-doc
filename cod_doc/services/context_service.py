@@ -613,6 +613,10 @@ def _build_task_context(
             (("description", task.description), ("acceptance", task.acceptance)),
         )
     )
+    if (module := task.section.module) is not None:
+        entry = {"key": module.key, "title": module.title}
+        if budget.afford(_entries_cost((entry,))):
+            packet.core["module"] = entry
 
     # L1: sibling tasks in the same plan section (context)
     if task.plan_id and budget.remaining:

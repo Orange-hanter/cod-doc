@@ -150,9 +150,9 @@ def register(mcp: FastMCP) -> None:
             {
               "name": "task_create",
               "family": "task",
-              "description": "Create a new DB task in a plan section.\\n...",
+              "description": "Create a new DB task under one of three roots.\\n...",
               "input_schema": {<JSON Schema>},
-              "required_params": ["project", "plan_scope", ...],
+              "required_params": ["project", "title", ...],
               "optional_params": [{"name": "id_prefix", "type": "...", "default": ...}, ...],
               "deprecated": false,
               "examples": [],         # placeholder — populated for future tools

@@ -222,7 +222,7 @@ def test_cli_section_without_plan_fails(tmp_path: Path) -> None:
 
 
 def test_cli_json_row_keys(tmp_path: Path) -> None:
-    """Форма --json-строки зафиксирована: прежние поля + четыре новых."""
+    """Форма --json-строки зафиксирована: прежние поля + пять новых."""
     _seed(tmp_path)
     result = _run(["--json"])
     assert result.exit_code == 0, result.output
@@ -236,6 +236,7 @@ def test_cli_json_row_keys(tmp_path: Path) -> None:
         "priority",
         "plan_scope",
         "section_letter",
+        "module_key",
         "completed_at",
         "completed_commit",
     }

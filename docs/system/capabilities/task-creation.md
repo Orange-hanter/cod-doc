@@ -21,7 +21,14 @@ related_docs:
 (snake_case) и CLI `cod-doc task create|status|complete`. Checkout в CLI нет.
 Новая задача стартует в `todo` (legacy-алиас `pending`). Переход
 `todo→in_progress` только через `task_checkout` (ADO-039). MCP `task_create`
-по умолчанию отклоняет дубликат title (`allow_duplicate=False`). Ниже —
+по умолчанию отклоняет дубликат title (`allow_duplicate=False`).
+
+Корень задачи — один из трёх (COR-032): секция плана, история или продуктовый
+модуль. Без плана задача ложится в план `stream`, в секцию модуля истории или
+названного модуля (IDE-009); эта секция — единственная связь задачи с модулем.
+История переезжает в другой модуль — её задачи из `stream` переезжают с ней.
+
+Ниже —
 Restate-era YAML, это не контракт.
 
 ## 1. Что нужно автоматизировать
@@ -42,8 +49,8 @@ Restate-era YAML, это не контракт.
 
 | Поверхность | Команда |
 |-------------|---------|
-| CLI | `cod-doc task create -p <slug> --plan <plan> --section <letter> --title "<text>" --type <type> [--priority <p>] [--id <ID> \| --prefix <P>] [--description …] [--acceptance …]` |
-| MCP | `task_create(...)`, пакетно — `task_create_many(...)`; `blocked_by` / `affects_files` / `story_id` — только здесь |
+| CLI | `cod-doc task create -p <slug> --plan <plan> --section <letter> --title "<text>" --type <type> --priority <p> [--id <ID> \| --prefix <P>] [--description …] [--acceptance …]`; вместо `--plan`/`--section` — `--story <US>` или `--module <KEY>` |
+| MCP | `task_create(...)`, пакетно — `task_create_many(...)`; `blocked_by` / `affects_files` — только здесь |
 | TUI | *(planned)* пошаговая форма задачи; `cod-doc wizard` сегодня — мастер конфига и первого проекта |
 | REST | *(planned)* `POST /api/v1/tasks`; в `/api/v1` сегодня только findings, context, search |
 
@@ -111,7 +118,7 @@ Restate-era YAML, это не контракт.
 
 ## 5. Запрещённые сценарии
 
-- Создание таска без `plan` — запрет на уровне схемы (`NOT NULL`).
+- Создание таска без корня (плана, истории или модуля) — отказ; `plan_id` в схеме `NOT NULL`, без плана его даёт `stream`.
 - Ручная правка markdown без последующего import — не запрещена, но при следующем export перезапишется из БД.
 - Попытка создать таск с `status: done` сразу — error (нужно пройти `pending → in-progress → done`).
 - Циклы в `depends_on` — error при insert, с указанием узлов цикла.

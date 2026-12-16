@@ -20,9 +20,10 @@ def test_describe_known_tool_returns_full_contract() -> None:
     assert "input_schema" in result
     assert "project" in result["required_params"]
     assert isinstance(result["optional_params"], list)
-    # Some plan-aware fields are required for task_create:
-    assert "plan_scope" in result["required_params"]
-    assert "section_letter" in result["required_params"]
+    # COR-032: корень задачи — план, история или модуль; обязателен один, а не план.
+    assert "title" in result["required_params"]
+    optional = {p["name"] for p in result["optional_params"]}
+    assert {"plan_scope", "section_letter", "story_id", "module"} <= optional
     assert result["deprecated"] is False
 
 

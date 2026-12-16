@@ -86,6 +86,7 @@ from .sections import (
     update_section,
 )
 from .stream import (
+    STREAM_SCOPE,
     ensure_module_section,
     ensure_stream_plan,
     remove_module_sections,
@@ -93,6 +94,7 @@ from .stream import (
 )
 
 __all__ = [
+    "STREAM_SCOPE",
     "ChainEntry",
     "CriticalPathResult",
     "DerivedStatus",
