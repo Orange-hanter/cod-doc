@@ -4,6 +4,8 @@ type: rfc
 
 # 31 — Приём идей и точка обязательства
 
+> **Статус: принят владельцем 2026-12-16**, план `idea-intake-2026-12`.
+>
 > Категория: 🟡 Адаптация · Риск: средний · Зависимости: RFC 30 (жизненный цикл
 > RFC — только для трека L), RFC 26 (правка графа плана), OQM (открытые
 > вопросы — образец сущности), STL-004 (`story_task`)
@@ -23,7 +25,7 @@ ROADMAP. Kanban называет границу между «вариантам�
 1. Идея — **своя сущность** с метаданными, а не вид открытого вопроса.
 2. Невзятые идеи **не протухают автоматически** — их судьба на человеке.
 3. Работы без RFC живут в **одном потоковом плане** на проект, секция на
-   capability (исследование §7.3).
+   модуль (исследование §7.3; с 2026-12-16 — модуль вместо capability).
 4. Треки по размеру S / M / L / expedite (исследование §4.3).
 
 ## 2. Текущее состояние (проверено по коду 2026-09-30)
@@ -60,7 +62,7 @@ CREATE TABLE idea (
   context       TEXT,
   size          VARCHAR(16),                   -- S | M | L | expedite; NULL = не оценена
   goal          TEXT,                          -- какую цель vision двигает (обязательна для L)
-  capability    VARCHAR(255),                  -- doc_key capability; адрес секции потокового плана
+  module_id     INTEGER REFERENCES story_section(row_id) ON DELETE SET NULL,  -- модуль продукта; адрес секции потокового плана
   status        VARCHAR(16) NOT NULL DEFAULT 'new',
   source_kind   VARCHAR(16) NOT NULL DEFAULT 'human',  -- human | agent | finding | question | audit
   source_ref    VARCHAR(255),                  -- FND-…, Q-…, doc_key аудита
@@ -74,15 +76,17 @@ CREATE TABLE idea (
   CHECK (status IN ('new','shaped','promoted','parked','dropped')),
   CHECK (size IS NULL OR size IN ('S','M','L','expedite'))
 );
-CREATE TABLE idea_link (…)  -- копия open_question_link: to_kind/to_ref/relation/note
 ```
+
+Связи идеи — общий граф (RFC 39): `relate` / `relations`, вид ссылки `idea`,
+встроенный тип `promoted_to` (идея → задача, история, документ).
 
 Цикл:
 
 | Статус | Смысл | Переход в него |
 |---|---|---|
 | `new` | записана | создание |
-| `shaped` | есть problem, size, capability; для L — goal | `idea_update`, когда поля заполнены (проверка сервисом) |
+| `shaped` | есть problem и size; для L — goal | `idea_update`, когда поля заполнены (проверка сервисом) |
 | `promoted` | стала задачей / историей / RFC — терминальный | `idea_promote` |
 | `parked` | отложена человеком, без срока | `idea_park` |
 | `dropped` | отклонена с причиной — терминальный | `idea_drop` |
@@ -105,8 +109,8 @@ def promote(session, *, project_id, idea_id, to: Literal["task", "story", "rfc"]
 
 | `to` | Что делает | Требования |
 |---|---|---|
-| `task` (S, expedite) | создаёт задачу в секции capability потокового плана (§3.3), `description` из problem+context, ребро `idea_link relation=promoted_to`; статус `backlog`, при `commit=True` — `todo`; expedite → `priority=critical` | `size ∈ {S, expedite}`, capability задана |
-| `story` (M) | создаёт `user_story` status `draft` под story_section capability | `size=M` |
+| `task` (S, expedite) | создаёт задачу в секции модуля потокового плана (§3.4), `description` из problem+context, ребро `promoted_to`; статус `backlog`, при `commit=True` — `todo`; expedite → `priority=critical` | `size ∈ {S, expedite}`, модуль задан |
+| `story` (M) | создаёт `user_story` status `draft` в модуле идеи | `size=M`, модуль задан |
 | `rfc` (L) | **не пишет RFC**: связывает идею с уже существующим документом `target_ref` (агент пишет RFC по скиллу `rfc-authoring`); после RFC 30 — проверяет `type=rfc` | `size=L`, goal задан, документ существует |
 
 Несоответствие `size` и `to` — ошибка с подсказкой, а не молчаливое
@@ -129,11 +133,12 @@ def promote(session, *, project_id, idea_id, to: Literal["task", "story", "rfc"]
 
 - Plan scope `stream`, `principle="stream: работы без RFC"` — создаётся
   лениво первым `idea_promote(to="task")` или `cod-doc plan stream ensure`.
-- Секция на capability: заголовок — title capability, буква — следующая
-  свободная (до двух символов, F7-смежное `validation/_patterns.py:19`).
-  Карта `capability doc_key → section` хранится в новом поле
-  `plan_section.capability_doc_key` (nullable; миграция не трогает
-  `document`).
+- Секция на модуль продукта (`story_section`): заголовок — название модуля,
+  буква — следующая свободная (до двух символов, F7-смежное
+  `validation/_patterns.py:19`). Связь хранится в новом поле
+  `plan_section.module_id` (nullable FK на `story_section`; миграция не
+  трогает `document`). При слиянии модулей задачи секции-источника
+  переезжают в секцию цели.
 - `plan_ready(..., section_letter: str | None = None)` — копия фильтра
   `task_list` (F7).
 
@@ -152,20 +157,18 @@ def promote(session, *, project_id, idea_id, to: Literal["task", "story", "rfc"]
 | создать / карточка / список / правка | `idea_create` / `idea_get` / `idea_list` / `idea_update` | `cod-doc idea new / show / list / edit` |
 | породить | `idea_promote` | `cod-doc idea promote I-007 --to task [--commit]` |
 | отложить / отклонить / вернуть | `idea_park` / `idea_drop` / `idea_reopen` | `idea park / drop --why / reopen` |
-| ссылки | `idea_link` (`detach=true`) | `idea link / unlink` |
+| ссылки | `relate` / `unrelate` / `relations` | `cod-doc relate` |
 
-9 тулов: `standard` 164 → 173, `full` 168 → 177; `plan_ready` меняет
-сигнатуру без нового тула. Веб: `/p/{slug}/ideas` (список по статусам,
+8 новых тулов в `standard` и `full`; `plan_ready` меняет сигнатуру без
+нового тула. Веб: `/p/{slug}/ideas` (список по статусам,
 карточка с формой promote), колонка Backlog на доске. Скилл `rfc-authoring`:
 порог из F9 ссылается на `idea.size`; новый скилл `idea-triage` — как
 оценивать размер (порог RFC, SPIDR для нарезки M).
 
 ## 4. Миграция и обратная совместимость
 
-- Миграция `0043_ideas`: таблицы `idea`, `idea_link`; колонка
-  `plan_section.capability_doc_key`. `document` не трогается — ограничение
-  про `batch_alter_table` не применяется. Номер согласовать с ветками
-  RFC 28–30, если они вольются раньше.
+- Миграция: таблица `idea` и колонка `plan_section.module_id`. Номер —
+  следующий свободный на момент реализации. `document` не трогается.
 - `task_create` без `status` ведёт себя как раньше; существующие 144 `todo`
   не переводятся в backlog — ретроспективно «обязательство» не
   восстановить.
@@ -194,9 +197,9 @@ def promote(session, *, project_id, idea_id, to: Literal["task", "story", "rfc"]
 
 8 задач, ~1 неделя агентской работы:
 
-1. Модель + миграция `0043_ideas` + домен (`EntityKind.IDEA`).
+1. Модель + миграция + домен (`EntityKind.IDEA`).
 2. Сервис `idea_service` (crud, park/drop/reopen, links) + событие на каждую мутацию + parity-спека.
-3. `idea_promote` для task/story/rfc + потоковый план (`plan_section.capability_doc_key`, ensure).
+3. `idea_promote` для task/story/rfc + потоковый план (`plan_section.module_id`, ensure).
 4. `task_create(status=…)` + событие `task.committed`.
 5. `plan_ready(section_letter)`.
 6. MCP-тулы и CLI-группа `idea`; счётчики профилей, zsh.
@@ -208,3 +211,12 @@ def promote(session, *, project_id, idea_id, to: Literal["task", "story", "rfc"]
 1. Нужен ли запрет `backlog → todo` для агентов после замера `task.committed`?
 2. `idea_promote(to="story")` — создавать и заготовку критериев в EARS (RFC 32)
    или оставлять пустой до RFC 32?
+
+## 8. Пересмотр 2026-12-16 по RFC 43 §8
+
+Секция потокового плана заводится на **модуль** (`story_section`), а не на
+capability-документ: задачи поддержки собираются там же, где истории. В §3.2,
+§3.4 и §4 вместо `plan_section.capability_doc_key` — `plan_section.module_id`.
+Модуль задаётся идее при продвижении в задачу или
+историю, раньше он не обязателен. Тексты §3 и §4 приведены к этому решению. План `stream` создаёт система, вызывающий
+его не называет (COR-032).
