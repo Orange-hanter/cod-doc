@@ -18,7 +18,7 @@ from cod_doc.domain.entities import EntityKind, StorySection
 from cod_doc.infra import ordering
 from cod_doc.infra.models import DocumentModel, StorySectionModel, UserStoryModel
 from cod_doc.infra.repositories import StorySectionRepository
-from cod_doc.services import activity_service, validation
+from cod_doc.services import activity_service, plan_service, validation
 from cod_doc.services import revision_service as rev
 from cod_doc.services.doc_errors import DocumentNotFoundError
 from cod_doc.services.serializers import story_section_to_dict
@@ -349,7 +349,7 @@ def merge_sections(
     author: str,
     reason: str | None = None,
 ) -> SectionMerge:
-    """Перенести все истории ``source`` в ``target`` и удалить ``source``.
+    """Перенести истории и задачи потока ``source`` в ``target`` и удалить ``source``.
 
     Границы ``target`` не меняются; границы ``source`` остаются в результате и
     в ревизии — перенести нужное решает вызывающий.
@@ -375,6 +375,14 @@ def merge_sections(
             author=author,
             reason=reason or f"merge section {source_key} → {target_key}",
         )
+    plan_service.remove_module_sections(
+        session,
+        project_id=project_id,
+        module_key=source_key,
+        into=target_key,
+        author=author,
+        reason=reason or f"merge section {source_key} → {target_key}",
+    )
     removed = _remove(
         session,
         source,
@@ -397,7 +405,11 @@ def delete_section(
     author: str,
     reason: str | None = None,
 ) -> StorySection:
-    """Удалить пустой модуль; есть истории — ``SectionHasStoriesError`` с их числом."""
+    """Удалить пустой модуль вместе с его пустой секцией потокового плана.
+
+    Есть истории — ``SectionHasStoriesError``, есть задачи в секции потока —
+    ``plan_service.ModuleHasTasksError``; обе ошибки несут число.
+    """
     model = _require_section(session, project_id, key)
     count = session.scalar(
         select(func.count())
@@ -406,6 +418,13 @@ def delete_section(
     )
     if count:
         raise SectionHasStoriesError(key, count)
+    plan_service.remove_module_sections(
+        session,
+        project_id=project_id,
+        module_key=key,
+        author=author,
+        reason=reason or f"delete section {key}",
+    )
     return _remove(
         session,
         model,

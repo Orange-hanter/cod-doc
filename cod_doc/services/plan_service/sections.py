@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import PlanSection
+    from cod_doc.infra.models import StorySectionModel
 
 
 class PlanAlreadyExistsError(ValueError):
@@ -243,9 +244,13 @@ def create_section(
     author: str,
     slug: str | None = None,
     position: int | None = None,
+    module: StorySectionModel | None = None,
     reason: str | None = None,
 ) -> PlanSection:
     """Добавить секцию в план. ``position`` по умолчанию — в конец списка.
+
+    ``module`` привязывает секцию к модулю; его передаёт только
+    ``ensure_module_section`` (IDE-009).
 
     Секция собирается через ``build_section`` (ADO-199): буква приводится к
     верхнему регистру и проверяется вместе с заголовком, позицией и явным
@@ -268,6 +273,10 @@ def create_section(
         slug=slug,
         position=position if position is not None else len(current),
     )
+    bound: dict[str, object] = {}
+    if module is not None:
+        section.module_id = module.row_id
+        bound["module"] = module.key
     # CLO-004: ранг между соседями по заявленной позиции, соседи не трогаются.
     section.rank = ordering.insert_rank(
         session, PlanSectionModel, position=section.position, plan_id=plan.row_id
@@ -299,6 +308,7 @@ def create_section(
             title=created.title,
             slug=created.slug,
             position=created.position,
+            **bound,
         ),
         reason=reason or "create_section",
     )
@@ -315,6 +325,7 @@ def create_section(
             "title": created.title,
             "slug": created.slug,
             "position": created.position,
+            **bound,
         },
         summary=f"Plan {plan_scope}: section {created.letter} created",
     )

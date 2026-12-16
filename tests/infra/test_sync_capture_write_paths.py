@@ -966,6 +966,33 @@ def _(w: World) -> Expect:
     return [("plan_section", uid)]
 
 
+@case("plan_service.ensure_stream_plan")
+def _(w: World) -> Expect:
+    plan_service.ensure_stream_plan(w.session, project_id=w.pid, author=AUTHOR)
+    return [("plan", w.later(PlanModel, scope="stream"))]
+
+
+@case("plan_service.ensure_module_section")
+def _(w: World) -> Expect:
+    plan_service.ensure_module_section(
+        w.session, project_id=w.pid, module_key="core", author=AUTHOR
+    )
+    return [("plan_section", w.later(PlanSectionModel, title="Core"))]
+
+
+@case("plan_service.remove_module_sections")
+def _(w: World) -> Expect:
+    plan_service.ensure_module_section(
+        w.session, project_id=w.pid, module_key="core", author=AUTHOR
+    )
+    w.commit()
+    uid = w.now(PlanSectionModel, title="Core")
+    plan_service.remove_module_sections(
+        w.session, project_id=w.pid, module_key="core", author=AUTHOR, reason="gone"
+    )
+    return [("plan_section", uid)]
+
+
 # adr_service --------------------------------------------------------------------------
 
 

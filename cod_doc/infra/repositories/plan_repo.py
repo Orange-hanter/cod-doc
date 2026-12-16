@@ -84,6 +84,7 @@ class PlanSectionRepository(BaseRepository[PlanSection, PlanSectionModel]):
             position=model.position,
             rank=model.rank,
             doc_id=model.doc_id,
+            module_id=model.module_id,
         )
 
     def _to_model(self, entity: PlanSection) -> PlanSectionModel:
@@ -95,6 +96,7 @@ class PlanSectionRepository(BaseRepository[PlanSection, PlanSectionModel]):
             "position": entity.position,
             "rank": entity.rank,
             "doc_id": entity.doc_id,
+            "module_id": entity.module_id,
         }
         if entity.row_id is not None:
             kwargs["row_id"] = entity.row_id

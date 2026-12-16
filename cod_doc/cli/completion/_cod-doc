@@ -3041,6 +3041,7 @@ _cod-doc() {
         (reverse)       _cod_doc_plan_reverse && ret=0 ;;
         (section)       _cod_doc_plan_section && ret=0 ;;
         (show)          _cod_doc_plan_show && ret=0 ;;
+        (stream)        _cod_doc_plan_stream && ret=0 ;;
         (*)             _default && ret=0 ;;
       esac
       ;;
@@ -3064,6 +3065,7 @@ _cod-doc() {
     'reverse:Reverse chain; tasks unblocked when TASK_ID completes.'
     'section:Секции плана; write-путь через plan_service.'
     'show:Show progress overview for a plan.'
+    'stream:Потоковый план `stream`; работы без RFC, секция на продуктовый моду…'
   )
   _describe -t cod-doc-plan-commands 'cod-doc plan command' cmds
 }
@@ -3341,6 +3343,46 @@ _cod-doc() {
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' \
     '1:plan-scope:_cod_doc_plans' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_plan_stream] )) || _cod_doc_plan_stream() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_plan_stream_commands' \
+    '*:: :->cod_doc_plan_stream_cmd' && ret=0
+
+  case $state in
+    (cod_doc_plan_stream_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-plan-stream-$words[1]:"
+      case $words[1] in
+        (ensure) _cod_doc_plan_stream_ensure && ret=0 ;;
+        (*)      _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_plan_stream_commands] )) || _cod_doc_plan_stream_commands() {
+  local -a cmds
+  cmds=(
+    'ensure:Завести план `stream`, а с --module — и секцию модуля. Повтор ничег…'
+  )
+  _describe -t cod-doc-plan-stream-commands 'cod-doc plan stream command' cmds
+}
+
+(( $+functions[_cod_doc_plan_stream_ensure] )) || _cod_doc_plan_stream_ensure() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--module)--module=[Ключ модуля — завести и его секцию]:module' \
+    '(--author)--author=[Автор ревизии]:author' \
+    '(- *)--help[Show this message and exit.]' && ret=0
   return ret
 }
 
@@ -4841,9 +4883,9 @@ _cod-doc() {
   local -a cmds
   cmds=(
     'add:Create a story section. KEY is a slug; lowercase, digits, dashes.'
-    'delete:Delete an empty module KEY; one that holds stories is refused (see…'
+    'delete:Delete an empty module KEY; one that holds stories or tasks is refu…'
     'list:List story sections with their story counts.'
-    'merge:Move every story of SOURCE_KEY to TARGET_KEY, then delete SOURCE_KE…'
+    'merge:Move stories and stream tasks of SOURCE_KEY to TARGET_KEY, then del…'
     'show:Show a product module; title, boundaries, spec document and its sto…'
     'update:Update title and boundaries of module KEY. Omitted = unchanged, ""…'
   )

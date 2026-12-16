@@ -83,6 +83,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0063_drop_story_persona": True,
         # story_section.responsibility/out_of_scope/spec_doc_id — уезжающие колонки (COR-030).
         "0064_story_section_boundaries": True,
+        # plan_section.module_id — уезжающая колонка: модуль секции потока (IDE-009).
+        "0065_plan_section_module": True,
     }
 )
 

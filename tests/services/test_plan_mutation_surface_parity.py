@@ -22,7 +22,9 @@ RFC 26 §5.2, задача 6. До RFC 26 ``plan_service`` под сканеро
 вводящее в заблуждение. Запись ревизии документа — дело ``doc_service``, чей
 паритет стережёт ``test_doc_mutation_surface_parity.py``.
 
-``surface_debt`` и ``internal_only`` пусты: паритет полный.
+Функции потокового плана (``stream.py``, IDE-009) пишут через ``create_plan``,
+``create_section`` и ``delete_section`` из соседнего модуля, поэтому эти имена
+добавлены в ``extra_audit_calls``: без них детектор счёл бы функции чтением.
 """
 
 from __future__ import annotations
@@ -49,8 +51,22 @@ SPEC = ServiceSpec(
             "update_section",
             "move_section",
             "delete_section",
+            "ensure_stream_plan",
+            "ensure_module_section",
+            "remove_module_sections",
         }
     ),
+    extra_audit_calls=frozenset({"create_plan", "create_section", "delete_section"}),
+    surface_debt={
+        name: (
+            frozenset({"mcp"}),
+            "отдельного тула нет: на MCP потоковый план заводит task_create с корнем story/module",
+        )
+        for name in ("ensure_stream_plan", "ensure_module_section")
+    },
+    internal_only={
+        "remove_module_sections": "шаг story_section_merge/delete: секция уходит вместе с модулем",
+    },
     known_reads=frozenset(
         {
             # reads.py
@@ -79,6 +95,8 @@ SPEC = ServiceSpec(
             "critical_path",
             # _internals.py
             "build_section",
+            # stream.py
+            "require_module",
         }
     ),
 )
@@ -125,6 +143,9 @@ def test_discovered_mutations_exact() -> None:
         "update_section",
         "move_section",
         "delete_section",
+        "ensure_stream_plan",
+        "ensure_module_section",
+        "remove_module_sections",
     }
 
 

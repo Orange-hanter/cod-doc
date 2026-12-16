@@ -18,6 +18,26 @@ class TaskNotFoundInPlanError(LookupError):
     pass
 
 
+class UnknownModuleError(ValueError):
+    """Продуктового модуля (``story_section``) с таким ключом в проекте нет."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"module {key!r} not found in project; see story_section_list")
+        self.key = key
+
+
+class ModuleHasTasksError(ValueError):
+    """Модуль, в чьей секции потокового плана есть задачи, не удаляется."""
+
+    def __init__(self, key: str, task_count: int) -> None:
+        super().__init__(
+            f"module {key!r} still holds {task_count} task(s) in plan 'stream': "
+            "merge it or move them first"
+        )
+        self.key = key
+        self.task_count = task_count
+
+
 class DerivedStatus(StrEnum):
     EMPTY = "empty"
     PENDING = "pending"

@@ -53,6 +53,7 @@ activity event в транзакции самой мутации
 | Поправить секцию | `update_section` | `plan_section_update` | `cod-doc plan section update` |
 | Переставить секцию | `move_section` | `plan_section_move` | `cod-doc plan section move` |
 | Удалить секцию | `delete_section` | `plan_section_delete` | `cod-doc plan section rm` |
+| Потоковый план `stream` (работы без RFC) и секция модуля в нём | `ensure_stream_plan`, `ensure_module_section` | отдельного тула нет — заводит `task_create` | `cod-doc plan stream ensure [--module KEY]` |
 | Список планов | `list_plans_summary` | `plan_list` | `cod-doc plan list` |
 | Список секций | `list_sections` (CLI); MCP считает task counts своим запросом | `plan_sections_list` | `cod-doc plan section list` |
 | Пересчитать progress | `plan_service.recalc` ← MCP `plan_progress` / CLI `cod-doc plan progress`, `cod-doc plan show` |

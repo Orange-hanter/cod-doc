@@ -597,6 +597,8 @@ class PlanSection:
     #: Дробный ранг (RFC 29 §3.2, CLO-004); ``None`` — поставит ``ordering``.
     rank: str | None = None
     doc_id: int | None = None
+    #: Модуль (``story_section``), чьи задачи собирает секция потокового плана (IDE-009).
+    module_id: int | None = None
 
 
 @dataclass(slots=True)

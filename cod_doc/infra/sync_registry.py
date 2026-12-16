@@ -1178,7 +1178,7 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "last_updated",
             }
         ),
-        "plan_section": frozenset({"plan_id", "letter", "title", "slug", "doc_id"}),
+        "plan_section": frozenset({"plan_id", "letter", "title", "slug", "doc_id", "module_id"}),
         "project": frozenset({"slug", "title", "created", "updated"}),
         "revision": frozenset(
             {

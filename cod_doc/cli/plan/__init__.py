@@ -16,6 +16,7 @@ from . import (  # noqa: F401 — registration side-effects
     cmd_ready,
     cmd_section,
     cmd_show,
+    cmd_stream,
 )
 from ._group import plan
 

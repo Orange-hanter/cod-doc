@@ -254,7 +254,7 @@ def section_merge(
     reason: str | None,
     as_json: bool,
 ) -> None:
-    """Move every story of SOURCE_KEY to TARGET_KEY, then delete SOURCE_KEY.
+    """Move stories and stream tasks of SOURCE_KEY to TARGET_KEY, then delete SOURCE_KEY.
 
     Target boundaries stay as they are; the deleted module's ones are printed.
     """
@@ -295,7 +295,7 @@ def section_merge(
 def section_delete(
     ctx: click.Context, key: str, project: str, author: str, reason: str | None, as_json: bool
 ) -> None:
-    """Delete an empty module KEY; one that holds stories is refused (see merge)."""
+    """Delete an empty module KEY; one that holds stories or tasks is refused (see merge)."""
     from cod_doc.services import story_service
     from cod_doc.services.serializers import story_section_to_dict
 
