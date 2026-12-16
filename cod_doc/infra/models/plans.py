@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -18,6 +19,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+
+if TYPE_CHECKING:
+    from .stories import StorySectionModel
 
 
 class PlanModel(RankMixin, SyncUidMixin, Base):
@@ -73,7 +77,13 @@ class PlanSectionModel(RankMixin, SyncUidMixin, Base):
     doc_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("document.row_id", ondelete="SET NULL")
     )
+    #: Модуль секции потокового плана (IDE-009). Без UNIQUE: две реплики могут
+    #: завести секцию одному модулю независимо, и индекс ронял бы pull.
+    module_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("story_section.row_id", ondelete="SET NULL")
+    )
 
+    module: Mapped[StorySectionModel | None] = relationship()
     plan: Mapped[PlanModel] = relationship(back_populates="sections")
     tasks: Mapped[list[TaskModel]] = relationship(
         back_populates="section",

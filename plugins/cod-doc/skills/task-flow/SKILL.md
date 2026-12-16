@@ -61,6 +61,9 @@ activity events.
 |---|---|---|
 | checkout | `task_checkout` | `cod-doc task checkout <TASK_ID> -p <slug> --agent <имя>` |
 | release | `task_release` | `cod-doc task release <TASK_ID> -p <slug> --agent <имя>` (`--force` — чужой лок) |
+| создание в секции плана | `task_create(plan_scope, section_letter, …)` | `cod-doc task create --plan <scope> --section <L> … -p <slug>` |
+| создание в истории или модуле, без выбора плана | `task_create(story_id=…)` / `task_create(module=…)` | `cod-doc task create --story US-7 …` / `--module <KEY> …` |
+| задачи модуля | `task_list(module=…)` | `cod-doc task list --module <KEY>`, поддержка — `cod-doc story section show <KEY>` |
 | закрытие | `task_complete` | `cod-doc task complete <TASK_ID> -p <slug> --commit <sha>` |
 | секция плана | `plan_section_create(project, plan_scope, letter, title)` | `cod-doc plan section create PLAN_SCOPE LETTER TITLE -p <slug>` |
 | grooming (description / acceptance / priority / affects_files) | `task_update` | `cod-doc task update` |
@@ -72,6 +75,11 @@ activity events.
 
 MCP недоступен → CLI (`cod-doc task …`); ad-hoc скрипты по `state.db`
 запрещены.
+
+Корень задачи — один из трёх: секция плана, история (у неё должен быть модуль,
+`story_set_section`) или модуль — для поддержки без истории. Задача без плана
+ложится в план `stream`, в секцию модуля; заводить их руками не нужно. `module`
+вместе с планом — ошибка.
 
 ## Связи задачи
 

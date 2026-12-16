@@ -212,6 +212,8 @@ CREATE TABLE plan_section (
   slug        TEXT    NOT NULL,   -- 'A-Test-Coverage'; validate_section_slug
   position    INTEGER NOT NULL,   -- плотный порядок 0..n-1 внутри плана (RFC 26 §3.1)
   doc_id      INTEGER REFERENCES document(row_id),  -- section file (split format)
+  -- IDE-009 (0065): модуль, чьи задачи собирает секция плана `stream`.
+  module_id   INTEGER REFERENCES story_section(row_id) ON DELETE SET NULL,
   UNIQUE(plan_id, letter)
 );
 ```

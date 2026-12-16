@@ -17,6 +17,9 @@ class TaskCreate(BaseModel):
     description: str = ""
     priority: int = 5
     context_refs: list[str] = []
+    # Корень задачи (COR-032); без обоих — служебный план legacy REST, как раньше.
+    story_id: str | None = None
+    module: str | None = None
 
 
 class ConfigUpdate(BaseModel):

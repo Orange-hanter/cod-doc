@@ -66,6 +66,7 @@ from cod_doc.infra.models import (
     PlanSectionModel,
     ProjectModel,
     StoryLinkModel,
+    StorySectionModel,
     TaskModel,
     UserStoryModel,
 )
@@ -76,6 +77,7 @@ from cod_doc.services import (
     activity_service,
     checkout_service,
     event_bus,
+    plan_service,
     search_service,
     validation,
 )
@@ -136,6 +138,10 @@ class TaskBlockedError(RuntimeError):
 
 class TaskAlreadyDoneError(RuntimeError):
     """Raised by `complete()` when the task is already done (idempotency guard)."""
+
+
+class TaskRootError(ValueError):
+    """Корень задачи не назван, назван наполовину или противоречив (COR-032)."""
 
 
 class DuplicateTaskIdError(ValueError):
@@ -327,13 +333,11 @@ def _add_task(
     id_prefix: str | None,
     build: Callable[[str], Task],
 ) -> Task:
-    """Вставить задачу: явный ID — после проверки формата и занятости, иначе авто-ID.
+    """Вставить задачу: явный ID уже проверен в `create`, иначе авто-ID.
 
     Без `id_prefix` префикс выводится из плана (`id_prefix_for_plan`).
     """
     if task_id is not None:
-        validation.validate_task_id(task_id)
-        _require_free_task_id(session, project_id, task_id)
         return repo.add(build(task_id))
     prefix = id_prefix or id_prefix_for_plan(session, plan_id)
     validation.validate_id_prefix(prefix)
@@ -479,16 +483,82 @@ def _require_plan_section_in_project(
         raise ValueError(f"section #{section_id} not found in plan #{plan_id}")
 
 
+def check_root(*, plan: object, section: object, story_id: str | None, module: str | None) -> None:
+    """Корень задачи назван однозначно: секция плана, история или модуль.
+
+    Одна проверка и один текст на все поверхности: они зовут её со scope и буквой
+    до резолва плана, `create` — с row_id.
+    """
+    if (plan is None) != (section is None):
+        raise TaskRootError("plan_scope and section_letter go together: pass both or neither")
+    if plan is not None and module is not None:
+        raise TaskRootError(
+            "a plan section and a module are different roots: "
+            "pass plan_scope + section_letter or module, not both"
+        )
+    if plan is None and story_id is None and module is None:
+        raise TaskRootError(
+            "a task needs a root: plan_scope + section_letter, story_id, or module (support work)"
+        )
+
+
+def _find_story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
+    story = session.execute(
+        select(UserStoryModel).where(
+            UserStoryModel.project_id == project_id,
+            UserStoryModel.story_id == story_id,
+        )
+    ).scalar_one_or_none()
+    if story is None:
+        raise ValueError(f"story_id references unknown story: {story_id!r}")
+    return story
+
+
+def _root_module(
+    session: Session, project_id: int, story: UserStoryModel | None, module: str | None
+) -> str:
+    """Ключ модуля, в чью секцию потокового плана ляжет задача без плана."""
+    if module is not None:
+        plan_service.require_module(session, project_id, module)
+        if story is None:
+            return module
+    assert story is not None
+    if story.section_id is None:
+        raise TaskRootError(
+            f"story {story.story_id!r} has no module: assign one with story_set_section / "
+            f"`cod-doc story set-section {story.story_id} <key>`, or pass a plan section"
+        )
+    own = session.get_one(StorySectionModel, story.section_id).key
+    if module is not None and module != own:
+        raise TaskRootError(f"story {story.story_id!r} belongs to module {own!r}, not {module!r}")
+    return own
+
+
+def _blocker_row_ids(session: Session, project_id: int, blocked_by: list[str]) -> list[int]:
+    out: list[int] = []
+    for task_id in blocked_by:
+        row_id = session.execute(
+            select(TaskModel.row_id).where(
+                TaskModel.project_id == project_id, TaskModel.task_id == task_id
+            )
+        ).scalar_one_or_none()
+        if row_id is None:
+            raise ValueError(f"blocked_by references unknown task_id: {task_id!r}")
+        out.append(row_id)
+    return out
+
+
 def create(
     session: Session,
     *,
     project_id: int,
-    plan_id: int,
-    section_id: int,
     title: str,
     type: TaskType,
     priority: Priority,
     author: str,
+    plan_id: int | None = None,
+    section_id: int | None = None,
+    module: str | None = None,
     task_id: str | None = None,
     id_prefix: str | None = None,
     description: str | None = None,
@@ -501,6 +571,12 @@ def create(
     allow_duplicate: bool = True,
 ) -> Task:
     """Persist a task and write its initial revision.
+
+    Корень задачи (COR-032) — один из трёх: секция плана (``plan_id`` +
+    ``section_id``), история (``story_id``) или продуктовый модуль (``module``,
+    работа поддержки). Без плана задача ложится в секцию модуля потокового плана
+    (``plan_service.ensure_module_section``); у истории модуль — её секция.
+    Неоднозначный корень — ``TaskRootError``. Все проверки — до первой записи.
 
     If `task_id` is None, the service assigns `{prefix}-NNN` where NNN is the
     next sequence within the PROJECT — scope of ``UNIQUE (project_id,
@@ -527,6 +603,7 @@ def create(
     preserves legacy callers and tests; new MCP/CLI surfaces flip it to
     `False` so duplicate prevention is the default at the user boundary.
     """
+    check_root(plan=plan_id, section=section_id, story_id=story_id, module=module)
     if not allow_duplicate:
         existing = find_duplicate_by_title(session, project_id, title)
         if existing is not None:
@@ -537,9 +614,26 @@ def create(
             )
 
     validation.validate_task_type(type.value)
-    _require_plan_section_in_project(
-        session, project_id=project_id, plan_id=plan_id, section_id=section_id
-    )
+    if task_id is not None:
+        validation.validate_task_id(task_id)
+        _require_free_task_id(session, project_id, task_id)
+    elif id_prefix:
+        validation.validate_id_prefix(id_prefix)
+    paths = normalize_affected_paths(affected_files or [])
+    blocker_ids = _blocker_row_ids(session, project_id, blocked_by or [])
+    story_model = _find_story(session, project_id, story_id) if story_id is not None else None
+    if plan_id is not None and section_id is not None:
+        _require_plan_section_in_project(
+            session, project_id=project_id, plan_id=plan_id, section_id=section_id
+        )
+        root_plan, root_section = plan_id, section_id
+    else:
+        module_key = _root_module(session, project_id, story_model, module)
+        bound = plan_service.ensure_module_section(
+            session, project_id=project_id, module_key=module_key, author=author
+        )
+        assert bound.row_id is not None
+        root_plan, root_section = bound.plan_id, bound.row_id
 
     now = datetime.now(UTC)
     repo = TaskRepository(session)
@@ -548,8 +642,8 @@ def create(
         return Task(
             project_id=project_id,
             task_id=tid,
-            plan_id=plan_id,
-            section_id=section_id,
+            plan_id=root_plan,
+            section_id=root_section,
             title=title,
             # ADO-156: новая задача рождается в каноническом написании.
             # Легаси `pending` остаётся принимаемым на входе, но больше
@@ -564,7 +658,7 @@ def create(
             last_updated=now,
         )
 
-    task = _add_task(session, repo, project_id, plan_id, task_id, id_prefix, _build)
+    task = _add_task(session, repo, project_id, root_plan, task_id, id_prefix, _build)
     assert task.task_id is not None
     task_id = task.task_id
     assert task.row_id is not None
@@ -576,8 +670,8 @@ def create(
         inserted_model.normalized_title = _normalize_title(title)
         session.flush()
 
-    if affected_files:
-        for path in normalize_affected_paths(affected_files):
+    if paths:
+        for path in paths:
             session.add(
                 AffectedFileModel(
                     task_id=task.row_id,
@@ -587,34 +681,14 @@ def create(
             )
         session.flush()
 
-    if blocked_by:
-        for blocker_task_id in blocked_by:
-            blocker_model = session.execute(
-                select(TaskModel).where(
-                    TaskModel.project_id == project_id,
-                    TaskModel.task_id == blocker_task_id,
-                )
-            ).scalar_one_or_none()
-            if blocker_model is None:
-                raise ValueError(f"blocked_by references unknown task_id: {blocker_task_id!r}")
-            session.add(
-                DependencyModel(
-                    from_task_id=task.row_id,
-                    to_task_id=blocker_model.row_id,
-                    kind="blocks",
-                )
-            )
+    if blocker_ids:
+        session.add_all(
+            DependencyModel(from_task_id=task.row_id, to_task_id=blocker, kind="blocks")
+            for blocker in blocker_ids
+        )
         session.flush()
 
-    if story_id is not None:
-        story_model = session.execute(
-            select(UserStoryModel).where(
-                UserStoryModel.project_id == project_id,
-                UserStoryModel.story_id == story_id,
-            )
-        ).scalar_one_or_none()
-        if story_model is None:
-            raise ValueError(f"story_id references unknown story: {story_id!r}")
+    if story_model is not None:
         session.add(
             StoryLinkModel(
                 story_id=story_model.row_id,
@@ -1762,8 +1836,9 @@ def _resolve_scope_filters(
     *,
     plan_scope: str | None,
     section_letter: str | None,
-) -> tuple[int | None, int | None]:
-    """Resolve ``plan_scope`` / ``section_letter`` to row ids (RFC 27 F7).
+    module: str | None,
+) -> tuple[int | None, int | None, int | None]:
+    """Resolve ``plan_scope`` / ``section_letter`` / ``module`` to row ids (RFC 27 F7).
 
     Общий для ``list_for_project`` и ``count_for_project``, чтобы total и
     items считались по одному множеству. ``section_letter`` осмысленна
@@ -1794,7 +1869,10 @@ def _resolve_scope_filters(
             ).scalar_one_or_none()
             if section_id is None:
                 raise ValueError(f"Section '{section_letter}' not found in plan '{plan_scope}'")
-    return plan_id, section_id
+    module_id = (
+        None if module is None else plan_service.require_module(session, project_id, module).row_id
+    )
+    return plan_id, section_id, module_id
 
 
 def list_for_project(
@@ -1807,6 +1885,7 @@ def list_for_project(
     offset: int = 0,
     plan_scope: str | None = None,
     section_letter: str | None = None,
+    module: str | None = None,
     type: TaskType | None = None,
     completed_since: datetime | None = None,
     updated_since: datetime | None = None,
@@ -1817,7 +1896,8 @@ def list_for_project(
     Filters: ``status`` (бакет эквивалентности), ``priority``, ``type``,
     ``plan_scope`` (scope плана внутри проекта; неизвестный scope —
     ``ValueError``), ``section_letter`` (буква секции; требует
-    ``plan_scope``, неизвестная буква — ``ValueError``),
+    ``plan_scope``, неизвестная буква — ``ValueError``), ``module`` (ключ
+    модуля: задачи его секции потокового плана; неизвестный — ``ValueError``),
     ``completed_since`` (``completed_at >= значения``, NULL не проходит),
     ``updated_since`` (``last_updated >= значения``) и ``has_commit``
     (True — непустой ``completed_commit``, False — NULL или пустая строка).
@@ -1826,8 +1906,8 @@ def list_for_project(
     A `limit=None` returns all matching tasks (legacy behaviour). Callers
     fronted by MCP/REST should pass a finite limit to bound payload size.
     """
-    plan_id, section_id = _resolve_scope_filters(
-        session, project_id, plan_scope=plan_scope, section_letter=section_letter
+    plan_id, section_id, module_id = _resolve_scope_filters(
+        session, project_id, plan_scope=plan_scope, section_letter=section_letter, module=module
     )
     return TaskRepository(session).list_for_project(
         project_id,
@@ -1836,6 +1916,7 @@ def list_for_project(
         type=type,
         plan_id=plan_id,
         section_id=section_id,
+        module_id=module_id,
         completed_since=completed_since,
         updated_since=updated_since,
         has_commit=has_commit,
@@ -1852,6 +1933,7 @@ def count_for_project(
     priority: Priority | None = None,
     plan_scope: str | None = None,
     section_letter: str | None = None,
+    module: str | None = None,
     type: TaskType | None = None,
     completed_since: datetime | None = None,
     updated_since: datetime | None = None,
@@ -1862,8 +1944,8 @@ def count_for_project(
     Принимает те же фильтры (RFC 27 F7), что и :func:`list_for_project`, и
     делегирует в репозиторий — total и items считаются по одному множеству.
     """
-    plan_id, section_id = _resolve_scope_filters(
-        session, project_id, plan_scope=plan_scope, section_letter=section_letter
+    plan_id, section_id, module_id = _resolve_scope_filters(
+        session, project_id, plan_scope=plan_scope, section_letter=section_letter, module=module
     )
     return TaskRepository(session).count_for_project(
         project_id,
@@ -1872,6 +1954,7 @@ def count_for_project(
         type=type,
         plan_id=plan_id,
         section_id=section_id,
+        module_id=module_id,
         completed_since=completed_since,
         updated_since=updated_since,
         has_commit=has_commit,

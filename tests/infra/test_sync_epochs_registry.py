@@ -145,7 +145,8 @@ def test_dropped_column_counts_as_shipped_change() -> None:
 
 def test_epoch_of_a_schema() -> None:
     head = sync_epochs.code_head()
-    assert sync_epochs.epoch_of(head) == "0064_story_section_boundaries"
+    assert sync_epochs.epoch_of(head) == "0065_plan_section_module"
+    assert sync_epochs.epoch_of("0064_story_section_boundaries") == "0064_story_section_boundaries"
     assert sync_epochs.epoch_of("0063_drop_story_persona") == "0063_drop_story_persona"
     assert sync_epochs.epoch_of("0062_persona") == "0062_persona"
     assert sync_epochs.epoch_of("0061_story_acceptance_superseded") == (
@@ -178,6 +179,7 @@ def test_epochs_opened_between() -> None:
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0050_sync_rank", head) == [
         "0054_plan_rank",
@@ -187,6 +189,7 @@ def test_epochs_opened_between() -> None:
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0055_task_estimate", head) == [
         "0058_relation_graph",
@@ -194,25 +197,33 @@ def test_epochs_opened_between() -> None:
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0058_relation_graph", head) == [
         "0061_story_acceptance_superseded",
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0061_story_acceptance_superseded", head) == [
         "0062_persona",
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0062_persona", head) == [
         "0063_drop_story_persona",
         "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
     assert sync_epochs.epochs_opened_between("0063_drop_story_persona", head) == [
-        "0064_story_section_boundaries"
+        "0064_story_section_boundaries",
+        "0065_plan_section_module",
     ]
-    assert sync_epochs.epochs_opened_between("0064_story_section_boundaries", head) == []
+    assert sync_epochs.epochs_opened_between("0064_story_section_boundaries", head) == [
+        "0065_plan_section_module"
+    ]
+    assert sync_epochs.epochs_opened_between("0065_plan_section_module", head) == []
     assert sync_epochs.epochs_opened_between(None, head) == []
     assert sync_epochs.epochs_opened_between("9999_newer_than_code", head) == []

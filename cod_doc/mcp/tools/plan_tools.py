@@ -222,8 +222,8 @@ def register(mcp: FastMCP) -> None:
     def plan_sections_list(project: str, plan_scope: str | None = None) -> list[dict[str, Any]]:
         """List plan sections with task counts (PCA-941, RFC 27 F8).
 
-        Closes a discoverability gap: ``task_create`` requires a ``section_letter``
-        argument, but before this tool an agent had to call ``plan_export`` and
+        Closes a discoverability gap: ``task_create`` under a plan needs a
+        ``section_letter``, but before this tool an agent had to call ``plan_export`` and
         parse markdown to discover valid letters. Now one cheap call returns
         ``[{plan_scope, section_id, letter, title, slug, position, task_count,
         done_count}]``.

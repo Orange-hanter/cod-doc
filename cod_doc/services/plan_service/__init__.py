@@ -27,6 +27,11 @@ Write API (ADO-201, RFC 26 §3.1 — ``sections.py``):
 - `move_section` — reorder sections into a dense 0..n-1.
 - `delete_section` — remove a section; non-empty only with `reassign_to`.
 
+Stream plan (IDE-009 — ``stream.py``): the project's single plan for work
+without an RFC, one section per product module.
+- `ensure_stream_plan` / `ensure_module_section` — get or create; idempotent.
+- `remove_module_sections` — drop a module's section when the module goes away.
+
 Caller owns the transaction.
 """
 
@@ -37,12 +42,14 @@ from ._types import (
     ChainEntry,
     CriticalPathResult,
     DerivedStatus,
+    ModuleHasTasksError,
     PlanAuditReport,
     PlanNotFoundError,
     PlanProgress,
     ReadyBatch,
     SectionProgress,
     TaskNotFoundInPlanError,
+    UnknownModuleError,
 )
 from .audit import audit
 from .export import export, freeze_projection
@@ -78,11 +85,20 @@ from .sections import (
     move_section,
     update_section,
 )
+from .stream import (
+    STREAM_SCOPE,
+    ensure_module_section,
+    ensure_stream_plan,
+    remove_module_sections,
+    require_module,
+)
 
 __all__ = [
+    "STREAM_SCOPE",
     "ChainEntry",
     "CriticalPathResult",
     "DerivedStatus",
+    "ModuleHasTasksError",
     "PlanAlreadyExistsError",
     "PlanAuditReport",
     "PlanNotFoundError",
@@ -93,6 +109,7 @@ __all__ = [
     "SectionNotFoundError",
     "SectionProgress",
     "TaskNotFoundInPlanError",
+    "UnknownModuleError",
     "audit",
     "build_section",
     "chain_layout",
@@ -100,6 +117,8 @@ __all__ = [
     "create_section",
     "critical_path",
     "delete_section",
+    "ensure_module_section",
+    "ensure_stream_plan",
     "export",
     "forward_chain",
     "freeze_projection",
@@ -119,6 +138,8 @@ __all__ = [
     "ready_for_project",
     "recalc",
     "recalc_for_project",
+    "remove_module_sections",
+    "require_module",
     "require_plan_in_project",
     "reverse_chain",
     "section_count_in_scopes",

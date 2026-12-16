@@ -119,6 +119,7 @@ def register(mcp: FastMCP) -> None:
         priority: str | None = None,
         plan_scope: str | None = None,
         section_letter: str | None = None,
+        module: str | None = None,
         type: str | None = None,
         completed_since: str | None = None,
         updated_since: str | None = None,
@@ -141,6 +142,8 @@ def register(mcp: FastMCP) -> None:
         plan_scope:      restrict to one plan by its scope; unknown scope → error
         section_letter:  section letter within the plan; requires plan_scope
                          (without it → error); unknown letter → error
+        module:          product module key (story_section_list) — tasks of that
+                         module's section in the `stream` plan; unknown key → error
         type:            feature | test | bug | refactor | migration | docs | chore
         completed_since: ISO-8601 date/datetime (UTC-normalized) — only tasks
                          with completed_at >= value; unparseable string → error
@@ -165,7 +168,7 @@ def register(mcp: FastMCP) -> None:
         -------
         {"items": [...], "total": <matching count>, "limit": ..., "offset": ...}
         Each item row carries ``plan_scope`` / ``section_letter`` resolved
-        from plan / plan_section.
+        from plan / plan_section, and ``module_key`` (null outside `stream`).
         """
         from cod_doc.domain.entities import Priority, TaskStatus, TaskType
         from cod_doc.infra.db import transactional
@@ -186,6 +189,7 @@ def register(mcp: FastMCP) -> None:
                 priority=priority_enum,
                 plan_scope=plan_scope,
                 section_letter=section_letter,
+                module=module,
                 type=type_enum,
                 completed_since=completed_dt,
                 updated_since=updated_dt,
@@ -198,6 +202,7 @@ def register(mcp: FastMCP) -> None:
                 priority=priority_enum,
                 plan_scope=plan_scope,
                 section_letter=section_letter,
+                module=module,
                 type=type_enum,
                 completed_since=completed_dt,
                 updated_since=updated_dt,
@@ -386,11 +391,12 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="task_create")
     def task_create(
         project: str,
-        plan_scope: str,
-        section_letter: str,
         title: str,
         type: str,
         priority: str,
+        plan_scope: str | None = None,
+        section_letter: str | None = None,
+        module: str | None = None,
         task_id: str | None = None,
         id_prefix: str | None = None,
         description: str | None = None,
@@ -405,7 +411,12 @@ def register(mcp: FastMCP) -> None:
         dry_run: bool = False,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        """Create a new DB task in a plan section.
+        """Create a new DB task under one of three roots.
+
+        Root: a plan section (``plan_scope`` + ``section_letter``; ``story_id``
+        optional), a story (``story_id`` alone — its module is used), or a product
+        module (``module``, support work without a story). Without a plan the task
+        lands in the project's `stream` plan, in the section of that module.
 
         task_id (explicit, e.g. 'COD-042') and id_prefix (e.g. 'COD', for
         auto-numbering) are both optional. Without them the prefix is derived
@@ -423,7 +434,8 @@ def register(mcp: FastMCP) -> None:
         - blocked_by: list of blocking task IDs (e.g. ['COD-034'])
         - affects_files: list of paths this task touches
         - acceptance: acceptance criterion (free-text)
-        - story_id: related user story ID (e.g. 'US-004')
+        - story_id: related user story ID (e.g. 'US-004'); without a plan it
+          is the root and the story must belong to a module (story_set_section)
         - addresses: open questions this task works on (e.g. ['Q-021']);
           each gets an ``addressed_by`` link to the new task, in the same
           transaction. The response echoes them as ``addresses``.
@@ -457,21 +469,27 @@ def register(mcp: FastMCP) -> None:
         if cached is not None:
             return dict(cached, idempotent_replay=True)
 
+        task_service.check_root(
+            plan=plan_scope, section=section_letter, story_id=story_id, module=module
+        )
         sf, _ = session_factory(project)
+        plan_id: int | None = None
+        section_id: int | None = None
 
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            plan = PlanRepository(session).get_by_scope(plan_scope, project_id=project_id)
-            if plan is None or plan.row_id is None:
-                raise ValueError(f"Plan '{plan_scope}' not found.")
-            sections = PlanSectionRepository(session).list_for_plan(plan.row_id)
-            section = next(
-                (s for s in sections if s.letter.upper() == section_letter.upper()), None
-            )
-            if section is None or section.row_id is None:
-                letters = ", ".join(s.letter for s in sections)
-                raise ValueError(f"Section '{section_letter}' not found. Available: {letters}")
-            plan_id, section_id = plan.row_id, section.row_id
+            if plan_scope is not None and section_letter is not None:
+                plan = PlanRepository(session).get_by_scope(plan_scope, project_id=project_id)
+                if plan is None or plan.row_id is None:
+                    raise ValueError(f"Plan '{plan_scope}' not found.")
+                sections = PlanSectionRepository(session).list_for_plan(plan.row_id)
+                section = next(
+                    (s for s in sections if s.letter.upper() == section_letter.upper()), None
+                )
+                if section is None or section.row_id is None:
+                    letters = ", ".join(s.letter for s in sections)
+                    raise ValueError(f"Section '{section_letter}' not found. Available: {letters}")
+                plan_id, section_id = plan.row_id, section.row_id
 
         try:
             with transactional(sf, commit=not dry_run) as session:
@@ -491,6 +509,7 @@ def register(mcp: FastMCP) -> None:
                     affected_files=affects_files,
                     blocked_by=blocked_by,
                     story_id=story_id,
+                    module=module,
                     reason=reason,
                     allow_duplicate=allow_duplicate,
                 )
@@ -548,7 +567,8 @@ def register(mcp: FastMCP) -> None:
 
         Each ``items`` element accepts the same keys as ``task_create`` except
         ``project / plan_scope / section_letter / author`` (taken from outer
-        args). Common shape::
+        args). The plan section is the root of every item, so ``module`` in an
+        item is an error: create such tasks with ``task_create``. Common shape::
 
             {"title": "...", "type": "feature", "priority": "medium",
              "id_prefix": "FOO", "description": "...",
@@ -658,6 +678,7 @@ def register(mcp: FastMCP) -> None:
                             affected_files=spec.get("affects_files"),
                             blocked_by=spec.get("blocked_by"),
                             story_id=spec.get("story_id"),
+                            module=spec.get("module"),
                             reason=spec.get("reason"),
                             allow_duplicate=spec.get("allow_duplicate", False),
                         )

@@ -606,8 +606,9 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Delete an empty story section (product module).
 
-        A module that still holds stories is refused with their count: use
-        story_section_merge or story_set_section first.
+        A module that still holds stories, or tasks in its section of the
+        `stream` plan, is refused with their count: use story_section_merge,
+        story_set_section or task_move_to_section first.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
@@ -635,7 +636,11 @@ def register(mcp: FastMCP) -> None:
         key: str | None = None,
         author: str = "mcp",
     ) -> dict[str, Any]:
-        """Assign a story to a section. Pass key=null to detach it."""
+        """Assign a story to a section (product module). Pass key=null to detach it.
+
+        The story's tasks in the `stream` plan move to the new module's section;
+        detaching leaves them, and tasks of ordinary plans never move.
+        """
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
         from cod_doc.services.story_service import SectionNotFoundError, StoryNotFoundError

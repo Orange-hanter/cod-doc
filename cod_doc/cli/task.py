@@ -96,6 +96,9 @@ def task() -> None:
     help="Буква секции внутри плана (требует --plan)",
 )
 @click.option(
+    "--module", default=None, help="Ключ модуля: задачи его секции в потоковом плане `stream`"
+)
+@click.option(
     "--type",
     "task_type",
     default=None,
@@ -139,6 +142,7 @@ def task_list(
     filter_status: str | None,
     plan_scope: str | None,
     section_letter: str | None,
+    module: str | None,
     task_type: str | None,
     completed_since: str | None,
     updated_since: str | None,
@@ -185,6 +189,7 @@ def task_list(
                 type=type_enum,
                 plan_scope=plan_scope,
                 section_letter=section_letter,
+                module=module,
                 completed_since=completed_dt,
                 updated_since=updated_dt,
                 has_commit=has_commit,
@@ -208,6 +213,7 @@ def task_list(
                 "priority": r["priority"],
                 "plan_scope": r["plan_scope"],
                 "section_letter": r["section_letter"],
+                "module_key": r["module_key"],
                 "completed_at": r["completed_at"],
                 "completed_commit": r["completed_commit"],
             }
@@ -312,8 +318,14 @@ def task_show(ctx: click.Context, task_id: str, project: str, as_json: bool) -> 
 
 @task.command("create")
 @click.option("--project", "-p", required=True, help="Project slug")
-@click.option("--plan", "plan_scope", required=True, help="Plan scope (e.g. 'cod-doc')")
-@click.option("--section", "section_letter", required=True, help="Section letter (e.g. 'A')")
+@click.option("--plan", "plan_scope", default=None, help="Plan scope (e.g. 'cod-doc')")
+@click.option(
+    "--section", "section_letter", default=None, help="Section letter (e.g. 'A'); goes with --plan"
+)
+@click.option(
+    "--story", "story_id", default=None, help="Story this task implements; its module is the root"
+)
+@click.option("--module", default=None, help="Product module key: support work without a story")
 @click.option("--title", required=True, help="Task title")
 @click.option(
     "--type",
@@ -352,8 +364,10 @@ def task_show(ctx: click.Context, task_id: str, project: str, as_json: bool) -> 
 def task_create(
     ctx: click.Context,
     project: str,
-    plan_scope: str,
-    section_letter: str,
+    plan_scope: str | None,
+    section_letter: str | None,
+    story_id: str | None,
+    module: str | None,
     title: str,
     task_type: str,
     priority: str,
@@ -365,7 +379,11 @@ def task_create(
     author: str,
     reason: str | None,
 ) -> None:
-    """Create a new task in a plan section."""
+    """Create a task under a plan section, a story or a product module.
+
+    Without --plan the task lands in the `stream` plan, in the section of the
+    story's module or of --module.
+    """
     from sqlalchemy.exc import IntegrityError
 
     from cod_doc.domain.entities import Priority, QuestionLinkKind, QuestionRelation, TaskType
@@ -375,32 +393,44 @@ def task_create(
     from cod_doc.services.task_service import DuplicateTaskIdError
     from cod_doc.services.validation import ValidationError
 
+    try:
+        task_service.check_root(
+            plan=plan_scope, section=section_letter, story_id=story_id, module=module
+        )
+    except task_service.TaskRootError as exc:
+        raise click.UsageError(str(exc)) from None
+
     cfg: Config = ctx.obj["config"]
     sf = _make_session(project, cfg)
+    plan_id: int | None = None
+    section_id: int | None = None
 
     # Phase 1: resolve IDs (read-only — sys.exit here is safe, nothing to commit)
     with transactional(sf) as session:
         project_id = _require_project_id(session, project)
-        plan = plan_service.get_by_scope(session, plan_scope, project_id=project_id)
-        if plan is None or plan.row_id is None:
-            console.print(
-                f"Plan '{printable(plan_scope)}' not found in project '{printable(project)}'.",
-                style="red",
-                markup=False,
+        if plan_scope is not None and section_letter is not None:
+            plan = plan_service.get_by_scope(session, plan_scope, project_id=project_id)
+            if plan is None or plan.row_id is None:
+                console.print(
+                    f"Plan '{printable(plan_scope)}' not found in project '{printable(project)}'.",
+                    style="red",
+                    markup=False,
+                )
+                sys.exit(1)
+            section = plan_service.get_section_by_letter(
+                session, plan.row_id, section_letter, project_id=project_id
             )
-            sys.exit(1)
-        section = plan_service.get_section_by_letter(
-            session, plan.row_id, section_letter, project_id=project_id
-        )
-        if section is None or section.row_id is None:
-            letters = ", ".join(
-                s.letter
-                for s in plan_service.list_sections(session, plan.row_id, project_id=project_id)
-            )
-            console.print(f"[red]Section '{section_letter}' not found. Available: {letters}[/red]")
-            sys.exit(1)
-        plan_id = plan.row_id
-        section_id = section.row_id
+            if section is None or section.row_id is None:
+                letters = ", ".join(
+                    s.letter
+                    for s in plan_service.list_sections(session, plan.row_id, project_id=project_id)
+                )
+                console.print(
+                    f"[red]Section '{section_letter}' not found. Available: {letters}[/red]"
+                )
+                sys.exit(1)
+            plan_id = plan.row_id
+            section_id = section.row_id
 
     # Phase 2: write (separate transaction — no sys.exit inside this block)
     try:
@@ -418,6 +448,8 @@ def task_create(
                 id_prefix=prefix,
                 description=description,
                 acceptance=acceptance,
+                story_id=story_id,
+                module=module,
                 reason=reason,
             )
             for qid in addresses:
@@ -450,6 +482,9 @@ def task_create(
     except ValidationError as exc:
         console.print(f"[red]Validation error: {exc}[/red]")
         sys.exit(1)
+    except ValueError as exc:
+        # Корень: нет истории или модуля, история без модуля, модули расходятся.
+        raise click.ClickException(printable(str(exc))) from None
 
     console.print(f"[green]✅ Created task [bold]{t.task_id}[/bold]: {t.title}[/green]")
 

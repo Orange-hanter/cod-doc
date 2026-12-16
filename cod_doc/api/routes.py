@@ -188,7 +188,11 @@ def list_tasks(name: str, status: str | None = None) -> list[dict[str, Any]]:
 def create_task(name: str, data: TaskCreate) -> dict[str, Any]:
     session, project_id = _legacy_session(name)
     try:
-        plan_id, section_id = legacy_tasks.ensure_legacy_plan(session, project_id)
+        plan_id: int | None = None
+        section_id: int | None = None
+        rooted = data.story_id is not None or data.module is not None
+        if not rooted:
+            plan_id, section_id = legacy_tasks.ensure_legacy_plan(session, project_id)
         task = task_service.create(
             session,
             project_id=project_id,
@@ -198,11 +202,16 @@ def create_task(name: str, data: TaskCreate) -> dict[str, Any]:
             type=TaskType.FEATURE,
             priority=legacy_tasks.priority_from_int(data.priority),
             author=legacy_tasks.AUTHOR,
-            id_prefix=legacy_tasks.LEGACY_ID_PREFIX,
+            id_prefix=None if rooted else legacy_tasks.LEGACY_ID_PREFIX,
             description=data.description or None,
+            story_id=data.story_id,
+            module=data.module,
         )
         session.commit()
-        return legacy_tasks.to_legacy_dict(task)
+        return {**legacy_tasks.to_legacy_dict(task), "story_id": data.story_id}
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(422, str(exc)) from exc
     except Exception:
         session.rollback()
         raise

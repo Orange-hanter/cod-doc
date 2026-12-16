@@ -14,11 +14,18 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
-from cod_doc.domain.entities import EntityKind, StorySection
+from cod_doc.domain.entities import EntityKind, StoryLinkKind, StoryRelation, StorySection
 from cod_doc.infra import ordering
-from cod_doc.infra.models import DocumentModel, StorySectionModel, UserStoryModel
+from cod_doc.infra.models import (
+    DocumentModel,
+    PlanModel,
+    StoryLinkModel,
+    StorySectionModel,
+    TaskModel,
+    UserStoryModel,
+)
 from cod_doc.infra.repositories import StorySectionRepository
-from cod_doc.services import activity_service, validation
+from cod_doc.services import activity_service, plan_service, task_service, validation
 from cod_doc.services import revision_service as rev
 from cod_doc.services.doc_errors import DocumentNotFoundError
 from cod_doc.services.serializers import story_section_to_dict
@@ -231,6 +238,9 @@ def assign_section(
 ) -> StorySection | None:
     """Привязать историю к секции; ``key=None`` — снять привязку.
 
+    Реализующие задачи истории, что лежат в потоковом плане, переезжают в секцию
+    нового модуля; задачи обычных планов и отвязка истории их не двигают (COR-032).
+
     Возвращает секцию, к которой история привязана после вызова (или ``None``).
     Идемпотентно: повторная привязка к той же секции не пишет ни ревизию, ни
     событие — как ``update_status`` и ``set_criterion_met``.
@@ -278,7 +288,48 @@ def assign_section(
         payload={"old_section": old_key, "new_section": key},
         summary=f"Story {story_id}: section {old_key} → {key}",
     )
+    if key is not None:
+        _move_stream_tasks(
+            session,
+            model,
+            key,
+            author=author,
+            reason=reason or f"story {story_id}: section {old_key} → {key}",
+        )
     return new_section
+
+
+def _move_stream_tasks(
+    session: Session, story: UserStoryModel, key: str, *, author: str, reason: str
+) -> None:
+    task_ids = session.scalars(
+        select(TaskModel.task_id)
+        .join(StoryLinkModel, StoryLinkModel.to_ref == TaskModel.task_id)
+        .join(PlanModel, PlanModel.row_id == TaskModel.plan_id)
+        .where(
+            StoryLinkModel.story_id == story.row_id,
+            StoryLinkModel.to_kind == StoryLinkKind.TASK.value,
+            StoryLinkModel.relation == StoryRelation.IMPLEMENTED_BY.value,
+            TaskModel.project_id == story.project_id,
+            PlanModel.scope == plan_service.STREAM_SCOPE,
+        )
+        .order_by(TaskModel.task_id)
+    ).all()
+    if not task_ids:
+        return
+    target = plan_service.ensure_module_section(
+        session, project_id=story.project_id, module_key=key, author=author
+    )
+    assert target.row_id is not None
+    for task_id in task_ids:
+        task_service.move_to_section(
+            session,
+            project_id=story.project_id,
+            task_id=task_id,
+            new_section_id=target.row_id,
+            author=author,
+            reason=reason,
+        )
 
 
 def update_section(
@@ -349,7 +400,7 @@ def merge_sections(
     author: str,
     reason: str | None = None,
 ) -> SectionMerge:
-    """Перенести все истории ``source`` в ``target`` и удалить ``source``.
+    """Перенести истории и задачи потока ``source`` в ``target`` и удалить ``source``.
 
     Границы ``target`` не меняются; границы ``source`` остаются в результате и
     в ревизии — перенести нужное решает вызывающий.
@@ -375,6 +426,14 @@ def merge_sections(
             author=author,
             reason=reason or f"merge section {source_key} → {target_key}",
         )
+    plan_service.remove_module_sections(
+        session,
+        project_id=project_id,
+        module_key=source_key,
+        into=target_key,
+        author=author,
+        reason=reason or f"merge section {source_key} → {target_key}",
+    )
     removed = _remove(
         session,
         source,
@@ -397,7 +456,11 @@ def delete_section(
     author: str,
     reason: str | None = None,
 ) -> StorySection:
-    """Удалить пустой модуль; есть истории — ``SectionHasStoriesError`` с их числом."""
+    """Удалить пустой модуль вместе с его пустой секцией потокового плана.
+
+    Есть истории — ``SectionHasStoriesError``, есть задачи в секции потока —
+    ``plan_service.ModuleHasTasksError``; обе ошибки несут число.
+    """
     model = _require_section(session, project_id, key)
     count = session.scalar(
         select(func.count())
@@ -406,6 +469,13 @@ def delete_section(
     )
     if count:
         raise SectionHasStoriesError(key, count)
+    plan_service.remove_module_sections(
+        session,
+        project_id=project_id,
+        module_key=key,
+        author=author,
+        reason=reason or f"delete section {key}",
+    )
     return _remove(
         session,
         model,
