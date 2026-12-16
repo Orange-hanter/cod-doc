@@ -14,6 +14,7 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service as tasks
+from cod_doc.services.ready_service import ready_batch_for_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -70,15 +71,15 @@ def _seed(session: Session) -> tuple[int, int, dict[str, str]]:
     return proj.row_id, plan.row_id, ids
 
 
-def test_ready_for_project_local_only_drops_only_all_foreign(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_batch_for_project_local_only_drops_only_all_foreign(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _plan_id, ids = _seed(session)
 
-        local = plans.ready_for_project(session, pid)
+        local = ready_batch_for_project(session, pid).tasks
         assert {t.task_id for t in local} == {ids["A"], ids["B"], ids["C"]}
 
-        everything = plans.ready_for_project(session, pid, local_only=False)
+        everything = ready_batch_for_project(session, pid, local_only=False).tasks
         assert {t.task_id for t in everything} == {
             ids["A"],
             ids["B"],
@@ -92,7 +93,7 @@ def test_ready_batch_counts_skipped(engine_with_schema) -> None:  # type: ignore
     with transactional(factory) as session:
         pid, plan_id, ids = _seed(session)
 
-        batch_project = plans.ready_batch_for_project(session, pid)
+        batch_project = ready_batch_for_project(session, pid)
         assert batch_project.skipped_foreign == 1
         assert {t.task_id for t in batch_project.tasks} == {ids["A"], ids["B"], ids["C"]}
 
@@ -100,7 +101,7 @@ def test_ready_batch_counts_skipped(engine_with_schema) -> None:  # type: ignore
         assert batch_plan.skipped_foreign == 1
         assert {t.task_id for t in batch_plan.tasks} == {ids["A"], ids["B"], ids["C"]}
 
-        assert plans.ready_batch_for_project(session, pid, local_only=False).skipped_foreign == 0
+        assert ready_batch_for_project(session, pid, local_only=False).skipped_foreign == 0
         assert (
             plans.ready_batch(session, plan_id, local_only=False, project_id=pid).skipped_foreign
             == 0
@@ -120,7 +121,7 @@ def test_limit_applies_after_filter(engine_with_schema) -> None:  # type: ignore
             project_id=pid,
         )
 
-        first = plans.ready_for_project(session, pid, limit=1)
+        first = ready_batch_for_project(session, pid, limit=1).tasks
         assert len(first) == 1
         assert first[0].task_id != ids["D"]
 

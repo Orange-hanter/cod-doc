@@ -163,3 +163,14 @@ def test_refusals_are_readable(client: TestClient) -> None:
         page = client.post(f"/p/{SLUG}/queue/move", data={"item": item, "position": position})
         assert why in page.text, item  # отказ — уведомление на следующей странице
     assert _on_page(_page(client))[:3] == HEAD
+
+
+def test_overview_shows_ready_work_in_queue_order(client: TestClient) -> None:
+    """COR-043: «Готовы к старту» на обзоре проекта — верх той же очереди."""
+    last = _tool("queue_list")["items"][-1]
+    assert last["title"] == f"поддержка {EXTRA - 1}"
+    _cli("queue", "move", f"task:{last['ref']}", "--position", "1")
+    page = client.get(f"/p/{SLUG}").text
+    ready = page[page.index("Готовы к старту") : page.index("Планы", page.index("Готовы к старту"))]
+    titles = list(dict.fromkeys(re.findall(r"rfc task|общая|поддержка \d+", ready)))
+    assert titles == [last["title"], "rfc task", "общая", "поддержка 0", "поддержка 1"]

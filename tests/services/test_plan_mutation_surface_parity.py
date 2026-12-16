@@ -80,8 +80,6 @@ SPEC = ServiceSpec(
             "section_progress_for_project",
             "progress_for_project",
             "list_plans_summary",
-            "ready_batch_for_project",
-            "ready_for_project",
             "recalc",
             "ready_batch",
             "ready",

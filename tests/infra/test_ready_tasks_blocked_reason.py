@@ -18,6 +18,7 @@ from cod_doc.domain.entities import Priority, TaskType
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import plan_service, task_service
+from cod_doc.services.ready_service import ready_batch_for_project
 from tests._alembic import run_alembic
 from tests._task_scope import sole_project_id
 
@@ -144,7 +145,7 @@ def test_clear_blocker_returns_task_to_view(engine_with_schema: Engine) -> None:
     assert _ready(engine_with_schema) == {"TA-001", "TA-002"}
 
 
-def test_ready_for_project_respects_blocker(engine_with_schema: Engine) -> None:
+def test_ready_batch_for_project_respects_blocker(engine_with_schema: Engine) -> None:
     project_id = _two_todo_tasks(engine_with_schema)
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -152,13 +153,13 @@ def test_ready_for_project_respects_blocker(engine_with_schema: Engine) -> None:
             session, task_id="TA-001", reason="ждём API", author=_AUTHOR, project_id=project_id
         )
     with transactional(factory) as session:
-        blocked = plan_service.ready_for_project(session, project_id, local_only=False)
+        blocked = ready_batch_for_project(session, project_id, local_only=False).tasks
         assert [t.task_id for t in blocked] == ["TA-002"]
 
     with transactional(factory) as session:
         task_service.clear_blocker(session, task_id="TA-001", author=_AUTHOR, project_id=project_id)
     with transactional(factory) as session:
-        cleared = plan_service.ready_for_project(session, project_id, local_only=False)
+        cleared = ready_batch_for_project(session, project_id, local_only=False).tasks
         assert {t.task_id for t in cleared} == {"TA-001", "TA-002"}
 
 

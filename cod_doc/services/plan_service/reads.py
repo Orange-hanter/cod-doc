@@ -316,74 +316,6 @@ def _project_root_path(session: Session, project_id: int) -> str:
     return project.root_path if project is not None else ""
 
 
-def ready_batch_for_project(
-    session: Session,
-    project_id: int,
-    *,
-    limit: int | None = None,
-    local_only: bool = True,
-) -> ReadyBatch:
-    """COD-075 ready batch across all plans of a project + фильтр local_only.
-
-    При ``local_only=True`` (default, RFC 27 F13) LIMIT в SQL не ставится:
-    выбирается всё ready-множество, чужие задачи (все ``affects_files`` —
-    абсолютные пути вне ``root_path``) отбрасываются, а ``limit`` применяется
-    срезом после фильтра. При ``local_only=False`` поведение ровно как до
-    F13 — LIMIT в SQL, ``skipped_foreign`` = 0.
-    """
-    repo = TaskRepository(session)
-    sql = (
-        "SELECT t.row_id "
-        "FROM ready_tasks rt "
-        "JOIN task t ON t.row_id = rt.row_id "
-        "JOIN plan p ON p.row_id = t.plan_id "
-        "WHERE p.project_id = :pid "
-        "ORDER BY CASE t.priority "
-        "WHEN 'critical' THEN 0 "
-        "WHEN 'high' THEN 1 "
-        "WHEN 'medium' THEN 2 "
-        "WHEN 'low' THEN 3 ELSE 99 END, "
-        "t.task_id"
-    )
-    if not local_only and limit is not None and limit > 0:
-        sql += " LIMIT :lim"
-        rows = session.execute(text(sql), {"pid": project_id, "lim": limit}).all()
-    else:
-        rows = session.execute(text(sql), {"pid": project_id}).all()
-    tasks: list[Task] = []
-    for r in rows:
-        task = repo.get(int(r[0]))
-        if task is not None:
-            tasks.append(task)
-    if not local_only:
-        return ReadyBatch(tasks=tasks, skipped_foreign=0)
-    root_path = _project_root_path(session, project_id)
-    foreign = _foreign_row_ids(
-        session, [t.row_id for t in tasks if t.row_id is not None], root_path
-    )
-    kept = [t for t in tasks if t.row_id not in foreign]
-    skipped_foreign = len(tasks) - len(kept)
-    if limit is not None and limit > 0:
-        kept = kept[:limit]
-    return ReadyBatch(tasks=kept, skipped_foreign=skipped_foreign)
-
-
-def ready_for_project(
-    session: Session,
-    project_id: int,
-    *,
-    limit: int | None = None,
-    local_only: bool = True,
-) -> list[Task]:
-    """COD-075: ready batch across all plans of a project — single SQL.
-
-    Avoids the per-plan ``ready()`` loop on the overview page. Default
-    ``local_only=True`` отбрасывает задачи, чьи файлы целиком в чужом репо
-    (RFC 27 F13).
-    """
-    return ready_batch_for_project(session, project_id, limit=limit, local_only=local_only).tasks
-
-
 def recalc(session: Session, plan_id: int, *, project_id: int) -> PlanProgress:
     """Read derived progress from `section_totals` + `plan_totals` views."""
     plan = _require_plan(session, plan_id, project_id)
@@ -451,7 +383,10 @@ def ready_batch(
     limit: int | None = None,
     local_only: bool = True,
 ) -> ReadyBatch:
-    """Ready-выборка плана с фильтром ``local_only`` (RFC 27 F13).
+    """Ready-выборка одного плана с фильтром ``local_only`` (RFC 27 F13).
+
+    Порядок — приоритет, затем ``task_id``; очередь работ проекта сюда не входит,
+    по ней — ``ready_service.ready_batch_for_project`` (COR-043).
 
     Фильтр идёт после сортировки и до среза ``limit``; ``root_path`` берётся
     через ``plan.project_id``.
@@ -496,6 +431,7 @@ def ready(
 
     Reads `ready_tasks` view, filters to the given plan, sorts by priority
     (critical > high > medium > low) then by `task_id` for stability.
+    The project queue does not affect the order inside one plan (COR-043).
     Default ``local_only=True`` отбрасывает задачи, чьи файлы целиком в
     чужом репо (RFC 27 F13).
     """

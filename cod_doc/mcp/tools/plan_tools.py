@@ -592,6 +592,9 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """List tasks ready to start: pending with all blocking deps done, priority-ordered.
 
+        One plan only: the project queue does not affect this order. Project-wide
+        work in queue order — ``task_next_ready``.
+
         Args:
             include_body: if False (default), description/acceptance are omitted —
                 on a wide plan the bodies cost ~15 KB per call (RFC 27 F3).

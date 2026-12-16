@@ -133,7 +133,7 @@ The project has at least one plan with ready tasks.
 
 ### Expected result
 
-Ready tasks are loaded via `plan_service.ready_for_project`, the same read-path as MCP `task_next_ready`.
+Ready tasks are loaded via `ready_service.ready_batch_for_project`, the same read-path as MCP `task_next_ready`: the top of the project queue comes first.
 
 ### Notes
 

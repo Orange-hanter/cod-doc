@@ -695,9 +695,10 @@ def pick(
       return that task's card (idempotent — safe under retries). This
       branch never scans the ready set, so its card carries no
       ``skipped_foreign`` key.
-    - Else select highest-priority ready task (optionally filtered by
-      ``plan_scope``), atomically checkout under ``agent_id``, assemble
-      and return card.
+    - Else select the ready task from the top of the project queue
+      (``ready_service``; optionally filtered by ``plan_scope``), atomically
+      checkout under ``agent_id``, assemble and return card. ``critical``
+      does not jump the queue.
     - ``local_only`` (default True, RFC 27 F13): a task whose
       ``affects_files`` are ALL absolute paths outside the project's
       ``root_path`` is *foreign* and is skipped. Every answer that
@@ -713,7 +714,7 @@ def pick(
     from cod_doc.infra.repositories import TaskRepository
     from cod_doc.services import checkout_service
     from cod_doc.services.checkout_service import CheckoutConflictError, CheckoutStatusError
-    from cod_doc.services.plan_service import reads as plan_reads
+    from cod_doc.services.ready_service import ready_batch_for_project
     from cod_doc.services.sync_service.errors import SyncError
     from cod_doc.services.task_service import TaskNotFoundError
 
@@ -741,7 +742,7 @@ def pick(
             return card
 
     # 2. Find ready set, filter by plan + locks.
-    batch = plan_reads.ready_batch_for_project(session, project_id, local_only=local_only)
+    batch = ready_batch_for_project(session, project_id, local_only=local_only)
     ready = batch.tasks
     if plan_scope is not None:
         from cod_doc.infra.repositories import PlanRepository

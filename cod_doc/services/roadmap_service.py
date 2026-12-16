@@ -67,7 +67,15 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-__all__ = ["RoadmapCycleError", "build", "forecast", "history", "sequence", "throughput"]
+__all__ = [
+    "RoadmapCycleError",
+    "build",
+    "forecast",
+    "history",
+    "sequence",
+    "task_order",
+    "throughput",
+]
 
 _DAYS_PER_WEEK: Final = 7
 _P50: Final = 0.5
@@ -431,6 +439,19 @@ def sequence(session: Session, *, project_id: int, include_backlog: bool = False
                 heapq.heappush(heap, (effective[child], child))
 
     return Queue(rows=tuple(rows), plans=_plan_bars(nodes, rows), unit=weights.unit)
+
+
+def task_order(session: Session, *, project_id: int) -> list[str]:
+    """task_id открытых задач в порядке :func:`sequence`.
+
+    Цикл не оставляет агента без работы: тогда порядок — тот же ключ (место, секция,
+    приоритет, task_id), но без подтягивания блокеров.
+    """
+    try:
+        return [row.task_id for row in sequence(session, project_id=project_id).rows]
+    except RoadmapCycleError:
+        nodes = _load_nodes(session, project_id, include_backlog=False)
+        return [node.task_id for node in sorted(nodes, key=_key)]
 
 
 def _plan_bars(nodes: dict[int, _Node], rows: Sequence[QueueRow]) -> tuple[PlanBar, ...]:
