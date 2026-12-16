@@ -292,11 +292,14 @@ def gated_context_get(
     token_budget: int,
     policy: llm_privacy.PrivacyPolicy,
 ) -> dict[str, Any]:
-    """``context_get`` без тел закрытых документов, которые он вкладывает сам.
+    """``context_get`` без закрытых документов, которые он вкладывает в ``core`` сам.
 
-    Единственное встроенное тело документа в выдаче — ``core.spec_sections`` у ``module``
-    (выдержки ``module.spec_doc_id``). У task/plan/story/question/adr документы идут
-    только метаданными (ключ, заголовок, путь) в ``related``.
+    Таких два: ``core.spec_sections`` у ``module`` (выдержки ``module.spec_doc_id``) и
+    ``core.module.spec_doc_key`` у ``story`` (COR-030). Остальные документы идут
+    метаданными (ключ, заголовок, путь) в ``related`` — их гейтит вызывающий.
+
+    ``sources`` в ответе — предмет и вложенный документ: его могут закрыть позже, и
+    повтор реплики обязан это перепроверить (ASI-089).
     """
     data = context_service.context_get(
         session, project_id, kind, key, depth=depth, token_budget=token_budget
@@ -309,17 +312,26 @@ def gated_context_get(
         )
         if spec is not None and doc_refusal(session, project_id, spec, policy) is not None:
             del data["core"]["spec_sections"]
+            spec = None
+    elif kind == "story" and "module" in data["core"]:
+        module = data["core"]["module"]
+        spec = module["spec_doc_key"]
+        if spec is not None and doc_refusal(session, project_id, spec, policy) is not None:
+            module["spec_doc_key"] = spec = None
+    else:
+        spec = None
+    data["sources"] = (f"{kind}:{key}", *([f"document:{spec}"] if spec else []))
     return data
 
 
 def _read(
     session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
-) -> str | None:
-    """Тело кандидата; ``None`` — источника нет."""
+) -> tuple[str, tuple[str, ...] | None] | None:
+    """Тело кандидата и его источники; ``None`` — источника нет."""
     if cand.body is not None:
-        return cand.body
+        return cand.body, cand.sources
     kind, _, key = cand.ref.partition(":")
-    text = cand.title or cand.ref
+    text, sources = cand.title or cand.ref, cand.sources
     if kind in _READABLE:
         try:
             data = gated_context_get(
@@ -328,8 +340,8 @@ def _read(
             )  # fmt: skip
         except ValueError:
             return None
-        text = render_data(data)
-    return f"связь: {cand.why}\n{text}" if cand.why else text
+        text, sources = render_data(data), data["sources"]
+    return (f"связь: {cand.why}\n{text}" if cand.why else text), sources
 
 
 def related_cands(data: Mapping[str, Any]) -> list[_Cand]:
@@ -1188,7 +1200,7 @@ def _target_items(
         if (closed := source_closed(session, project_id, ref, policy)) is not None:
             raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _SHARED else budget.tokens
-    data: dict[str, Any] = {"related": {}}
+    data: dict[str, Any] = {"related": {}, "sources": ()}
     if info.kind == "project":
         body = _project_text(session, project_id, target)
     elif (own := _TARGET_TEXT.get(info.kind)) is not None:
@@ -1229,7 +1241,7 @@ def _target_items(
                 tokens=_tokens(text),
                 title=title,
                 body=text,
-                sources=gate_refs(info),
+                sources=tuple(dict.fromkeys((*gate_refs(info), *data["sources"]))),
             )
         )
     return items, masked, data
@@ -1314,9 +1326,10 @@ def build(
         if room < MIN_ITEM_TOKENS:
             truncated = True
             continue
-        if (body := _read(session, project_id, cand, policy)) is None:
+        if (found := _read(session, project_id, cand, policy)) is None:
             refused.append((cand.ref, "not-found"))
             continue
+        body, sources = found
         m = llm_privacy.mask(policy, body)
         text = m.text
         if _tokens(text) > room:
@@ -1333,7 +1346,7 @@ def build(
                 title=cand.title,
                 tokens=tokens,
                 body=text,
-                sources=cand.sources,
+                sources=sources,
             )
         )
 

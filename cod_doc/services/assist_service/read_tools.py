@@ -301,7 +301,7 @@ def _context_get(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     text = lens_context.render_data(data)
     if lines:
         text += "\nсвязи:\n" + "\n".join(lines)
-    return _Draft(text, ((kind, f"{kind}:{key}"),), hidden, tuple(shown))
+    return _Draft(text, ((kind, f"{kind}:{key}"),), hidden, (*shown, *data["sources"]))
 
 
 def _ctx_search(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:

@@ -336,6 +336,26 @@ def test_context_get_does_not_embed_closed_module_spec(
     assert res.refused is None and "Биллинг считает" not in res.text
 
 
+@pytest.mark.parametrize(
+    ("key", "shown"), [("d/secret", False), ("d/restricted", False), ("d/one", True)]
+)
+def test_context_get_names_only_open_spec_of_the_story_module(
+    env: tuple[rt.ReadContext, dict[str, str]], key: str, shown: bool
+) -> None:
+    ctx = env[0]
+    story_service.create_section(
+        ctx.session, project_id=ctx.project_id, key="mod", title="Mod", responsibility="за склад",
+        spec_doc_key=key, author=AUTHOR,
+    )  # fmt: skip
+    story_service.assign_section(
+        ctx.session, project_id=ctx.project_id, story_id="US-001", key="mod", author=AUTHOR
+    )
+    res = _call(env, "context_get", {"target_kind": "story", "target_id": "US-001"})
+    assert "за склад" in res.text
+    assert (f"spec_doc_key: {key}" in res.text) is shown
+    assert (f"document:{key}" in res.sources) is shown
+
+
 def test_read_tools_never_write(env: tuple[rt.ReadContext, dict[str, str]]) -> None:
     s = env[0].session
     s.flush()

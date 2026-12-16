@@ -11,6 +11,7 @@ import pytest
 from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
+    Priority,
     Sensitivity,
 )
 from cod_doc.infra.db import make_session_factory, transactional
@@ -23,12 +24,14 @@ from cod_doc.services import (
     projection_service,
     question_service,
     relation_service,
+    story_service,
 )
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service import store
 from cod_doc.services.assist_service.errors import AssistPrivacyError
 from cod_doc.services.assist_service.lens_context import ContextBudget, ContextItem
 from cod_doc.services.assist_service.lenses import TargetRef, resolve_target
+from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -301,6 +304,59 @@ def test_module_spec_of_closed_document_is_not_embedded(
     s.execute(update(ModuleModel).values(spec_doc_id=ok.row_id))
     s.expire_all()
     assert "Вводный текст" in _by_ref(_q(s, pid, chips))["module:M-1"].body
+
+
+def _story_in_module(s: Session, pid: int, spec_doc_key: str) -> None:
+    story_service.create_section(
+        s, project_id=pid, key="mod", title="Mod", responsibility="за склад",
+        spec_doc_key=spec_doc_key, author=AUTHOR,
+    )  # fmt: skip
+    story_service.create(
+        s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "dev"), narrative="n",
+        priority=Priority.MEDIUM, section_key="mod", author=AUTHOR,
+    )  # fmt: skip
+
+
+def _story_items(s: Session, pid: int) -> list[ContextItem]:
+    """История чипом чужого предмета и самим предметом."""
+    chips = [{"ref": "story:US-001", "source": "attached", "by": AUTHOR}]
+    return [
+        _by_ref(_q(s, pid, chips))["story:US-001"],
+        _by_ref(_packet(s, pid, TargetRef("story", "US-001")))["story:US-001"],
+    ]
+
+
+@pytest.mark.parametrize("key", ["d/secret", "d/restricted"])
+def test_story_does_not_name_closed_module_spec(seeded: tuple[Session, int], key: str) -> None:
+    s, pid = seeded
+    _story_in_module(s, pid, key)
+    for item in _story_items(s, pid):
+        assert "за склад" in item.body
+        assert key not in item.body
+
+
+def test_story_records_its_module_spec_as_source(seeded: tuple[Session, int]) -> None:
+    """Документ закроют позже — повтор реплики перепроверит его по ``sources``."""
+    s, pid = seeded
+    _story_in_module(s, pid, "d/one")
+    for item in _story_items(s, pid):
+        assert "d/one" in item.body
+        assert item.sources == ("story:US-001", "document:d/one")
+
+
+def test_module_records_embedded_spec_as_source(seeded: tuple[Session, int]) -> None:
+    from sqlalchemy import select
+
+    from cod_doc.infra.models import DocumentModel, ModuleModel
+
+    s, pid = seeded
+    spec = s.scalars(select(DocumentModel.row_id).where(DocumentModel.doc_key == "d/one")).one()
+    s.add(
+        ModuleModel(project_id=pid, module_id="M-1", name="Mod", status="active", spec_doc_id=spec)
+    )
+    s.flush()
+    chips = [{"ref": "module:M-1", "source": "attached", "by": AUTHOR}]
+    assert _by_ref(_q(s, pid, chips))["module:M-1"].sources == ("module:M-1", "document:d/one")
 
 
 def test_ready_body_candidate_passes_llm_ignore(seeded: tuple[Session, int]) -> None:

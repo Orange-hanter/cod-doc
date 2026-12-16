@@ -115,8 +115,7 @@ def test_restricted_spec_reference_stays_home(pair: tuple, order: str) -> None: 
     else:
         assert _sections(b)["stock"]["responsibility"] == "resp"
         assert _sections(b)["stock"]["spec_doc_key"] is None
-    if order == "restricted-first":
-        assert DOC.encode() not in _remote_bytes(store)
+    assert DOC.encode() not in _remote_bytes(store)
 
 
 def test_linked_restricted_spec_is_withheld(pair: tuple) -> None:  # type: ignore[type-arg]

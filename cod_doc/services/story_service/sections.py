@@ -16,7 +16,6 @@ from sqlalchemy import func, select
 
 from cod_doc.domain.entities import EntityKind, StorySection
 from cod_doc.infra import ordering
-from cod_doc.infra import sync_registry as reg
 from cod_doc.infra.models import DocumentModel, StorySectionModel, UserStoryModel
 from cod_doc.infra.repositories import StorySectionRepository
 from cod_doc.services import activity_service, validation
@@ -73,15 +72,13 @@ def _spec_doc(session: Session, project_id: int, doc_key: str | None) -> Documen
     return doc
 
 
-def _journal_doc_key(doc: DocumentModel | None) -> str | None:
-    """Ключ документа для ревизии; у закрытого — заглушка.
+def _journal(fields: dict[str, object]) -> dict[str, object]:
+    """Поля для ревизии: вместо ключа документа — ``<set>``.
 
-    Пока ссылка стоит, ревизию придерживает она сама, но после отвязки вся история
-    модуля уезжает на другие реплики. Настоящий ключ — в payload события: он local.
+    Ревизия уезжает на другие реплики, а документ могут закрыть уже после записи.
+    Настоящий ключ — в payload события: он local.
     """
-    if doc is None:
-        return None
-    return doc.doc_key if reg.is_cleared(doc.sensitivity) else "<restricted>"
+    return {**fields, "spec_doc_key": "<set>" if fields["spec_doc_key"] else None}
 
 
 def create_section(
@@ -146,10 +143,7 @@ def create_section(
         entity_kind=EntityKind.STORY_SECTION,
         entity_id=section.row_id,
         author=author,
-        diff=_diff(
-            "create_section",
-            **{**story_section_to_dict(section), "spec_doc_key": _journal_doc_key(spec_doc)},
-        ),
+        diff=_diff("create_section", **_journal(story_section_to_dict(section))),
         reason=reason or "create_section",
     )
     activity_service.emit_for_write(
@@ -159,7 +153,12 @@ def create_section(
         author,
         scope_kind=EntityKind.STORY_SECTION.value,
         scope_id=key,
-        payload={"key": key, "title": title, "position": section.position},
+        payload={
+            "key": key,
+            "title": title,
+            "position": section.position,
+            "spec_doc_key": section.spec_doc_key,
+        },
         summary=f"Story section {key} created",
     )
     return section
@@ -301,11 +300,12 @@ def update_section(
     """
     model = _require_section(session, project_id, key)
     before = story_section_to_dict(_snapshot(session, model))
-    old_doc = model.spec_doc
     # Все отказы — до первой правки: иначе пойманная ошибка оставила бы её без ревизии.
     if title is not ...:
         validation.validate_story_section_title(title)
-    new_doc = old_doc if spec_doc_key is ... else _spec_doc(session, project_id, spec_doc_key)
+    new_doc = (
+        model.spec_doc if spec_doc_key is ... else _spec_doc(session, project_id, spec_doc_key)
+    )
     if title is not ...:
         model.title = title
     if responsibility is not ...:
@@ -321,12 +321,8 @@ def update_section(
     if not changes:
         return section
 
-    journal = dict(changes)
-    if "spec_doc_key" in changes:
-        journal["spec_doc_key"] = {
-            "from": _journal_doc_key(old_doc),
-            "to": _journal_doc_key(new_doc),
-        }
+    shipped_before, shipped_after = _journal(before), _journal(after)
+    journal = {f: {"from": shipped_before[f], "to": shipped_after[f]} for f in changes}
     activity_service.write_revision_and_emit_event(
         session,
         project_id=project_id,
@@ -445,7 +441,7 @@ def _remove(
         entity_kind=EntityKind.STORY_SECTION,
         entity_id=model.row_id,
         author=author,
-        diff=_diff(op, **fields),
+        diff=_diff(op, **_journal(fields)),
         reason=reason or op,
         activity_kind=event,
         activity_scope_kind=EntityKind.STORY_SECTION.value,

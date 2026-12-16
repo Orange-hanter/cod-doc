@@ -640,7 +640,7 @@ def test_update_section_sets_keeps_and_clears(engine_with_schema) -> None:  # ty
         assert _last(session, "update_section")[1]["changes"] == {
             "responsibility": {"from": "Остатки", "to": "Остатки и резервы"},
             "out_of_scope": {"from": "Закупки", "to": None},
-            "spec_doc_key": {"from": "stock-spec", "to": None},
+            "spec_doc_key": {"from": "<set>", "to": None},
         }
 
 
@@ -729,7 +729,7 @@ def test_merge_moves_stories_and_keeps_the_source_boundaries(engine_with_schema)
 
         revision, diff = _last(session, "merge_section")
         assert diff["into"] == "supply"
-        assert {f: diff[f] for f in snapshot} == snapshot
+        assert {f: diff[f] for f in snapshot} == {**snapshot, "spec_doc_key": "<set>"}
         kinds = list(session.scalars(select(ActivityEventModel.kind)))
         assert kinds.count("story.section_changed") == 2
         assert kinds.count("story.section_merged") == 1
