@@ -236,7 +236,8 @@ CREATE TABLE task (
   created       TEXT NOT NULL,
   last_updated  TEXT NOT NULL,
   completed_at  TEXT,
-  completed_commit TEXT
+  completed_commit TEXT,
+  queue_rank    TEXT              -- COR-033 (0067): место задачи поддержки в очереди работ
 );
 CREATE INDEX ix_task_status ON task(status, priority);
 CREATE INDEX ix_task_plan ON task(plan_id, section_id);
@@ -311,6 +312,7 @@ CREATE TABLE user_story (
   last_updated TEXT NOT NULL,
   -- SET NULL, не CASCADE: удаление секции осиротит историю, но не удалит её.
   section_id   INTEGER REFERENCES story_section(row_id) ON DELETE SET NULL,
+  queue_rank   TEXT,                       -- COR-033 (0067): место в очереди работ
   UNIQUE(project_id, story_id)             -- STO-018, миграция 0047
 );
 
@@ -664,6 +666,10 @@ ALTER TABLE document ADD COLUMN node_rank TEXT;  -- порядок докуме�
 | `open_question_option` | `rank` | `question_row_id` | `position, row_id` |
 | `document` | `node_rank` | `node_id` (только `node_id IS NOT NULL`) | `node_position NULLS LAST, doc_key, row_id` |
 
+- **Очередь работ — одно пространство рангов на три таблицы** (COR-033,
+  миграция `0067_queue_rank`): `plan.rank`, `user_story.queue_rank`,
+  `task.queue_rank`. Порядок — `(ранг, uid, вид, ref)`, места без ранга — в конце
+  (`services/queue_service.py`).
 - **Порядок показа — `(rank, uid, row_id)`** (`cod_doc/infra/ordering.py`).
   Ранг — дробная строка base-36 без заглавных букв (`cod_doc/infra/rank.py`):
   сортировка совпадает в SQLite `BINARY`, Python и PostgreSQL. Вставка между

@@ -121,6 +121,7 @@ from cod_doc.services import (
     persona_service,
     plan_service,
     question_service,
+    queue_service,
     relation_service,
     routine_service,
     scenario_service,
@@ -991,6 +992,25 @@ def _(w: World) -> Expect:
         w.session, project_id=w.pid, module_key="core", author=AUTHOR, reason="gone"
     )
     return [("plan_section", uid)]
+
+
+# queue_service ------------------------------------------------------------------------
+
+
+@case("queue_service.move")
+def _(w: World) -> Expect:
+    story_service.update_status(
+        w.session,
+        project_id=w.pid,
+        story_id="US-001",
+        new_status=UserStoryStatus.READY,
+        author=AUTHOR,
+    )
+    w.commit()
+    queue_service.move(
+        w.session, project_id=w.pid, kind="story", ref="US-001", position=1, author=AUTHOR
+    )
+    return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
 
 
 # adr_service --------------------------------------------------------------------------

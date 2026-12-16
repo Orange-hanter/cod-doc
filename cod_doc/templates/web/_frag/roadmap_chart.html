@@ -1,12 +1,8 @@
-{%- import "_ui/ledger.html" as ui -%}
 {#- RFC 36 §3.5: шкала дорожной карты. Координаты посчитаны сервером
 (`api/web/roadmap_chart.py`), здесь — только отрисовка.
 
 Variables:
 - chart        — `roadmap_chart.Chart`
-- project      — {"name"}
-- reorder      — показывать кнопки «выше/ниже» у групп (экран дорожной карты)
-- history, backlog — текущие тумблеры, уходят в форму перестановки
 - open_rows    — раскрыть задачи групп по умолчанию
 -#}
 <div class="rm-chart" role="group" aria-label="Шкала: прогноз и факт по задачам">
@@ -21,20 +17,6 @@ Variables:
   <section class="rm-group" data-group="{{ g.key }}">
     <div class="rm-row rm-group-row">
       <div class="rm-label">
-        {%- if reorder %}
-        <span class="rm-move">
-          {%- for direction, mark, label, enabled in (("up", ui.icon("arrow-up", 14), "Выше", g.can_up), ("down", ui.icon("arrow-down", 14), "Ниже", g.can_down)) %}
-          <form method="post" action="/p/{{ project.name }}/roadmap/plans/{{ g.key }}/move"
-                hx-post="/p/{{ project.name }}/roadmap/plans/{{ g.key }}/move"
-                hx-target="#roadmap-body" hx-swap="outerHTML">
-            <input type="hidden" name="direction" value="{{ direction }}">
-            {%- if history %}<input type="hidden" name="history" value="true">{% endif %}
-            {%- if backlog %}<input type="hidden" name="backlog" value="true">{% endif %}
-            <button type="submit" class="rm-btn" title="{{ label }}: {{ g.key }}" aria-label="{{ label }}: {{ g.key }}" {% if not enabled %}disabled{% endif %}>{{ mark }}</button>
-          </form>
-          {%- endfor %}
-        </span>
-        {%- endif %}
         {#- Принцип плана — в подсказке: в строке он съедал имя плана до «be…». #}
         {%- if g.href %}<a href="{{ g.href }}" class="mono rm-group-name" title="{{ g.sublabel or g.label }}">{{ g.label }}</a>{% else %}<span class="rm-group-name" title="{{ g.sublabel or g.label }}">{{ g.label }}</span>{% endif %}
       </div>

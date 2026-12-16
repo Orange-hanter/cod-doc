@@ -190,6 +190,9 @@ def test_first_plan_cannot_move_up(client: TestClient) -> None:
     down_beta = re.search(r'title="Ниже: beta"[^>]*>', html)
     assert up_alpha is not None and "disabled" in up_alpha.group(0)
     assert down_beta is not None and "disabled" in down_beta.group(0)
+    # COR-033: стрелки только у очереди работ, на графике их нет.
+    assert "/roadmap/plans/" not in html
+    assert "rm-btn" not in html[html.index('class="rm-chart"') :]
 
 
 def test_plan_page_has_timeline(client: TestClient) -> None:

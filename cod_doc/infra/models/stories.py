@@ -98,6 +98,9 @@ class UserStoryModel(SyncUidMixin, Base):
     section_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("story_section.row_id", ondelete="SET NULL"), nullable=True
     )
+    #: Место в очереди работ (COR-033) в одном пространстве рангов с ``plan.rank``.
+    #: Не ``RankMixin``: ранг есть не у каждой истории, а соседи лежат в трёх таблицах.
+    queue_rank: Mapped[str | None] = mapped_column(Text)
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

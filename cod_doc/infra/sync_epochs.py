@@ -88,6 +88,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0065_plan_section_module": True,
         # Колонки прежние, но user_story.status сменил смысл: accepted — уже не «согласована» (COR-033).
         "0066_story_states": True,
+        # user_story.queue_rank и task.queue_rank — уезжающие колонки: единая очередь (COR-033).
+        "0067_queue_rank": True,
     }
 )
 

@@ -1312,6 +1312,7 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "completed_commit",
                 "blocked_reason",
                 "estimate_person_hours",
+                "queue_rank",
                 "normalized_title",
                 "checked_out_by",
                 "checked_out_at",
@@ -1339,6 +1340,7 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "status",
                 "priority",
                 "section_id",
+                "queue_rank",
                 "created",
                 "last_updated",
             }

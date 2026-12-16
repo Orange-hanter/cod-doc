@@ -27,6 +27,8 @@ cod-doc plan forward     — цепочка prerequisites
 cod-doc plan reverse     — цепочка dependents
 cod-doc plan move        — переставить план в очереди проекта
 cod-doc roadmap show     — порядок работ проекта и прогноз (не сроки)
+cod-doc queue list|move|hints
+                           — единая очередь: истории, планы RFC, поддержка
 cod-doc flow rebuild-metrics — пересчёт task_metrics из журнала переходов
 cod-doc task checkout    — взять задачу в работу (pending → in-progress)
 cod-doc task release     — снять замок с задачи
@@ -120,6 +122,7 @@ from cod_doc.cli.cmd_import import import_cmd
 from cod_doc.cli.cmd_ingest import ingest
 from cod_doc.cli.cmd_models import models
 from cod_doc.cli.cmd_project import project
+from cod_doc.cli.cmd_queue import queue
 from cod_doc.cli.cmd_reindex import reindex
 from cod_doc.cli.cmd_roadmap import roadmap
 from cod_doc.cli.cmd_runtime import runtime
@@ -199,6 +202,7 @@ main.add_command(mcp_server)
 main.add_command(task)
 main.add_command(plan)
 main.add_command(roadmap)
+main.add_command(queue)
 main.add_command(flow)
 main.add_command(story)
 main.add_command(persona)

@@ -1,7 +1,7 @@
-{#- RFC 36 §3.5: тело экрана дорожной карты — то, что перерисовывает htmx после
-перестановки плана. Variables: chart, payload, warnings, cycle, project,
+{#- RFC 36 §3.5: тело экрана дорожной карты; им же отвечает htmx-роут перестановки плана. Variables: work_queue, hints, plan_ids, chart, payload, warnings, cycle, project,
 asof, weeks, history, backlog. -#}
 <div id="roadmap-body">
+  {% include "_frag/roadmap_queue.html" %}
   {%- if cycle %}
     <p class="warn">Очередь не построена: {{ cycle }}. Разорвите цикл зависимостей (task_remove_dependency) — частичной очереди нет.</p>
   {%- else %}
@@ -9,9 +9,9 @@ asof, weeks, history, backlog. -#}
     {%- if not chart.groups %}
       <p class="muted">Открытых задач нет — дорожной карте нечего показать.</p>
     {%- else %}
-      {% with reorder=True, open_rows=False %}{% include "_frag/roadmap_chart.html" %}{% endwith %}
+      {% with open_rows=False %}{% include "_frag/roadmap_chart.html" %}{% endwith %}
 
-      <h2>Очередь</h2>
+      <h2>Порядок задач</h2>
       <p class="muted">Позиция — порядок, в котором очередь дойдёт до задачи. p50/p85 — прогноз по закрытым за неделю
         ({{ payload.forecast.sample | length }} полных недель до {{ payload.forecast.asof }}), не срок.</p>
       <div class="table-scroll">

@@ -40,6 +40,7 @@ from cod_doc.mcp.tools import (
     persona_tools,
     plan_tools,
     question_tools,
+    queue_tools,
     relation_tools,
     repair_tools,
     revision_tools,
@@ -126,6 +127,8 @@ for _module in (
     sync_tools,
     # RFC 36 / ROAD-005 roadmap_get (work order + throughput forecast; standard/full)
     roadmap_tools,
+    # COR-033 queue_list / queue_move (stories, RFC plans, support tasks; standard/full)
+    queue_tools,
     # RFC 33 §3.1 / FLW-003 flow_metrics_rebuild (task_metrics from the journal)
     flow_tools,
     # RFC 37 §17 assist_* (page assistant: read tools on agent, turn/manage on standard/full)

@@ -1,0 +1,47 @@
+{#- COR-033: единая очередь работ. Variables: work_queue, hints, plan_ids, story_labels, project,
+history, backlog. Формы — обычный POST, без JS. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- set _kinds = {"story": "история", "plan": "RFC", "task": "поддержка"} -%}
+{%- set _base = "/p/" ~ project.name -%}
+{%- set _hidden = [("history", history), ("backlog", backlog)] -%}
+{%- macro queue_row(q) -%}
+  {%- if q.kind == "plan" %}{% set _href = _base ~ "/plans/" ~ plan_ids[q.ref] %}
+  {%- else %}{% set _href = _base ~ ("/stories/" if q.kind == "story" else "/tasks/") ~ q.ref %}{% endif -%}
+  {% call ui.row(id=q.position, title=q.title, filter=False, attrs={"data-queue-item": q.kind ~ ":" ~ q.ref}) %}
+    <div class="l-row-body">
+      <span class="l-row-text l-clamp-2"><a href="{{ _href }}" class="l-mono">{{ q.ref }}</a> {{ q.title }}</span>
+      <span class="l-row-meta">
+        {{ ui.tag(_kinds[q.kind]) }}
+        {%- if q.module %}<span class="l-mono">{{ q.module }}</span>{% endif %}
+        {{ ui.tag(story_labels[q.status] if q.kind == "story" else q.status, ui.tone_of(q.status)) }}
+        {%- if q.blocked %}{{ ui.tag("ждёт", "warn", "Ни одну открытую задачу нельзя взять") }}{% endif %}
+        <span class="l-mono">открыто {{ q.open_tasks }} из {{ q.total_tasks }}</span>
+      </span>
+    </div>
+    <div class="l-row-aside">
+      <form method="post" action="{{ _base }}/queue/move" class="rm-move">
+        <input type="hidden" name="item" value="{{ q.kind }}:{{ q.ref }}">
+        {%- for k, on in _hidden if on %}<input type="hidden" name="{{ k }}" value="true">{% endfor %}
+        <button type="submit" class="rm-btn" name="position" value="{{ q.position - 1 }}" title="Выше: {{ q.ref }}" aria-label="Выше: {{ q.ref }}"{% if q.position == 1 %} disabled{% endif %}>{{ ui.icon("arrow-up", 14) }}</button>
+        <button type="submit" class="rm-btn" name="position" value="{{ q.position + 1 }}" title="Ниже: {{ q.ref }}" aria-label="Ниже: {{ q.ref }}"{% if q.position == work_queue | length %} disabled{% endif %}>{{ ui.icon("arrow-down", 14) }}</button>
+      </form>
+      <form method="post" action="{{ _base }}/queue/move" class="rm-move">
+        <input type="hidden" name="item" value="{{ q.kind }}:{{ q.ref }}">
+        {%- for k, on in _hidden if on %}<input type="hidden" name="{{ k }}" value="true">{% endfor %}
+        <input type="number" name="position" min="1" max="{{ work_queue | length }}" required style="width: 72px" aria-label="Позиция: {{ q.ref }}">
+        {{ ui.button("На место", size="sm", type="submit") }}
+      </form>
+    </div>
+  {% endcall %}
+{%- endmacro -%}
+<section id="work-queue">
+  <h2>Очередь работ</h2>
+  {%- if work_queue %}
+    {{ ui.rows_with_more(work_queue, queue_row, visible=30) }}
+  {%- else %}
+    <p class="muted">Очередь пуста: нет готовых историй, планов с открытыми задачами и задач поддержки.</p>
+  {%- endif %}
+  {%- for h in hints %}
+    {{ ui.banner(h.text, "warn") }}
+  {%- endfor %}
+</section>

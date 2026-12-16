@@ -68,6 +68,43 @@ class ForecastWarning(StrEnum):
     BEYOND_HORIZON = "beyond_horizon"  # хвост очереди дальше HORIZON_WEEKS
 
 
+class QueueItemKind(StrEnum):
+    """Что стоит в единой очереди работ (COR-033)."""
+
+    STORY = "story"
+    PLAN = "plan"  # план RFC: любой, кроме потокового `stream`
+    TASK = "task"  # задача поддержки: в потоковом плане и без истории
+
+
+@dataclass(frozen=True, slots=True)
+class QueueItem:
+    """Место в очереди работ: история, план RFC или задача поддержки."""
+
+    position: int  # с 1
+    kind: QueueItemKind
+    ref: str
+    title: str
+    status: str
+    #: Ключ продуктового модуля; у плана его нет.
+    module: str | None
+    #: У плана своего приоритета нет.
+    priority: Priority | None
+    open_tasks: int
+    total_tasks: int
+    #: Открытые задачи есть, но взять или продолжить нельзя ни одну.
+    blocked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TransferHint:
+    """Подсказка: история ``waiting`` стоит раньше ``owner``, но ждёт её задачу ``task``."""
+
+    task: str
+    owner: str
+    waiting: str
+    text: str
+
+
 @dataclass(frozen=True, slots=True)
 class QueueRow:
     task_id: str
@@ -83,6 +120,8 @@ class QueueRow:
     #: V2: вес задачи в единицах очереди (чел·ч или 1 — слот) и его источник.
     weight: float = 1.0
     duration_source: DurationSource = DurationSource.UNIFORM
+    #: Чьё место в очереди работ несёт задачу (COR-033).
+    queue_item: tuple[QueueItemKind, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

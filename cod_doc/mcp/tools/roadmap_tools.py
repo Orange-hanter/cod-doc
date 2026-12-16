@@ -4,7 +4,7 @@
 в ``cod_doc/mcp/profiles.py``, имени там нет (контракт C-03). Тул чтения:
 внесён в ``mcp/access_policy.READER_TOOLS``. Ничего не пишет (C-11).
 
-Перестановка планов — ``plan_move`` (семейство ``plan.*``).
+Порядок меняют ``queue_move`` и ``plan_move``.
 """
 
 from __future__ import annotations
@@ -29,8 +29,12 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Roadmap of the project: work order and a throughput forecast (RFC 36).
 
-        Order is the contract: plans by ``plan.rank`` (``plan_move``), then
-        section, priority, task_id; a blocker is pulled ahead of every task it
+        Order is the contract: in-progress first, then the work queue
+        (``queue_list``, ``queue_move``), then section, priority, task_id. Each row's
+        ``queue_item`` ``{kind, ref}`` is what carries the task: its story when the
+        task sits in the ``stream`` plan and implements one, the task itself when it
+        sits there without a story, otherwise its plan. A story outside the queue
+        (draft, accepted, …) has no place: its tasks keep the rank of ``stream``. A blocker is pulled ahead of every task it
         blocks, across plans (``pulled_by``). Dates are NOT deadlines: ``p50``
         / ``p85`` say when the queue is expected to reach a task, from the
         project's closed-per-week history over ``weeks`` full weeks

@@ -162,6 +162,8 @@ def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> dict[
                     "flags": sorted(flag.value for flag in row.flags),
                     "weight": row.weight,
                     "duration_source": row.duration_source.value,
+                    "queue_item": row.queue_item
+                    and {"kind": row.queue_item[0].value, "ref": row.queue_item[1]},
                     "p50": day(dates[row.task_id].p50),
                     "p85": day(dates[row.task_id].p85),
                 }

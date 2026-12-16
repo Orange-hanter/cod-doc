@@ -406,6 +406,7 @@ _cod-doc() {
         (pull)       _cod_doc_pull && ret=0 ;;
         (push)       _cod_doc_push && ret=0 ;;
         (question)   _cod_doc_question && ret=0 ;;
+        (queue)      _cod_doc_queue && ret=0 ;;
         (reindex)    _cod_doc_reindex && ret=0 ;;
         (rel)        _cod_doc_rel && ret=0 ;;
         (remote)     _cod_doc_remote && ret=0 ;;
@@ -468,6 +469,7 @@ _cod-doc() {
     'pull:Fetch + fast-forward; применить чужие changeset'\''ы.'
     'push:Упаковать неотправленные операции и сдвинуть refs/main remote.'
     'question:Open questions — DB entity with options and links; never projected…'
+    'queue:Очередь работ; истории, планы RFC и задачи поддержки в одном порядк…'
     'reindex:Rebuild repo-level indexes (files / symbols / imports).'
     'rel:Граф связей; relate/unrelate между сущностями, словарь отношений.'
     'remote:Remotes проекта в ~/.cod-doc/config.yaml (RFC 29 §10.12).'
@@ -3833,6 +3835,77 @@ _cod-doc() {
     '(--json)--json[Machine-readable output]' \
     '(- *)--help[Show this message and exit.]' \
     '1::question-id' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_queue] )) || _cod_doc_queue() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_queue_commands' \
+    '*:: :->cod_doc_queue_cmd' && ret=0
+
+  case $state in
+    (cod_doc_queue_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-queue-$words[1]:"
+      case $words[1] in
+        (hints) _cod_doc_queue_hints && ret=0 ;;
+        (list)  _cod_doc_queue_list && ret=0 ;;
+        (move)  _cod_doc_queue_move && ret=0 ;;
+        (*)     _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_queue_commands] )) || _cod_doc_queue_commands() {
+  local -a cmds
+  cmds=(
+    'hints:Задачи, которые стоит передать истории, стоящей в очереди раньше. Н…'
+    'list:Очередь по порядку; вид, модуль, состояние, открытые задачи.'
+    'move:Переставить ITEM; story;US-014, plan;auth-2026 или task;WRK-007.'
+  )
+  _describe -t cod-doc-queue-commands 'cod-doc queue command' cmds
+}
+
+(( $+functions[_cod_doc_queue_hints] )) || _cod_doc_queue_hints() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--json)--json[Вывод в JSON]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_queue_list] )) || _cod_doc_queue_list() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--json)--json[Вывод в JSON]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_queue_move] )) || _cod_doc_queue_move() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--before)--before=[Поставить перед этим местом (вид;ref)]:before' \
+    '(--after)--after=[Поставить после этого места (вид;ref)]:after' \
+    '(--position)--position=[Поставить на позицию, с 1]:position' \
+    '(--author)--author=[Автор ревизии]:author' \
+    '(--reason)--reason=[Причина для ревизии]:reason' \
+    '(--json)--json[Вывод в JSON]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:item' && ret=0
   return ret
 }
 

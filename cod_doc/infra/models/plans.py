@@ -129,6 +129,8 @@ class TaskModel(SyncUidMixin, Base):
     # RFC 36 §3.2.3 (ROAD-009, миграция 0055): трудозатраты в человеко-часах —
     # вес задачи в очереди, не срок. NULL — оценки нет.
     estimate_person_hours: Mapped[float | None] = mapped_column(Float)
+    #: Место задачи поддержки в очереди работ — как ``user_story.queue_rank`` (COR-033).
+    queue_rank: Mapped[str | None] = mapped_column(Text)
     normalized_title: Mapped[str | None] = mapped_column(Text)
     # PCA-200: atomic checkout fields. NULL = no active lock.
     # `checked_out_by` is either an agent run_id or 'human:<id>'.
