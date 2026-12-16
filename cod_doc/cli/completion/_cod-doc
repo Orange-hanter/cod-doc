@@ -4824,9 +4824,13 @@ _cod-doc() {
     (cod_doc_story_section_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-story-section-$words[1]:"
       case $words[1] in
-        (add)  _cod_doc_story_section_add && ret=0 ;;
-        (list) _cod_doc_story_section_list && ret=0 ;;
-        (*)    _default && ret=0 ;;
+        (add)    _cod_doc_story_section_add && ret=0 ;;
+        (delete) _cod_doc_story_section_delete && ret=0 ;;
+        (list)   _cod_doc_story_section_list && ret=0 ;;
+        (merge)  _cod_doc_story_section_merge && ret=0 ;;
+        (show)   _cod_doc_story_section_show && ret=0 ;;
+        (update) _cod_doc_story_section_update && ret=0 ;;
+        (*)      _default && ret=0 ;;
       esac
       ;;
   esac
@@ -4837,7 +4841,11 @@ _cod-doc() {
   local -a cmds
   cmds=(
     'add:Create a story section. KEY is a slug; lowercase, digits, dashes.'
+    'delete:Delete an empty module KEY; one that holds stories is refused (see…'
     'list:List story sections with their story counts.'
+    'merge:Move every story of SOURCE_KEY to TARGET_KEY, then delete SOURCE_KE…'
+    'show:Show a product module; title, boundaries, spec document and its sto…'
+    'update:Update title and boundaries of module KEY. Omitted = unchanged, ""…'
   )
   _describe -t cod-doc-story-section-commands 'cod-doc story section command' cmds
 }
@@ -4849,10 +4857,27 @@ _cod-doc() {
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--position)--position=[Order; defaults to end of list]:position' \
+    '(--responsibility)--responsibility=[What the module is responsible for]:responsibility' \
+    '(--out-of-scope)--out-of-scope=[What it is explicitly not responsible for]:out-of-scope' \
+    '(--spec-doc)--spec-doc=[doc_key of the document with current behaviour]:spec-doc' \
     '(--author)--author=:author' \
     '(- *)--help[Show this message and exit.]' \
     '1:key' \
     '2:title' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_section_delete] )) || _cod_doc_story_section_delete() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--reason)--reason=:reason' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
   return ret
 }
 
@@ -4864,6 +4889,51 @@ _cod-doc() {
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--json)--json' \
     '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_section_merge] )) || _cod_doc_story_section_merge() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(--reason)--reason=:reason' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:source-key' \
+    '2:target-key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_section_show] )) || _cod_doc_story_section_show() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_story_section_update] )) || _cod_doc_story_section_update() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--title)--title=:title' \
+    '(--responsibility)--responsibility=[What the module is responsible for]:responsibility' \
+    '(--out-of-scope)--out-of-scope=[What it is explicitly not responsible for]:out-of-scope' \
+    '(--spec-doc)--spec-doc=[doc_key of the document with current behaviour]:spec-doc' \
+    '(--author)--author=:author' \
+    '(--reason)--reason=:reason' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
   return ret
 }
 

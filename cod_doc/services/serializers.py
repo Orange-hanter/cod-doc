@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Task
+    from cod_doc.domain.entities import StorySection, Task
     from cod_doc.domain.roadmap import Roadmap
     from cod_doc.infra.models import PersonaModel
 
@@ -32,6 +32,18 @@ def persona_to_dict(p: PersonaModel, story_count: int | None = None) -> dict[str
     if story_count is not None:
         out["story_count"] = story_count
     return out
+
+
+def story_section_to_dict(sec: StorySection) -> dict[str, Any]:
+    """Продуктовый модуль с границами (COR-030)."""
+    return {
+        "key": sec.key,
+        "title": sec.title,
+        "position": sec.position,
+        "responsibility": sec.responsibility,
+        "out_of_scope": sec.out_of_scope,
+        "spec_doc_key": sec.spec_doc_key,
+    }
 
 
 def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:

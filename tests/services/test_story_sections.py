@@ -21,13 +21,16 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from cod_doc.domain.entities import EntityKind, Priority, UserStoryStatus
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import ActivityEventModel, ProjectModel
+from cod_doc.infra.models import ActivityEventModel, DocumentModel, ProjectModel, RevisionModel
+from cod_doc.services import context_service, revert_service
 from cod_doc.services import revision_service as rev
 from cod_doc.services import story_service as stories
+from cod_doc.services.assist_service.lens_context import render_data
+from cod_doc.services.doc_errors import DocumentNotFoundError
 from cod_doc.services.validation import ValidationError
 from cod_doc.services.validation.structural import MAX_STORY_SECTION_TITLE
 from tests._roles import role
@@ -553,3 +556,240 @@ def test_get_section_by_id_hides_other_projects_section(engine_with_schema) -> N
         session.flush()
         assert stories.get_section_by_id(session, sec.row_id, project_id=int(other.row_id)) is None
         assert stories.get_section_by_id(session, sec.row_id, project_id=pid) is not None
+
+
+# ============================================================================ #
+# COR-030: границы, слияние, удаление                                          #
+# ============================================================================ #
+
+AUTHOR = "human:test"
+
+
+def _add_doc(session: Session, project_id: int, doc_key: str, sensitivity: str = "internal") -> int:
+    now = datetime.now(UTC)
+    doc = DocumentModel(
+        project_id=project_id,
+        doc_key=doc_key,
+        path=f"{doc_key}.md",
+        type="module-spec",
+        status="active",
+        sensitivity=sensitivity,
+        title=doc_key,
+        created=now,
+        last_updated=now,
+    )
+    session.add(doc)
+    session.flush()
+    return int(doc.row_id)
+
+
+def _seed_module(session: Session, key: str = "stock", **kw) -> int:  # type: ignore[no-untyped-def]
+    """Проект, документ ``stock-spec`` и модуль ``key`` с заполненными границами."""
+    pid = _seed_project(session)
+    _add_doc(session, pid, "stock-spec")
+    fields = {
+        "responsibility": "Остатки",
+        "out_of_scope": "Закупки",
+        "spec_doc_key": "stock-spec",
+    } | kw
+    stories.create_section(
+        session, project_id=pid, key=key, title="Запасы", author=AUTHOR, **fields
+    )
+    return pid
+
+
+def _written(session: Session) -> tuple[int, int]:
+    session.flush()
+    return (
+        session.scalar(select(func.count()).select_from(RevisionModel)) or 0,
+        session.scalar(select(func.count()).select_from(ActivityEventModel)) or 0,
+    )
+
+
+def _last(session: Session, op: str) -> tuple[RevisionModel, dict]:  # type: ignore[type-arg]
+    row = next(
+        r
+        for r in session.scalars(
+            select(RevisionModel).where(RevisionModel.entity_kind == "story_section")
+        )
+        if json.loads(r.diff)["op"] == op
+    )
+    return row, json.loads(row.diff)
+
+
+def test_update_section_sets_keeps_and_clears(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        before = _written(session)
+        sec = stories.update_section(
+            session,
+            project_id=pid,
+            key="stock",
+            responsibility="Остатки и резервы",
+            out_of_scope="  ",
+            spec_doc_key=None,
+            author=AUTHOR,
+        )
+        assert (sec.title, sec.responsibility, sec.out_of_scope, sec.spec_doc_key) == (
+            "Запасы",
+            "Остатки и резервы",
+            None,
+            None,
+        )
+        assert _written(session) == (before[0] + 1, before[1] + 1)
+        assert _last(session, "update_section")[1]["changes"] == {
+            "responsibility": {"from": "Остатки", "to": "Остатки и резервы"},
+            "out_of_scope": {"from": "Закупки", "to": None},
+            "spec_doc_key": {"from": "<set>", "to": None},
+        }
+
+
+def test_update_section_without_changes_writes_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        before = _written(session)
+        stories.update_section(session, project_id=pid, key="stock", author=AUTHOR)
+        stories.update_section(
+            session,
+            project_id=pid,
+            key="stock",
+            title="Запасы",
+            responsibility="Остатки",
+            out_of_scope="Закупки",
+            spec_doc_key="stock-spec",
+            author=AUTHOR,
+        )
+        assert _written(session) == before
+
+
+def test_update_section_refusal_leaves_the_row_untouched(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        with pytest.raises(DocumentNotFoundError, match="nope"):
+            stories.update_section(
+                session, project_id=pid, key="stock", title="X", spec_doc_key="nope", author=AUTHOR
+            )
+        with pytest.raises(ValidationError):
+            stories.update_section(session, project_id=pid, key="stock", title="", author=AUTHOR)
+        with pytest.raises(stories.SectionNotFoundError):
+            stories.update_section(session, project_id=pid, key="other", title="X", author=AUTHOR)
+        sec = stories.get_section(session, pid, "stock")
+        assert sec is not None
+        assert (sec.title, sec.spec_doc_key) == ("Запасы", "stock-spec")
+
+
+def test_restricted_spec_key_stays_out_of_revisions(
+    engine_with_schema,
+) -> None:  # type: ignore[no-untyped-def]
+    """После отвязки история модуля уезжает целиком: ключ закрытого документа в ней — утечка."""
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        _add_doc(session, pid, "secret-spec", sensitivity="restricted")
+        for doc_key in ("secret-spec", ""):
+            stories.update_section(
+                session, project_id=pid, key="stock", spec_doc_key=doc_key, author=AUTHOR
+            )
+        session.flush()
+        assert not [r for r in session.scalars(select(RevisionModel)) if "secret-spec" in r.diff]
+        events = session.scalars(
+            select(ActivityEventModel).where(ActivityEventModel.kind == "story.section_updated")
+        )
+        assert {"from": "secret-spec", "to": None} in [
+            e.payload["changes"]["spec_doc_key"] for e in events
+        ]
+
+
+def test_merge_moves_stories_and_keeps_the_source_boundaries(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        stories.create_section(
+            session, project_id=pid, key="supply", title="Снабжение", responsibility="Закупки",
+            author=AUTHOR,
+        )  # fmt: skip
+        for sid in ("US-001", "US-002"):
+            _make_story(session, pid, sid, section_key="stock")
+        _make_story(session, pid, "US-003", section_key="supply")
+        snapshot = {
+            "title": "Запасы",
+            "responsibility": "Остатки",
+            "out_of_scope": "Закупки",
+            "spec_doc_key": "stock-spec",
+        }
+
+        merged = stories.merge_sections(
+            session, project_id=pid, source_key="stock", target_key="supply", author=AUTHOR
+        )
+
+        assert merged.moved_story_ids == ["US-001", "US-002"]
+        assert {f: getattr(merged.source, f) for f in snapshot} == snapshot
+        assert (merged.target.title, merged.target.responsibility) == ("Снабжение", "Закупки")
+        assert [s.key for s in stories.list_sections(session, pid)] == ["supply"]
+        rows = stories.list_for_project(session, pid)
+        assert {s.section_id for s in rows} == {merged.target.row_id}
+
+        revision, diff = _last(session, "merge_section")
+        assert diff["into"] == "supply"
+        assert {f: diff[f] for f in snapshot} == {**snapshot, "spec_doc_key": "<set>"}
+        kinds = list(session.scalars(select(ActivityEventModel.kind)))
+        assert kinds.count("story.section_changed") == 2
+        assert kinds.count("story.section_merged") == 1
+        for story in rows[:2]:
+            assert story.row_id is not None
+            ops = [
+                json.loads(r.diff)["op"]
+                for r in rev.list_for_entity(
+                    session, EntityKind.STORY, story.row_id, project_id=pid
+                )
+            ]
+            assert "section" in ops
+        with pytest.raises(rev.RevertNotSupportedError):
+            revert_service.revert(session, revision.revision_id, author=AUTHOR, project_id=pid)
+
+
+def test_merge_into_itself_or_unknown_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        with pytest.raises(ValueError, match="itself"):
+            stories.merge_sections(
+                session, project_id=pid, source_key="stock", target_key="stock", author=AUTHOR
+            )
+        with pytest.raises(stories.SectionNotFoundError, match="nope"):
+            stories.merge_sections(
+                session, project_id=pid, source_key="stock", target_key="nope", author=AUTHOR
+            )
+        assert stories.get_section(session, pid, "stock") is not None
+
+
+def test_delete_section_only_when_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        for sid in ("US-001", "US-002"):
+            _make_story(session, pid, sid, section_key="stock")
+        with pytest.raises(stories.SectionHasStoriesError, match="2 stories") as exc:
+            stories.delete_section(session, project_id=pid, key="stock", author=AUTHOR)
+        assert exc.value.story_count == 2
+        assert stories.get_section(session, pid, "stock") is not None
+
+        for sid in ("US-001", "US-002"):
+            stories.assign_section(session, project_id=pid, story_id=sid, key=None, author=AUTHOR)
+        stories.delete_section(session, project_id=pid, key="stock", author=AUTHOR)
+        assert stories.list_sections(session, pid) == []
+        assert _last(session, "delete_section")[1]["responsibility"] == "Остатки"
+        assert "story.section_deleted" in session.scalars(select(ActivityEventModel.kind)).all()
+
+
+def test_story_context_carries_the_module(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _seed_module(session)
+        _make_story(session, pid, section_key="stock")
+        data = context_service.context_get(session, pid, "story", "US-001")
+        assert data["core"]["module"] == {
+            "key": "stock",
+            "title": "Запасы",
+            "spec_doc_key": "stock-spec",
+            "responsibility": "Остатки",
+            "out_of_scope": "Закупки",
+        }
+        text = render_data(data)
+        for value in ("Запасы", "stock-spec", "Остатки", "Закупки"):
+            assert value in text

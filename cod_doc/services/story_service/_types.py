@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cod_doc.domain.entities import StorySection
 
 
 class StoryNotFoundError(LookupError):
@@ -24,6 +28,26 @@ class SectionNotFoundError(LookupError):
 
 class SectionAlreadyExistsError(ValueError):
     """Ключ секции занят — он уникален в пределах проекта."""
+
+
+class SectionHasStoriesError(ValueError):
+    """Непустую секцию удалять нельзя — сначала разнести истории или слить её."""
+
+    def __init__(self, key: str, story_count: int) -> None:
+        super().__init__(
+            f"section {key!r} still holds {story_count} stories: merge it or reassign them first"
+        )
+        self.key = key
+        self.story_count = story_count
+
+
+@dataclass(slots=True)
+class SectionMerge:
+    """Итог слияния. ``source`` — снимок удалённой секции: её границы никуда не перенесены."""
+
+    target: StorySection
+    source: StorySection
+    moved_story_ids: list[str]
 
 
 class StoryPersonasError(ValueError):

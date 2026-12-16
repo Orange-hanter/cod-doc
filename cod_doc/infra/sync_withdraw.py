@@ -230,6 +230,36 @@ def _regate_tail(session: Session, project_id: int, tail: Iterable[object]) -> s
     return drop
 
 
+def _blank_former_refs(session: Session, tail: Iterable[Any], doc_uids: set[str]) -> None:
+    """Снятые ссылки на restricted-документ в хвосте → ``None`` (COR-030).
+
+    ``_regate_tail`` судит по текущей строке: ссылка снята или строка удалена —
+    придерживать нечего, а прежний uid остался в ``fields``/``base`` и ронял бы
+    каждый push растяжкой ``check_ops``. Ссылки со связанными колонками
+    (``DocRef.withheld``) не трогаются: те же данные лежат и в соседних полях.
+    """
+    ops = _ops_table()
+    for op in tail:
+        columns = [
+            ref.column
+            for ref in reg.DOC_REFS.get(op.entity_kind, ())
+            if not ref.whole_row
+            and not ref.withheld
+            and cap.DOC_REF_TARGETS[(op.entity_kind, ref.column)] == _DOCUMENT
+        ]
+        fields, base = _loads(op.fields), _loads(op.base)
+        hits = [(p, c) for p in (fields, base) for c in columns if p.get(c) in doc_uids]
+        if not hits:
+            continue
+        for payload, column in hits:
+            payload[column] = None
+        session.connection().execute(
+            update(ops)
+            .where(ops.c.op_id == op.op_id)
+            .values(fields=cap._dumps(fields), base=cap._dumps(base))
+        )
+
+
 # --- пересверка хвоста при упаковке (CLO-033) --------------------------------------------
 
 
@@ -305,7 +335,8 @@ def hold_restricted(session: Session, project_id: int) -> list[Row]:
       и маркеров разрешения о них удаляются — кроме самих операций отзыва;
     - операции строк со ссылкой на документ — по текущей строке
       (``_regate_tail``): не проходит — удаляется, придержанные колонки
-      вычищаются из ``fields``/``base``;
+      вычищаются из ``fields``/``base``, а снятая ссылка становится ``None``
+      (``_blank_former_refs``);
     - ревизии прочих сущностей, которые держит только restricted-документ
       (``_revision_held``), удаляются.
 
@@ -341,6 +372,8 @@ def hold_restricted(session: Session, project_id: int) -> list[Row]:
         and _in_subtree(op.entity_kind, op.entity_uid, op.fields, subtree)
     }
     rest = [op for op in tail if op.op_id not in drop]
+    # До ``_regate_tail``: он вычищает колонки действующих ссылок целиком.
+    _blank_former_refs(session, rest, {str(doc.get(_UID)) for doc in docs})
     drop |= _regate_tail(session, project_id, rest)
     lookup = cap._Lookup(session)
     drop |= {

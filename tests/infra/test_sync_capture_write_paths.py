@@ -540,6 +540,40 @@ def _(w: World) -> Expect:
     return [("user_story", w.now(UserStoryModel, story_id="US-001"))]
 
 
+@case("story_service.update_section")
+def _(w: World) -> Expect:
+    story_service.update_section(
+        w.session, project_id=w.pid, key="core", responsibility="ядро", author=AUTHOR
+    )
+    return [("story_section", w.now(StorySectionModel, key="core"))]
+
+
+@case("story_service.merge_sections")
+def _(w: World) -> Expect:
+    story_service.create_section(
+        w.session, project_id=w.pid, key="extra", title="Extra", author=AUTHOR
+    )
+    story_service.assign_section(
+        w.session, project_id=w.pid, story_id="US-001", key="core", author=AUTHOR
+    )
+    w.commit()
+    source = w.now(StorySectionModel, key="core")
+    story_service.merge_sections(
+        w.session, project_id=w.pid, source_key="core", target_key="extra", author=AUTHOR
+    )
+    return [
+        ("user_story", w.now(UserStoryModel, story_id="US-001")),
+        ("story_section", source),
+    ]
+
+
+@case("story_service.delete_section")
+def _(w: World) -> Expect:
+    uid = w.now(StorySectionModel, key="core")
+    story_service.delete_section(w.session, project_id=w.pid, key="core", author=AUTHOR)
+    return [("story_section", uid)]
+
+
 @case("story_service.set_tags")
 def _(w: World) -> Expect:
     story = w.session.scalars(select(UserStoryModel)).one()

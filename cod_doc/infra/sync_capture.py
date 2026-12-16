@@ -141,6 +141,7 @@ DOC_REF_TARGETS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("plan", "completed_log_id"): "document",
         ("plan_section", "doc_id"): "document",
         ("module", "spec_doc_id"): "document",
+        ("story_section", "spec_doc_id"): "document",
         ("scenario", "document_id"): "document",
         ("scenario", "doc_key"): "doc_key",
         ("open_question", "source_doc_key"): "doc_key",

@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 
 import pytest
 
 from cod_doc.domain.entities import Priority, UserStoryStatus
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
+from cod_doc.infra.models import DocumentModel
 from cod_doc.services import story_service
 from tests._roles import role
 
@@ -416,3 +418,50 @@ def test_story_show_lists_roles_and_tags(stories_client) -> None:  # noqa: F811
     assert "Управляющий" in html
     assert "касается: Сотрудник" in html
     assert "market:th" in html
+
+
+def test_group_shows_module_boundaries_escaped(stories_client) -> None:  # noqa: F811
+    """COR-030: границы модуля видны под заголовком группы."""
+    client, entry, pid, _ = stories_client
+    _seed(
+        entry,
+        pid,
+        [("US-001", "A", RU, Priority.HIGH, UserStoryStatus.ACCEPTED, "stock")],
+        sections=[("stock", "Запасы")],
+    )
+    url = f"/p/{entry.name}/stories?group_by=section"
+    assert "Отвечает за" not in client.get(url).text
+
+    engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
+    try:
+        with transactional(make_session_factory(engine)) as session:
+            now = datetime.now(UTC)
+            session.add(
+                DocumentModel(
+                    project_id=pid,
+                    doc_key="stock-spec",
+                    path="stock-spec.md",
+                    type="module-spec",
+                    status="active",
+                    title="Spec",
+                    created=now,
+                    last_updated=now,
+                )
+            )
+            session.flush()
+            story_service.update_section(
+                session,
+                project_id=pid,
+                key="stock",
+                responsibility="Остатки <b>",
+                out_of_scope="Закупки",
+                spec_doc_key="stock-spec",
+                author="human:test",
+            )
+    finally:
+        engine.dispose()
+
+    html = client.get(url).text
+    assert "Остатки &lt;b&gt;" in html
+    assert "Не отвечает за" in html
+    assert f'href="/p/{entry.name}/docs/stock-spec"' in html

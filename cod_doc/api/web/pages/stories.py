@@ -470,7 +470,7 @@ def stories_list(
         if sec.row_id is not None
     }
     section_order: dict[str, int] = {sec.key: sec.position for sec in section_rows}
-    section_label: dict[str, str] = {sec.key: sec.title for sec in section_rows}
+    section_by_key = {sec.key: sec for sec in section_rows}
 
     # PER-009: роли и теги всех историй — по запросу на проект, не на историю.
     edges = stories.role_labels(session, project_id=project_db_id, stories=rows)
@@ -569,8 +569,8 @@ def stories_list(
         for key in sorted(section_bucket.keys(), key=_group_sort_key):
             if key == NO_SECTION:
                 label = "No section"
-            elif key in section_label:
-                label = section_label[key]
+            elif key in section_by_key:
+                label = section_by_key[key].title
             else:
                 label = f"Section {key}"
             summary = loaded_summaries.get(key)
@@ -578,6 +578,7 @@ def stories_list(
                 {
                     "key": key,
                     "label": label,
+                    "module": section_by_key.get(key),
                     # Корзина без секции не анализируется ИИ: у неё нет темы,
                     # это просто «ещё не разложено».
                     "analyzable": key != NO_SECTION,

@@ -12,18 +12,73 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from sqlalchemy import func, select
+
 from cod_doc.domain.entities import EntityKind, StorySection
 from cod_doc.infra import ordering
-from cod_doc.infra.models import StorySectionModel
+from cod_doc.infra.models import DocumentModel, StorySectionModel, UserStoryModel
 from cod_doc.infra.repositories import StorySectionRepository
 from cod_doc.services import activity_service, validation
 from cod_doc.services import revision_service as rev
+from cod_doc.services.doc_errors import DocumentNotFoundError
+from cod_doc.services.serializers import story_section_to_dict
 
 from ._internals import _diff, _require_story
-from ._types import SectionAlreadyExistsError, SectionNotFoundError
+from ._types import (
+    SectionAlreadyExistsError,
+    SectionHasStoriesError,
+    SectionMerge,
+    SectionNotFoundError,
+)
 
 if TYPE_CHECKING:
+    from types import EllipsisType
+
     from sqlalchemy.orm import Session
+
+
+def _require_section(session: Session, project_id: int, key: str) -> StorySectionModel:
+    model = session.scalars(
+        select(StorySectionModel).where(
+            StorySectionModel.project_id == project_id, StorySectionModel.key == key
+        )
+    ).one_or_none()
+    if model is None:
+        raise SectionNotFoundError(key)
+    return model
+
+
+def _snapshot(session: Session, model: StorySectionModel) -> StorySection:
+    section = StorySectionRepository(session).get(model.row_id)
+    assert section is not None
+    return section
+
+
+def _clean(value: str | None) -> str | None:
+    """Пустая строка и пробелы — «поле не задано»."""
+    return (value or "").strip() or None
+
+
+def _spec_doc(session: Session, project_id: int, doc_key: str | None) -> DocumentModel | None:
+    if (key := _clean(doc_key)) is None:
+        return None
+    doc = session.scalars(
+        select(DocumentModel).where(
+            DocumentModel.project_id == project_id, DocumentModel.doc_key == key
+        )
+    ).one_or_none()
+    if doc is None:
+        raise DocumentNotFoundError(f"document {key!r}")
+    return doc
+
+
+def _journal(fields: dict[str, object]) -> dict[str, object]:
+    """Поля для ревизии: вместо ключа документа — ``<set>``.
+
+    Ревизия уезжает на другие реплики, а документ могут закрыть уже после записи.
+    Настоящий ключ — в payload события: он local.
+    """
+    return {**fields, "spec_doc_key": "<set>" if fields["spec_doc_key"] else None}
 
 
 def create_section(
@@ -33,6 +88,9 @@ def create_section(
     key: str,
     title: str,
     position: int | None = None,
+    responsibility: str | None = None,
+    out_of_scope: str | None = None,
+    spec_doc_key: str | None = None,
     author: str,
     reason: str | None = None,
 ) -> StorySection:
@@ -51,6 +109,7 @@ def create_section(
     repo = StorySectionRepository(session)
     if repo.get_by_key(project_id, key) is not None:
         raise SectionAlreadyExistsError(key)
+    spec_doc = _spec_doc(session, project_id, spec_doc_key)
 
     claimed = position if position is not None else repo.next_position(project_id)
     section = repo.add(
@@ -67,6 +126,9 @@ def create_section(
                 tie=("key", key),
                 project_id=project_id,
             ),
+            responsibility=_clean(responsibility),
+            out_of_scope=_clean(out_of_scope),
+            spec_doc_id=spec_doc.row_id if spec_doc else None,
         )
     )
     session.flush()
@@ -81,7 +143,7 @@ def create_section(
         entity_kind=EntityKind.STORY_SECTION,
         entity_id=section.row_id,
         author=author,
-        diff=_diff("create_section", key=key, title=title, position=section.position),
+        diff=_diff("create_section", **_journal(story_section_to_dict(section))),
         reason=reason or "create_section",
     )
     activity_service.emit_for_write(
@@ -91,7 +153,12 @@ def create_section(
         author,
         scope_kind=EntityKind.STORY_SECTION.value,
         scope_id=key,
-        payload={"key": key, "title": title, "position": section.position},
+        payload={
+            "key": key,
+            "title": title,
+            "position": section.position,
+            "spec_doc_key": section.spec_doc_key,
+        },
         summary=f"Story section {key} created",
     )
     return section
@@ -212,3 +279,176 @@ def assign_section(
         summary=f"Story {story_id}: section {old_key} → {key}",
     )
     return new_section
+
+
+def update_section(
+    session: Session,
+    *,
+    project_id: int,
+    key: str,
+    title: str | EllipsisType = ...,
+    responsibility: str | EllipsisType | None = ...,
+    out_of_scope: str | EllipsisType | None = ...,
+    spec_doc_key: str | EllipsisType | None = ...,
+    author: str,
+    reason: str | None = None,
+) -> StorySection:
+    """Поправить название и границы модуля; ``key`` неизменен.
+
+    ``...`` — не трогать поле, ``None`` и пустая строка — очистить (кроме
+    ``title``). Без фактических изменений не пишет ни ревизию, ни событие.
+    """
+    model = _require_section(session, project_id, key)
+    before = story_section_to_dict(_snapshot(session, model))
+    # Все отказы — до первой правки: иначе пойманная ошибка оставила бы её без ревизии.
+    if title is not ...:
+        validation.validate_story_section_title(title)
+    new_doc = (
+        model.spec_doc if spec_doc_key is ... else _spec_doc(session, project_id, spec_doc_key)
+    )
+    if title is not ...:
+        model.title = title
+    if responsibility is not ...:
+        model.responsibility = _clean(responsibility)
+    if out_of_scope is not ...:
+        model.out_of_scope = _clean(out_of_scope)
+    model.spec_doc = new_doc
+    session.flush()
+
+    section = _snapshot(session, model)
+    after = story_section_to_dict(section)
+    changes = {f: {"from": before[f], "to": after[f]} for f in after if after[f] != before[f]}
+    if not changes:
+        return section
+
+    shipped_before, shipped_after = _journal(before), _journal(after)
+    journal = {f: {"from": shipped_before[f], "to": shipped_after[f]} for f in changes}
+    activity_service.write_revision_and_emit_event(
+        session,
+        project_id=project_id,
+        entity_kind=EntityKind.STORY_SECTION,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff("update_section", key=key, changes=journal),
+        reason=reason or "update_section",
+        activity_kind="story.section_updated",
+        activity_scope_kind=EntityKind.STORY_SECTION.value,
+        activity_scope_id=key,
+        activity_payload={"key": key, "changes": changes},
+        activity_summary=f"Story section {key} updated: {', '.join(changes)}",
+    )
+    return section
+
+
+def merge_sections(
+    session: Session,
+    *,
+    project_id: int,
+    source_key: str,
+    target_key: str,
+    author: str,
+    reason: str | None = None,
+) -> SectionMerge:
+    """Перенести все истории ``source`` в ``target`` и удалить ``source``.
+
+    Границы ``target`` не меняются; границы ``source`` остаются в результате и
+    в ревизии — перенести нужное решает вызывающий.
+    """
+    source = _require_section(session, project_id, source_key)
+    target = _require_section(session, project_id, target_key)
+    if source is target:
+        raise ValueError(f"section {source_key!r} cannot be merged into itself")
+
+    moved = list(
+        session.scalars(
+            select(UserStoryModel.story_id)
+            .where(UserStoryModel.section_id == source.row_id)
+            .order_by(UserStoryModel.story_id)
+        )
+    )
+    for story_id in moved:
+        assign_section(
+            session,
+            project_id=project_id,
+            story_id=story_id,
+            key=target_key,
+            author=author,
+            reason=reason or f"merge section {source_key} → {target_key}",
+        )
+    removed = _remove(
+        session,
+        source,
+        op="merge_section",
+        event="story.section_merged",
+        summary=f"Story section {source_key} merged into {target_key} ({len(moved)} stories)",
+        author=author,
+        reason=reason,
+        into=target_key,
+        moved_story_ids=moved,
+    )
+    return SectionMerge(_snapshot(session, target), removed, moved)
+
+
+def delete_section(
+    session: Session,
+    *,
+    project_id: int,
+    key: str,
+    author: str,
+    reason: str | None = None,
+) -> StorySection:
+    """Удалить пустой модуль; есть истории — ``SectionHasStoriesError`` с их числом."""
+    model = _require_section(session, project_id, key)
+    count = session.scalar(
+        select(func.count())
+        .select_from(UserStoryModel)
+        .where(UserStoryModel.section_id == model.row_id)
+    )
+    if count:
+        raise SectionHasStoriesError(key, count)
+    return _remove(
+        session,
+        model,
+        op="delete_section",
+        event="story.section_deleted",
+        summary=f"Story section {key} deleted",
+        author=author,
+        reason=reason,
+    )
+
+
+def _remove(
+    session: Session,
+    model: StorySectionModel,
+    *,
+    op: str,
+    event: str,
+    summary: str,
+    author: str,
+    reason: str | None,
+    **extra: object,
+) -> StorySection:
+    """Ревизия со снимком, событие, затем удаление строки; вернуть снимок.
+
+    Ревизия — до удаления (как ``plan_service.delete_section``): синхронизация
+    решает, уезжает ли она, по живой строке.
+    """
+    section = _snapshot(session, model)
+    fields = {**story_section_to_dict(section), **extra}
+    activity_service.write_revision_and_emit_event(
+        session,
+        project_id=model.project_id,
+        entity_kind=EntityKind.STORY_SECTION,
+        entity_id=model.row_id,
+        author=author,
+        diff=_diff(op, **_journal(fields)),
+        reason=reason or op,
+        activity_kind=event,
+        activity_scope_kind=EntityKind.STORY_SECTION.value,
+        activity_scope_id=section.key,
+        activity_payload=fields,
+        activity_summary=summary,
+    )
+    session.delete(model)
+    session.flush()
+    return section
