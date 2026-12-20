@@ -2,9 +2,9 @@
 # Регенерация — не руками:
 #   echo 'graphifyy==<ver>' | UV_NO_CONFIG=1 uv pip compile --no-config --python-version 3.13 \
 #     --generate-hashes --index-url https://pypi.org/simple - -o ops/graphify-requirements.txt
-graphifyy==0.9.129 \
-    --hash=sha256:4fb3789197f0d003f0b9d5c3f4c6921d300de11a78ee80c0a8087ab94de90d84 \
-    --hash=sha256:b69f013759072f0d74b3465e414e73bfbb7513cc6977e98e3dcd98612736bfc6
+graphifyy==0.9.130 \
+    --hash=sha256:2c591e202f0b90f5f48cd29243ecbd064673795af09d38e911c3747d38b24846 \
+    --hash=sha256:b955cb1d786e69af0026b43dfae8609b460688c61c5a2dece694164b6dc027eb
     # via -r /Users/dakh/.claude/jobs/c0f5a049/tmp/req.in
 networkx==3.7 \
     --hash=sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0 \
@@ -261,16 +261,16 @@ tree-sitter-c==0.24.2 \
     --hash=sha256:c098bedcd5ac86ff93fa734d51d1dd86aed40fd5ed7d634c7af11380a0469969 \
     --hash=sha256:e2b42e8e22202c251f8629306f9321233542e07a6e01611b5fe83489272143eb
     # via graphifyy
-tree-sitter-c-sharp==0.24.0 \
-    --hash=sha256:05829baca840b058071c4af073932f87c212c56902ff93a6591f0c9cb45e25ca \
-    --hash=sha256:16930aa75a8ac0eacc41c6bcd4c161401c1c36c11473b2d88c25f3abe5ed14dc \
-    --hash=sha256:222abe796cc107243495df54f951c387b41dc0f6ca0a03d736bdc3181264cf12 \
-    --hash=sha256:4a913c8d9a04049ebb481cea89b435370b8e442660791da8fb0bae6644211956 \
-    --hash=sha256:5444b514a8f5fd13b3a9c475212609f426d07366acffa701c975a81600d4d945 \
-    --hash=sha256:a3acd20d848f7fb2f142b0bfd594746105b273644faf294d10c9b77febdc5812 \
-    --hash=sha256:c5d76a9e2db76307990ccf0ab0d733b39853af23e6820684203d419dc664c75e \
-    --hash=sha256:cf51785f8558c5d669bf326012a0bfb1bb75d4d273ab5352b5cd9c633de5e436 \
-    --hash=sha256:f23bfec0bb3dd7b5bc1387255a0d4c955878fb24df78135597d89e63d8295ffa
+tree-sitter-c-sharp==0.25.0 \
+    --hash=sha256:0c95e53f48788a1357cf31f5c0796c2fe9aa34454971a9431ba1e137c91b0e59 \
+    --hash=sha256:29c700b73b672f06cb88e03b4dea62990a301bf3f7f0daf05cd69b7a5b0418d8 \
+    --hash=sha256:54ed60ae729fa2d8e25165425f5af05461d7406dcb9684c7c14cee124414ffc8 \
+    --hash=sha256:5953bf3a8f39a968a61a387c0df8cf64bbd808ef8d4728d51d860be78a444dc4 \
+    --hash=sha256:59af97c2b490207cfadac0ed828420315bb12ad5b9797aa1c3823bab72b6e4e7 \
+    --hash=sha256:bcb8360e4a1e246ee93cd66402fa437f5d9dce302f53b6ccd5f2d06a383fc0ac \
+    --hash=sha256:c69f5c7edbb2382da8a5671a67a8a0ccc6dfd99c43eae1b6ba540cabcbc5dcd9 \
+    --hash=sha256:cfe1f005aa1a9ffb48e0926a5d4b7b48188f9b0d3711df442db1af600366cf2b \
+    --hash=sha256:efcbb4f871a9b9ef26e73d7bd45adc5d292c288eb5b706175e9bef9fb5a4a33f
     # via graphifyy
 tree-sitter-cpp==0.23.4 \
     --hash=sha256:247d127f0eb6574b0f6b30c0151e0bd0774e2e7acf9c558bdf9fbb8adc2e80c0 \
@@ -450,15 +450,15 @@ tree-sitter-rust==0.24.2 \
     --hash=sha256:da2b86099028fd42c6cd32878b7b16b01f8aac0f7b0e98742b7fa6bc3cf09b89 \
     --hash=sha256:e033c5a93b57c88e0a835880de39fc802909ff69f57aaff6000211c196ea5190
     # via graphifyy
-tree-sitter-scala==0.26.14 \
-    --hash=sha256:16004d303b90454e8e9c3efdad766f033cdc0a3f6a62ee180994063f92d39b37 \
-    --hash=sha256:177b9a97b40c2eda34d027d378607bad141cc4507d5277fd732dd721d47dc2de \
-    --hash=sha256:331d383208486b118be2c2f99c0fd21495d5f8db12d72bb9cc061c7fc377f2ae \
-    --hash=sha256:37196e1edd8fb0fdcea4f48010e0dcde76ef5a676d6dc9608f81b04456bbbf9d \
-    --hash=sha256:451a8dbcf8cbc25d4314a70967e74fa4462552652c5e94c4bce8167445dfd20e \
-    --hash=sha256:820b26dff692b3b2d8444add0c7fe224cbcc3453df91281955383b01237d6067 \
-    --hash=sha256:90b3e25e4936833fdb47b48103df6b526c683f5a3ed5a441f6ec9b41aa4af556 \
-    --hash=sha256:a9d0e5c6c9f545e8714808204888f5d79d8b51aad844954ebf1225e5587abe82
+tree-sitter-scala==0.26.15 \
+    --hash=sha256:1fe5e4d1c026ab1e1d32009ae0d3d0fb292bed660f145eea3c956af4c9e9faf9 \
+    --hash=sha256:39a5bc6fbbf1dce4d90a46c4c25c53e42dc3ef913921c726f1ea309fde60315a \
+    --hash=sha256:3bc7d02093152de79d4dddabc9c962c7e2708a177d922eee07c094c326e66664 \
+    --hash=sha256:7a6702eaa2c896a70a6b3e2554509997728d9f9639c66a84b1f0fd26d5ac5c31 \
+    --hash=sha256:9c38186fb389e49ea32cfd29fa21bd3adc4a70187e884e7ac523a72d6e467160 \
+    --hash=sha256:e2acead48fd60bf20fd185f26450fbfd7b3ab02700353ab11e14ec42e63c6470 \
+    --hash=sha256:ec8abf2870550c1358a40aa5e7b31eca3e86fed378790dd5871be0606b06083f \
+    --hash=sha256:f828e6e02b0170320b3863bd13b00f16ece24be323ddc067680927940768a907
     # via graphifyy
 tree-sitter-swift==0.7.4 \
     --hash=sha256:1676a8ee04442993b84c239291d5976b823d22d25b02cfc5161a1bd644b390f5 \
