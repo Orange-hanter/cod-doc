@@ -637,6 +637,10 @@ def register(mcp: FastMCP) -> None:
 
         ``core.master_stale`` (рядом с ``core.master_excerpt``, читаемым с диска):
         ``true`` — MASTER.md дрейфует от БД, выдержке доверять нельзя.
+
+        story: ``core.criteria[].scenarios`` — сценарии, что проверяют критерий;
+        ``related.scenarios`` — проверяющие историю целиком. ``status`` —
+        намерение (draft | confirmed), retired не отдаются; ``evidence`` пока null.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import context_service

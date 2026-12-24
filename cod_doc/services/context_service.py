@@ -27,6 +27,11 @@ Depth levels:  L0 (metadata only)
 - ``task_doc`` — документ, прикреплённый к задаче (``task_document``);
 - ``adr:<relation>`` — ADR, связанный с задачей через ``adr_task``.
 
+Сценарии истории (RFC 43 §3.3): ``core.criteria[k].scenarios`` — сценарии с
+ребром ``verifies`` на критерий, ``related.scenarios`` — на саму историю.
+У каждого ``kind``, ``status`` (намерение: ``draft``/``confirmed``) и
+``evidence`` — пока всегда ``None``. Сценарии ``retired`` в пакет не идут.
+
 Соседи задачи по секции плана отсортированы по приоритету (critical
 первыми), затем по ``task_id``: повторный вызов даёт тот же список.
 """
@@ -39,7 +44,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import or_, select
 
-from cod_doc.domain.entities import QuestionLinkKind, TaskStatus, equivalent_task_statuses
+from cod_doc.domain.entities import (
+    QuestionLinkKind,
+    ScenarioStatus,
+    TaskStatus,
+    equivalent_task_statuses,
+)
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
@@ -52,6 +62,7 @@ from cod_doc.infra.models import (
     ModuleModel,
     PlanModel,
     ProjectModel,
+    ScenarioModel,
     SectionModel,
     StoryLinkModel,
     StorySectionModel,
@@ -737,6 +748,61 @@ def _build_module_context(
 # ---------------------------------------------------------------------------
 
 
+def _live_scenarios(
+    session: Session, project_id: int, views: Iterable[relation_service.RelationView]
+) -> dict[str, dict[str, Any]]:
+    """Карточки сценариев из связей, ``scenario_id`` → поля; ``retired`` пропущены."""
+    keys = {v.other.key for v in views if v.other and v.other.kind is RefKind.SCENARIO}
+    if not keys:
+        return {}
+    rows = session.execute(
+        select(
+            ScenarioModel.scenario_id,
+            ScenarioModel.title,
+            ScenarioModel.kind,
+            ScenarioModel.status,
+        ).where(
+            ScenarioModel.project_id == project_id,
+            ScenarioModel.scenario_id.in_(keys),
+            ScenarioModel.status != ScenarioStatus.RETIRED.value,
+        )
+    )
+    return {
+        sid: {"scenario_id": sid, "title": title, "kind": kind, "status": status, "evidence": None}
+        for sid, title, kind, status in rows
+    }
+
+
+def _criteria_with_scenarios(
+    session: Session, project_id: int, story: UserStoryModel, budget: _Budget
+) -> list[dict[str, Any]]:
+    """Критерии истории и сценарии, что их проверяют.
+
+    Бюджет сперва получает текст всех критериев, сценарии — остаток: критерий
+    без сценария полезен, сценарий без текста критерия — нет.
+    """
+    criteria = _affordable(
+        [{"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance],
+        budget,
+    )
+    views = {
+        c["position"]: relation_service.relations(
+            session,
+            project_id=project_id,
+            ref=f"criterion:{story.story_id}#{c['position']}",
+            direction="in",
+            types=["verifies"],
+            include_derived=False,
+        )
+        for c in criteria
+    }
+    live = _live_scenarios(session, project_id, (v for vs in views.values() for v in vs))
+    for c in criteria:
+        own = sorted({v.other.key for v in views[c["position"]] if v.other} & live.keys())
+        c["scenarios"] = _affordable([live[sid] for sid in own], budget)
+    return criteria
+
+
 def _relations_into(
     packet: _Packet, session: Session, project_id: int, ref: str, budget: _Budget
 ) -> None:
@@ -747,6 +813,7 @@ def _relations_into(
         )
     except relation_service.RelationError:
         return
+    live = _live_scenarios(session, project_id, views)
     slots: dict[str, list[dict[str, Any]]] = {}
     for view in views:
         if view.other is None:  # коммит: не сущность
@@ -754,6 +821,14 @@ def _relations_into(
         slot = _RELATED_SLOT.get(view.other.kind)
         if slot is None:
             continue
+        scenario: dict[str, Any] = {}
+        if view.other.kind is RefKind.SCENARIO:
+            sid = view.other.key
+            if view.resolved and sid not in live:  # retired
+                continue
+            # Оборванная ссылка держит ту же форму записи, значения — None.
+            dangling = {"scenario_id": sid, "kind": None, "status": None, "evidence": None}
+            scenario = live.get(sid, dangling)
         entries = slots.setdefault(slot, [])
         if len(entries) < _MAX_RELATIONS:
             entries.append(
@@ -762,6 +837,7 @@ def _relations_into(
                     "title": view.other_title,
                     "why": view.label,
                     "resolved": view.resolved,
+                    **scenario,
                 }
             )
     for slot, entries in slots.items():
@@ -884,10 +960,7 @@ def _build_story_context(
                 "responsibility": bounds.get("responsibility"),
                 "out_of_scope": bounds.get("out_of_scope"),
             }
-    packet.core["criteria"] = _affordable(
-        [{"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance],
-        budget,
-    )
+    packet.core["criteria"] = _criteria_with_scenarios(session, project_id, story, budget)
     _relations_into(packet, session, project_id, f"story:{story.story_id}", budget)
     return packet
 
