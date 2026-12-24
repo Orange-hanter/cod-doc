@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ru" data-theme="light" data-palette="ledger">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COR-047 — проверка истории, макет</title>
+<link rel="stylesheet" href="../../cod_doc/static/css/_base.css">
+<link rel="stylesheet" href="../../cod_doc/static/css/_components.css">
+<link rel="stylesheet" href="../../cod_doc/static/css/_ledger.css">
+<link rel="stylesheet" href="verify.css">
+<style>
+  .mock-bar { padding: 8px 16px; background: #fff4c2; color: #4d3b00; font: 12px/1.6 var(--font-sans); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .mock-bar a { color: inherit; text-decoration: underline; }
+</style>
+</head>
+<body>
+<nav class="mock-bar" aria-label="Состояния макета"><strong>Макет COR-047</strong>
+  <a href="#list">Список</a><a href="#start">Начало</a><a href="#draft">Черновик</a><a href="#failed">Не работает</a><a href="#blocked">Итог: принять нельзя</a><a href="#ready">Итог: можно принять</a><a href="#accepted">Принята</a>
+  <button type="button" id="theme" style="font:inherit">Тёмная тема</button></nav>
+<header class="topbar"><a class="brand" href="#list" aria-label="COD-DOC"></a>
+  <details class="l-switcher"><summary>cod-doc</summary></details>
+  <nav aria-label="Разделы проекта"><a href="#list">Обзор</a><a href="#list">Документы</a><a class="active" href="#list">Задачи</a><a href="#list">Планы</a><a href="#list">Решения</a><a href="#list">Активность</a></nav></header>
+<nav class="tabs l-subnav" aria-label="Задачи"><a href="#list">Задачи</a><a href="#list">Истории</a><a class="active" aria-current="page" href="#list">Проверка</a></nav>
+<main class="content" id="app"></main>
+<script>
+// Тексты истории, критериев и сценариев — из cod-doc (сценарии переведены и сокращены);
+// отметки, версии и счётчики — пример.
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const STORY = {id: "US-010", module: "Задачи и планы",
+  text: "Хочу атомарный checkout задачи с проверкой ожидаемого статуса, чтобы исключить race-условия (UI vs daemon vs CLI) и явно фиксировать «кто сейчас работает над задачей»",
+  criteria: ["task_checkout(task_id, agent, expected_statuses) атомарно переводит todo → in_progress + assign",
+    "второй вызов другим актором → CheckoutConflictError(409); 'never retry a 409' в SKILL.md",
+    "task_release снимает lock; все мутирующие task-тулы требуют активный checkout"]};
+const SCN = () => [
+  {id: "SCN-007", crit: 0, kind: "ошибка", title: "Прямой переход todo → in_progress без checkout отвергается",
+    pre: "Задача в статусе todo, checkout не сделан.", steps: ["Вызвать task_update_status в in_progress"],
+    exp: "Отказ StatusTransitionError, статус задачи не изменился.", confirmed: true, verdict: null, seen: ""},
+  {id: "SCN-094", crit: 1, kind: "ошибка", title: "Второй checkout задачи при настроенном remote получает отказ до начала работы",
+    pre: "У проекта настроен remote, обе реплики онлайн. Задача в статусе todo, замка на неё нет.",
+    steps: ["На реплике A вызвать task_checkout", "На реплике B вызвать task_checkout для той же задачи"],
+    exp: "На A checkout проходит и создаёт замок. На B — отказ с сообщением, кто и когда взял задачу; статус на B не меняется.",
+    confirmed: true, verdict: null, seen: "", last: "Прошлая проверка: работает, 20 дек, версия 1.8.4. С тех пор текст сценария изменён."},
+  {id: "SCN-009", crit: 2, kind: "инвариант", title: "Закрытие задачи из todo само делает checkout",
+    pre: "Задача в todo, не занята.", steps: ["Вызвать task_complete с commit sha"],
+    exp: "Задача переходит в done; отдельный вызов checkout не понадобился.", confirmed: false, verdict: null, seen: ""}];
+const LABEL = {passed: "работает", failed: "не работает", not_checked: "не проверялось"}, MARK = {passed: "✓", failed: "✕", not_checked: "–"};
+const TONE = {passed: "ok", failed: "signal"};
+const SEEN = "На B checkout прошёл, замок перезаписан: в ответе нет, кто взял задачу";
+const app = document.getElementById("app");
+const tag = (t, k = "neutral") => `<span class="l-tag l-tag-${k}">${t}</span>`, kbd = k => `<kbd class="l-kbd">${k}</kbd>`;
+let scn = SCN(), cur = 0, bug = {}, mode = "";
+
+const own = k => scn.filter(s => s.crit === k);
+const uncovered = () => STORY.criteria.map((c, k) => k).filter(k => !own(k).length);
+const blockers = () => scn.map((s, i) => {
+  const why = [];
+  if (!s.confirmed) why.push("текст не подтверждён");
+  if (s.verdict === "failed") why.push("не работает"); else if (s.verdict !== "passed") why.push("не проверен");
+  return why.length ? `<li><a href="#walk-${i}">${s.id}</a> — ${why.join(", ")}</li>` : "";
+}).join("");
+
+function rail(at) {
+  const item = s => { const i = scn.indexOf(s); return `<a class="l-verify-item" href="#walk-${i}"${at === i ? ' aria-current="step"' : ""}><span class="l-verify-mark l-verify-mark-${s.verdict || "none"}" title="${LABEL[s.verdict] || "не проверен"}">${MARK[s.verdict] || "○"}</span><span>${esc(s.title)}</span>${s.confirmed ? "" : tag("черновик", "info")}</a>`; };
+  return `<details class="l-verify-rail"${innerWidth > 899 ? " open" : ""}><summary>${at === "end" ? "Итог" : at < 0 ? "Критерии и сценарии" : `Сценарий ${at + 1} из ${scn.length}`} · отмечено ${scn.filter(s => s.verdict).length}</summary><ol>
+    ${STORY.criteria.map((c, k) => `<li class="l-verify-crit"><p class="l-verify-crit-text"><span class="l-verify-crit-num">${k + 1}</span><span>${esc(c)}</span></p>${own(k).map(item).join("") || tag("нет сценария", "warn")}</li>`).join("")}</ol>
+    <div class="l-verify-end"><a class="l-verify-item" href="#end"${at === "end" ? ' aria-current="step"' : ""}><span class="l-verify-mark">→</span><span>Итог и решение</span></a></div></details>`;
+}
+const head = (label = "готова к работе", tone) => `<header class="l-verify-head"><div class="l-verify-meta"><span class="l-id">${STORY.id}</span>${tag(label, tone)}<span>${STORY.module}</span>${location.hash === "#start" ? "" : "<span>Прогон на версии 1.9.0, начат сегодня в 13:20</span>"}</div><h1 class="l-verify-title">${esc(STORY.text)}</h1></header>`;
+const page = (at, card) => { app.innerHTML = `<div class="l-verify"><nav class="crumbs"><a href="#list">Проекты</a> / <a href="#list">cod-doc</a> / <a href="#list">Проверка</a> / <span>${STORY.id}</span></nav>${head()}<div class="l-verify-grid">${rail(at)}<section class="l-verify-card">${card}</section></div></div>`; };
+
+function editForm(s) {
+  const f = [["title", "Название", s.title], ["pre", "Предусловия", s.pre], ["steps", "Шаги, по одному на строку", s.steps.join("\n")], ["exp", "Ожидаемый результат", s.exp]];
+  return `<div><h2>${s.id}: правка текста</h2></div><form data-form="edit">
+    ${f.map(([n, l, v]) => `<label class="l-verify-field">${l}<textarea name="${n}">${esc(v)}</textarea></label>`).join("")}
+    <div class="l-verify-actions"><button class="l-btn l-btn-primary">Сохранить и подтвердить</button><button type="button" class="l-btn l-btn-ghost" data-do="cancel">Отмена</button></div>
+    <p class="l-verify-hint">Прежний результат останется в истории с пометкой «до правки текста».</p></form>`;
+}
+function walk() {
+  const i = cur, s = scn[i], v = s.verdict, failing = mode === "failed";
+  if (mode === "edit") return page(i, editForm(s));
+  page(i, `<div><div class="l-verify-meta"><span class="l-id l-id-soft">${s.id}</span><span>${s.kind}</span>${s.confirmed ? "<span>текст подтвердил dakh</span>" : tag("черновик", "info")}</div><h2 tabindex="-1">${esc(s.title)}</h2></div>
+    <div><h3>Предусловия</h3><p>${esc(s.pre)}</p></div>
+    <div><h3>Шаги</h3><ol>${s.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>
+    <div><h3>Ожидаемый результат</h3><p>${esc(s.exp)}</p>${s.last ? `<p class="l-verify-hint">${s.last}</p>` : ""}</div>
+    <div class="l-verify-decide">
+      ${s.confirmed ? "" : `<h3>Сценарий описывает то, что вам нужно?</h3><div class="l-verify-actions"><button class="l-btn l-btn-primary" data-do="confirm">Да, подтвердить ${kbd("C")}</button><button class="l-btn l-btn-secondary" data-do="edit">Поправить ${kbd("E")}</button><button class="l-btn l-btn-ghost" data-do="reject">Отклонить</button></div>`}
+      <h3>Что вы увидели в приложении?</h3>
+      <div class="l-verify-actions"><button class="l-btn l-btn-secondary" data-v="passed" aria-pressed="${v === "passed"}">Работает ${kbd("1")}</button><button class="l-btn l-btn-secondary" data-v="failed" aria-pressed="${failing || v === "failed"}">Не работает ${kbd("2")}</button><button class="l-btn l-btn-secondary" data-v="not_checked" aria-pressed="${v === "not_checked"}">Не проверялось ${kbd("3")}</button></div>
+      ${failing || v === "failed" ? `<form data-form="failed"><label class="l-verify-field">Что увидели вместо ожидаемого<textarea name="seen" required>${esc(s.seen)}</textarea></label><div class="l-verify-actions"><button class="l-btn ${failing ? "l-btn-primary" : "l-btn-secondary"}">${failing ? "Записать" : "Изменить описание"} ${kbd("⌘↵")}</button></div></form>` : ""}
+      ${v === "failed" ? (bug[s.id] ? `<div class="l-banner l-banner-info"><span class="l-banner-text">Заведён баг: <a href="#walk-${i}">COR-051</a>, привязан к ${STORY.id}</span></div>` : `<div class="l-banner l-banner-warn"><span class="l-banner-text">Результат записан. Завести баг по этому сценарию?</span><button class="l-btn l-btn-secondary l-btn-sm" data-do="bug">Завести баг ${kbd("B")}</button></div>`) : ""}
+      <div class="l-verify-actions">${i ? `<a class="l-btn l-btn-ghost" href="#walk-${i - 1}">Назад</a>` : ""}<a class="l-btn l-btn-ghost" href="#${i + 1 < scn.length ? "walk-" + (i + 1) : "end"}">${i + 1 < scn.length ? "Следующий сценарий" : "К итогу"} ${kbd("N")}</a>${s.confirmed ? `<button class="l-btn l-btn-ghost" data-do="edit">Поправить текст ${kbd("E")}</button>` : ""}</div>
+    </div>`);
+}
+function end() {
+  const b = blockers(), un = uncovered();
+  page("end", `<div><h2 tabindex="-1">Итог проверки</h2><p class="l-verify-hint">Работает ${scn.filter(s => s.verdict === "passed").length} из ${scn.length}</p></div>
+    <div><h3>По критериям</h3><ul class="l-verify-block">${STORY.criteria.map((c, k) => `<li><p class="l-verify-crit-text"><span class="l-verify-crit-num">${k + 1}</span><span>${esc(c)}</span></p><div class="l-verify-actions">${own(k).map(s => tag(`${s.id} ${LABEL[s.verdict] || "не проверен"}`, TONE[s.verdict])).join("") || tag("нет сценария, критерий не проверен", "warn")}</div></li>`).join("")}</ul></div>
+    <div class="l-verify-decide">
+      ${b ? `<h3>Принять пока нельзя</h3><ul>${b}</ul>` : `<h3>Принять историю?</h3><p>История готова к работе, открытых задач по ней нет: она перейдёт на приёмку и сразу станет принятой.</p>`}
+      ${un.length ? `<div class="l-banner l-banner-warn"><span class="l-banner-text">Без сценария: критерий ${un.map(k => k + 1).join(", ")}. Принять это не мешает, но сам критерий не проверен.</span></div>` : ""}
+      <div class="l-verify-actions"><button class="l-btn l-btn-primary" data-do="accept"${b ? " disabled" : ""}>Принять ${kbd("A")}</button><button class="l-btn l-btn-secondary" data-do="return">Вернуть в работу ${kbd("R")}</button><a class="l-btn l-btn-ghost" href="#list">Отложить проверку</a></div>
+      ${mode === "return" ? `<form data-form="return"><label class="l-verify-field">Причина возврата<textarea name="reason" required>${esc(scn.filter(s => s.verdict === "failed").map(s => `${s.id}: ${s.seen}`).join("\n"))}</textarea></label><div class="l-verify-actions"><button class="l-btn l-btn-primary">Вернуть ${kbd("⌘↵")}</button></div></form>` : ""}
+      <p class="l-verify-hint">Отложенная проверка продолжится с того же места.</p>
+    </div>`);
+}
+function begin() {
+  page(-1, `<div><h2 tabindex="-1">Начать проверку</h2><p class="l-verify-hint">Сценариев ${scn.length}, из них ${scn.filter(s => !s.confirmed).length} — черновик: его нужно подтвердить по ходу.</p></div>
+    <form class="l-verify-decide" data-form="begin"><label class="l-verify-field">Какую версию приложения проверяете<input class="l-input" name="version" value="1.9.0" required></label>
+    <div class="l-verify-actions"><button class="l-btn l-btn-primary">Начать</button><a class="l-btn l-btn-ghost" href="#list">К списку</a></div>
+    <p class="l-verify-hint">Подставлена версия прошлого прогона. Результаты будут записаны за ней.</p></form>`);
+}
+function done(text, label, tone) {
+  app.innerHTML = `<div class="l-verify">${head(label, tone)}<div class="l-banner l-banner-${tone}"><span class="l-banner-text">${text}</span></div><div class="l-verify-actions"><a class="l-btn l-btn-primary" href="#start">Следующая: US-012</a><a class="l-btn l-btn-ghost" href="#list">К списку</a></div></div>`;
+}
+function list() {
+  const row = (id, text, tags, btn = "") => `<article class="l-row"><span class="l-row-id">${id}</span><div class="l-row-body"><span class="l-row-text l-clamp-2">${text}</span><span class="l-row-meta">${tags}</span></div><div class="l-row-aside">${btn}</div></article>`;
+  const go = (t, k = "secondary") => `<a class="l-btn l-btn-${k} l-btn-sm" href="#start">${t}</a>`, no = tag("нет сценариев", "warn"), ready = tag("готова к работе");
+  const group = (t, n, m, rows, open) => `<details class="l-group"${open ? " open" : ""}><summary class="l-group-head"><span class="l-group-title">${t}</span><span class="l-group-count">${n}</span><span class="l-group-meta">${m}</span></summary>${rows}</details>`;
+  const chip = (t, n, on) => `<a class="l-filter${on ? " l-filter-active" : ""}" href="#list">${t} <span class="l-filter-count">${n}</span></a>`;
+  app.innerHTML = `<div class="l-verify"><nav class="crumbs"><a href="#list">Проекты</a> / <a href="#list">cod-doc</a> / <span>Проверка</span></nav>
+  <header class="l-page-header"><div class="l-page-header-titles"><h1 class="l-page-title">Проверка историй</h1><p class="l-page-lead">Не проверены 32 истории. Проверить сейчас можно 3, у остальных нет сценариев.</p></div></header>
+  <div class="l-verify-actions">${chip("Все", 32, true)}${chip("Можно проверить", 3)}${chip("Не работает", 1)}${chip("Без сценариев", 29)}</div>
+  <div class="l-verify-list">
+  ${group("Задачи и планы", 9, "проверить 2", row("US-010", esc(STORY.text), `${ready}<span>сценариев 3, подтверждено 2, работает 1</span>${tag("проверка начата", "info")}`, go("Продолжить", "primary"))
+    + row("US-012", "Хочу канонический набор статусов задач с жёсткими правилами переходов, чтобы in_review не путалось с blocked", `${ready}<span>сценариев 4, подтверждено 4, работает 3</span>${tag("не работает 1", "signal")}`, go("Проверить"))
+    + row("US-004", "Хочу чтобы YAML-задача имела структурированные поля blocked_by, acceptance и affects_files", `${tag("доставлена", "ok")}${no}`)
+    + row("US-009", "Хочу task-bound documents с ревизиями и optimistic locking, чтобы не складировать план задачи в description", `${ready}${no}`)
+    + `<details class="l-more"><summary>Показать ещё 5 из 9</summary></details>`, true)}
+  ${group("Документы и ссылки", 3, "нет сценариев", row("US-015", "Хочу AGENTS.md в корне проекта, чтобы конвенции лежали в одном файле", `${ready}${no}`), false)}
+  ${group("Контекст и поиск", 8, "проверить 1", row("US-027", "Хочу одним MCP-вызовом получить ranked evidence по докам, ADR и историям", `${ready}<span>сценариев 2, подтверждено 0</span>${tag("критериев без сценария 1", "warn")}`, go("Проверить")), true)}
+  ${group("Куратор документации", 4, "нет сценариев", row("US-028", "Хочу чтобы агент в первую очередь закрывал drift и битые ссылки", `${ready}${no}`), false)}
+  ${[["Решения и вопросы", 1], ["Вехи, очередь и главный экран", 1], ["Ассистент и LLM", 2], ["Хранение, синхронизация и доступ", 4]].map(([t, n]) => group(t, n, "нет сценариев", "", false)).join("")}
+  </div></div>`;
+}
+const draw = () => /^(end|blocked|ready)$/.test(location.hash.slice(1)) ? end() : walk();
+function route() {
+  const h = location.hash.slice(1) || "list"; mode = "";
+  const reset = (...v) => { scn = SCN(); bug = {}; v.forEach((x, i) => { scn[i].verdict = x; if (x === "failed") scn[i].seen = SEEN; }); };
+  if (h === "list") list();
+  else if (h === "start") { reset(); cur = 0; begin(); }
+  else if (h === "draft") { reset("passed", "passed"); cur = 2; walk(); }
+  else if (h === "failed") { reset("passed", "failed"); cur = 1; walk(); }
+  else if (h === "blocked") { reset("passed", "failed"); scn.pop(); end(); }
+  else if (h === "ready") { reset("passed", "passed", "passed"); scn[2].confirmed = true; end(); }
+  else if (h === "accepted") done("История принята. Решение записано за dakh, прогон на версии 1.9.0 закончен.", "принята", "ok");
+  else if (h === "end") end();
+  else { cur = Math.min(Number(h.split("-")[1]) || 0, scn.length - 1); walk(); }
+  const t = app.querySelector("h2"); if (t && /^(walk|end)/.test(h)) t.focus({preventScroll: true});
+  scrollTo(0, 0);
+}
+const next = () => { location.hash = cur + 1 < scn.length ? "walk-" + (cur + 1) : "end"; };
+const ask = m => { mode = m; draw(); app.querySelector("textarea").focus(); };
+function verdict(v) {
+  const s = scn[cur];
+  if (v === "failed") return ask(s.verdict === "failed" ? "" : "failed");
+  s.verdict = v; s.seen = ""; mode = "";
+  if (s.confirmed) next(); else walk();
+}
+const DO = {
+  confirm() { scn[cur].confirmed = true; if (scn[cur].verdict) next(); else walk(); },
+  edit() { ask("edit"); }, cancel() { mode = ""; walk(); },
+  reject() { scn.splice(cur, 1); location.hash = cur < scn.length ? "walk-" + cur : "end"; route(); },
+  bug() { bug[scn[cur].id] = 1; walk(); }, accept() { location.hash = "accepted"; }, return() { ask("return"); }};
+app.addEventListener("click", e => { const b = e.target.closest("[data-do],[data-v]"); if (!b) return; e.preventDefault(); if (b.dataset.v) verdict(b.dataset.v); else DO[b.dataset.do](); });
+app.addEventListener("submit", e => {
+  e.preventDefault(); const f = new FormData(e.target), s = scn[cur], k = e.target.dataset.form; mode = "";
+  if (k === "begin") location.hash = "walk-0";
+  if (k === "failed") { s.verdict = "failed"; s.seen = f.get("seen"); walk(); }
+  if (k === "edit") { Object.assign(s, {title: f.get("title"), pre: f.get("pre"), steps: f.get("steps").split("\n").filter(Boolean), exp: f.get("exp"), confirmed: true, verdict: null}); walk(); }
+  if (k === "return") done("История возвращена в работу, причина записана в журнал.", "в работе", "signal"); });
+addEventListener("keydown", e => {
+  if (e.target.matches("textarea")) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.target.form.requestSubmit();
+    if (e.key === "Escape") { mode = ""; draw(); }
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const q = s => app.querySelector(s), key = {Digit1: '[data-v="passed"]', Digit2: '[data-v="failed"]', Digit3: '[data-v="not_checked"]', KeyC: '[data-do="confirm"]', KeyE: '[data-do="edit"]', KeyB: '[data-do="bug"]', KeyA: '[data-do="accept"]', KeyR: '[data-do="return"]'}[e.code];
+  if (key && q(key) && !q(key).disabled) { e.preventDefault(); q(key).click(); }
+  else if (e.code === "KeyN" && q("[data-v]")) next(); });
+document.getElementById("theme").onclick = e => { const d = document.documentElement, dark = d.dataset.theme !== "dark"; d.dataset.theme = dark ? "dark" : "light"; e.target.textContent = dark ? "Светлая тема" : "Тёмная тема"; };
+addEventListener("hashchange", route); route();
+</script>
+</body></html>
