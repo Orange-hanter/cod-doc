@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 #: Черновик ещё пишется, отложенная не делается — проверять нечего.
 _NOT_VERIFIABLE: Final = (UserStoryStatus.DRAFT.value, UserStoryStatus.DEFERRED.value)
 
+_ACCEPTED: Final = (UserStoryStatus.ACCEPTED.value, UserStoryStatus.DELIVERED.value)
+
 
 class StoryNotFoundError(LookupError):
     """Истории нет в проекте."""
@@ -125,6 +127,25 @@ class StoryVerification:
             and self.confirmed == total
             and self.passed == total
         )
+
+    def blockers(self) -> list[tuple[str, list[str]]]:
+        """Что не даёт принять историю: сценарий и причины по-русски (COR-047).
+
+        Критерий без сценария сюда не входит: его показывают, но приёмку он не держит.
+        """
+        found = []
+        for s in self.scenarios:
+            why = [] if s.confirmed else ["текст не подтверждён"]
+            last = s.last_result
+            if last is None:
+                why.append("не проверен")
+            elif last.outdated:
+                why.append("проверен на прежнем тексте")
+            elif last.verdict is ScenarioRunVerdict.FAILED:
+                why.append("не работает")
+            if why:
+                found.append((s.scenario_id, why))
+        return found
 
     def _current(self, verdict: ScenarioRunVerdict) -> int:
         last = (s.last_result for s in self.scenarios)
@@ -285,8 +306,8 @@ def get(session: Session, *, project_id: int, story_id: str) -> StoryVerificatio
     return _verifications(session, project_id, [(story, section.key if section else None)])[0]
 
 
-def unverified(session: Session, *, project_id: int) -> list[StoryVerification]:
-    """Истории, которые ещё не проверены, — в порядке модулей, без модуля последними."""
+def _verifiable(session: Session, project_id: int) -> list[StoryVerification]:
+    """Сводки по историям в порядке модулей, без модуля последними."""
     rows = session.execute(
         select(UserStoryModel, StorySectionModel.key, StorySectionModel.rank)
         .outerjoin(StorySectionModel, StorySectionModel.row_id == UserStoryModel.section_id)
@@ -297,7 +318,19 @@ def unverified(session: Session, *, project_id: int) -> list[StoryVerification]:
     ).all()
     ordered = sorted(rows, key=lambda r: (r[1] is None, r[2] or "", r[1] or "", r[0].story_id))
     stories = [(story, key) for story, key, _ in ordered]
-    return [v for v in _verifications(session, project_id, stories) if not v.verified]
+    return _verifications(session, project_id, stories)
+
+
+def unverified(session: Session, *, project_id: int) -> list[StoryVerification]:
+    """Истории, которые ещё не проверены."""
+    return [v for v in _verifiable(session, project_id) if not v.verified]
+
+
+def undecided(session: Session, *, project_id: int) -> list[StoryVerification]:
+    """Непроверенные и те, что проверены, но ещё не приняты: решение по ним за человеком."""
+    return [
+        v for v in _verifiable(session, project_id) if not v.verified or v.status not in _ACCEPTED
+    ]
 
 
 def scenario(session: Session, *, project_id: int, scenario_id: str) -> ScenarioCheck | None:

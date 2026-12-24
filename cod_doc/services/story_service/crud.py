@@ -42,6 +42,7 @@ from cod_doc.services import (
     queue_service,
     search_service,
     story_status_machine,
+    story_verification_service,
     validation,
 )
 from cod_doc.services import revision_service as rev
@@ -304,6 +305,16 @@ def list_tasks(session: Session, story_id: str, *, project_id: int) -> list[Task
     return [repo.to_domain(m) for m in session.execute(stmt).scalars()]
 
 
+def require_scenarios_pass(session: Session, project_id: int, story_id: str) -> None:
+    """COR-047: каждый сценарий истории подтверждён и пройден на нынешнем тексте."""
+    found = story_verification_service.get(
+        session, project_id=project_id, story_id=story_id
+    ).blockers()
+    if found:
+        listed = "; ".join(f"{sid} — {', '.join(why)}" for sid, why in found)
+        raise story_status_machine.StoryStatusError(f"{story_id} нельзя принять: {listed}")
+
+
 def update_status(
     session: Session,
     *,
@@ -324,6 +335,8 @@ def update_status(
     story_status_machine.validate_transition(
         UserStoryStatus(old_status), new_status, author=author, reason=reason
     )
+    if (old_status, new_status) == (UserStoryStatus.IN_REVIEW, UserStoryStatus.ACCEPTED):
+        require_scenarios_pass(session, project_id, story_id)
 
     model.status = new_status.value
     model.last_updated = datetime.now(UTC)

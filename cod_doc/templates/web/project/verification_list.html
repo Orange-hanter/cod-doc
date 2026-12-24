@@ -1,0 +1,55 @@
+{#- COR-047: истории к проверке по модулям. Макет — design/story-verification. #}
+{% extends "base.html" %}
+{% set nav_active = "verification" %}
+{% import "_ui/ledger.html" as ui %}
+{% block title %}Проверка · {{ project.name }} — COD-DOC{% endblock %}
+{% macro story_row(r) -%}
+  {% call ui.row(id=r.story_id, href="/p/" ~ project.name ~ "/stories/" ~ r.story_id) %}
+    <div class="l-row-body">
+      <span class="l-row-text l-clamp-2">{{ r.text }}</span>
+      <span class="l-row-meta">
+        {{ ui.tag(r.status_label, ui.tone_of(r.status)) }}
+        {% if r.scenarios %}<span>сценариев {{ r.scenarios }}, подтверждено {{ r.confirmed }}, работает {{ r.passed }}</span>
+        {% else %}{{ ui.tag("нет сценариев", "warn") }}{% endif %}
+        {% if r.failed %}{{ ui.tag("не работает " ~ r.failed, "signal") }}{% endif %}
+        {% if r.scenarios and r.uncovered %}{{ ui.tag("критериев без сценария " ~ r.uncovered, "warn") }}{% endif %}
+        {% if r.started %}{{ ui.tag("проверка начата", "info") }}{% endif %}
+      </span>
+    </div>
+    <div class="l-row-aside">
+      {%- if r.scenarios -%}
+        {{ ui.button("Продолжить" if r.started else "Проверить", "primary" if r.started else "secondary", size="sm",
+                     href="/p/" ~ project.name ~ "/verification/" ~ r.story_id,
+                     attrs={"aria-label": ("Продолжить проверку " if r.started else "Проверить ") ~ r.story_id}) }}
+      {%- endif -%}
+    </div>
+  {% endcall %}
+{%- endmacro %}
+{% block content %}
+<div class="l-verify">
+  <nav class="crumbs"><a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Проверка</span></nav>
+  {% set lead %}
+    {%- if not total %}Все истории проверены и приняты.
+    {%- else %}Ждут проверки {{ total | ru_count("история", "истории", "историй") }}. Проверить сейчас можно {{ ready }}
+      {%- if empty %}, без сценариев {{ empty }}{% endif %}.{% endif -%}
+  {% endset %}
+  {{ ui.page_header("Проверка историй", lead=lead) }}
+  {% if total %}
+    <div class="l-verify-actions">
+      {% for f in filters %}{{ ui.filter_chip(f.label, f.count, f.href, f.active) }}{% endfor %}
+    </div>
+    {% if blocks %}
+      <div class="l-verify-list">
+        {% for b in blocks %}
+          {% set meta = "проверить " ~ b.ready if b.ready else ("нет сценариев" if not b.scenarios else "проверено") %}
+          {% call ui.group(b.title, b.rows | length, meta, open=(b.ready > 0 or blocks | length == 1)) %}
+            {{ ui.rows_with_more(b.rows, story_row) }}
+          {% endcall %}
+        {% endfor %}
+      </div>
+    {% else %}
+      {{ ui.empty("Таких историй нет", "Снимите фильтр, чтобы увидеть все.") }}
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

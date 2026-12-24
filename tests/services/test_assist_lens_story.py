@@ -14,6 +14,7 @@ from cod_doc.domain.entities import (
     ScenarioKind,
     ScenarioLinkKind,
     ScenarioRelation,
+    ScenarioRunVerdict,
     StoryLinkKind,
     StoryRelation,
     TaskType,
@@ -25,8 +26,10 @@ from cod_doc.services import (
     approval_service,
     llm_privacy,
     plan_service,
+    scenario_run_service,
     scenario_service,
     story_service,
+    story_verification_service,
     task_service,
 )
 from cod_doc.services.assist_service import TargetRef, TurnResult, lenses, turn
@@ -65,6 +68,17 @@ def _scenario(s: Session, pid: int, to_kind: ScenarioLinkKind, to_ref: str) -> s
         relation=ScenarioRelation.VERIFIES, author=AUTHOR,
     )  # fmt: skip
     return sc.scenario_id
+
+
+def _pass_scenarios(s: Session, pid: int, sid: str) -> None:
+    """Приёмка требует подтверждённых и пройденных сценариев (COR-047)."""
+    scenario_run_service.start(s, project_id=pid, story_id=sid, app_version="1", author=AUTHOR)
+    for check in story_verification_service.get(s, project_id=pid, story_id=sid).scenarios:
+        scenario_service.confirm(s, project_id=pid, scenario_id=check.scenario_id, author=AUTHOR)
+        scenario_run_service.record(
+            s, project_id=pid, story_id=sid, scenario_id=check.scenario_id,
+            verdict=ScenarioRunVerdict.PASSED, author=AUTHOR,
+        )  # fmt: skip
 
 
 @pytest.fixture
@@ -167,6 +181,7 @@ def test_gaps(s: Session, pid: int) -> None:
         s, project_id=pid, story_id="US-001", position=1, met=True, author=AUTHOR
     )
     task_service.complete(s, project_id=pid, task_id="TSK-001", author=AUTHOR)
+    _pass_scenarios(s, pid, "US-001")
     for step in (
         UserStoryStatus.IN_REVIEW,  # в работу историю перевёл complete
         UserStoryStatus.ACCEPTED,

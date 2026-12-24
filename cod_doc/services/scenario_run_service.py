@@ -75,6 +75,40 @@ def _view(session: Session, project_id: int, story_id: str, run: ScenarioRunMode
     return next(r for r in runs if r.uid == run.uid)
 
 
+def current(session: Session, *, project_id: int, story_id: str, author: str) -> Run | None:
+    """Открытый прогон этого человека по истории — с него продолжается проверка."""
+    run = _open_run(session, _story(session, project_id, story_id), author)
+    return None if run is None else _view(session, project_id, story_id, run)
+
+
+def open_stories(session: Session, *, project_id: int, author: str) -> set[str]:
+    """Истории, проверку которых этот человек начал и не закончил."""
+    return set(
+        session.scalars(
+            select(UserStoryModel.story_id)
+            .join(ScenarioRunModel, ScenarioRunModel.story_row_id == UserStoryModel.row_id)
+            .where(
+                ScenarioRunModel.project_id == project_id,
+                ScenarioRunModel.started_by == author,
+                ScenarioRunModel.finished_at.is_(None),
+            )
+        )
+    )
+
+
+def last_version(session: Session, *, project_id: int) -> str:
+    """Версия приложения из последнего прогона проекта; прогонов нет — пустая строка."""
+    return (
+        session.scalar(
+            select(ScenarioRunModel.app_version)
+            .where(ScenarioRunModel.project_id == project_id)
+            .order_by(ScenarioRunModel.started_at.desc(), ScenarioRunModel.row_id.desc())
+            .limit(1)
+        )
+        or ""
+    )
+
+
 def start(
     session: Session, *, project_id: int, story_id: str, author: str, app_version: str
 ) -> Run:

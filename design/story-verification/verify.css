@@ -1,0 +1,63 @@
+/* Макет COR-047: только новые классы экрана проверки, остальное — кит Ledger.
+   При вёрстке переезжает в static/css/_ledger.css. */
+.l-verify { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-5); }
+.l-verify-head { display: flex; flex-direction: column; gap: var(--space-3); }
+.l-verify-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+.l-verify-title { margin: 0; max-width: 72ch; font: 400 calc(22px * var(--text-scale, 1))/1.35 var(--font-display); color: var(--fg-strong); }
+.l-verify-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.l-verify-rail, .l-verify-card { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.l-verify-rail > summary { display: none; }
+.l-verify-rail ol { margin: 0; padding: 0; list-style: none; }
+.l-verify-crit { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.l-verify-crit-text { display: flex; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; color: var(--muted-strong); overflow-wrap: anywhere; }
+.l-verify-crit-num { flex: none; min-width: 1.2em; font-family: var(--font-mono); color: var(--muted); }
+.l-verify-item { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 calc(-1 * var(--space-2)); padding: 7px var(--space-2); border-radius: var(--radius-sm); color: var(--fg); font-size: calc(13px * var(--text-scale, 1)); line-height: 1.4; text-decoration: none; }
+.l-verify-item:hover { background: var(--bg-soft); text-decoration: none; }
+.l-verify-item[aria-current] { background: var(--signal-tint); box-shadow: inset 3px 0 0 var(--signal); font-weight: 600; }
+.l-verify-item .l-tag { margin-left: auto; font-weight: 500; }
+.l-verify-mark { flex: none; width: 16px; text-align: center; color: var(--muted); }
+.l-verify-mark-passed { color: var(--success); }
+.l-verify-mark-failed { color: var(--signal); }
+.l-verify-end { padding: var(--space-2) var(--space-4); }
+.l-verify-card > * { padding: var(--space-4) var(--space-5); }
+.l-verify-card > * + * { border-top: 1px solid var(--border); }
+.l-verify-card h2 { margin: 0; font: 600 calc(17px * var(--text-scale, 1))/1.4 var(--font-sans); color: var(--fg-strong); overflow-wrap: anywhere; outline: none; }
+.l-verify-card h3 { margin: 0 0 var(--space-2); font: 600 calc(12px * var(--text-scale, 1))/1.3 var(--font-sans); color: var(--muted-strong); }
+.l-verify-card p, .l-verify-card li { margin: 0; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.55; overflow-wrap: anywhere; }
+.l-verify-card ol, .l-verify-card ul { margin: 0; padding-left: 1.4em; }
+.l-verify-card li + li { margin-top: 6px; }
+.l-verify-decide { background: var(--bg-alt); border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.l-verify-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.l-verify-actions + h3 { margin-top: var(--space-5); }
+.l-verify-decide > * + .l-verify-actions, .l-verify-decide form, .l-verify form > * + *, .l-verify-decide .l-banner { margin-top: var(--space-3); }
+.l-verify-field { display: flex; flex-direction: column; gap: 6px; font-size: calc(12px * var(--text-scale, 1)); font-weight: 600; color: var(--muted-strong); }
+.l-verify-field textarea { box-sizing: border-box; width: 100%; min-height: 76px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: calc(14px * var(--text-scale, 1))/1.5 var(--font-sans); resize: vertical; }
+.l-verify-field textarea:focus-visible, .l-verify a:focus-visible, .l-verify button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.l-verify .l-btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.l-verify .l-verify-hint { margin-top: var(--space-2); color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
+.l-verify-card .l-verify-block { padding: 0; list-style: none; }
+.l-verify-block li + li { padding-top: var(--space-3); border-top: 1px solid var(--border-soft); }
+.l-verify-block .l-verify-actions { padding-left: calc(1.2em + var(--space-2)); }
+/* Клавиша внутри чёрной кнопки берёт цвет её текста: --muted там не читается. */
+.l-verify .l-btn-primary .l-kbd { color: inherit; border-color: currentColor; opacity: 0.75; }
+.l-verify-card .l-verify-meta + h2 { margin-top: var(--space-2); }
+.l-verify > .crumbs { margin: 0; padding: 0; }
+.l-verify-list { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.l-verify-field input.l-input { max-width: 240px; font-weight: 400; }
+@media (max-width: 899px) {
+  .l-verify-grid { grid-template-columns: minmax(0, 1fr); }
+  .l-verify-rail > summary { display: flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); cursor: pointer; font-weight: 600; font-size: calc(13px * var(--text-scale, 1)); }
+  .l-verify-rail[open] > summary { border-bottom: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  .l-verify-card > * { padding: var(--space-3) var(--space-4); }
+  .l-verify-title { font-size: calc(18px * var(--text-scale, 1)); }
+  .l-verify-actions .l-btn { flex: 1 1 100%; min-height: 44px; justify-content: center; }
+  .l-verify-actions .l-btn-ghost { flex: 1 1 auto; }
+  .l-verify .l-btn .l-kbd { display: none; }
+  .l-verify-list .l-row { flex-wrap: wrap; }
+  .l-verify-list .l-row-body { flex-basis: 100%; }
+  .l-verify-list .l-row-aside, .l-verify-list .l-row-aside .l-btn { flex: 1 1 100%; justify-content: center; }
+  .l-verify-list .l-row-aside:empty { display: none; }
+  .l-verify-list .l-row-aside .l-btn { min-height: 44px; }
+}

@@ -178,7 +178,7 @@ def test_single_sub_tab_row_in_russian(tabs_client) -> None:
     for path, labels in (
         ("", ["Обзор", "Агент", "Метрики", "Расходы"]),
         ("/docs", ["Документы", "Сценарии", "Ссылки в код", "Поиск"]),
-        ("/tasks", ["Задачи", "Истории"]),
+        ("/tasks", ["Задачи", "Истории", "Проверка"]),
         ("/activity", ["Лента", "Ревизии", "Коммиты", "Рутины"]),
     ):
         html = client.get(f"/p/{entry.name}{path}").text

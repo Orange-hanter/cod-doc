@@ -1,0 +1,217 @@
+{#- COR-047: проход истории по сценариям и решение. Макет — design/story-verification.
+    `place`: start | id сценария | end | done. Клавиши — data-key, их слушает cod_doc_verify.js. #}
+{% extends "base.html" %}
+{% set nav_active = "verification" %}
+{% import "_ui/ledger.html" as ui %}
+{% block title %}Проверка {{ story.story_id }} · {{ project.name }} — COD-DOC{% endblock %}
+{% block head_extra %}<script defer src="{{ static_url('cod_doc_verify.js') }}"></script>{% endblock %}
+
+{% macro mark(verdict, label) -%}
+  <span class="l-verify-mark l-verify-mark-{{ verdict or 'none' }}">
+    {{- ui.icon("check" if verdict == "passed" else ("x" if verdict == "failed" else "circle"), 14, label) -}}
+  </span>
+{%- endmacro %}
+{% macro item(s) -%}
+  <a class="l-verify-item" href="{{ base }}?at={{ s.scenario_id }}"{% if place == s.scenario_id %} aria-current="step"{% endif %}>
+    {{ mark(s.verdict, s.verdict_label) }}<span>{{ s.title }}</span>
+    {%- if not s.confirmed %}{{ ui.tag("черновик", "info") }}{% endif -%}
+  </a>
+{%- endmacro %}
+{#- Кнопка с клавишей: ссылка (раскрыть форму, перейти) или отправка формы. -#}
+{% macro act(label, key="", kind="secondary", href=None, current=False, attrs={}) -%}
+  {%- set cls = "l-btn l-btn-" ~ kind -%}
+  {%- if href -%}<a class="{{ cls }}" href="{{ href }}"{% if key %} data-key="{{ key }}"{% endif %}{% if current %} aria-current="true"{% endif %}{{ attrs | xmlattr }}>
+  {%- else -%}<button class="{{ cls }}" type="submit"{% if key %} data-key="{{ key }}"{% endif %}{% if current %} aria-pressed="true"{% endif %}{{ attrs | xmlattr }}>{% endif -%}
+  {{ label }}{% if key %} {{ ui.kbd(key) }}{% endif %}
+  {%- if href %}</a>{% else %}</button>{% endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="l-verify" id="verify">
+  <nav class="crumbs"><a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <a href="{{ list_href }}">Проверка</a> / <span>{{ story.story_id }}</span></nav>
+  <header class="l-verify-head">
+    <div class="l-verify-meta">
+      {{ ui.id_chip(story.story_id, href="/p/" ~ project.name ~ "/stories/" ~ story.story_id) }}
+      {{ ui.tag(story.status_label, ui.tone_of(story.status)) }}
+      {% if story.module %}<span>{{ story.module }}</span>{% endif %}
+      {% if run and place != "start" %}<span>Прогон на версии {{ run.app_version }}, начат {{ run.started_at | short_datetime }}</span>
+        <a href="{{ base }}?at=start">Другая версия</a>{% endif %}
+    </div>
+    <h1 class="l-verify-title">{{ story.text }}</h1>
+  </header>
+
+  {% if place == "done" %}
+    {% if accepted %}{{ ui.banner("История принята, решение записано в журнал.", "ok") }}
+    {% else %}{{ ui.banner("История возвращена: состояние «" ~ story.status_label ~ "», причина записана в журнал.", "info") }}{% endif %}
+    <div class="l-verify-actions">
+      {% if next_story %}{{ act("Следующая: " ~ next_story, "N", "primary", href=list_href ~ "/" ~ next_story) }}{% endif %}
+      {{ act("К списку", kind="ghost", href=list_href) }}
+    </div>
+  {% else %}
+  <div class="l-verify-grid">
+    <details class="l-verify-rail" open>
+      <summary>
+        {%- if place == "end" %}Итог{% elif place == "start" %}Критерии и сценарии{% else %}Сценарий {{ step.number }} из {{ steps | length }}{% endif %} · отмечено {{ marked }}
+      </summary>
+      <ol>
+        {% for g in rail %}
+          <li class="l-verify-crit">
+            <p class="l-verify-crit-text"><span class="l-verify-crit-num">{{ g.number or "" }}</span><span>{{ g.text }}</span></p>
+            {% for s in g.steps %}{{ item(s) }}{% else %}{{ ui.tag("нет сценария", "warn") }}{% endfor %}
+          </li>
+        {% endfor %}
+      </ol>
+      <div class="l-verify-end">
+        <a class="l-verify-item" href="{{ base }}?at=end"{% if place == "end" %} aria-current="step"{% endif %}>
+          <span class="l-verify-mark">{{ ui.icon("arrow-right", 14) }}</span><span>Итог и решение</span></a>
+      </div>
+    </details>
+    {#- На узком экране критерии свёрнуты; скрипт сразу за блоком — без скачка вёрстки. #}
+    <script>if (matchMedia('(max-width: 899px)').matches) document.currentScript.previousElementSibling.open = false;</script>
+
+    <section class="l-verify-card">
+    {% if place == "start" %}
+      <div>
+        <h2>{{ "Другая версия" if run else "Начать проверку" }}</h2>
+        <p class="l-verify-hint">Сценариев {{ steps | length }}{% if drafts %}, из них черновиков {{ drafts }}: их текст подтверждают по ходу проверки{% endif %}.</p>
+      </div>
+      <form class="l-verify-decide" method="post" action="{{ base }}/start">
+        <label class="l-verify-field">Какую версию приложения проверяете
+          <input class="l-input" name="version" value="{{ version }}" required autocomplete="off" autofocus></label>
+        <div class="l-verify-actions">
+          {{ act("Начать", kind="primary") }}
+          {{ act("Отмена" if run else "К списку", kind="ghost", href=base if run else list_href) }}
+        </div>
+        <p class="l-verify-hint">
+          {%- if run %}Открыт прогон на версии {{ run.app_version }}. На другой версии начнётся новый, прежние отметки останутся в истории.
+          {%- elif version %}Подставлена версия прошлого прогона. Результаты будут записаны за ней.
+          {%- else %}Результаты будут записаны за этой версией.{% endif %}</p>
+      </form>
+
+    {% elif place == "end" %}
+      <div>
+        <h2>Итог проверки</h2>
+        <p class="l-verify-hint">{% if steps %}Работает {{ passed }} из {{ steps | length }}{% else %}Сценариев у истории нет{% endif %}</p>
+      </div>
+      {% if rail %}
+      <div>
+        <h3>По критериям</h3>
+        <ul class="l-verify-block">
+          {% for g in rail %}
+            <li>
+              <p class="l-verify-crit-text"><span class="l-verify-crit-num">{{ g.number or "" }}</span><span>{{ g.text }}</span></p>
+              <div class="l-verify-actions">
+                {% for s in g.steps %}{{ ui.tag(s.scenario_id ~ " " ~ s.verdict_label, s.tone) }}
+                {% else %}{{ ui.tag("нет сценария, критерий не проверен", "warn") }}{% endfor %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      <div class="l-verify-decide">
+        {% if blockers %}
+          <h3>Принять пока нельзя</h3>
+          <ul>{% for b in blockers %}<li>{% if b.href %}<a href="{{ b.href }}">{{ b.ref }}</a>{% else %}{{ b.ref }}{% endif %} — {{ b.why }}</li>{% endfor %}</ul>
+        {% else %}
+          <h3>Принять историю?</h3>
+          <p>{{ outcome }}</p>
+        {% endif %}
+        {% if uncovered %}
+          {{ ui.banner("Без сценария: " ~ ("критерий " if uncovered | length == 1 else "критерии ") ~ uncovered | join(", ") ~ ". Принять это не мешает, но " ~ ("сам критерий не проверен." if uncovered | length == 1 else "сами критерии не проверены."), "warn") }}
+        {% endif %}
+        <div class="l-verify-actions">
+          <form method="post" action="{{ base }}/decision"><input type="hidden" name="decision" value="accept">
+            {{ act("Принять", "A", "primary", attrs={"disabled": "disabled" if blockers else none}) }}</form>
+          {% if may_send_back %}{{ act("Вернуть в работу", "R", href=base ~ "?at=end&panel=return", current=panel == "return") }}{% endif %}
+          {{ act("Отложить проверку", kind="ghost", href=list_href) }}
+        </div>
+        {% if panel == "return" and may_send_back %}
+          <form method="post" action="{{ base }}/decision"><input type="hidden" name="decision" value="return">
+            <label class="l-verify-field">Причина возврата<textarea name="reason" required autofocus>{{ reason }}</textarea></label>
+            <div class="l-verify-actions">{{ act("Вернуть", "⌘↵", "primary") }}{{ act("Отмена", "Esc", "ghost", href=base ~ "?at=end") }}</div>
+          </form>
+        {% endif %}
+        <p class="l-verify-hint">Отложенная проверка продолжится с того же места.</p>
+      </div>
+
+    {% elif panel == "edit" %}
+      {% set scn = base ~ "/scenarios/" ~ step.scenario_id %}
+      <div><h2>{{ step.scenario_id }}: правка текста</h2></div>
+      <form method="post" action="{{ scn }}/edit">
+        <label class="l-verify-field">Название<textarea name="title" required autofocus>{{ step.title }}</textarea></label>
+        <label class="l-verify-field">Предусловия<textarea name="preconditions" required>{{ step.preconditions or "" }}</textarea></label>
+        <label class="l-verify-field">Шаги, по одному на строку<textarea name="steps" rows="5" required>{{ step.steps | join("\n") }}</textarea></label>
+        <label class="l-verify-field">Ожидаемый результат<textarea name="expected" required>{{ step.expected or "" }}</textarea></label>
+        <div class="l-verify-actions">{{ act("Сохранить и подтвердить", "⌘↵", "primary") }}{{ act("Отмена", "Esc", "ghost", href=base ~ "?at=" ~ step.scenario_id) }}</div>
+        <p class="l-verify-hint">Прежний результат останется в истории, но сценарий нужно будет проверить на новом тексте.</p>
+      </form>
+
+    {% else %}
+      {% set scn = base ~ "/scenarios/" ~ step.scenario_id %}
+      {% set here = base ~ "?at=" ~ step.scenario_id %}
+      {% set failing = panel == "failed" %}
+      <div>
+        <div class="l-verify-meta">{{ ui.id_chip(step.scenario_id, soft=True, href="/p/" ~ project.name ~ "/scenarios/" ~ step.scenario_id) }}
+          <span>{{ step.kind }}</span>
+          {% if step.confirmed %}<span>текст подтвердил {{ step.confirmed_by }}</span>{% else %}{{ ui.tag("черновик", "info") }}{% endif %}</div>
+        <h2>{{ step.title }}</h2>
+      </div>
+      {% if step.preconditions %}<div><h3>Предусловия</h3><p class="l-verify-prose">{{ step.preconditions }}</p></div>{% endif %}
+      {% if step.steps %}<div><h3>Шаги</h3><ol>{% for s in step.steps %}<li>{{ s }}</li>{% endfor %}</ol></div>{% endif %}
+      <div>
+        <h3>Ожидаемый результат</h3><p class="l-verify-prose">{{ step.expected }}</p>
+        {% if last %}<p class="l-verify-hint">Прошлая проверка: {{ last_label }}, {{ last.recorded_at | short_datetime }}, версия {{ last.app_version }}.
+          {%- if last.outdated %} С тех пор текст сценария изменён.{% endif %}</p>{% endif %}
+      </div>
+      <div class="l-verify-decide">
+        {% if not step.confirmed %}
+          <h3>Сценарий описывает то, что вам нужно?</h3>
+          <div class="l-verify-actions">
+            <form method="post" action="{{ scn }}/confirm">{{ act("Да, подтвердить", "C", "primary") }}</form>
+            {{ act("Поправить", "E", href=here ~ "&panel=edit") }}
+            {{ act("Отклонить", kind="ghost", href=here ~ "&panel=reject", current=panel == "reject") }}
+          </div>
+          {% if panel == "reject" %}
+            <form method="post" action="{{ scn }}/reject">
+              <p>{{ step.scenario_id }} будет списан и уйдёт из проверки. Запись о нём останется.</p>
+              <div class="l-verify-actions">{{ act("Списать сценарий", kind="danger") }}{{ act("Отмена", "Esc", "ghost", href=here) }}</div>
+            </form>
+          {% endif %}
+        {% endif %}
+        <h3>Что вы увидели в приложении?</h3>
+        <div class="l-verify-actions">
+          <form method="post" action="{{ scn }}/result"><input type="hidden" name="verdict" value="passed">
+            {{ act("Работает", "1", current=mark_now == "passed" and not failing) }}</form>
+          {{ act("Не работает", "2", href=here ~ "&panel=failed", current=failing or mark_now == "failed") }}
+          <form method="post" action="{{ scn }}/result"><input type="hidden" name="verdict" value="not_checked">
+            {{ act("Не проверялось", "3", current=mark_now == "not_checked" and not failing) }}</form>
+        </div>
+        {% if failing or mark_now == "failed" %}
+          <form method="post" action="{{ scn }}/result"><input type="hidden" name="verdict" value="failed">
+            <label class="l-verify-field">Что увидели вместо ожидаемого<textarea name="seen" required{% if failing %} autofocus{% endif %}>{{ seen }}</textarea></label>
+            <div class="l-verify-actions">
+              {{- act("Изменить описание" if mark_now == "failed" else "Записать", "⌘↵", "primary" if failing else "secondary") }}
+              {%- if failing %}{{ act("Отмена", "Esc", "ghost", href=here) }}{% endif -%}
+            </div>
+          </form>
+        {% endif %}
+        {% if bug %}
+          {{ ui.banner("Заведён баг по этому сценарию:", "info", bug, "/p/" ~ project.name ~ "/tasks/" ~ bug) }}
+        {% elif mark_now == "failed" %}
+          {% call ui.banner("Результат записан. Завести баг по этому сценарию?", "warn") %}
+            <form method="post" action="{{ scn }}/bug"><button class="l-btn l-btn-secondary l-btn-sm" type="submit" data-key="B">Завести баг {{ ui.kbd("B") }}</button></form>
+          {% endcall %}
+        {% endif %}
+        <div class="l-verify-actions">
+          {% if prev %}{{ act("Назад", kind="ghost", href=base ~ "?at=" ~ prev) }}{% endif %}
+          {{ act("К итогу" if next == "end" else "Следующий сценарий", "N", "ghost", href=base ~ "?at=" ~ next) }}
+          {% if step.confirmed %}{{ act("Поправить текст", "E", "ghost", href=here ~ "&panel=edit") }}{% endif %}
+        </div>
+      </div>
+    {% endif %}
+    </section>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

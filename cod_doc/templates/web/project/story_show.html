@@ -29,6 +29,7 @@
 
     {# COR-033: переходы — из story_status_machine; возврат раскрывает поле причины. #}
     <div class="story-promote-bar">
+      <a class="btn btn-sm btn-secondary" href="/p/{{ project.name }}/verification/{{ story.story_id }}">Проверить по сценариям</a>
       {% for tr in story.transitions %}
         {% set action = "/p/" ~ project.name ~ "/stories/" ~ story.story_id ~ "/status" %}
         {% if tr.needs_reason %}
