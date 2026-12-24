@@ -90,6 +90,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0066_story_states": True,
         # user_story.queue_rank и task.queue_rank — уезжающие колонки: единая очередь (COR-033).
         "0067_queue_rank": True,
+        # scenario.confirmed_*, scenario_run, scenario_run_result — authored (COR-046).
+        "0068_scenario_runs": True,
     }
 )
 

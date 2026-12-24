@@ -27,6 +27,16 @@ CLI `cod-doc scenario`. Статусы claim: `draft|confirmed|retired`. Вер�
 покрытия как статус → `SCV-003`. `scenario coverage` — какие kinds описаны,
 не какие тесты зелёные.
 
+Подтверждение и прогон человеком (COR-046, миграция `0068_scenario_runs`).
+`confirmed` ставит только `human:<имя>`; вместе со статусом хранятся автор, время
+и подтверждённый текст. Правка названия, предусловий, шагов или ожидаемого
+результата возвращает сценарий в `draft`, прежний текст остаётся. Прогон
+(`scenario_run`) — проход человека по сценариям истории на названной версии
+приложения; отметка (`scenario_run_result`) — `passed｜failed｜not_checked`, для
+`failed` обязательно увиденное, рядом хранится проверенный текст. Результат с
+прежнего текста показывается как `outdated`. Прогон не меняет
+`scenario_assessment` и состояние истории.
+
 ## 1. Что система умеет
 
 Сформулировать сценарий («The system can record a test scenario and project it
@@ -47,8 +57,8 @@ next to the capability it belongs to»), привязать его к capability
 
 | Поверхность | Вход |
 |---|---|
-| CLI | `cod-doc scenario new｜list｜show｜update｜retire｜steps｜link｜unlink｜export｜coverage` |
-| MCP | `scenario_create`, `scenario_get`, `scenario_list`, `scenario_update`, `scenario_retire`, `scenario_set_steps`, `scenario_link`, `scenario_export`, `scenario_coverage` (профили `standard`/`full`) |
+| CLI | `cod-doc scenario new｜list｜show｜update｜retire｜steps｜link｜unlink｜export｜coverage｜confirm`, `cod-doc scenario run start｜mark｜finish｜show｜pending` |
+| MCP | `scenario_create`, `scenario_get`, `scenario_list`, `scenario_update`, `scenario_retire`, `scenario_set_steps`, `scenario_link`, `scenario_export`, `scenario_coverage`; только чтение — `story_verification_get`, `story_verification_list` (профили `standard`/`full`) |
 | Скилл | `cod_doc/skills/scenario-author/SKILL.md` |
 | Проекция | `docs/system/scenarios/<capability>.md` |
 

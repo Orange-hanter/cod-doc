@@ -4,6 +4,9 @@ These three tables are the "normalized scenario index" RFC 24 §12 defers to a
 later phase. They hold intentions only; the evidence half (coverage verdicts
 derived from producer output) lands in a separate ``scenario_assessment`` table
 in STR-002 and joins back on ``scenario.row_id``.
+
+``scenario_run`` и ``scenario_run_result`` (COR-046) — третье: что увидел человек,
+пройдя сценарий руками. Это не вердикт RFC 24 §9 и ``scenario_assessment`` не меняет.
 """
 
 from __future__ import annotations
@@ -63,6 +66,12 @@ class ScenarioModel(RankMixin, SyncUidMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
+    # COR-046: кто и какой текст подтвердил. Остаётся и после снятия подтверждения
+    # правкой: это «прежний текст». Действует ли оно — ``confirmation.is_confirmed``.
+    confirmed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirmed_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     author: Mapped[str] = mapped_column(String(64), nullable=False)
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
@@ -121,3 +130,47 @@ class ScenarioLinkModel(SyncUidMixin, Base):
     relation: Mapped[str] = mapped_column(String(32), nullable=False)
 
     scenario: Mapped[ScenarioModel] = relationship(back_populates="links")
+
+
+class ScenarioRunModel(SyncUidMixin, Base):
+    """Один проход человека по сценариям истории (COR-046)."""
+
+    __tablename__ = "scenario_run"
+    __table_args__ = (
+        Index("ix_scenario_run_story", "story_row_id"),
+        Index("ix_scenario_run_project", "project_id"),
+    )
+
+    row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
+    )
+    story_row_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("user_story.row_id", ondelete="CASCADE"), nullable=False
+    )
+    started_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    app_version: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ScenarioRunResultModel(SyncUidMixin, Base):
+    """Результат одного сценария в прогоне и текст, который проверяли."""
+
+    __tablename__ = "scenario_run_result"
+    __table_args__ = (
+        UniqueConstraint("run_id", "scenario_row_id", name="uq_scenario_run_result"),
+        Index("ix_scenario_run_result_scenario", "scenario_row_id"),
+    )
+
+    row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("scenario_run.row_id", ondelete="CASCADE"), nullable=False
+    )
+    scenario_row_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("scenario.row_id", ondelete="CASCADE"), nullable=False
+    )
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    seen: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_text: Mapped[str] = mapped_column(Text, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

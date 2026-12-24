@@ -771,6 +771,8 @@ _SPECS: tuple[TableSpec, ...] = (
         human_id_refs=_TO_REF,
         deterministic_uid=("scenario_row_id", "to_kind", "to_ref", "relation"),
     ),
+    TableSpec("scenario_run", _A),
+    TableSpec("scenario_run_result", _A, deterministic_uid=("run_id", "scenario_row_id")),
     # --- authored: модули ---------------------------------------------------
     TableSpec("module", _A, natural_keys=(_name("project_id", "module_id"),)),
     TableSpec("module_dependency", _A, deterministic_uid=("from_module", "to_module")),
@@ -1228,6 +1230,9 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "preconditions",
                 "expected",
                 "notes",
+                "confirmed_by",
+                "confirmed_at",
+                "confirmed_text",
                 "author",
                 "created",
                 "last_updated",
@@ -1274,6 +1279,19 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
             }
         ),
         "scenario_link": frozenset({"scenario_row_id", "to_kind", "to_ref", "relation"}),
+        "scenario_run": frozenset(
+            {
+                "project_id",
+                "story_row_id",
+                "started_by",
+                "app_version",
+                "started_at",
+                "finished_at",
+            }
+        ),
+        "scenario_run_result": frozenset(
+            {"run_id", "scenario_row_id", "verdict", "seen", "checked_text", "recorded_at"}
+        ),
         "scenario_step": frozenset({"scenario_row_id", "text"}),
         "section": frozenset({"document_id", "anchor", "heading", "level", "body", "content_hash"}),
         "story_acceptance": frozenset({"story_id", "criterion", "met", "superseded_by"}),

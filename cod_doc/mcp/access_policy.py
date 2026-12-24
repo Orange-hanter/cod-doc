@@ -100,6 +100,8 @@ READER_TOOLS: Final = frozenset(
         "story_list",
         "story_persona_normalize",
         "story_section_list",
+        "story_verification_get",
+        "story_verification_list",
         "structure_context",
         "structure_diff",
         "structure_get",

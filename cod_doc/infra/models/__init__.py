@@ -59,7 +59,13 @@ from .relations import RelationModel, RelationTypeModel
 from .repo_index import RepoFileModel, RepoImportModel, RepoSymbolModel
 from .revisions import AgentRunModel, RevisionModel
 from .routines import RoutineModel, RoutineRunModel
-from .scenarios import ScenarioLinkModel, ScenarioModel, ScenarioStepModel
+from .scenarios import (
+    ScenarioLinkModel,
+    ScenarioModel,
+    ScenarioRunModel,
+    ScenarioRunResultModel,
+    ScenarioStepModel,
+)
 from .stories import (
     PersonaModel,
     StoryAcceptanceModel,
@@ -168,6 +174,8 @@ __all__ = [
     "RoutineRunModel",
     "ScenarioLinkModel",
     "ScenarioModel",
+    "ScenarioRunModel",
+    "ScenarioRunResultModel",
     "ScenarioStepModel",
     "SectionModel",
     "StoryAcceptanceModel",

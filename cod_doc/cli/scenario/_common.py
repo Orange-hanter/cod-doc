@@ -29,6 +29,7 @@ KIND_CHOICES = ["happy_path", "error_path", "boundary_value", "invariant", "inte
 # [RFC 24 §8] claim statuses. Coverage verdicts are deliberately absent.
 STATUS_CHOICES = ["draft", "confirmed", "retired"]
 LINK_KIND_CHOICES = ["task", "story", "document", "criterion"]
+VERDICT_CHOICES = ["passed", "failed", "not_checked"]
 RELATION_CHOICES = ["verifies", "specified_in", "exercised_by"]
 
 STATUS_ICON = {"draft": "✏️", "confirmed": "✅", "retired": "🗄️"}

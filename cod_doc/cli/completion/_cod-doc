@@ -4540,12 +4540,14 @@ _cod-doc() {
     (cod_doc_scenario_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-scenario-$words[1]:"
       case $words[1] in
+        (confirm)  _cod_doc_scenario_confirm && ret=0 ;;
         (coverage) _cod_doc_scenario_coverage && ret=0 ;;
         (export)   _cod_doc_scenario_export && ret=0 ;;
         (link)     _cod_doc_scenario_link && ret=0 ;;
         (list)     _cod_doc_scenario_list && ret=0 ;;
         (new)      _cod_doc_scenario_new && ret=0 ;;
         (retire)   _cod_doc_scenario_retire && ret=0 ;;
+        (run)      _cod_doc_scenario_run && ret=0 ;;
         (show)     _cod_doc_scenario_show && ret=0 ;;
         (steps)    _cod_doc_scenario_steps && ret=0 ;;
         (unlink)   _cod_doc_scenario_unlink && ret=0 ;;
@@ -4560,18 +4562,33 @@ _cod-doc() {
 (( $+functions[_cod_doc_scenario_commands] )) || _cod_doc_scenario_commands() {
   local -a cmds
   cmds=(
+    'confirm:Confirm the scenario'\''s text; a later edit returns it to draft.'
     'coverage:Authoring coverage; how much has been written down, per group.'
     'export:Write docs/system/scenarios/<group>.md from the scenarios in the DB.'
     'link:Attach an edge. Targets are checked for shape, not existence.'
     'list:List scenarios in the project.'
     'new:Author one test scenario.'
     'retire:Retire a scenario. The row and its id are kept; the id is never reu…'
+    'run:Walk a story'\''s scenarios by hand and record what you saw.'
     'show:Show one scenario with its steps and links.'
     'steps:Replace every step of the scenario, renumbering from one.'
     'unlink:Detach an edge.'
     'update:Patch the given fields; everything else is left alone.'
   )
   _describe -t cod-doc-scenario-commands 'cod-doc scenario command' cmds
+}
+
+(( $+functions[_cod_doc_scenario_confirm] )) || _cod_doc_scenario_confirm() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=[human;<name> — only a person confirms]:author' \
+    '(--reason)--reason=:reason' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:scenario-id:_cod_doc_scenarios' && ret=0
+  return ret
 }
 
 (( $+functions[_cod_doc_scenario_coverage] )) || _cod_doc_scenario_coverage() {
@@ -4660,6 +4677,105 @@ _cod-doc() {
     '(--reason)--reason=:reason' \
     '(- *)--help[Show this message and exit.]' \
     '1:scenario-id:_cod_doc_scenarios' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run] )) || _cod_doc_scenario_run() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_scenario_run_commands' \
+    '*:: :->cod_doc_scenario_run_cmd' && ret=0
+
+  case $state in
+    (cod_doc_scenario_run_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-scenario-run-$words[1]:"
+      case $words[1] in
+        (finish)  _cod_doc_scenario_run_finish && ret=0 ;;
+        (mark)    _cod_doc_scenario_run_mark && ret=0 ;;
+        (pending) _cod_doc_scenario_run_pending && ret=0 ;;
+        (show)    _cod_doc_scenario_run_show && ret=0 ;;
+        (start)   _cod_doc_scenario_run_start && ret=0 ;;
+        (*)       _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_commands] )) || _cod_doc_scenario_run_commands() {
+  local -a cmds
+  cmds=(
+    'finish:Finish your open run; a finished run never changes.'
+    'mark:Record one scenario in your open run; marking it again replaces the…'
+    'pending:Stories nobody has verified yet, in module order (drafts and deferr…'
+    'show:How far the story is verified, and every run of it.'
+    'start:Start a run, or continue your open one on the same version.'
+  )
+  _describe -t cod-doc-scenario-run-commands 'cod-doc scenario run command' cmds
+}
+
+(( $+functions[_cod_doc_scenario_run_finish] )) || _cod_doc_scenario_run_finish() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=[human;<name> — only a person records]:author' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_mark] )) || _cod_doc_scenario_run_mark() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--verdict)--verdict=:verdict:(passed failed not_checked)' \
+    '(--seen)--seen=[What you saw; required for failed]:seen' \
+    '(--author)--author=[human;<name> — only a person records]:author' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' \
+    '2:scenario-id:_cod_doc_scenarios' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_pending] )) || _cod_doc_scenario_run_pending() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_show] )) || _cod_doc_scenario_run_show() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_start] )) || _cod_doc_scenario_run_start() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--app-version)--app-version=[Version of the app you are checking]:app-version' \
+    '(--author)--author=[human;<name> — only a person records]:author' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:story-id:_cod_doc_stories' && ret=0
   return ret
 }
 

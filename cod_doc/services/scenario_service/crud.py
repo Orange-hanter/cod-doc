@@ -25,8 +25,10 @@ from cod_doc.infra.models import ScenarioModel, ScenarioStepModel
 from cod_doc.infra.rank import initial
 from cod_doc.infra.repositories import ScenarioRepository
 from cod_doc.services import activity_service, validation
+from cod_doc.services.human_decision import require_human
 from cod_doc.services.sync_service import leases
 
+from . import confirmation
 from ._internals import (
     _derive_group_key,
     _diff,
@@ -38,6 +40,9 @@ from ._types import ScenarioAlreadyExistsError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+#: Поля, из которых складывается подтверждаемый текст (``confirmation.text_of``).
+_TEXT_FIELDS = frozenset({"title", "preconditions", "expected"})
 
 
 def create(
@@ -61,9 +66,13 @@ def create(
 ) -> Scenario:
     """Persist a scenario (+ optional steps) and write its initial revision.
 
+    ``status=confirmed`` is a human's decision: any author but ``human:<name>`` is refused.
+
     ``group_key`` defaults to the anchored document's basename; one of
     ``group_key`` / ``doc_key`` must therefore be given.
     """
+    if status is ScenarioStatus.CONFIRMED:
+        require_human(author, "создать сценарий подтверждённым")
     resolved_group = group_key or (_derive_group_key(doc_key) if doc_key else None)
     if resolved_group is None:
         raise ValueError("either group_key or doc_key is required")
@@ -125,6 +134,9 @@ def create(
             )
         )
     session.flush()
+    if status is ScenarioStatus.CONFIRMED:
+        confirmation.stamp(session, _require_scenario(session, project_id, sid), author)
+        session.flush()
 
     activity_service.write_revision_and_emit_event(
         session,
@@ -188,7 +200,11 @@ def update(
     section_anchor: str | None = None,
     reason: str | None = None,
 ) -> Scenario:
-    """Patch the given fields; unchanged fields are left alone."""
+    """Patch the given fields; unchanged fields are left alone.
+
+    COR-046: editing the text of a confirmed scenario returns it to ``draft``.
+    ``status=confirmed`` confirms the resulting text and needs a ``human:<name>`` author.
+    """
     model = _require_scenario(session, project_id, scenario_id)
     changed: dict[str, object] = {}
 
@@ -222,6 +238,17 @@ def update(
         changed["section_anchor"] = section_anchor
         model.section_anchor = section_anchor
         model.doc_content_hash = doc_content_hash
+
+    edited = not _TEXT_FIELDS.isdisjoint(changed)
+    text = confirmation.current_text(session, model)
+    if status is ScenarioStatus.CONFIRMED:
+        # Статус мог остаться confirmed при другом тексте: правка с другой реплики.
+        if "status" in changed or not confirmation.is_confirmed(model, text):
+            require_human(author, "подтвердить сценарий")
+            confirmation.stamp(session, model, author)
+            changed["confirmed_text"] = model.confirmed_text
+    elif edited and confirmation.drop_after_edit(model, text):
+        changed["status"] = model.status
 
     repo = ScenarioRepository(session)
     if not changed:
