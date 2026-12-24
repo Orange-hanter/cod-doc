@@ -92,6 +92,31 @@ def test_agent_cannot_confirm_anywhere() -> None:
     assert _tool("scenario_get")(project="p", scenario_id="SCN-001")["status"] == "draft"
 
 
+@pytest.mark.usefixtures("story")
+def test_cli_prints_square_brackets_as_text() -> None:
+    """Название и увиденное — чужой текст: rich принял бы `[/p/x]` за закрывающий тег."""
+    _tool("scenario_update")(project="p", scenario_id="SCN-001", title="GET [/p/x] list[int]")
+    who = ("--author", "human:a[/b]")
+    assert "human:a[/b]" in _cli("scenario", "confirm", "SCN-001", *who)
+    _cli("scenario", "run", "start", "US-001", "--app-version", "1[/x]", *who)
+    _cli(
+        "scenario",
+        "run",
+        "mark",
+        "US-001",
+        "SCN-001",
+        "--verdict",
+        "failed",
+        "--seen",
+        "[/z]",
+        *who,
+    )
+    shown = _cli("scenario", "run", "show", "US-001")
+    assert "[/p/x]" in shown
+    assert "[int]" in shown
+    assert "[/z]" in shown
+
+
 def test_mcp_has_no_way_to_write_a_run() -> None:
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert {n for n in names if n.startswith("story_verification")} == READ_TOOLS

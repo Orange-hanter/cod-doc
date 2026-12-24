@@ -76,7 +76,8 @@ def test_upgrade_and_downgrade_keep_steps_and_links(tmp_path: Path) -> None:
 
     run_alembic("upgrade", _THIS, db_url=url)
     assert _rows(db, _DATA) == data
-    assert _rows(db, "SELECT DISTINCT confirmed_by, confirmed_text FROM scenario") == [(None, None)]
+    confirmed = "SELECT confirmed_by, confirmed_at, confirmed_text FROM scenario"
+    assert _rows(db, confirmed) == [(None, None, None)] * 2
     assert _fk_violations(db) == []
 
     run_alembic("downgrade", _PREVIOUS, db_url=url)
