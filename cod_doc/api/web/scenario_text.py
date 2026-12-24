@@ -44,7 +44,11 @@ def scenario_html(
     expected: str | None,
     notes: str | None = None,
 ) -> dict[str, Any]:
-    """HTML полей сценария: ``preconditions``, ``steps`` (список), ``expected``, ``notes``."""
+    """HTML полей сценария: ``preconditions``, ``steps`` (список), ``expected``, ``notes``.
+
+    Кнопка копирования — у команд в предусловиях и шагах: в ожидаемом результате код —
+    то, что должно быть на экране, выполнять его не нужно.
+    """
     links = ProseLinks.build(
         session,
         project_id,
@@ -56,12 +60,14 @@ def scenario_html(
 
     def finish(rendered: str) -> str:
         # Внешняя страница — в новой вкладке: проход остаётся открытым на том же шаге.
-        opened = _EXTERNAL.sub(r'<a href="\1" target="_blank" rel="noopener">', rendered)
-        return _COMMAND.sub(_command, links.apply(opened))
+        return links.apply(_EXTERNAL.sub(r'<a href="\1" target="_blank" rel="noopener">', rendered))
+
+    def to_do(rendered: str) -> str:
+        return _COMMAND.sub(_command, finish(rendered))
 
     return {
-        "preconditions": finish(render_markdown(preconditions or "")),
-        "steps": [finish(render_inline(s)) for s in steps],
+        "preconditions": to_do(render_markdown(preconditions or "")),
+        "steps": [to_do(render_inline(s)) for s in steps],
         "expected": finish(render_markdown(expected or "")),
         "notes": finish(render_markdown(notes or "")),
     }

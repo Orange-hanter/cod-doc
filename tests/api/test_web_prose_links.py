@@ -212,3 +212,21 @@ def test_path_with_dot_segments_stays_text() -> None:
     # `src/../lib/x.py` — на диске `lib/x.py`, а ссылка вела бы на `src/lib/x.py`.
     _ids, paths = collect(["src/../lib/x.py и ./README.md, a/./b.py"])
     assert paths == {"./README.md"}
+
+
+def test_code_inside_a_link_address_does_not_open_the_attribute() -> None:
+    """Код внутри адреса давал тег в ``href``; адрес за ним выходил из кавычек атрибутами."""
+    from html.parser import HTMLParser
+
+    from cod_doc.api.web.markdown import render_inline
+    from cod_doc.api.web.prose_links import ProseLinks
+
+    seen: list[str] = []
+
+    class Attributes(HTMLParser):
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            seen.extend(name for name, _ in attrs)
+
+    raw = "[x](https://a/`b`https://c/onfocus=location=name/autofocus)"
+    Attributes().feed(ProseLinks(slug="d").apply(render_inline(raw)))
+    assert set(seen) <= {"href", "target", "rel"}

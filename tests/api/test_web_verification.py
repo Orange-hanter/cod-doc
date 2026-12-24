@@ -269,7 +269,7 @@ def test_scenario_text_is_formatted_and_never_executed(web: Web) -> None:
             s,
             **at,
             preconditions="Стенд: [задачи](https://stand.example/p/x/tasks)",
-            expected="- строка `todo`\n- <img src=x onerror=alert(1)>",
+            expected="- строка `todo`\n- совет `cod-doc task checkout`\n- <img src=x onerror=alert(1)>",
         )
         steps = ['Выполните `echo "a" <b>`', "Откройте US-002"]
         scenario_service.set_steps(s, **at, steps=steps)
@@ -279,6 +279,7 @@ def test_scenario_text_is_formatted_and_never_executed(web: Web) -> None:
         assert '<a href="https://stand.example/p/x/tasks" target="_blank"' in page
         assert 'data-copy="echo &quot;a&quot; &lt;b&gt;"' in page
         assert "<li>строка <code>todo</code></li>" in page
+        assert "<li>совет <code>cod-doc task checkout</code></li>" in page
         assert 'href="/p/demo/stories/US-002"' in page
         assert "<img src=x" not in page
 
