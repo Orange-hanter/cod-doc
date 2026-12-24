@@ -36,7 +36,6 @@ from cod_doc.domain.entities import (
     canonical_task_status,
 )
 from cod_doc.infra.repositories import (
-    DocumentRepository,
     PlanRepository,
     PlanSectionRepository,
 )
@@ -210,14 +209,6 @@ def _walk_doc_files(
     return out
 
 
-def _doc_key_for(repo_root: Path, path: Path) -> str:
-    """Derive a stable doc_key from a file's path relative to the repo root."""
-    rel = path.relative_to(repo_root)
-    # Strip the extension — DocumentService keeps "type" in the doc_type
-    # field; doc_key is the canonical identity. POSIX separators always.
-    return str(rel.with_suffix("")).replace("\\", "/")
-
-
 def import_docs(
     session: Session,
     *,
@@ -235,15 +226,15 @@ def import_docs(
     Caller commits the transaction (or rolls back for a dry-run).
     """
     summary = DocsSummary()
-    repo_doc = DocumentRepository(session)
+    files = import_service.ProjectFiles(session, project_id, repo_root)
     hidden: set[str] = set()
 
     for path in _walk_doc_files(
         repo_root, max_files=max_files, exclude=exclude, hidden_sink=hidden
     ):
         rel = path.relative_to(repo_root).as_posix()
-        doc_key = _doc_key_for(repo_root, path)
-        if repo_doc.get_by_key(project_id, doc_key) is not None:
+        doc_key = import_service.doc_key_for_path(rel)
+        if files.match(rel) is not None:
             summary.skipped += 1
             continue
         try:

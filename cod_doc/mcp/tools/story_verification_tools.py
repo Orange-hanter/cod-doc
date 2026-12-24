@@ -65,3 +65,16 @@ def register(mcp: FastMCP) -> None:
                 "total": len(rows),
                 "stories": [verification.summary_to_dict(v) for v in rows[:limit]],
             }
+
+    @mcp.tool(name="story_verification_versions")
+    def story_verification_versions(project: str) -> list[str]:
+        """Version tags of the project's repository, newest first (read-only).
+
+        Taken from the project's ``repo_url``, else from the git checkout in its
+        folder; empty when neither has version-like tags. The verification screen
+        preselects the first one.
+        """
+        from cod_doc.services import release_tags
+
+        _, entry = session_factory(project)
+        return release_tags.version_tags(entry.root, entry.repo_url)

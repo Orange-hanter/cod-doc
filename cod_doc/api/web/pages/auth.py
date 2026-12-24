@@ -22,6 +22,7 @@ SQLite «database is locked» не ловит.
 from __future__ import annotations
 
 import hmac
+from urllib.parse import SplitResult, urlencode, urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -77,6 +78,8 @@ def oidc_login(request: Request) -> Response:
     cfg = get_config()
     if not oidc_service.oidc_configured(cfg):
         return RedirectResponse(url="/", status_code=303)
+    if (canonical := _canonical_login(request, cfg.oidc_redirect_uri)) is not None:
+        return RedirectResponse(url=canonical, status_code=303)
     ip = _client_ip(request.scope)
     if (retry := _FAILS.retry_after(ip)) > 0:
         return _too_many(retry)
@@ -180,6 +183,31 @@ def logout() -> Response:
     redirect = RedirectResponse(url="/", status_code=303)
     redirect.delete_cookie(oidc_service.SESSION_COOKIE, path="/")
     return redirect
+
+
+def _host(parts: SplitResult) -> tuple[str, int | None]:
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return (parts.hostname or "").lower(), None if parts.port == default else parts.port
+
+
+def _canonical_login(request: Request, redirect_uri: str) -> str | None:
+    """Адрес входа на домене колбэка, если вход начат на другом (WRK-006).
+
+    Провайдер вернёт браузер на домен ``redirect_uri``; cookie хода, поставленные на
+    другом, туда не попадут. Метка ``canonical`` не даёт ходить по кругу, если прокси
+    подменяет Host.
+    """
+    if "canonical" in request.query_params:
+        return None
+    try:
+        target = urlsplit(redirect_uri.strip())
+        same = _host(target) == _host(urlsplit(str(request.url)))
+    except ValueError:  # порт не число
+        return None
+    if same or target.scheme not in ("http", "https") or not target.netloc:
+        return None
+    query = urlencode({"next": _next_of(request), "canonical": "1"})
+    return f"{target.scheme}://{target.netloc}{request.url.path}?{query}"
 
 
 def _next_of(request: Request) -> str:

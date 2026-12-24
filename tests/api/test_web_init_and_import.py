@@ -387,6 +387,53 @@ def test_bulk_import_apply_reports_coerced_frontmatter(web_inited_client) -> Non
     assert all(w["path"] != "clean.md" for w in payload["warnings"])
 
 
+def _scan(client, slug: str, path: str = ".") -> dict[str, tuple[str, str]]:
+    r = client.get(f"/p/{slug}/docs/import/scan", params={"path": path})
+    assert r.status_code == 200, r.text
+    return {e["doc_key"]: (e["path"], e["status"]) for e in r.json()}
+
+
+def _apply(client, slug: str, *paths: str) -> dict:
+    return client.post(f"/p/{slug}/docs/import/apply", json={"paths": list(paths)}).json()
+
+
+def test_scan_of_a_subfolder_keeps_paths_from_the_project_root(web_inited_client) -> None:
+    """WRK-001: подпапка теряла своё имя — известное было NEW, импорт не находил файл."""
+    client, entry = web_inited_client
+    slug = entry.name
+    for rel in ("guides/alpha.md", "guides/beta.md", "alpha.md"):
+        path = entry.root / rel
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"# {rel}\n", encoding="utf-8")
+    assert _apply(client, slug, "alpha.md", "guides/alpha.md")["imported"] == 2
+
+    found = _scan(client, slug, "guides")
+    assert found == {
+        "guides/alpha": ("guides/alpha.md", "unchanged"),
+        "guides/beta": ("guides/beta.md", "new"),
+    }
+    assert _apply(client, slug, "guides/beta.md") == {"imported": 1, "errors": [], "warnings": []}
+
+    (entry.root / "guides/beta.md").unlink()
+    (entry.root / "alpha.md").unlink()
+    assert _scan(client, slug, "./guides/")["guides/beta"] == ("", "missing")
+    assert "alpha" not in _scan(client, slug, "guides")
+
+
+def test_scan_and_import_stay_inside_the_project(web_inited_client) -> None:
+    client, entry = web_inited_client
+    (entry.root.parent / "secret.md").write_text("# Secret\n", encoding="utf-8")
+    r = client.get(f"/p/{entry.name}/docs/import/scan", params={"path": ".."})
+    assert r.status_code == 400
+    assert _apply(client, entry.name, "../secret.md")["imported"] == 0
+
+
+def test_docs_page_leads_to_the_folder_import(web_inited_client) -> None:
+    """WRK-002: на страницу массового импорта не вела ни одна ссылка."""
+    client, entry = web_inited_client
+    assert f'href="/p/{entry.name}/docs/import"' in client.get(f"/p/{entry.name}/docs").text
+
+
 def test_legacy_tasks_import_streams_progress_over_ws(web_inited_client) -> None:
     """WEB-031: the legacy-tasks import publishes import.* events that the
     project WebSocket relays (started → progress → completed)."""

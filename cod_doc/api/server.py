@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from cod_doc import __version__
 from cod_doc.api import deps
-from cod_doc.api.auth import BearerGate, is_web_protected_path
+from cod_doc.api.auth import BearerGate, ForwardedProto, is_web_protected_path
 from cod_doc.api.deps import (
     dispose_all_engines,
     set_config,
@@ -112,8 +112,10 @@ app.add_middleware(BearerGate, protected=is_web_protected_path)
 # CLO-035: потолок тела /api/sync/v1 снаружи гейта — до разбора JSON и проверки роли.
 app.add_middleware(SyncBodyCap)
 # 0056: веб-сессия за OIDC-логином (Pocket ID); выключена без COD_DOC_OIDC_ISSUER.
-# Добавлен последним — снаружи всех: до SyncBodyCap и до BearerGate (пути не пересекаются).
+# Снаружи гейтов: до SyncBodyCap и до BearerGate (пути не пересекаются).
 app.add_middleware(SessionGate, protected=is_web_session_path)
+# WRK-007: снаружи всех — схема запроса от доверенного прокси, до гейтов и страниц.
+app.add_middleware(ForwardedProto)
 
 app.include_router(core_router)
 app.include_router(v1_router)  # SYM-006C: /api/v1 — под Bearer-гейтом (CLO-036)

@@ -191,22 +191,46 @@ def _parse_networks(raw: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Net
     return tuple(nets)
 
 
+def _from_proxy(scope: Scope, header: bytes) -> str:
+    """Значение ``X-Forwarded-*``, если запрос пришёл от доверенного прокси; иначе ``""``."""
+    client = scope.get("client")
+    try:
+        peer = ipaddress.ip_address(str(client[0]) if client else "")
+    except ValueError:
+        return ""
+    if not (peer.is_loopback or any(peer in net for net in _trusted_networks())):
+        return ""
+    for name, value in scope.get("headers", []):
+        if name == header:
+            # Правое значение дописал ближайший прокси — его и берём.
+            forwarded: str = bytes(value).decode("latin-1")
+            return forwarded.split(",")[-1].strip()
+    return ""
+
+
 def _client_ip(scope: Scope) -> str:
     client = scope.get("client")
-    peer = str(client[0]) if client else ""
-    try:
-        peer_addr = ipaddress.ip_address(peer)
-    except ValueError:
-        return peer
-    trusted = peer_addr.is_loopback or any(peer_addr in net for net in _trusted_networks())
-    if not trusted:
-        return peer
-    for name, value in scope.get("headers", []):
-        if name == b"x-forwarded-for":
-            # Правый адрес дописал ближайший прокси — его и берём.
-            forwarded: str = bytes(value).decode("latin-1")
-            return forwarded.split(",")[-1].strip() or peer
-    return peer
+    return _from_proxy(scope, b"x-forwarded-for") or (str(client[0]) if client else "")
+
+
+class ForwardedProto:
+    """Схема запроса — та, по которой его принял доверенный прокси (WRK-007).
+
+    За Caddy приложение видит http, и по ``request.url.scheme`` cookie входа выходили без
+    ``Secure``, а ``Referer`` своей же страницы считался чужим.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            proto = _from_proxy(scope, b"x-forwarded-proto").lower()
+            if proto in ("http", "https"):
+                if scope["type"] == "websocket":
+                    proto = proto.replace("http", "ws")
+                scope = {**scope, "scheme": proto}
+        await self.app(scope, receive, send)
 
 
 def _bearer(scope: Scope) -> str | None:

@@ -39,7 +39,8 @@
 
 {#- WUI-010 (кит Ledger): шапка с действиями вместо заголовка и полосы кнопок. -#}
 {% call ui.page_header(project.name ~ " · Docs", eyebrow="Документация") %}
-  {{ ui.button("Импорт markdown", "ghost", href="#import-section") }}
+  {{ ui.button("Импорт из папки", "ghost", href="/p/" ~ project.name ~ "/docs/import") }}
+  {{ ui.button("Импорт файла", "ghost", href="#import-section") }}
   {{ ui.button("Navigator", "ghost", href="/p/" ~ project.name ~ "/docs/navigator") }}
   {{ ui.button("Generate via AI", "secondary", href="/p/" ~ project.name ~ "/docs/generate") }}
   {{ ui.button("New blank", "primary", href="/p/" ~ project.name ~ "/docs/new") }}
@@ -158,6 +159,7 @@
     <p class="muted-tiny">
       Загрузит файл в БД как Document c секциями: frontmatter ↓ → fields,
       lines до первого <code>##</code> → preamble, каждый <code>##</code> → section.
+      Несколько файлов сразу — <a href="/p/{{ project.name }}/docs/import">импорт из папки</a>.
     </p>
     <div class="form-row">
       <label class="field">

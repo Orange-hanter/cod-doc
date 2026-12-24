@@ -216,7 +216,9 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 def _link(m: re.Match[str]) -> str:
     """`[label](url)` → ссылка, если схема безопасна; иначе — только текст."""
     label, url = m.group(1), m.group(2)
-    if _CONTROL_CHARS.search(url):
+    # Текст уже экранирован: ``<`` здесь — тег от кода или выделения внутри адреса. В
+    # атрибуте он сбил бы разбор на теги у ``ProseLinks`` и выпустил текст из кавычек.
+    if _CONTROL_CHARS.search(url) or "<" in url:
         return label
     scheme = _URL_SCHEME.match(url)
     if scheme and scheme.group(1).lower() not in _SAFE_LINK_SCHEMES:

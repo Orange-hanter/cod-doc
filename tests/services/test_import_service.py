@@ -646,3 +646,45 @@ def test_terminal_work_statuses_are_stored_as_authored(engine_with_schema, statu
             assert model is not None
             assert model.status == status
             assert report.warnings == []
+
+
+def test_scan_and_cli_import_agree_on_the_document_of_a_file(
+    tmp_path,  # type: ignore[no-untyped-def]
+    engine_with_schema,  # type: ignore[no-untyped-def]
+) -> None:
+    """WRK-005: ключ с ``docs/`` из CLI скан считал другим документом — и наоборот."""
+    from cod_doc.services import restate_importer
+
+    (tmp_path / "docs").mkdir()
+    for rel in ("docs/a.md", "docs/old.md", "docs/README.md", "README.md"):
+        (tmp_path / rel).write_text(f"# {rel}\n", encoding="utf-8")
+
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        project_id = _seed_project(session)
+
+        def statuses() -> dict[str, str]:
+            found = import_service.scan_folder(session, project_id=project_id, root=tmp_path)
+            return {e.doc_key: e.status for e in found}
+
+        # Прежний импорт из браузера: ключ без docs/ и путь по умолчанию.
+        for key, rel in (("old", "docs/old.md"), ("README", "README.md")):
+            import_service.import_or_update_markdown(
+                session,
+                project_id=project_id,
+                doc_key=key,
+                raw_markdown=(tmp_path / rel).read_text(encoding="utf-8"),
+                source_sha256=import_service._file_sha256(tmp_path / rel),
+            )
+        assert statuses() == {
+            "docs/a": "new",
+            "docs/README": "new",
+            "README": "unchanged",
+            "old": "unchanged",
+        }
+
+        summary = restate_importer.import_docs(session, repo_root=tmp_path, project_id=project_id)
+        assert sorted(summary.files) == ["docs/README.md", "docs/a.md"]
+        assert set(statuses().values()) == {"unchanged"}
+        files = import_service.ProjectFiles(session, project_id, tmp_path)
+        assert files.key_for("docs/a.md") == "docs/a"
+        assert files.key_for("docs/old.md") == "old"

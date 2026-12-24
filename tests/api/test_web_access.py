@@ -240,7 +240,7 @@ def _member(roles: dict[str, str]) -> None:
 def client() -> Iterator[TestClient]:
     from cod_doc.api.server import app
 
-    with TestClient(app, follow_redirects=False) as c:
+    with TestClient(app, base_url="https://cod-doc.example.dev", follow_redirects=False) as c:
         c.get("/auth/oidc/login", params={"next": "/"})
         state = c.cookies[oidc_service.STATE_COOKIE]
         r = c.get("/auth/oidc/callback", params={"code": "c", "state": state})
