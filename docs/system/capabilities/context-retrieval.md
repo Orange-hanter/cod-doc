@@ -22,6 +22,10 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 `hints.open_questions` (L1+) — до 3 открытых вопросов из сущности `open_question`
 (OQM-005): связанные с целью, затем `critical`/`high` по проекту; запись —
 `{question_id, title, status, priority, relation}`. На L0 — `[]`.
+Пакет истории (COR-003, RFC 43 §3.3): `core.criteria[].scenarios` — сценарии с
+ребром `verifies` на критерий, `related.scenarios` — на саму историю; у каждого
+`{scenario_id, title, kind, status, evidence}`. `retired` не отдаются,
+`evidence` — `null` до COR-024. При малом бюджете сначала идёт текст критериев.
 CLI — `cod-doc ctx docs|drift|search`,
 не `context get`.
 

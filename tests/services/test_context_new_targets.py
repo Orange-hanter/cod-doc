@@ -170,8 +170,8 @@ def test_story_l1_has_criteria_and_links(seeded: tuple[Session, int]) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, "story", "US-001")
     assert out["core"]["criteria"] == [
-        {"position": 0, "text": "first", "met": False},
-        {"position": 1, "text": "second", "met": True},
+        {"position": 0, "text": "first", "met": False, "scenarios": []},
+        {"position": 1, "text": "second", "met": True, "scenarios": []},
     ]
     assert set(_refs(out["related"]["tasks"])) == {"task:T-001"}
     assert set(_refs(out["related"]["documents"])) == {"document:d/one"}
