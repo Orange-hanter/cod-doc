@@ -75,6 +75,12 @@ def _view(session: Session, project_id: int, story_id: str, run: ScenarioRunMode
     return next(r for r in runs if r.uid == run.uid)
 
 
+def current(session: Session, *, project_id: int, story_id: str, author: str) -> Run | None:
+    """Открытый прогон этого человека по истории — с него продолжается проверка."""
+    run = _open_run(session, _story(session, project_id, story_id), author)
+    return None if run is None else _view(session, project_id, story_id, run)
+
+
 def start(
     session: Session, *, project_id: int, story_id: str, author: str, app_version: str
 ) -> Run:

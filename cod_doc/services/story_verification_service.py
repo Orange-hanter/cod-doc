@@ -126,6 +126,25 @@ class StoryVerification:
             and self.passed == total
         )
 
+    def blockers(self) -> list[tuple[str, list[str]]]:
+        """Что не даёт принять историю: сценарий и причины по-русски (COR-047).
+
+        Критерий без сценария сюда не входит: его показывают, но приёмку он не держит.
+        """
+        found = []
+        for s in self.scenarios:
+            why = [] if s.confirmed else ["текст не подтверждён"]
+            last = s.last_result
+            if last is None:
+                why.append("не проверен")
+            elif last.outdated:
+                why.append("проверен на прежнем тексте")
+            elif last.verdict is ScenarioRunVerdict.FAILED:
+                why.append("не работает")
+            if why:
+                found.append((s.scenario_id, why))
+        return found
+
     def _current(self, verdict: ScenarioRunVerdict) -> int:
         last = (s.last_result for s in self.scenarios)
         return sum(r is not None and not r.outdated and r.verdict is verdict for r in last)

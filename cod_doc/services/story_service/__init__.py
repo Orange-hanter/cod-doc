@@ -59,6 +59,7 @@ from .crud import (
     list_links,
     list_tasks,
     next_story_id,
+    require_scenarios_pass,
     set_narrative,
     update_status,
 )
@@ -113,6 +114,7 @@ __all__ = [
     "next_story_id",
     "personas_by_story",
     "remove_criterion",
+    "require_scenarios_pass",
     "role_labels",
     "section_keys",
     "sections_by_id",
