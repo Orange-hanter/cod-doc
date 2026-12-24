@@ -13,6 +13,7 @@ from cod_doc.domain.entities import (
     STORY_INITIAL_STATUSES,
     UserStoryStatus,
 )
+from cod_doc.services.human_decision import is_named_human
 
 _S = UserStoryStatus
 
@@ -54,12 +55,9 @@ class StoryStatusError(ValueError):
 def may_accept(author: str) -> bool:
     """Право поставить `accepted`: только явный ``human:<id>``, остальным — отказ.
 
-    Правило авторизации, а не вывод роли: ``actor_kind_for_author`` классифицирует
-    журнал и всё незнакомое относит к человеку — для права это дыра. Автор при этом
-    назван самим вызывающим, поэтому MCP отказывает раньше, при любом авторе.
+    Автор назван самим вызывающим, поэтому MCP отказывает раньше, при любом авторе.
     """
-    prefix, _, ident = author.partition(":")
-    return prefix == "human" and bool(ident.strip())
+    return is_named_human(author)
 
 
 def validate_transition(

@@ -82,8 +82,17 @@ cod-doc cannot enforce on hand-typed input — an aggregate-LCOV ceiling, a
 mandatory `statusReason`, `unresolved` never decaying into `missing`. The
 write path rejects them with `SCV-003`.
 
-What you may set is the claim status: `draft` while writing, `confirmed` once
-someone stands behind it, `retired` when it no longer applies.
+What you may set is the claim status: `draft` while writing, `retired` when the
+claim no longer applies. `confirmed` is a human's decision
+(`cod-doc scenario confirm SCN-NNN --author human:<name>`): `scenario_update`
+refuses it. Editing the title, preconditions, steps or expected result of a
+confirmed scenario returns it to `draft`, so change a confirmed text only when
+the behaviour changed, and say so in `reason`.
+
+A human also records whether the scenario works (`cod-doc scenario run`). You
+read that: `scenario_get.last_result`, `story_verification_get`,
+`story_verification_list`. `outdated: true` means the result was got on an
+older text.
 
 ## Tool order
 

@@ -47,6 +47,7 @@ from cod_doc.domain.entities import (
     ScenarioKind,
     ScenarioLinkKind,
     ScenarioRelation,
+    ScenarioRunVerdict,
     Sensitivity,
     StoryLinkKind,
     StoryRelation,
@@ -92,6 +93,8 @@ from cod_doc.infra.models import (
     RoutineModel,
     ScenarioLinkModel,
     ScenarioModel,
+    ScenarioRunModel,
+    ScenarioRunResultModel,
     ScenarioStepModel,
     SectionModel,
     StoryAcceptanceModel,
@@ -124,6 +127,7 @@ from cod_doc.services import (
     queue_service,
     relation_service,
     routine_service,
+    scenario_run_service,
     scenario_service,
     story_service,
     structure_drift,
@@ -1450,6 +1454,35 @@ def _(w: World) -> Expect:
         author=AUTHOR,
     )
     return [("scenario_link", uid)]
+
+
+@case("scenario_service.confirm")
+def _(w: World) -> Expect:
+    scenario_service.confirm(w.session, project_id=w.pid, scenario_id="SCN-001", author=AUTHOR)
+    return [("scenario", w.now(ScenarioModel, scenario_id="SCN-001"))]
+
+
+@case("scenario_run_service")
+def _(w: World) -> Expect:
+    scenario_service.link(
+        w.session,
+        project_id=w.pid,
+        scenario_id="SCN-001",
+        to_kind=ScenarioLinkKind.STORY,
+        to_ref="US-001",
+        relation=ScenarioRelation.VERIFIES,
+        author=AUTHOR,
+    )
+    at: dict[str, Any] = {"project_id": w.pid, "story_id": "US-001", "author": AUTHOR}
+    scenario_run_service.start(w.session, app_version="1.0", **at)
+    scenario_run_service.record(
+        w.session, scenario_id="SCN-001", verdict=ScenarioRunVerdict.PASSED, **at
+    )
+    scenario_run_service.finish(w.session, **at)
+    return [
+        ("scenario_run", lambda: w.uid(ScenarioRunModel)),
+        ("scenario_run_result", lambda: w.uid(ScenarioRunResultModel)),
+    ]
 
 
 @case("comment_service.create")

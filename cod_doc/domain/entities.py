@@ -312,6 +312,17 @@ class ScenarioStatus(StrEnum):
     RETIRED = "retired"
 
 
+class ScenarioRunVerdict(StrEnum):
+    """Что увидел человек, пройдя сценарий руками (COR-046, RFC 43 §8.4).
+
+    Не вердикт RFC 24 §9: тот выводит продюсер из тестов, этот ставит человек.
+    """
+
+    PASSED = "passed"
+    FAILED = "failed"
+    NOT_CHECKED = "not_checked"
+
+
 class ScenarioProvenance(StrEnum):
     """Who authored the claim — [RFC 24 §8]."""
 
@@ -726,6 +737,10 @@ class Scenario:
     module_id: int | None = None
     subject_ref: str | None = None
     notes: str | None = None
+    #: Кто и какой текст подтвердил (COR-046); ``None`` — записи нет.
+    confirmed_by: str | None = None
+    confirmed_at: datetime | None = None
+    confirmed_text: str | None = None
     row_id: int | None = None
     #: Дробный ранг (RFC 29 §3.2, CLO-004); ``None`` — поставит ``ordering``.
     rank: str | None = None

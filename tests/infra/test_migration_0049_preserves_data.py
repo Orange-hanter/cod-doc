@@ -40,7 +40,9 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 #: Authored-таблицы, появившиеся после 0049: бэкфилл 0049 их не знает.
-_AFTER_0049 = frozenset({"relation", "relation_type", "persona"})
+_AFTER_0049 = frozenset(
+    {"relation", "relation_type", "persona", "scenario_run", "scenario_run_result"}
+)
 _AT_0049 = UID_TABLES - _AFTER_0049
 _THIS = "0049_sync_identity"
 _MIGRATIONS = Path(__file__).resolve().parents[2] / "cod_doc" / "infra" / "migrations"

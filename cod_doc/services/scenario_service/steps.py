@@ -11,7 +11,7 @@ import difflib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from cod_doc.domain.entities import EntityKind, ScenarioStep
+from cod_doc.domain.entities import EntityKind, ScenarioStatus, ScenarioStep
 from cod_doc.infra import ordering
 from cod_doc.infra.models import ScenarioStepModel
 from cod_doc.infra.rank import initial
@@ -19,6 +19,7 @@ from cod_doc.infra.repositories import ScenarioStepRepository
 from cod_doc.services import activity_service, validation
 
 from ._internals import _diff, _require_scenario
+from .confirmation import drop_after_edit, text_of
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -59,6 +60,7 @@ def set_steps(
             session.add(row)
     ordering.renumber(ordered)
     model.last_updated = datetime.now(UTC)
+    dropped = drop_after_edit(model, text_of(model, [r.text for r in ordered]))
     session.flush()
     # Шаги менялись мимо коллекции ``model.steps``; загруженная — устарела.
     session.expire(model, ["steps"])
@@ -69,15 +71,22 @@ def set_steps(
         entity_kind=EntityKind.SCENARIO,
         entity_id=model.row_id,
         author=author,
-        diff=_diff("set_steps", scenario_id=scenario_id, old=old_count, new=len(steps)),
+        diff=_diff(
+            "set_steps", scenario_id=scenario_id, old=old_count, new=len(steps), **_dropped(dropped)
+        ),
         reason=reason or "set_steps",
         activity_kind="scenario.steps_set",
         activity_scope_kind="scenario",
         activity_scope_id=scenario_id,
-        activity_payload={"old_count": old_count, "new_count": len(steps)},
+        activity_payload={"old_count": old_count, "new_count": len(steps), **_dropped(dropped)},
         activity_summary=f"Scenario {scenario_id}: {len(steps)} step(s) set",
     )
     return ScenarioStepRepository(session).list_for_scenario(model.row_id)
+
+
+def _dropped(dropped: bool) -> dict[str, str]:
+    """Отметка в ревизии: правка шагов сняла подтверждение сценария (COR-046)."""
+    return {"status": ScenarioStatus.DRAFT.value} if dropped else {}
 
 
 def _diff_steps(
@@ -156,6 +165,7 @@ def add_step(
     session.add(step)
     ordering.renumber(ordered)
     model.last_updated = datetime.now(UTC)
+    dropped = drop_after_edit(model, text_of(model, [r.text for r in ordered]))
     session.flush()
 
     index = ordered.index(step)
@@ -166,13 +176,23 @@ def add_step(
         entity_id=model.row_id,
         author=author,
         diff=_diff(
-            "set_steps", scenario_id=scenario_id, old=len(rows), new=len(rows) + 1, position=index
+            "set_steps",
+            scenario_id=scenario_id,
+            old=len(rows),
+            new=len(rows) + 1,
+            position=index,
+            **_dropped(dropped),
         ),
         reason=reason or "add_step",
         activity_kind="scenario.steps_set",
         activity_scope_kind="scenario",
         activity_scope_id=scenario_id,
-        activity_payload={"old_count": len(rows), "new_count": len(rows) + 1, "position": index},
+        activity_payload={
+            "old_count": len(rows),
+            "new_count": len(rows) + 1,
+            "position": index,
+            **_dropped(dropped),
+        },
         activity_summary=f"Scenario {scenario_id}: {len(rows) + 1} step(s) set",
     )
     return ScenarioStepRepository(session).list_for_scenario(model.row_id)

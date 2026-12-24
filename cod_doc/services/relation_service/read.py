@@ -388,6 +388,54 @@ def _views(session: Session, pid: int, raws: list[_Raw]) -> list[RelationView]:
     return views
 
 
+def edges(
+    session: Session,
+    *,
+    project_id: int,
+    type_name: str,
+    from_kind: RefKind,
+    to_kinds: frozenset[RefKind],
+) -> list[tuple[EntityRef, EntityRef]]:
+    """Все рёбра одного типа в проекте: пары (источник, цель) без повторов.
+
+    Для сводок по многим сущностям, где :func:`relations` на каждую дал бы запрос на
+    сущность. Источники — ``relation`` и прежние таблицы той же формы. Цель из прежней
+    таблицы отдаётся как записана: есть ли такая сущность, решает вызывающий.
+    """
+    loaded = load(session, project_id)
+    kinds = {k.value for k in to_kinds}
+    rows = session.execute(
+        select(RelationModel.from_uid, RelationModel.to_kind, RelationModel.to_uid).where(
+            RelationModel.project_id == project_id,
+            RelationModel.type == type_name,
+            RelationModel.from_kind == from_kind.value,
+            RelationModel.to_kind.in_(kinds),
+            RelationModel.to_uid.is_not(None),
+        )
+    ).all()
+    ends = {(from_kind, r.from_uid) for r in rows} | {(RefKind(r.to_kind), r.to_uid) for r in rows}
+    known = describe(session, project_id, ends)
+    pairs: dict[tuple[EntityRef, EntityRef], None] = {}
+    for r in rows:
+        source, target = known.get(r.from_uid), known.get(r.to_uid)
+        if source is not None and target is not None:
+            pairs[EntityRef(source.kind, source.key), EntityRef(target.kind, target.key)] = None
+    for _, link, fk, owner, owner_kind in _LEGACY:
+        if owner_kind is not from_kind:
+            continue
+        found = session.execute(
+            select(owner.uid, link.to_kind, link.to_ref, link.relation)
+            .join(owner, owner.row_id == fk)
+            .where(owner.project_id == project_id, link.to_kind.in_(kinds))
+        ).all()
+        owners = describe(session, project_id, {(from_kind, r.uid) for r in found})
+        for r in found:
+            kind = RefKind(r.to_kind)
+            if _types_of(loaded, r.relation, from_kind, kind)[0] == type_name:
+                pairs[EntityRef(from_kind, owners[r.uid].key), EntityRef(kind, r.to_ref)] = None
+    return list(pairs)
+
+
 def relations(
     session: Session,
     *,

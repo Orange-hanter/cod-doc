@@ -46,10 +46,15 @@ def scenario_update(
     author: str,
     reason: str | None,
 ) -> None:
-    """Patch the given fields; everything else is left alone."""
+    """Patch the given fields; everything else is left alone.
+
+    --status confirmed needs --author human:<name>. Editing the text of a confirmed
+    scenario returns it to draft.
+    """
     from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
     from cod_doc.infra.db import transactional
     from cod_doc.services import scenario_service, validation
+    from cod_doc.services.human_decision import HumanDecisionError
     from cod_doc.services.scenario_service import ScenarioNotFoundError
     from cod_doc.services.validation import ValidationError
 
@@ -76,6 +81,9 @@ def scenario_update(
                 section_anchor=section_anchor,
                 reason=reason,
             )
+    except HumanDecisionError as exc:
+        console.print(str(exc), style="red", markup=False)
+        sys.exit(1)
     except ValidationError as exc:
         console.print(f"[red]Validation error: {exc}[/red]")
         sys.exit(1)

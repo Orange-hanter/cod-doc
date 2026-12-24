@@ -54,6 +54,15 @@ def _serialize(scenario: Scenario) -> dict[str, Any]:
     }
 
 
+def _refuse_confirming(status: str, scenario_id: str, project: str | None) -> None:
+    """COR-046: автора в MCP называет вызывающий, поэтому отказ — при любом ``author``."""
+    if status == "confirmed":
+        raise ValueError(
+            "`confirmed` ставит человек: "
+            f"cod-doc scenario confirm {scenario_id} -p {project} --author human:<имя>"
+        )
+
+
 def register(mcp: FastMCP) -> None:
     """Register scenario.* tools on the given FastMCP instance."""
 
@@ -110,9 +119,16 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="scenario_get")
     def scenario_get(scenario_id: str, project: str | None = None) -> dict[str, Any] | None:
-        """Get one scenario with its steps and links. Returns null if not found."""
+        """Get one scenario with its steps and links. Returns null if not found.
+
+        ``confirmation`` — who confirmed the text and whether that still holds
+        (``previous_text`` — the confirmed text if it was edited since);
+        ``last_result`` — what a human saw last: passed | failed, ``outdated`` when
+        the text has changed since. Both are null for a retired scenario.
+        """
         from cod_doc.infra.db import transactional
         from cod_doc.services import scenario_service
+        from cod_doc.services import story_verification_service as verification
 
         sf, _ = session_factory(project)
         with transactional(sf) as session:
@@ -130,6 +146,10 @@ def register(mcp: FastMCP) -> None:
                 }
                 for link in scenario_service.list_links(session, found.row_id)
             ]
+            check = verification.scenario(
+                session, project_id=project_id, scenario_id=found.scenario_id
+            )
+            payload |= verification.scenario_to_dict(check)
             return payload
 
     @mcp.tool(name="scenario_list")
@@ -166,8 +186,11 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Patch the given fields; everything else is left alone.
 
-        status: draft | confirmed. Use `scenario_retire` for retirement.
-        Passing an RFC 24 §9 coverage verdict here is rejected with SCV-003.
+        status: draft. `confirmed` is a human's decision and is refused here:
+        `cod-doc scenario confirm <ID> --author human:<name>`. Editing title,
+        preconditions or expected of a confirmed scenario returns it to draft.
+        Use `scenario_retire` for retirement. Passing an RFC 24 §9 coverage
+        verdict here is rejected with SCV-003.
         """
         from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
         from cod_doc.infra.db import transactional
@@ -177,6 +200,7 @@ def register(mcp: FastMCP) -> None:
         # explanation, not with a bare "not a valid ScenarioStatus".
         if status is not None:
             validation.validate_scenario_status(status)
+            _refuse_confirming(status, scenario_id, project)
         if kind is not None:
             validation.validate_scenario_kind(kind)
 
@@ -230,7 +254,8 @@ def register(mcp: FastMCP) -> None:
     ) -> list[str]:
         """Replace every step of the scenario, renumbering from the start.
 
-        One action per step, in order. Steps are actions, not assertions —
+        One action per step, in order. A changed list returns a confirmed
+        scenario to draft. Steps are actions, not assertions —
         the assertion belongs in `expected`.
         """
         from cod_doc.infra.db import transactional

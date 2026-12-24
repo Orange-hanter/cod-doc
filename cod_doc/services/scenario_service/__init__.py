@@ -27,6 +27,13 @@ from ._types import (
     ScenarioGroupError,
     ScenarioNotFoundError,
 )
+from .confirmation import (
+    ScenarioConfirmationError,
+    confirm,
+    current_text,
+    is_confirmed,
+    text_of,
+)
 from .coverage import group_coverage, project_coverage
 from .crud import (
     create,
@@ -46,17 +53,21 @@ __all__ = [
     "DOC_KEY_PREFIX",
     "CoverageStatusNotOwnedError",
     "ScenarioAlreadyExistsError",
+    "ScenarioConfirmationError",
     "ScenarioCoverage",
     "ScenarioGroupError",
     "ScenarioNotFoundError",
     "add_step",
+    "confirm",
     "create",
+    "current_text",
     "doc_key_for",
     "export_all",
     "export_group",
     "get",
     "group_coverage",
     "group_keys",
+    "is_confirmed",
     "link",
     "list_for_group",
     "list_for_project",
@@ -67,6 +78,7 @@ __all__ = [
     "render_sections",
     "retire",
     "set_steps",
+    "text_of",
     "unlink",
     "update",
 ]

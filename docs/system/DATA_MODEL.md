@@ -534,6 +534,9 @@ CREATE TABLE scenario (
   preconditions    TEXT    NOT NULL,
   expected         TEXT    NOT NULL,
   notes            TEXT,
+  confirmed_by     TEXT,                       -- 0068: human:<имя>; NULL — записи нет
+  confirmed_at     TEXT,
+  confirmed_text   TEXT,                       -- JSON: title, preconditions, steps, expected
   position         INTEGER NOT NULL,           -- порядок внутри group_key
   author           TEXT    NOT NULL,
   created          TEXT    NOT NULL,

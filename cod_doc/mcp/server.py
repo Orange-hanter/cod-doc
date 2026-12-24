@@ -50,6 +50,7 @@ from cod_doc.mcp.tools import (
     scenario_tools,
     skill_tools,
     story_tools,
+    story_verification_tools,
     structure_tools,
     sync_tools,
     task_doc_tools,
@@ -85,6 +86,7 @@ for _module in (
     task_tools,
     plan_tools,
     story_tools,
+    story_verification_tools,
     # RFC 42 §3.4 / PER-005 persona_* (справочник ролей историй)
     persona_tools,
     link_tools,
