@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_SCENARIO_SHOW, SCREEN_SCENARIOS_LIST, assist_target
 from cod_doc.api.web.relations import relations_panel
+from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, sort_state
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
@@ -325,8 +326,15 @@ def scenario_show(
             "assist_target": assist_target(screen=SCREEN_SCENARIO_SHOW),
             "project": proj.entry,
             "scenario": _row(found),
-            "preconditions": found.preconditions,
-            "expected": found.expected,
+            "html": scenario_html(
+                session,
+                project_id,
+                proj.entry,
+                preconditions=found.preconditions,
+                steps=steps,
+                expected=found.expected,
+                notes=found.notes,
+            ),
             "notes": found.notes,
             "section_anchor": found.section_anchor,
             "author": found.author,

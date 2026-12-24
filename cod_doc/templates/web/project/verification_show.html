@@ -77,13 +77,22 @@
       </div>
       <form class="l-verify-decide" method="post" action="{{ base }}/start">
         <label class="l-verify-field">Какую версию приложения проверяете
+          {% if tags -%}
+          <select class="l-input" name="version" autofocus>{% for t in tags %}<option>{{ t }}</option>{% endfor %}</select></label>
+        <details class="l-verify-other"><summary>Нет в списке</summary>
+          <label class="l-verify-field">Другая версия
+            <input class="l-input" name="other" autocomplete="off"{% if version and version not in tags %} placeholder="{{ version }}"{% endif %}></label>
+        </details>
+          {%- else -%}
           <input class="l-input" name="version" value="{{ version }}" required autocomplete="off" autofocus></label>
+          {%- endif %}
         <div class="l-verify-actions">
           {{ act("Начать", kind="primary") }}
           {{ act("Отмена" if run else "К списку", kind="ghost", href=base if run else list_href) }}
         </div>
         <p class="l-verify-hint">
           {%- if run %}Открыт прогон на версии {{ run.app_version }}. На другой версии начнётся новый, прежние отметки останутся в истории.
+          {%- elif tags %}Теги взяты из репозитория проекта, выбран последний. Результаты будут записаны за выбранной версией.
           {%- elif version %}Подставлена версия прошлого прогона. Результаты будут записаны за ней.
           {%- else %}Результаты будут записаны за этой версией.{% endif %}</p>
       </form>
@@ -157,10 +166,10 @@
           {% if step.confirmed %}<span>текст подтвердил {{ step.confirmed_by }}</span>{% else %}{{ ui.tag("черновик", "info") }}{% endif %}</div>
         <h2>{{ step.title }}</h2>
       </div>
-      {% if step.preconditions %}<div><h3>Предусловия</h3><p class="l-verify-prose">{{ step.preconditions }}</p></div>{% endif %}
-      {% if step.steps %}<div><h3>Шаги</h3><ol>{% for s in step.steps %}<li>{{ s }}</li>{% endfor %}</ol></div>{% endif %}
+      {% if step.preconditions %}<div class="l-verify-prose"><h3>Предусловия</h3>{{ html.preconditions | safe }}</div>{% endif %}
+      {% if step.steps %}<div class="l-verify-prose"><h3>Шаги</h3><ol>{% for s in html.steps %}<li>{{ s | safe }}</li>{% endfor %}</ol></div>{% endif %}
       <div>
-        <h3>Ожидаемый результат</h3><p class="l-verify-prose">{{ step.expected }}</p>
+        <h3>Ожидаемый результат</h3><div class="l-verify-prose">{{ html.expected | safe }}</div>
         {% if last %}<p class="l-verify-hint">Прошлая проверка: {{ last_label }}, {{ last.recorded_at | short_datetime }}, версия {{ last.app_version }}.
           {%- if last.outdated %} С тех пор текст сценария изменён.{% endif %}</p>{% endif %}
       </div>
@@ -179,10 +188,12 @@
             </form>
           {% endif %}
         {% endif %}
+        {% set awaiting = step.confirmed and not mark_now and not failing %}
         <h3>Что вы увидели в приложении?</h3>
+        {% if awaiting %}<p class="l-verify-hint">Текст подтверждён. Выполните шаги и отметьте результат.</p>{% endif %}
         <div class="l-verify-actions">
           <form method="post" action="{{ scn }}/result"><input type="hidden" name="verdict" value="passed">
-            {{ act("Работает", "1", current=mark_now == "passed" and not failing) }}</form>
+            {{ act("Работает", "1", "primary" if awaiting else "secondary", current=mark_now == "passed" and not failing) }}</form>
           {{ act("Не работает", "2", href=here ~ "&panel=failed", current=failing or mark_now == "failed") }}
           <form method="post" action="{{ scn }}/result"><input type="hidden" name="verdict" value="not_checked">
             {{ act("Не проверялось", "3", current=mark_now == "not_checked" and not failing) }}</form>

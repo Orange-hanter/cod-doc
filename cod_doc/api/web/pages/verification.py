@@ -26,9 +26,12 @@ from cod_doc.api.deps import get_project, get_project_db
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_ui import SCREEN_VERIFICATION, assist_target
 from cod_doc.api.web.errors import ConflictWebError, NotFoundWebError
+from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.templates_env import templates
+from cod_doc.config import Config
 from cod_doc.domain.entities import ScenarioKind, ScenarioRunVerdict, UserStoryStatus
 from cod_doc.services import (
+    release_tags,
     scenario_run_service,
     scenario_service,
     story_decision_service,
@@ -67,6 +70,8 @@ _ACCEPTED: Final = (UserStoryStatus.ACCEPTED.value, UserStoryStatus.DELIVERED.va
 #: Раскрытая под кнопками форма; на каждом шаге — не больше одной.
 _PANELS: Final = frozenset({"failed", "edit", "reject", "return"})
 _START, _END, _DONE = "start", "end", "done"
+#: Тегов в списке версий; более старую вводят руками.
+_TAGS_SHOWN: Final = 15
 FILTERS: Final[tuple[tuple[str, str], ...]] = (
     ("all", "Все"),
     ("ready", "Можно проверить"),
@@ -341,6 +346,14 @@ def verification_show(
         last = order[index].last_result
         context |= {
             "step": steps[index],
+            "html": scenario_html(
+                session,
+                project_id,
+                proj.entry,
+                preconditions=steps[index].get("preconditions"),
+                steps=steps[index].get("steps") or [],
+                expected=steps[index].get("expected"),
+            ),
             "mark_now": mark.verdict.value if mark else "",
             "seen": (mark.seen if mark else None) or "",
             # Прошлая проверка — только из другого прогона или на другом тексте.
@@ -353,6 +366,9 @@ def verification_show(
             "next": steps[index + 1]["scenario_id"] if index + 1 < len(steps) else _END,
         }
     elif place == _START:
+        context["tags"] = release_tags.version_tags(proj.entry.root, Config.project_repo_url(name))[
+            :_TAGS_SHOWN
+        ]
         context["version"] = scenario_run_service.last_version(session, project_id=project_id)
     elif place == _END:
         tasks = story_decision_service.open_tasks(session, project_id=project_id, story=story)
@@ -382,9 +398,18 @@ def verification_show(
 
 @router.post("/p/{slug}/verification/{story_id}/start")
 def verification_start(
-    request: Request, slug: str, story_id: str, db: ProjectDb, version: str = Form("")
+    request: Request,
+    slug: str,
+    story_id: str,
+    db: ProjectDb,
+    version: str = Form(""),
+    other: str = Form(""),
 ) -> Response:
-    """Начать прогон. Открытый прогон на другой версии заканчивается, его отметки остаются."""
+    """Начать прогон. Открытый прогон на другой версии заканчивается, его отметки остаются.
+
+    ``version`` — выбор из тегов, ``other`` — версия, введённая вместо него.
+    """
+    version = other.strip() or version.strip()
     name = get_project(slug).entry.name
     session, project_id = db
     author = web_author(request)
@@ -392,7 +417,7 @@ def verification_start(
         run = scenario_run_service.current(
             session, project_id=project_id, story_id=story_id, author=author
         )
-        if run is not None and version.strip() and run.app_version != version.strip():
+        if run is not None and version and run.app_version != version:
             scenario_run_service.finish(
                 session, project_id=project_id, story_id=story_id, author=author
             )

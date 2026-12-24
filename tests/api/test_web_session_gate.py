@@ -98,7 +98,8 @@ def linked(store: None, monkeypatch: pytest.MonkeyPatch) -> None:
 def web_client() -> Iterator[TestClient]:
     from cod_doc.api.server import app
 
-    with TestClient(app, follow_redirects=False) as client:
+    # Хост — тот же, что в redirect URI: на другом вход сначала уводит туда (WRK-006).
+    with TestClient(app, base_url="https://cod-doc.example.dev", follow_redirects=False) as client:
         yield client
 
 
@@ -352,6 +353,83 @@ def test_web_session_path_classification() -> None:
     assert is_web_session_path("/apiary")
     assert is_web_session_path("/staticfoo")
     assert is_web_session_path("/authentication")
+
+
+# --- второй домен и прокси (WRK-006, WRK-007) ------------------------------------
+
+
+def _client(base_url: str, peer: str = "testclient") -> TestClient:
+    from cod_doc.api import deps
+    from cod_doc.api.server import app
+    from cod_doc.config import Config
+
+    deps.set_config(Config.load())
+    return TestClient(app, base_url=base_url, client=(peer, 5000), follow_redirects=False)
+
+
+def test_login_from_another_host_moves_to_the_callback_host(
+    store: None, oidc_env: None, idp: None
+) -> None:
+    other = _client("https://old.example.net")
+    r = other.get("/auth/oidc/login", params={"next": "/p/demo/docs?q=a&b=1"})
+    assert r.status_code == 303
+    assert not other.cookies
+    target = r.headers["location"]
+    assert target.startswith("https://cod-doc.example.dev/auth/oidc/login?")
+
+    canonical = _client("https://cod-doc.example.dev")
+    r = canonical.get(target)
+    assert r.headers["location"].startswith("https://idp.example/authorize?")
+    assert canonical.cookies[oidc_service.NEXT_COOKIE].strip('"') == "/p/demo/docs?q=a&b=1"
+
+
+def test_login_redirect_neither_loops_nor_leaves_the_site(
+    store: None, oidc_env: None, idp: None
+) -> None:
+    other = _client("https://old.example.net")
+    r = other.get("/auth/oidc/login", params={"next": "https://evil.example/x"})
+    assert "next=%2F&" in r.headers["location"]
+    # Прокси подменил Host: второй раз на тот же адрес не уводим.
+    r = other.get("/auth/oidc/login", params={"canonical": "1"})
+    assert r.headers["location"].startswith("https://idp.example/authorize?")
+
+
+@pytest.mark.parametrize(
+    ("peer", "proto", "secure"),
+    [
+        ("10.9.0.2", "https", True),
+        ("10.9.0.2", "http", False),
+        ("203.0.113.7", "https", False),
+    ],
+)
+def test_cookies_are_secure_only_behind_a_trusted_https_proxy(
+    linked: None,
+    oidc_env: None,
+    idp: None,
+    monkeypatch: pytest.MonkeyPatch,
+    peer: str,
+    proto: str,
+    secure: bool,
+) -> None:
+    monkeypatch.setenv("COD_DOC_TRUSTED_PROXIES", "10.9.0.0/16")
+    client = _client("http://cod-doc.example.dev", peer)
+    headers = {"x-forwarded-proto": proto}
+    r = client.get("/auth/oidc/login", headers=headers)
+    cookies = r.headers.get_list("set-cookie")
+    assert len(cookies) == 3
+    assert all(("Secure" in c) is secure for c in cookies)
+
+    pairs = dict(c.split(";")[0].split("=", 1) for c in cookies)
+    client.cookies.clear()
+    r = client.get(
+        "/auth/oidc/callback",
+        params={"code": "good-code", "state": pairs[oidc_service.STATE_COOKIE]},
+        headers={**headers, "cookie": "; ".join(f"{k}={v}" for k, v in pairs.items())},
+    )
+    session = next(
+        c for c in r.headers.get_list("set-cookie") if c.startswith(oidc_service.SESSION_COOKIE)
+    )
+    assert ("Secure" in session) is secure
 
 
 # --- ASI-046: личность сессии для маршрутов ассистента ---------------------------

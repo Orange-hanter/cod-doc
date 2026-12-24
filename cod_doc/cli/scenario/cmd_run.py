@@ -11,7 +11,7 @@ import click
 from rich.markup import escape
 from rich.table import Table
 
-from ._common import VERDICT_CHOICES, _make_session, _require_project_id, console
+from ._common import VERDICT_CHOICES, _make_session, _project_root, _require_project_id, console
 from ._group import scenario
 
 if TYPE_CHECKING:
@@ -52,18 +52,42 @@ def scenario_run() -> None:
     """
 
 
+def _version_tags(ctx: click.Context, project: str) -> list[str]:
+    from cod_doc.services import release_tags
+
+    cfg: Config = ctx.obj["config"]
+    return release_tags.version_tags(_project_root(project, cfg), cfg.project_repo_url(project))
+
+
+@scenario_run.command("versions")
+@_PROJECT
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_context
+def run_versions(ctx: click.Context, project: str, as_json: bool) -> None:
+    """Version tags of the project's repository, newest first."""
+    tags = _version_tags(ctx, project)
+    if as_json:
+        click.echo(json.dumps(tags, ensure_ascii=False))
+        return
+    click.echo("\n".join(tags) or "No version tags found.")
+
+
 @scenario_run.command("start")
 @click.argument("story_id")
 @_PROJECT
-@click.option("--app-version", required=True, help="Version of the app you are checking")
+@click.option("--app-version", default=None, help="What you are checking; default: the newest tag")
 @_AUTHOR
 @click.pass_context
 def run_start(
-    ctx: click.Context, story_id: str, project: str, app_version: str, author: str
+    ctx: click.Context, story_id: str, project: str, app_version: str | None, author: str
 ) -> None:
     """Start a run, or continue your open one on the same version."""
     from cod_doc.services import scenario_run_service
 
+    if app_version is None:
+        app_version = next(iter(_version_tags(ctx, project)), None)
+        if app_version is None:
+            raise click.UsageError("No version tags found, pass --app-version")
     with _in_project(ctx, project) as (session, project_id):
         run = scenario_run_service.start(
             session,

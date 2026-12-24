@@ -1031,7 +1031,18 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 /* Форма-кнопка в ряду с другими: своих отступов у неё нет. */
 .l-verify .l-banner > a { flex: none; white-space: nowrap; }
 .l-verify .l-verify-actions > form > *, .l-verify .l-banner > form > * { margin: 0; }
-.l-verify-prose { white-space: pre-line; }
+.l-verify-prose p, .l-verify-prose li { white-space: pre-line; }
+.l-verify-prose > * + *, .l-verify-card .l-verify-prose > p + * { margin-top: var(--space-2); }
+.l-verify-prose code { overflow-wrap: anywhere; }
+/* Команда — отдельной строкой: её читают и копируют целиком. */
+.l-command { display: flex; align-items: center; gap: var(--space-2); margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); white-space: normal; }
+.l-command::before { content: "›"; color: var(--muted); }
+.l-command code { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; }
+.l-command-copy { flex: none; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--muted-strong); font: 500 calc(12px * var(--text-scale, 1))/1.4 var(--font-sans); }
+.l-command-copy[data-copied="all"]::after { content: "скопировано"; }
+.l-verify-other { margin-top: var(--space-2); font-size: calc(12px * var(--text-scale, 1)); }
+.l-verify-other > summary { width: fit-content; color: var(--muted-strong); cursor: pointer; }
+.l-verify-other > label { margin-top: var(--space-2); }
 .l-verify .l-btn[aria-pressed="true"], .l-verify a.l-btn[aria-current] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .l-verify .l-verify-hint { margin-top: var(--space-2); color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
 .l-verify-card .l-verify-block { padding: 0; list-style: none; }
@@ -1042,7 +1053,7 @@ a.l-cite:hover { background: var(--info-soft-bg); }
 .l-verify-card .l-verify-meta + h2 { margin-top: var(--space-2); }
 .l-verify > .crumbs { margin: 0; padding: 0; }
 .l-verify-list { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
-.l-verify-field input.l-input { max-width: 240px; font-weight: 400; }
+.l-verify-field input.l-input, .l-verify-field select.l-input { max-width: 240px; min-height: 34px; font-weight: 400; }
 @media (max-width: 899px) {
   .l-verify-grid { grid-template-columns: minmax(0, 1fr); }
   .l-verify-rail > summary { display: flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); cursor: pointer; font-weight: 600; font-size: calc(13px * var(--text-scale, 1)); }

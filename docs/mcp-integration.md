@@ -17,7 +17,7 @@ cod-doc предоставляет 4 слоя доступа:
 | **MCP** | **LLM-клиенты** | **Copilot, Claude, агенты** |
 
 MCP (Model Context Protocol) — стандартный протокол для подключения LLM
-к внешним инструментам. cod-doc реализует MCP server с **232 инструментами**
+к внешним инструментам. cod-doc реализует MCP server с **233 инструментами**
 (точная цифра валидируется тестом `tests/test_mcp_integration_doc.py`),
 сгруппированных в 4 профиля.
 
@@ -87,8 +87,8 @@ coding-агента.
 ```bash
 cod-doc-mcp                              # agent (default) — 12 curator tools
 cod-doc-mcp --profile minimal            # 21 cold-start tools
-cod-doc-mcp --profile standard           # 228 CRUD tools (без legacy)
-cod-doc-mcp --profile full               # все 232 (включая legacy)
+cod-doc-mcp --profile standard           # 229 CRUD tools (без legacy)
+cod-doc-mcp --profile full               # все 233 (включая legacy)
 COD_DOC_PROFILE=full cod-doc-mcp         # через env
 # CLI equivalent (ADO-079): same catalog filter
 cod-doc mcp --profile standard
@@ -143,7 +143,7 @@ cod-doc mcp --profile standard
 
 | Демон | Адрес | Профиль | Тулов |
 |---|---|---|---|
-| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 228 |
+| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 229 |
 | `com.cod-doc.mcp-agent` | `http://127.0.0.1:8802/mcp` | `agent` | 12 |
 
 Установка, апгрейд и управление — `deploy/launchd/cod-doc-services.sh`
@@ -405,7 +405,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 | **ctx.\* (RFC 22 / RFC 25 §3.2)** | 4 | Контекст для внешних потребителей: `ctx_docs` = `doc_list`, `ctx_search` = `search_service.search` с lazy reindex пустого FTS-индекса (CUR-007) и необязательным `projects=[слаг, …]` — кросс-проектный поиск в пределах одной (hub) БД, чужой `db_url` = ошибка (CUR-013), `ctx_drift` = `doc_drift_all` (SYM-006D); `ctx_search` и `ctx_drift` входят в дефолтный профиль `agent`, а `ctx_docs` с CUR-016 уступил там место `curator_next`. `ctx_drift_gate` — детерминированный гейт документации по файлам PR с идемпотентным PR-комментарием (SYM-010), только standard/full | `ctx_docs`, `ctx_search`, `ctx_drift`, `ctx_drift_gate` |
 | **curator.\* (RFC 25 §3.5, RFC 28)** | 3 | Doc card куратора (CUR-016): дрейф проекции, нерезолвящиеся ссылки, протухшие записи реестра хэшей MASTER.md и открытые findings — одной очередью с готовой командой на каждый пункт; входит в дефолтный профиль `agent`, зеркало в CLI — `cod-doc ctx next`. Прогон куратора `curator_sweep` (ACU-004/006): в БД сам через общий исполнитель `project_repair`, файлы — только в клон куратора, прочее — в `reported`; по умолчанию сухой (`apply=false`), зеркало — `cod-doc ctx sweep`. `curator_sync` (ACU-003): выгрузка в клон `<COD_DOC_HOME>/curator/<slug>` и draft PR `curator/sync`, чекаут владельца и `main` не трогаются; зеркало — `cod-doc ctx sync`. Прогон и выгрузка — только профили standard/full | `curator_next`, `curator_sweep`, `curator_sync` |
 | **scenario.\* (RFC 24 §9)** | 9 | Сценарии тестирования: авторская половина RFC 24 — что должно быть верно (вид, предусловия, шаги, ожидаемый результат, якорь в capability-документе) и проекция в `docs/system/scenarios/`. Вердикты покрытия сюда не попадают: это доказательства producer'а (STR-002). Только профили standard/full | `scenario_create`, `scenario_get`, `scenario_list`, `scenario_update`, `scenario_retire`, `scenario_set_steps`, `scenario_link`, `scenario_export`, `scenario_coverage` |
-| **story_verification.\* (COR-046)** | 2 | Проверка истории человеком через сценарии: сводка по истории и список непроверенных. Только чтение: подтверждение сценария и результаты прогона записывает человек в CLI (`cod-doc scenario confirm`, `cod-doc scenario run`). Не путать с `structure_scenarios`: там доказательства из тестов | `story_verification_get`, `story_verification_list` |
+| **story_verification.\* (COR-046)** | 3 | Проверка истории человеком через сценарии: сводка по истории, список непроверенных и теги версий, на которых проверяют. Только чтение: подтверждение сценария и результаты прогона записывает человек в CLI (`cod-doc scenario confirm`, `cod-doc scenario run`). Не путать с `structure_scenarios`: там доказательства из тестов | `story_verification_get`, `story_verification_list`, `story_verification_versions` |
 | **question.\* (OQM)** | 14 | Открытые вопросы — сущность БД, в markdown не проецируется: вопрос, контекст, варианты ответа, статус `open/resolved/dropped`, ссылки на документы/секции/код/задачи/ADR с проверкой существования. Только профили standard/full | `question_create`, `question_get`, `question_list`, `question_update`, `question_resolve`, `question_drop`, `question_reopen`, `question_delete`, `question_option_add`, `question_option_update`, `question_option_remove`, `question_link`, `question_verify`, `question_import` |
 | **relation.\* (RFC 39)** | 7 | Граф связей между сущностями проекта: `kind:key` на обоих концах, словарь отношений (встроенный и проектный, без миграции), обратные имена и алиасы, ссылки вперёд, проверка `code:`/`url:`. `relate` на ошибке перечисляет допустимые типы пары и даёт готовый пример вызова. `relations` и `relation_types` видны и на профиле `agent` (навигация куратора); запись — только standard/full | `relate`, `unrelate`, `relations`, `relation_types`, `relation_type_define`, `relation_type_deprecate`, `relation_verify` |
 | **assist.\* (RFC 37)** | 10 | Ассистент страницы. Чтение без расхода LLM — `assist_gaps` (карточка пробелов предмета, правила), `assist_get` (тред сессии), `assist_list`, `assist_policy_get` (уровень и лимиты): видно на профиле `agent` («треды читают другие агенты») и роли `reader`. Ход и управление — только standard/full: `assist_turn` (`wait=True` отдаёт результат, `wait=False` — билет; ход исполняет демон, итог читается `assist_get`; события шины веба от хода через MCP не приходят — панель обновляется опросом, RFC 37 §16.4), `assist_open`, `assist_turn_cancel`, `assist_context_set`, `assist_close`, `assist_policy_set`. `project` обязателен; `author` у `assist_open`/`assist_turn`/`assist_close` обязателен (они тратят токены узла, квота считается на автора), под токеном он сверяется с владельцем (SYNC-202). `ASSIST_TURN_TOOLS` (`assist_open`, `assist_turn`, `assist_turn_cancel`, `assist_context_set`) — второе объектное исключение для слабых ролей рядом с `QUESTION_ANSWER_TOOLS`: reader ходит только по своему вопросу, responder — по любому, решает `assist_service`; `assist_close` и `assist_policy_set` слабым ролям закрыты. Ошибки ассистента — конвертом `{ok: false, error: {code, …}}`. Демон при старте закрывает зависшие ходы, при остановке ждёт фоновые. Ретеншн сессий — рутина `assist_sweep` (заводится как прочие: `routine_create`) | `assist_gaps`, `assist_get`, `assist_list`, `assist_policy_get`, `assist_open`, `assist_turn`, `assist_turn_cancel`, `assist_context_set`, `assist_close`, `assist_policy_set` |
@@ -417,7 +417,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 | **roadmap.\* (RFC 36)** | 1 | Дорожная карта: порядок работ всего проекта (в работе → место в очереди работ → секция → приоритет, блокер подтягивается к задаче, которую держит, в том числе из другого плана) и прогноз по недельной пропускной способности — вилка p50/p85 «когда очередь дойдёт до задачи», **не срок**. Ничего не пишет; цикл в графе — `ValueError` с циклами. Чьё место несёт задачу — `queue_item` строки. Порядок меняют `queue_move` и `plan_move`; в нём же готовую работу берут `task_next_ready` и `agent_pick`, и цикл их не останавливает — блокеры тогда не подтягиваются. Только профили standard/full | `roadmap_get` |
 | **queue.\* (COR-033)** | 2 | Единая очередь работ: истории (`ready`/`in_progress`/`in_review`), планы RFC с открытыми задачами и задачи поддержки (план `stream`, без истории) в одном порядке. `queue_list` отдаёт места и `transfer_hints` — задачи, которых ждёт история, стоящая раньше владельца; `queue_move` ставит место `before`/`after` другого (`story:US-014`) или на `position`: одна ревизия, событие `queue.moved`. Только профили standard/full; `queue_list` доступен reader'у | `queue_list`, `queue_move` |
 | **flow.\* (RFC 33)** | 1 | Метрики потока: `flow_metrics_rebuild` пересчитывает `task_metrics` закрытых задач — время в `in_progress` и `blocked` — из журнала переходов `activity_event` (FLW-003); дубли `task.status_changed` без `old_status` игнорируются, задачи старше журнала остаются без длительностей. Идемпотентно, `dry_run`; одно событие `metrics.rebuilt`. Только профили standard/full | `flow_metrics_rebuild` |
-| **ИТОГО** | **232** | | |
+| **ИТОГО** | **233** | | |
 
 Legacy-семейство дублирует часть DB-поверхности (например `add_task` ↔
 `task_create`, `list_tasks` ↔ `task_list`) и помечено `DEPRECATED` в

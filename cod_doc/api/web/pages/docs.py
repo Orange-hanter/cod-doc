@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -47,7 +48,6 @@ from cod_doc.services.import_service import import_or_update_markdown, scan_fold
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from cod_doc.services.import_service import CoercedField
 
@@ -976,9 +976,11 @@ async def docs_import_apply(
     errors: list[str] = []
     warnings: list[dict[str, str]] = []
 
+    root = proj.entry.root
+    files = imports.ProjectFiles(session, project_db_id, root)
     for rel_path in paths:
-        fpath = proj.entry.root / rel_path
-        if not fpath.is_file():
+        fpath = root / rel_path
+        if Path(rel_path).is_absolute() or ".." in Path(rel_path).parts or not fpath.is_file():
             errors.append(f"{rel_path}: file not found")
             continue
         try:
@@ -987,7 +989,7 @@ async def docs_import_apply(
             errors.append(f"{rel_path}: {exc}")
             continue
 
-        doc_key = imports._derive_doc_key(str(fpath.relative_to(proj.entry.root)))
+        doc_key = files.key_for(rel_path)
         fallback_title = fpath.stem
         # ADO-026: full-file hash — drift and the export guard compare
         # content_sha256_head against the whole file.

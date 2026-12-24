@@ -17,7 +17,11 @@ from cod_doc.mcp.server import mcp
 if TYPE_CHECKING:
     from pathlib import Path
 
-READ_TOOLS = {"story_verification_get", "story_verification_list"}
+READ_TOOLS = {
+    "story_verification_get",
+    "story_verification_list",
+    "story_verification_versions",
+}
 ME = ("--author", "human:dakh")
 
 
@@ -125,3 +129,27 @@ def test_mcp_has_no_way_to_write_a_run() -> None:
     for name in READ_TOOLS:
         assert keep_tool(name, "standard")
         assert not keep_tool(name, "minimal")
+
+
+@pytest.mark.usefixtures("story")
+def test_run_starts_on_the_newest_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cod_doc.services import release_tags
+
+    start = ("scenario", "run", "start", "US-001", *ME)
+    monkeypatch.setattr(release_tags, "version_tags", lambda _root, _url: [])
+    assert "--app-version" in _cli(*start, ok=False)
+    monkeypatch.setattr(release_tags, "version_tags", lambda _root, _url: ["v1.10.0", "v1.9.0"])
+    assert _tool("story_verification_versions")(project="p") == ["v1.10.0", "v1.9.0"]
+    assert json.loads(_cli("scenario", "run", "versions", "--json")) == ["v1.10.0", "v1.9.0"]
+    assert "run on v1.10.0" in _cli(*start)
+
+
+@pytest.mark.usefixtures("story")
+def test_activity_list_mirrors_the_mcp_tool() -> None:
+    """WRK-003: команду советует подпись под лентой «Активности»."""
+    printed = _cli("activity", "list", "--kind", "scenario.created", "--limit", "5", "--json")
+    assert json.loads(printed) == _tool("activity_list")(
+        project="p", kind="scenario.created", limit=5
+    )
+    assert json.loads(printed)["total"] == 1
+    assert "scenario.created" in _cli("activity", "list")

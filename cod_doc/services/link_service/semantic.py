@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.infra.models.documents import DocumentModel
 
 log = logging.getLogger("cod_doc.services.link_service.semantic")
 
@@ -143,6 +144,27 @@ def _rejected_keys(session: Session, from_section_id: int) -> set[tuple[str, int
     return {(doc_key, target) for doc_key, target in rows}
 
 
+def _document_for_path(session: Session, project_id: int, rel_path: str) -> DocumentModel | None:
+    """Документ файла: по пути, затем по ключу — нынешнему и прежнему, без ``docs/`` (WRK-005)."""
+    from sqlalchemy import or_, select
+
+    from cod_doc.infra.models.documents import DocumentModel
+
+    key = rel_path.removesuffix(".md")
+    keys = [key, key.removeprefix("docs/")]
+    found = session.scalars(
+        select(DocumentModel).where(
+            DocumentModel.project_id == project_id,
+            or_(DocumentModel.path == rel_path, DocumentModel.doc_key.in_(keys)),
+        )
+    ).all()
+    return min(
+        found,
+        key=lambda d: (d.path != rel_path, keys.index(d.doc_key) if d.doc_key in keys else 0),
+        default=None,
+    )
+
+
 def suggest_for_section(
     session: Session,
     section_id: int,
@@ -162,7 +184,6 @@ def suggest_for_section(
     Returns a list of suggestion dicts (regardless of *dry_run*).
     When *dry_run* is False, suggestions are upserted into ``link_suggestion``.
     """
-    from sqlalchemy import select
 
     from cod_doc.core import reindex as _reindex
     from cod_doc.core.embeddings import settings_from_config
@@ -215,28 +236,13 @@ def suggest_for_section(
         if not rel_path:
             continue
 
-        # Map relative path → doc_key (same rule as _derive_doc_key in import_service)
-        candidate_key = rel_path
-        if candidate_key.endswith(".md"):
-            candidate_key = candidate_key[:-3]
-        if candidate_key.startswith("docs/"):
-            candidate_key = candidate_key[5:]
-
+        cand_doc = _document_for_path(session, doc.project_id, rel_path)
         # Skip self
-        if candidate_key == doc.doc_key:
+        if cand_doc is None or cand_doc.doc_key == doc.doc_key:
             continue
-        if candidate_key in seen_doc_keys:
+        if cand_doc.doc_key in seen_doc_keys:
             continue
-        seen_doc_keys.add(candidate_key)
-
-        # Look up candidate document
-        stmt = select(DocumentModel).where(
-            DocumentModel.project_id == doc.project_id,
-            DocumentModel.doc_key == candidate_key,
-        )
-        cand_doc = session.execute(stmt).scalar_one_or_none()
-        if cand_doc is None:
-            continue
+        seen_doc_keys.add(cand_doc.doc_key)
 
         reranked = _rerank_score(base_score, sec.body, cand_doc.title or "", cand_doc.doc_key)
         if reranked < threshold:

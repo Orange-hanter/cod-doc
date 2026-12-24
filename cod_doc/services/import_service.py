@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
@@ -852,8 +852,8 @@ ManifestStatus = Literal["new", "changed", "unchanged", "missing"]
 class ManifestEntry:
     """One .md file compared against the current project DB."""
 
-    path: str  # relative path from scan root (e.g. "modules/foo.md")
-    doc_key: str  # auto-derived key (path without .md, without "docs/" prefix)
+    path: str  # relative path from the project root (e.g. "docs/modules/foo.md")
+    doc_key: str  # key of the known document, else the path without its suffix
     title: str  # from H1 or frontmatter or filename
     doc_type: str  # from frontmatter `type:` or empty string
     sha256_head: str  # full-file sha256 (field name kept for API compat)
@@ -861,20 +861,51 @@ class ManifestEntry:
     reason: str  # human-readable hint for the UI
 
 
-def _derive_doc_key(rel_path: str) -> str:
-    """Turn a relative file path into a doc_key.
+def doc_key_for_path(rel_path: str) -> str:
+    """Ключ нового документа по пути файла от корня проекта — одно правило на все импорты.
 
-    Rules (per proposal 13 §2.2):
-    - Strip .md suffix.
-    - Strip leading "docs/" prefix if present.
-    - Normalise path separators to "/".
+    Путь без расширения, каталог ``docs/`` остаётся (WRK-005): скан папки его отрезал, а
+    импорт из CLI хранил, и один файл превращался в два документа.
     """
-    key = rel_path.replace(os.sep, "/")
-    if key.endswith(".md"):
-        key = key[:-3]
-    if key.startswith("docs/"):
-        key = key[5:]
-    return key
+    return str(PurePosixPath(rel_path.replace(os.sep, "/")).with_suffix(""))
+
+
+class ProjectFiles:
+    """Какой документ базы соответствует файлу проекта (WRK-005).
+
+    Документ узнаётся по пути своего файла, потом по ключу. Ключ без ``docs/`` остался от
+    прежних импортов; он принимается, только если у документа нет другого файла на диске:
+    ``README`` из корня — не ``docs/README.md``.
+    """
+
+    def __init__(self, session: Session, project_id: int, root: Path) -> None:
+        self.root = root
+        rows = session.scalars(
+            select(DocumentModel)
+            .where(DocumentModel.project_id == project_id)
+            .order_by(DocumentModel.row_id)
+        )
+        self.by_key: dict[str, DocumentModel] = {d.doc_key: d for d in rows}
+        self.by_path: dict[str, DocumentModel] = {}
+        for doc in self.by_key.values():
+            self.by_path.setdefault(doc.path, doc)
+
+    def has_file(self, doc: DocumentModel) -> bool:
+        return bool(doc.path) and (self.root / doc.path).is_file()
+
+    def match(self, rel_path: str) -> DocumentModel | None:
+        rel = rel_path.replace(os.sep, "/")
+        key = doc_key_for_path(rel)
+        found = self.by_path.get(rel) or self.by_key.get(key)
+        if found is not None or not key.startswith("docs/"):
+            return found
+        old = self.by_key.get(key.removeprefix("docs/"))
+        return None if old is None or self.has_file(old) else old
+
+    def key_for(self, rel_path: str) -> str:
+        """Ключ, под которым файл импортируется: у известного документа — его собственный."""
+        found = self.match(rel_path)
+        return found.doc_key if found is not None else doc_key_for_path(rel_path)
 
 
 def _file_sha256(path: Path) -> str:
@@ -893,6 +924,17 @@ def _quick_title(parsed: ParsedMarkdown, path: Path) -> str:
     return path.stem
 
 
+def _manifest_status(doc: DocumentModel | None, sha: str) -> tuple[ManifestStatus, str]:
+    """PCA-928/ADO-026: сохранённый sha256 файла против того, что на диске."""
+    if doc is None:
+        return "new", "Not in database"
+    if doc.content_sha256_head is None:
+        return "unchanged", "Imported (no sha recorded — pre-PCA-928)"
+    if doc.content_sha256_head == sha:
+        return "unchanged", "File unchanged since last import"
+    return "changed", "File modified since last import"
+
+
 def scan_folder(
     session: Session,
     *,
@@ -903,9 +945,10 @@ def scan_folder(
 ) -> list[ManifestEntry]:
     """Scan *root/sub_dir* for markdown files and compare against DB.
 
-    Returns a list of :class:`ManifestEntry` sorted by path.  Entries
-    with status ``"missing"`` appear at the end — they represent docs
-    in the DB that have no corresponding file on disk.
+    Returns a list of :class:`ManifestEntry` sorted by path. Paths and keys are
+    always relative to *root*, whatever *sub_dir* is (WRK-001): the import takes
+    them back as they are. Entries with status ``"missing"`` appear at the end —
+    documents of the scanned folder that have no file on disk.
 
     Args:
         session:    SQLAlchemy session for the project DB.
@@ -915,33 +958,16 @@ def scan_folder(
                     ``"."`` to scan the whole project tree.
         extensions: File extensions to consider (default ``(".md",)``).
     """
-    scan_root = (root / sub_dir).resolve()
-    if not scan_root.exists():
+    folder = os.path.normpath(sub_dir or ".")
+    if Path(folder).is_absolute() or Path(folder).parts[:1] == ("..",):
+        raise ValueError(f"Scan directory is outside the project: {sub_dir}")
+    scan_root = root / folder
+    if not scan_root.is_dir():
         raise ValueError(f"Scan directory does not exist: {scan_root}")
 
-    # Build index of existing docs in DB: doc_key → sha256 stored in preamble meta
-    # We don't store sha256 in DB, so we'll detect "changed" via a lightweight
-    # comparison: file on disk but not in DB = new; file + DB key match = unchanged
-    # (we recompute the head hash and compare to nothing — simplest approach is
-    # to treat all existing keys as "unchanged" and only flag truly new files as "new").
-    # For a richer diff we'd need to store the hash — that's a migration; for now
-    # we compare presence only (new vs. existing) and size-change heuristic.
-
-    # PCA-928: load DocumentModel directly so we can read content_sha256_head
-    # for content-change detection.
-    from sqlalchemy import select as _select
-
-    from cod_doc.infra.models.documents import DocumentModel
-
-    existing: dict[str, Any] = {}
-    rows = session.execute(
-        _select(DocumentModel).where(DocumentModel.project_id == project_id)
-    ).scalars()
-    for d in rows:
-        existing[d.doc_key] = d
-
+    files = ProjectFiles(session, project_id, root)
     entries: list[ManifestEntry] = []
-    seen_keys: set[str] = set()
+    matched: set[str] = set()
 
     for dirpath, dirnames, filenames in os.walk(scan_root):
         # Skip hidden directories (e.g. .git, .cod-doc)
@@ -950,42 +976,24 @@ def scan_folder(
             if not any(fname.endswith(ext) for ext in extensions):
                 continue
             fpath = Path(dirpath) / fname
-            rel = str(fpath.relative_to(scan_root))
-            doc_key = _derive_doc_key(rel)
-            seen_keys.add(doc_key)
-
+            rel = fpath.relative_to(root).as_posix()
             try:
                 raw = fpath.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
 
+            doc = files.match(rel)
+            if doc is not None:
+                matched.add(doc.doc_key)
             parsed = parse_markdown(raw)
             sha = _file_sha256(fpath)
-            title = _quick_title(parsed, fpath)
-            doc_type_raw = str(parsed.frontmatter.get("type", "") or "")
-
-            if doc_key not in existing:
-                status: ManifestStatus = "new"
-                reason = "Not in database"
-            else:
-                # PCA-928/ADO-026: compare stored full-file sha256 with disk.
-                stored_sha = getattr(existing[doc_key], "content_sha256_head", None)
-                if stored_sha is None:
-                    status = "unchanged"
-                    reason = "Imported (no sha recorded — pre-PCA-928)"
-                elif stored_sha == sha:
-                    status = "unchanged"
-                    reason = "File unchanged since last import"
-                else:
-                    status = "changed"
-                    reason = "File modified since last import"
-
+            status, reason = _manifest_status(doc, sha)
             entries.append(
                 ManifestEntry(
                     path=rel,
-                    doc_key=doc_key,
-                    title=title,
-                    doc_type=doc_type_raw,
+                    doc_key=doc.doc_key if doc is not None else doc_key_for_path(rel),
+                    title=_quick_title(parsed, fpath),
+                    doc_type=str(parsed.frontmatter.get("type", "") or ""),
                     sha256_head=sha,
                     status=status,
                     reason=reason,
@@ -993,19 +1001,21 @@ def scan_folder(
             )
 
     # Report DB docs that have no file on disk (MISSING)
-    for doc_key, doc in existing.items():
-        if doc_key not in seen_keys:
-            entries.append(
-                ManifestEntry(
-                    path="",
-                    doc_key=doc_key,
-                    title=str(doc.title or doc_key),
-                    doc_type="",
-                    sha256_head="",
-                    status="missing",
-                    reason="File not found on disk",
-                )
+    prefix = "" if folder == "." else f"{Path(folder).as_posix()}/"
+    for doc_key, doc in files.by_key.items():
+        if doc_key in matched or not doc.path.startswith(prefix) or files.has_file(doc):
+            continue
+        entries.append(
+            ManifestEntry(
+                path="",
+                doc_key=doc_key,
+                title=str(doc.title or doc_key),
+                doc_type="",
+                sha256_head="",
+                status="missing",
+                reason="File not found on disk",
             )
+        )
 
     entries.sort(key=lambda e: (e.status == "missing", e.path))
     return entries

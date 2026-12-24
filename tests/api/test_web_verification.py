@@ -246,3 +246,47 @@ def test_text_is_escaped_and_unknown_story_is_refused(web: Web) -> None:
     assert "<b>US-001#0</b>" not in page
     assert "&lt;b&gt;US-001#0&lt;/b&gt;" in page
     assert web.c.get("/p/demo/verification/US-404").status_code == 404
+
+
+def test_version_is_picked_from_the_repository_tags(
+    web: Web, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cod_doc.services import release_tags
+
+    monkeypatch.setattr(release_tags, "version_tags", lambda _root, _url: ["v1.10.0", "v1.9.0"])
+    page = web.get("/US-001")
+    assert re.findall(r"<option>([^<]+)", page) == ["v1.10.0", "v1.9.0"]
+    web.post("start", version="v1.10.0", other="")
+    assert "Прогон на версии v1.10.0" in web.get("/US-001")
+    web.post("start", version="v1.10.0", other=" abc123 ")
+    assert "Прогон на версии abc123" in web.get("/US-001")
+
+
+def test_scenario_text_is_formatted_and_never_executed(web: Web) -> None:
+    with transactional(web.factory) as s:
+        at: dict[str, Any] = {"project_id": web.pid, "scenario_id": "SCN-002", "author": HUMAN}
+        scenario_service.update(
+            s,
+            **at,
+            preconditions="Стенд: [задачи](https://stand.example/p/x/tasks)",
+            expected="- строка `todo`\n- <img src=x onerror=alert(1)>",
+        )
+        steps = ['Выполните `echo "a" <b>`', "Откройте US-002"]
+        scenario_service.set_steps(s, **at, steps=steps)
+    web.post("start", version="1")
+    card = web.c.get("/p/demo/scenarios/SCN-002").text
+    for page in (web.get("/US-001"), card):
+        assert '<a href="https://stand.example/p/x/tasks" target="_blank"' in page
+        assert 'data-copy="echo &quot;a&quot; &lt;b&gt;"' in page
+        assert "<li>строка <code>todo</code></li>" in page
+        assert 'href="/p/demo/stories/US-002"' in page
+        assert "<img src=x" not in page
+
+
+def test_after_confirming_the_result_is_the_next_action(web: Web) -> None:
+    web.post("start", version="1")
+    assert "отметьте результат" not in web.get("/US-001")
+    web.post("scenarios/SCN-002/confirm")
+    page = web.get("/US-001")
+    assert "отметьте результат" in page
+    assert re.search(r'l-btn-primary"[^>]*data-key="1"', page)

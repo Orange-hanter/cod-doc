@@ -65,8 +65,8 @@ def _target_candidates(parsed_key: str, source_doc_key: str | None) -> list[str]
     """Generate doc_key candidates to try, mirroring importer normalization.
 
     The parser is purely lexical and cannot know:
-    1. that the importer strips a leading ``docs/`` segment from doc_keys
-       (see ``import_service._derive_doc_key``), so links written as
+    1. that folder scans before WRK-005 stripped a leading ``docs/`` segment
+       from doc_keys and such documents are still in the DB, so links written as
        ``docs/foo/bar.md`` from a root-level doc must also match ``foo/bar``;
     2. that bare-filename refs like ``[x](concept.md)`` are relative to the
        source doc's directory, so they should resolve against that prefix.

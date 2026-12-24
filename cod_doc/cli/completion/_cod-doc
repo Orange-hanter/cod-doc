@@ -565,6 +565,7 @@ _cod-doc() {
     (cod_doc_activity_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-activity-$words[1]:"
       case $words[1] in
+        (list)    _cod_doc_activity_list && ret=0 ;;
         (summary) _cod_doc_activity_summary && ret=0 ;;
         (*)       _default && ret=0 ;;
       esac
@@ -576,9 +577,30 @@ _cod-doc() {
 (( $+functions[_cod_doc_activity_commands] )) || _cod_doc_activity_commands() {
   local -a cmds
   cmds=(
+    'list:Журнал событий, новые первыми (зеркало MCP activity_list).'
     'summary:Агрегаты журнала событий (GROUP BY) за период.'
   )
   _describe -t cod-doc-activity-commands 'cod-doc activity command' cmds
+}
+
+(( $+functions[_cod_doc_activity_list] )) || _cod_doc_activity_list() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--scope-kind)--scope-kind=[task | doc | story | …]:scope-kind' \
+    '(--scope-id)--scope-id=[task_id / doc_key / story_id]:scope-id' \
+    '(--kind)--kind=[Вид события, напр. task.status_changed]:kind' \
+    '(--actor-kind)--actor-kind=[human | agent | routine | …]:actor-kind' \
+    '(--actor-id)--actor-id=[Точный актор, напр. human;dakh]:actor-id' \
+    '(--since)--since=[ISO-8601; события не раньше момента]:since' \
+    '(--until)--until=[ISO-8601; события не позже момента]:until' \
+    '(--limit)--limit=:limit' \
+    '(--offset)--offset=:offset' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
 }
 
 (( $+functions[_cod_doc_activity_summary] )) || _cod_doc_activity_summary() {
@@ -4692,12 +4714,13 @@ _cod-doc() {
     (cod_doc_scenario_run_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-scenario-run-$words[1]:"
       case $words[1] in
-        (finish)  _cod_doc_scenario_run_finish && ret=0 ;;
-        (mark)    _cod_doc_scenario_run_mark && ret=0 ;;
-        (pending) _cod_doc_scenario_run_pending && ret=0 ;;
-        (show)    _cod_doc_scenario_run_show && ret=0 ;;
-        (start)   _cod_doc_scenario_run_start && ret=0 ;;
-        (*)       _default && ret=0 ;;
+        (finish)   _cod_doc_scenario_run_finish && ret=0 ;;
+        (mark)     _cod_doc_scenario_run_mark && ret=0 ;;
+        (pending)  _cod_doc_scenario_run_pending && ret=0 ;;
+        (show)     _cod_doc_scenario_run_show && ret=0 ;;
+        (start)    _cod_doc_scenario_run_start && ret=0 ;;
+        (versions) _cod_doc_scenario_run_versions && ret=0 ;;
+        (*)        _default && ret=0 ;;
       esac
       ;;
   esac
@@ -4712,6 +4735,7 @@ _cod-doc() {
     'pending:Stories nobody has verified yet, in module order (drafts and deferr…'
     'show:How far the story is verified, and every run of it.'
     'start:Start a run, or continue your open one on the same version.'
+    'versions:Version tags of the project'\''s repository, newest first.'
   )
   _describe -t cod-doc-scenario-run-commands 'cod-doc scenario run command' cmds
 }
@@ -4772,10 +4796,21 @@ _cod-doc() {
   typeset -A opt_args
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
-    '(--app-version)--app-version=[Version of the app you are checking]:app-version' \
+    '(--app-version)--app-version=[What you are checking; default; the newest tag]:app-version' \
     '(--author)--author=[human;<name> — only a person records]:author' \
     '(- *)--help[Show this message and exit.]' \
     '1:story-id:_cod_doc_stories' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_scenario_run_versions] )) || _cod_doc_scenario_run_versions() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' && ret=0
   return ret
 }
 

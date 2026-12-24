@@ -46,7 +46,7 @@
 
 <section class="task-card">
   <div class="task-card-header"><h2>Предусловия</h2></div>
-  <p>{{ preconditions }}</p>
+  <div class="l-verify-prose">{{ html.preconditions | safe }}</div>
 </section>
 
 <section class="task-card">
@@ -55,8 +55,8 @@
     <span class="count-chip">{{ steps | length }}</span>
   </div>
   {% if steps %}
-    <ol>
-      {% for s in steps %}<li>{{ s }}</li>{% endfor %}
+    <ol class="l-verify-prose">
+      {% for s in html.steps %}<li>{{ s | safe }}</li>{% endfor %}
     </ol>
   {% else %}
     <p class="muted">Шагов нет.</p>
@@ -65,13 +65,13 @@
 
 <section class="task-card">
   <div class="task-card-header"><h2>Ожидаемый результат</h2></div>
-  <p>{{ expected }}</p>
+  <div class="l-verify-prose">{{ html.expected | safe }}</div>
 </section>
 
 {% if notes %}
   <section class="task-card">
     <div class="task-card-header"><h2>Заметки</h2></div>
-    <p>{{ notes }}</p>
+    <div class="l-verify-prose">{{ html.notes | safe }}</div>
   </section>
 {% endif %}
 
