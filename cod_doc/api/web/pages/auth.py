@@ -186,8 +186,8 @@ def logout() -> Response:
 
 
 def _host(parts: SplitResult) -> tuple[str, int | None]:
-    port = parts.port
-    return (parts.hostname or "").lower(), None if port in (None, 80, 443) else port
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return (parts.hostname or "").lower(), None if parts.port == default else parts.port
 
 
 def _canonical_login(request: Request, redirect_uri: str) -> str | None:

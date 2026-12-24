@@ -230,3 +230,6 @@ def test_code_inside_a_link_address_does_not_open_the_attribute() -> None:
     raw = "[x](https://a/`b`https://c/onfocus=location=name/autofocus)"
     Attributes().feed(ProseLinks(slug="d").apply(render_inline(raw)))
     assert set(seen) <= {"href", "target", "rel"}
+    seen.clear()
+    Attributes().feed(ProseLinks(slug="d").apply(render_inline("[x](https://a/b)")))
+    assert seen == ["href"]

@@ -24,6 +24,8 @@ __all__ = ["version_tags"]
 _TIMEOUT_S: Final = 5.0
 _TTL_S: Final = 300.0
 _FAILURE_TTL_S: Final = 60.0
+#: git не установлен или не ответил вовремя.
+_GIT_FAILURES: Final = (OSError, subprocess.TimeoutExpired)
 #: ``v1.5.0``, ``1.5``, ``v2.0.0-rc.1``; служебные метки (``backup/…``, ``latest``) — не версии.
 _VERSION: Final = re.compile(r"v?(\d+(?:\.\d+)+)(?:[-.+]?([A-Za-z][\w.+-]*))?")
 
@@ -68,7 +70,7 @@ def _git(*args: str) -> str | None:
             env=env,
             stdin=subprocess.DEVNULL,
         )
-    except OSError, subprocess.TimeoutExpired:
+    except _GIT_FAILURES:
         return None
     return proc.stdout if proc.returncode == 0 else None
 
