@@ -372,8 +372,10 @@ def test_list_cost_does_not_grow_with_stories(w: World) -> None:
         engine = w.s.get_bind()
         hook = lambda *a: seen.append(a[2])  # noqa: E731
         event.listen(engine, "before_cursor_execute", hook)
-        verification.unverified(w.s, project_id=w.pid)
-        event.remove(engine, "before_cursor_execute", hook)
+        try:
+            verification.unverified(w.s, project_id=w.pid)
+        finally:
+            event.remove(engine, "before_cursor_execute", hook)
         return len(seen)
 
     few = queries()

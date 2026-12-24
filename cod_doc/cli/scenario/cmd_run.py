@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.table import Table
 
 from ._common import VERDICT_CHOICES, _make_session, _require_project_id, console
@@ -147,11 +148,11 @@ def run_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -> 
     for s in data["scenarios"]:
         last = s["last_result"]
         table.add_row(
-            f"{s['scenario_id']} {s['title']}",
+            escape(f"{s['scenario_id']} {s['title']}"),
             ", ".join(f"#{p}" for p in s["criteria"]) or "story",
             "yes" if s["confirmed"] else "no",
             _verdict(last),
-            (last or {}).get("seen") or "",
+            escape((last or {}).get("seen") or ""),
         )
     console.print(table)
     if data["criteria_without_scenario"]:
@@ -188,7 +189,7 @@ def run_pending(ctx: click.Context, project: str, as_json: bool) -> None:
         table.add_column(column)
     for r in rows:
         table.add_row(
-            r["module"] or "—",
+            escape(r["module"] or "—"),
             r["story_id"],
             r["status"],
             *(str(r[c]) for c in counters),

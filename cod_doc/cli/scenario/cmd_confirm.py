@@ -49,6 +49,6 @@ def scenario_confirm(
     except (HumanDecisionError, ScenarioConfirmationError) as exc:
         console.print(str(exc), style="red", markup=False)
         sys.exit(1)
-    console.print(
-        f"[green]✅ {confirmed.scenario_id} confirmed by {confirmed.confirmed_by}[/green]"
-    )
+    # author — чужой текст: разметка rich в нём сломала бы вывод уже после записи.
+    message = f"✅ {confirmed.scenario_id} confirmed by {confirmed.confirmed_by}"
+    console.print(message, style="green", markup=False)
