@@ -41,6 +41,7 @@ from . import (
     stories,
     tasks,
     ui_kit,
+    verification,
 )
 
 router = APIRouter()
@@ -57,6 +58,8 @@ router.include_router(revisions.router)
 router.include_router(activity.router)
 router.include_router(tasks.router)
 router.include_router(stories.router)
+# COR-047: проверка историй по сценариям — проход и решение.
+router.include_router(verification.router)
 router.include_router(settings.router)
 router.include_router(routines.router)
 router.include_router(costs.router)

@@ -5,8 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy import select
 
-from cod_doc.domain.entities import StoryLinkKind, StoryRelation, TaskStatus, UserStoryStatus
+from cod_doc.domain.entities import (
+    StoryLinkKind,
+    StoryRelation,
+    TaskStatus,
+    TaskType,
+    UserStoryStatus,
+)
 from cod_doc.infra.models import PlanModel, PlanSectionModel, TaskModel
 from cod_doc.services import (
     scenario_run_service,
@@ -14,6 +21,7 @@ from cod_doc.services import (
     story_decision_service,
     story_service,
 )
+from cod_doc.services import story_verification_service as verification
 from cod_doc.services.human_decision import HumanDecisionError
 from cod_doc.services.story_decision_service import StoryDecisionError
 from cod_doc.services.story_status_machine import StoryStatusError
@@ -201,3 +209,73 @@ def test_only_a_named_human_decides(w: World) -> None:
         with pytest.raises(HumanDecisionError):
             _back(w, author=author)
     assert _status(w) is S.READY
+
+
+# --- баг по нерабочему сценарию ------------------------------------------------
+
+
+def _bug(w: World, scn: str = "SCN-001", author: str = HUMAN) -> str:
+    return story_decision_service.report_bug(
+        w.s, project_id=w.pid, story_id="US-001", scenario_id=scn, author=author
+    )
+
+
+def _module(w: World) -> None:
+    story_service.create_section(w.s, project_id=w.pid, key="pay", title="Оплата", author=HUMAN)
+    story_service.assign_section(w.s, project_id=w.pid, story_id="US-001", key="pay", author=HUMAN)
+
+
+def test_bug_belongs_to_the_story_and_says_what_was_seen(w: World) -> None:
+    _module(w)
+    w.start(version="1.9")
+    w.mark("SCN-001", FAILED, "замок перезаписан")
+    task_id = _bug(w)
+    task = next(
+        t for t in story_service.list_tasks(w.s, "US-001", project_id=w.pid) if t.task_id == task_id
+    )
+    assert (task.type, task.status) == (TaskType.BUG, TaskStatus.TODO)
+    assert task.title == "SCN-001 не работает: T SCN-001"
+    for part in ("1.9", "Ожидалось: e", "Увидели: замок перезаписан"):
+        assert part in (task.description or "")
+    assert _bug(w) == task_id  # второй раз — тот же
+    # баг — открытая задача истории, но сценарием истории он не становится
+    assert [s.scenario_id for s in w.get().scenarios] == ["SCN-001", "SCN-002"]
+
+
+def test_closed_bug_does_not_hide_a_new_failure(w: World) -> None:
+    _module(w)
+    w.start()
+    w.mark("SCN-001", FAILED, "раз")
+    first = _bug(w)
+    w.s.scalars(select(TaskModel).where(TaskModel.task_id == first)).one().status = "done"
+    w.s.flush()
+    assert _bug(w) != first
+
+
+def test_bug_needs_a_failure_a_module_and_a_human(w: World) -> None:
+    w.start()
+    with pytest.raises(StoryDecisionError, match="не отмечен"):
+        _bug(w)
+    w.mark("SCN-001", FAILED, "пусто")
+    with pytest.raises(StoryDecisionError, match="нет модуля"):
+        _bug(w)
+    with pytest.raises(HumanDecisionError):
+        _bug(w, author="agent:claude")
+
+
+# --- список к решению ----------------------------------------------------------
+
+
+def test_checked_but_not_accepted_story_stays_in_the_list(w: World) -> None:
+    def ids(rows: list[Any]) -> list[str]:
+        return [v.story_id for v in rows]
+
+    _pass_all(w)
+    at = {"project_id": w.pid}
+    assert ids(verification.unverified(w.s, **at)) == []
+    assert ids(verification.undecided(w.s, **at)) == ["US-001"]
+    assert scenario_run_service.open_stories(w.s, project_id=w.pid, author=HUMAN) == {"US-001"}
+    assert scenario_run_service.last_version(w.s, project_id=w.pid) == "1.0"
+    _accept(w)
+    assert ids(verification.undecided(w.s, **at)) == []
+    assert scenario_run_service.open_stories(w.s, project_id=w.pid, author=HUMAN) == set()

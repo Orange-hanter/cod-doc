@@ -27,6 +27,7 @@ PROJECT_TABS: Final[tuple[ProjectTab, ...]] = (
     ProjectTab("docs", "Документы", "/docs"),
     ProjectTab("tasks", "Задачи", "/tasks"),
     ProjectTab("stories", "Истории", "/stories"),
+    ProjectTab("verification", "Проверка", "/verification"),
     ProjectTab("plans", "Планы", "/plans"),
     ProjectTab("roadmap", "Дорожная карта", "/roadmap"),
     ProjectTab("adr", "ADR", "/adr"),
@@ -66,7 +67,7 @@ class TabGroup(NamedTuple):
 TAB_GROUPS: Final[tuple[TabGroup, ...]] = (
     TabGroup("overview", "Обзор", ("overview", "run", "metrics", "costs")),
     TabGroup("docs", "Документы", ("docs", "scenarios", "code_refs", "search")),
-    TabGroup("work", "Задачи", ("tasks", "stories")),
+    TabGroup("work", "Задачи", ("tasks", "stories", "verification")),
     TabGroup("plans", "Планы", ("plans", "roadmap")),
     # WUI-026: порядок и подписи — по макету «Решения»; граф и полки — вкладки,
     # а не кнопки в шапке списка ADR.

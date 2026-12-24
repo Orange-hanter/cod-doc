@@ -144,6 +144,15 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/stories/generate` | AI-генерация draft-историй из MASTER.md | `ai_generate.generate_stories` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/save` | Сохранение выбранных story drafts | `story_service.create` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/{story_id}/status` | Продвижение story между статусами | `story_service.update_status` | ✅ | COD-069 |
+| `GET /p/{slug}/verification` | Истории, которые ждут проверки, по модулям; фильтр `show` = `ready`/`failed`/`empty` | `story_verification_service.undecided` + `scenario_run_service.open_stories` | ✅ | COR-047 |
+| `GET /p/{slug}/verification/{story_id}` | Проход истории по сценариям: `at` — шаг (id сценария, `start`, `end`, `done`), `panel` — раскрытая форма; без `at` — первый сценарий без отметки | `story_verification_service.get` + `scenario_run_service.current` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/start` | Начать прогон на версии приложения; открытый прогон на другой версии заканчивается | `scenario_run_service.start` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/result` | Отметка: работает, не работает (с описанием), не проверялось | `scenario_run_service.record` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/confirm` | Подтвердить текст сценария | `scenario_service.confirm` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/edit` | Поправить текст и подтвердить его | `scenario_service.update` + `set_steps` + `confirm` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/reject` | Отклонить черновик (`retired`) | `scenario_service.retire` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/bug` | Завести на историю баг по нерабочему сценарию; уже заведённый не дублируется | `story_decision_service.report_bug` | ✅ | COR-047 |
+| `POST /p/{slug}/verification/{story_id}/decision` | Принять историю или вернуть с причиной | `story_decision_service.accept` / `send_back` | ✅ | COR-047 |
 | `POST /p/{slug}/stories/coverage/analyze` | AI-анализ покрытия документов для story-generation | `ai_text._call_lite_raw` + `doc_service.list_for_project` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/section/{section_key}/analyze` | AI-summary для одной секции stories | `section_summary_service.generate` | ✅ | COD-069 |
 | **ADR — Architecture Decision Records**  | | | |

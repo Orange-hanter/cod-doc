@@ -37,6 +37,15 @@ CLI `cod-doc scenario`. Статусы claim: `draft|confirmed|retired`. Вер�
 прежнего текста показывается как `outdated`. Прогон не меняет
 `scenario_assessment` и состояние истории.
 
+Проверка истории (COR-047). Переход `in_review → accepted` отказывает, пока у
+истории есть неподтверждённый, непроверенный, нерабочий или проверенный на
+прежнем тексте сценарий, и перечисляет их; правило одно для веба и CLI. Критерий
+без сценария показан, но приёмку не держит. Веб-экран «Проверка» ведёт по
+сценариям и записывает решение: принять (история `ready` или `in_progress` без
+открытых задач проходит приёмку сразу), вернуть с причиной, отложить. По
+нерабочему сценарию заводится задача `bug` на историю, сценарий связан с ней
+`verifies`.
+
 ## 1. Что система умеет
 
 Сформулировать сценарий («The system can record a test scenario and project it
@@ -59,6 +68,7 @@ next to the capability it belongs to»), привязать его к capability
 |---|---|
 | CLI | `cod-doc scenario new｜list｜show｜update｜retire｜steps｜link｜unlink｜export｜coverage｜confirm`, `cod-doc scenario run start｜mark｜finish｜show｜pending` |
 | MCP | `scenario_create`, `scenario_get`, `scenario_list`, `scenario_update`, `scenario_retire`, `scenario_set_steps`, `scenario_link`, `scenario_export`, `scenario_coverage`; только чтение — `story_verification_get`, `story_verification_list` (профили `standard`/`full`) |
+| Веб | «Задачи → Проверка»: `/p/{slug}/verification`, `/p/{slug}/verification/{story_id}` |
 | Скилл | `cod_doc/skills/scenario-author/SKILL.md` |
 | Проекция | `docs/system/scenarios/<capability>.md` |
 
