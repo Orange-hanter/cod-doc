@@ -192,6 +192,13 @@ def test_text_changed_past_the_service_is_not_confirmed(w: World) -> None:
     assert w.check("SCN-001").status == "confirmed"
     assert not w.check("SCN-001").confirmed
 
+    at: dict[str, Any] = {"project_id": w.pid, "scenario_id": "SCN-001"}
+    confirmed = ScenarioStatus.CONFIRMED
+    with pytest.raises(HumanDecisionError):
+        scenario_service.update(w.s, status=confirmed, author="agent:claude", **at)
+    scenario_service.update(w.s, status=confirmed, author=HUMAN, **at)
+    assert w.check("SCN-001").confirmed
+
 
 def test_confirmed_before_cor_046_needs_confirming_again(w: World) -> None:
     model = w.s.scalars(select(ScenarioModel).where(ScenarioModel.scenario_id == "SCN-001")).one()

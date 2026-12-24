@@ -240,11 +240,14 @@ def update(
         model.doc_content_hash = doc_content_hash
 
     edited = not _TEXT_FIELDS.isdisjoint(changed)
-    if status is ScenarioStatus.CONFIRMED and ("status" in changed or edited):
-        require_human(author, "подтвердить сценарий")
-        confirmation.stamp(session, model, author)
-        changed["confirmed_text"] = model.confirmed_text
-    elif edited and confirmation.drop_after_edit(model, confirmation.current_text(session, model)):
+    text = confirmation.current_text(session, model)
+    if status is ScenarioStatus.CONFIRMED:
+        # Статус мог остаться confirmed при другом тексте: правка с другой реплики.
+        if "status" in changed or not confirmation.is_confirmed(model, text):
+            require_human(author, "подтвердить сценарий")
+            confirmation.stamp(session, model, author)
+            changed["confirmed_text"] = model.confirmed_text
+    elif edited and confirmation.drop_after_edit(model, text):
         changed["status"] = model.status
 
     repo = ScenarioRepository(session)
