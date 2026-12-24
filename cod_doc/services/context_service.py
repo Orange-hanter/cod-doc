@@ -822,10 +822,13 @@ def _relations_into(
         if slot is None:
             continue
         scenario: dict[str, Any] = {}
-        if view.other.kind is RefKind.SCENARIO and view.resolved:
-            if view.other.key not in live:  # retired
+        if view.other.kind is RefKind.SCENARIO:
+            sid = view.other.key
+            if view.resolved and sid not in live:  # retired
                 continue
-            scenario = live[view.other.key]
+            # Оборванная ссылка держит ту же форму записи, значения — None.
+            dangling = {"scenario_id": sid, "kind": None, "status": None, "evidence": None}
+            scenario = live.get(sid, dangling)
         entries = slots.setdefault(slot, [])
         if len(entries) < _MAX_RELATIONS:
             entries.append(

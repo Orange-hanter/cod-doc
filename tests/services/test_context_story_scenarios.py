@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy import select
 
 from cod_doc.domain.entities import (
     Priority,
@@ -15,7 +16,7 @@ from cod_doc.domain.entities import (
     UserStoryStatus,
 )
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import ProjectModel
+from cod_doc.infra.models import ProjectModel, StoryLinkModel, UserStoryModel
 from cod_doc.services import (
     context_service,
     relation_service,
@@ -178,3 +179,19 @@ def test_small_budget_keeps_criteria_and_drops_scenarios(seeded: tuple[Session, 
     assert out["meta"]["truncated"] is True
     assert [c["text"] for c in out["core"]["criteria"]] == ["first", "second"]
     assert 0 < len(out["core"]["criteria"][0]["scenarios"]) < 10
+
+
+def test_dangling_scenario_ref_keeps_entry_shape(seeded: tuple[Session, int]) -> None:
+    """Ссылка на несуществующий сценарий видна, поля карточки есть и пусты."""
+    session, pid = seeded
+    row_id = session.scalar(select(UserStoryModel.row_id).where(UserStoryModel.project_id == pid))
+    session.add(
+        StoryLinkModel(story_id=row_id, to_kind="scenario", to_ref="SCN-999", relation="relates_to")
+    )
+    session.flush()
+    live, dangling = sorted(
+        _story(session, pid)["related"]["scenarios"], key=lambda e: e["scenario_id"]
+    )
+    assert dangling.keys() == live.keys()
+    assert (dangling["scenario_id"], dangling["resolved"]) == ("SCN-999", False)
+    assert (dangling["kind"], dangling["status"], dangling["evidence"]) == (None, None, None)
