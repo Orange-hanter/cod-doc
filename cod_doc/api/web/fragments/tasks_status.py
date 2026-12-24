@@ -19,14 +19,18 @@ from cod_doc.api.web.errors import (
     set_flash_cookie,
 )
 from cod_doc.config import Config
-from cod_doc.domain.entities import TaskStatus
+from cod_doc.domain.entities import Task, TaskStatus
 from cod_doc.services import checkout_service
 from cod_doc.services import task_service as tasks
 from cod_doc.services.checkout_service import CheckoutConflictError, CheckoutStatusError
 from cod_doc.services.revision_service import RevisionConflictError
 from cod_doc.services.sync_service.errors import SyncError
 from cod_doc.services.task_service import TaskAlreadyDoneError, TaskBlockedError
-from cod_doc.services.task_status_machine import StatusTransitionError, normalise
+from cod_doc.services.task_status_machine import (
+    StatusTransitionError,
+    normalise,
+    validate_transition,
+)
 
 from ._shared import (
     _is_htmx,
@@ -81,6 +85,43 @@ def _generic_save_error(exc: Exception, *, task_id: str) -> tuple[str, str]:
     return ("error", _GENERIC_SAVE_ERROR)
 
 
+def _set_status(
+    session: Session, project_db_id: int, existing: Task, new_status: TaskStatus
+) -> Task:
+    """Сменить статус по таблице переходов — те же правила, что у ``task status`` (WRK-011).
+
+    ``todo → in_progress`` идёт через checkout (ADO-039), переход в ``done`` — через
+    ``complete()``: только он проверяет блокеры и ставит дату закрытия.
+    """
+    task_id = existing.task_id
+    current, target = normalise(existing.status.value), normalise(new_status.value)
+    if target == "done" and current != "done":
+        # complete() сам начинает задачу из todo; из списка статусов такой прыжок запрещён.
+        validate_transition(current, target)
+        return tasks.complete(
+            session,
+            project_id=project_db_id,
+            task_id=task_id,
+            author="human:web",
+            reason="web inline status",
+        )
+    if (current, target) == ("todo", "in_progress"):
+        checkout_service.checkout(
+            session, task_id=task_id, project_id=project_db_id, agent="human:web"
+        )
+        checked = tasks.get(session, task_id, project_id=project_db_id)
+        assert checked is not None
+        return checked
+    return tasks.update_status(
+        session,
+        project_id=project_db_id,
+        task_id=task_id,
+        new_status=new_status,
+        author="human:web",
+        reason="web inline status",
+    )
+
+
 @router.post("/p/{slug}/tasks/{task_id}/status", response_class=HTMLResponse)
 def task_status_update(
     request: Request,
@@ -105,29 +146,12 @@ def task_status_update(
 
     inline_alert: tuple[str, str] | None = None
     try:
-        # ADO-039 (Phase-2 enforce): todo→in_progress — только через checkout,
-        # даже на web. Остальные прямые прыжки — по-прежнему strict=False.
-        if (
-            normalise(existing.status.value) == "todo"
-            and normalise(new_status.value) == "in_progress"
-        ):
-            checkout_service.checkout(
-                session, task_id=task_id, project_id=project_db_id, agent="human:web"
-            )
-            checked = tasks.get(session, task_id, project_id=project_db_id)
-            assert checked is not None
-            updated = checked
-        else:
-            updated = tasks.update_status(
-                session,
-                project_id=project_db_id,
-                task_id=task_id,
-                new_status=new_status,
-                author="human:web",
-                reason="web inline status",
-                strict=False,  # web UI allows direct jumps (user may skip steps)
-            )
+        updated = _set_status(session, project_db_id, existing, new_status)
         session.commit()
+    except TaskBlockedError as exc:
+        session.rollback()
+        updated = existing
+        inline_alert = ("warning", f"blocked: {exc}")
     except (CheckoutConflictError, CheckoutStatusError, SyncError) as exc:
         # SyncError — аренда замка на remote (SYNC-109/110, CLO-031).
         session.rollback()

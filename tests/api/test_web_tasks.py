@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -384,14 +385,92 @@ def test_status_post_persists_change(tasks_client) -> None:
     """After a HTMX post, GET /tasks shows the updated status."""
     client, entry = tasks_client
     client.post(
-        f"/p/{entry.name}/tasks/AUTH-001/status",
+        f"/p/{entry.name}/tasks/AUTH-002/status",
         data={"status": "done"},
         headers={"HX-Request": "true"},
     )
     r = client.get(f"/p/{entry.name}/tasks?status=done")
     assert r.status_code == 200
-    assert "AUTH-001" in r.text  # now also done
+    assert "AUTH-002" in r.text  # now also done
     assert "AUTH-003" in r.text  # was already done
+
+
+def _task_row(entry: ProjectEntry, task_id: str) -> tuple[str, str | None]:
+    with sqlite3.connect(f"{entry.path}/.cod-doc/state.db") as conn:
+        return conn.execute(
+            "SELECT status, completed_at FROM task WHERE task_id = ?", (task_id,)
+        ).fetchone()
+
+
+def _events(entry: ProjectEntry, task_id: str) -> list[str]:
+    with sqlite3.connect(f"{entry.path}/.cod-doc/state.db") as conn:
+        rows = conn.execute(
+            "SELECT kind FROM activity_event WHERE scope_id = ? ORDER BY row_id", (task_id,)
+        )
+        return [kind for (kind,) in rows]
+
+
+def _post_status(client: TestClient, task_id: str, status: str) -> str:
+    r = client.post(
+        f"/p/demo/tasks/{task_id}/status",
+        data={"status": status},
+        headers={"HX-Request": "true"},
+    )
+    assert r.status_code == 200
+    return r.text
+
+
+def test_status_done_from_todo_is_refused_as_in_cli(tasks_client) -> None:
+    """WRK-011: список статусов не прыгает через таблицу переходов."""
+    client, entry = tasks_client
+    before = _events(entry, "AUTH-001")
+
+    body = _post_status(client, "AUTH-001", "done")
+
+    assert "alert-error" in body
+    assert "only these are allowed" in body
+    assert '<option value="todo" selected>' in body
+    assert _task_row(entry, "AUTH-001") == ("todo", None)
+    assert _events(entry, "AUTH-001") == before
+
+
+def test_status_refuses_other_forbidden_jumps(tasks_client) -> None:
+    client, entry = tasks_client
+    assert "only these are allowed" in _post_status(client, "AUTH-001", "in_review")
+    assert _task_row(entry, "AUTH-001") == ("todo", None)
+
+
+def test_status_done_records_completion(tasks_client) -> None:
+    """WRK-011: закрытие из списка ставит дату и пишет ``task.completed``."""
+    client, entry = tasks_client
+    body = _post_status(client, "AUTH-002", "done")
+
+    assert "alert-" not in body
+    status, completed_at = _task_row(entry, "AUTH-002")
+    assert status == "done"
+    assert completed_at
+    assert _events(entry, "AUTH-002")[-1] == "task.completed"
+
+
+def test_status_done_is_refused_while_blocker_is_open(tasks_client) -> None:
+    client, entry = tasks_client
+    engine = make_engine(f"sqlite:///{entry.path}/.cod-doc/state.db")
+    with transactional(make_session_factory(engine)) as session:
+        tasks.add_dependency(
+            session,
+            project_id=sole_project_id(session),
+            task_id="AUTH-002",
+            blocker_task_id="AUTH-001",
+            note="сначала тест",
+            author="human:dakh",
+        )
+    engine.dispose()
+
+    body = _post_status(client, "AUTH-002", "done")
+
+    assert "alert-warning" in body
+    assert "AUTH-001" in body
+    assert _task_row(entry, "AUTH-002") == ("in_progress", None)
 
 
 # ── ADO-156: счётчики в шапке цепочек и словарь статусов в форме ─────────────
@@ -421,7 +500,7 @@ def test_status_select_offers_no_legacy_spelling(tasks_client) -> None:
     client, entry = tasks_client
     # Задача в каноническом статусе: легаси-пункту взяться в списке неоткуда.
     r = client.post(
-        f"/p/{entry.name}/tasks/AUTH-001/status",
+        f"/p/{entry.name}/tasks/AUTH-002/status",
         data={"status": "done"},
         headers={"HX-Request": "true"},
     )
