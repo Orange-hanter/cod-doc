@@ -641,6 +641,10 @@ def register(mcp: FastMCP) -> None:
         story: ``core.criteria[].scenarios`` — сценарии, что проверяют критерий;
         ``related.scenarios`` — проверяющие историю целиком. ``status`` —
         намерение (draft | confirmed), retired не отдаются; ``evidence`` пока null.
+        ``related.tasks`` — задачи истории со ``status`` и ``type``, открытые первыми.
+        ``related.questions`` — открытые вопросы на историю, её критерии и задачи,
+        плюс решённые на историю и критерии (``resolution``). ``why`` —
+        ``task:implemented_by``, ``question:about:task:<id>``.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import context_service
