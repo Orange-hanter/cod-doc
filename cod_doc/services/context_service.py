@@ -154,15 +154,16 @@ class _Budget:
 
     Три операции, по способу траты:
 
-    - ``take(text, cap)`` — обрезать текст под остаток (и под ``cap`` —
-      политику выдержки вызывающего) и списать; ``None`` — места нет вовсе;
+    - ``take(text, cap, share=…)`` — обрезать текст под остаток и списать;
+      ``None`` — места нет вовсе. ``cap`` — политика выдержки вызывающего,
+      ``share`` — выделенная тексту часть бюджета;
     - ``afford(chars)`` — списать неделимую порцию, только если влезает;
     - ``charge(chars)`` — списать безусловно; так проходит минимальное ядро
       пакета, которое включается даже когда одно больше бюджета.
 
     ``truncated`` поднимается, когда материал урезан или отброшен **из-за
-    бюджета**. Политика выдержки (``_SECTION_EXCERPT_CHARS`` и подобные)
-    флаг не трогает: агенту незачем просить бюджет побольше там, где
+    бюджета** (остатка или ``share``). Политика выдержки (``cap``:
+    ``_SECTION_EXCERPT_CHARS`` и подобные) флаг не трогает: агенту незачем просить бюджет побольше там, где
     больше и не дадут.
     """
 
@@ -187,14 +188,15 @@ class _Budget:
         self.used += chars
         return True
 
-    def take(self, text: str, cap: int | None = None) -> str | None:
-        room = self.remaining if cap is None else min(cap, self.remaining)
+    def take(self, text: str, cap: int | None = None, *, share: int | None = None) -> str | None:
+        room = self.remaining if share is None else min(share, self.remaining)
         if room <= 0:
             self.truncated = True
             return None
-        if len(text) > self.remaining:
+        wanted = len(text) if cap is None else min(cap, len(text))
+        if wanted > room:
             self.truncated = True
-        excerpt = _excerpt(text, room)
+        excerpt = _excerpt(text, min(wanted, room))
         self.used += len(excerpt)
         return excerpt
 
@@ -222,7 +224,7 @@ def _take_bodies(budget: _Budget, bodies: Sequence[tuple[str, str | None]]) -> d
     taken: dict[str, str] = {}
     for index, (key, text) in enumerate(sorted(pending, key=lambda item: len(item[1]))):
         share = budget.remaining // (len(pending) - index)
-        excerpt = budget.take(text, share)
+        excerpt = budget.take(text, share=share)
         if excerpt is None:
             break
         taken[key] = excerpt
@@ -1303,7 +1305,7 @@ def context_get(
         master_stale = _master_stale(session, project_id)
         stale_cost = _entries_cost(({"master_stale": master_stale},))
         master_excerpt = budget.take(
-            master_content, min(_MASTER_EXCERPT_CHARS, budget.remaining - stale_cost)
+            master_content, _MASTER_EXCERPT_CHARS, share=budget.remaining - stale_cost
         )
         if master_excerpt:
             budget.charge(stale_cost)
