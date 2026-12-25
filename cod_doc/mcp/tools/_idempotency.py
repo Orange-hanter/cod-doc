@@ -21,13 +21,16 @@ Contract:
 from __future__ import annotations
 
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING
 
-_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+_CACHE: dict[tuple[str, str], dict[str, object]] = {}
 _LOCK = Lock()
 
 
-def check(tool_name: str, key: str | None) -> dict[str, Any] | None:
+def check(tool_name: str, key: str | None) -> dict[str, object] | None:
     if not key:
         return None
     with _LOCK:
@@ -35,7 +38,7 @@ def check(tool_name: str, key: str | None) -> dict[str, Any] | None:
     return dict(cached) if cached is not None else None
 
 
-def store(tool_name: str, key: str | None, result: dict[str, Any]) -> None:
+def store(tool_name: str, key: str | None, result: Mapping[str, object]) -> None:
     if not key:
         return
     with _LOCK:

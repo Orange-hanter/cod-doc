@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 from ulid import ULID
@@ -52,6 +52,34 @@ class TaskDocument:
     current_revision_id: str | None
     created: datetime
     last_updated: datetime
+
+
+class TaskDocSummaryPayload(TypedDict):
+    key: str
+    title: str
+    format: str
+    current_revision_id: str | None
+    last_updated: str | None
+
+
+class TaskDocPayload(TypedDict):
+    task_row_id: int
+    key: str
+    title: str
+    body: str
+    format: str
+    current_revision_id: str | None
+    created: str | None
+    last_updated: str | None
+
+
+class TaskDocRevisionPayload(TypedDict):
+    revision_id: str
+    author: str
+    at: str | None
+    reason: str | None
+    parent_revision_id: str | None
+    run_id: str | None
 
 
 def _to_domain(m: TaskDocumentModel) -> TaskDocument:
@@ -211,7 +239,7 @@ def revisions(
     limit: int = 20,
     *,
     project_id: ProjectId,
-) -> list[dict[str, Any]]:
+) -> list[TaskDocRevisionPayload]:
     """История документа задачи; у задачи чужого проекта — пусто (AFT-024)."""
     if not _task_in_project(session, task_row_id, project_id):
         return []

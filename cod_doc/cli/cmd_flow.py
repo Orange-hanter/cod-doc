@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json as _json
 from typing import TYPE_CHECKING
 
@@ -61,7 +60,7 @@ def rebuild_metrics(
     finally:
         engine.dispose()
 
-    payload = {**dataclasses.asdict(report), "dry_run": dry_run}
+    payload = report.to_payload(dry_run=dry_run)
     if as_json:
         click.echo(_json.dumps(payload, ensure_ascii=False))
         return

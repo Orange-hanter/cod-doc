@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -26,11 +26,14 @@ from cod_doc.services.revision_service import RevisionConflictError
 
 from ._shared import _is_htmx
 
+if TYPE_CHECKING:
+    from cod_doc.domain.entities import Document, Section
+
 router = APIRouter()
 
 
 def _render_section_view(
-    request: Request, *, project_name: str, doc: Any, section: Any
+    request: Request, *, project_name: str, doc: Document, section: Section
 ) -> HTMLResponse:
     """Render the read-only section view fragment."""
     s_ctx = {
@@ -52,8 +55,8 @@ def _render_section_edit(
     request: Request,
     *,
     project_name: str,
-    doc: Any,
-    section: Any,
+    doc: Document,
+    section: Section,
     head_rev: str | None,
 ) -> HTMLResponse:
     s_ctx = {
@@ -74,7 +77,7 @@ def _render_section_edit(
 
 def _resolve_section(
     session: Session, project_db_id: ProjectId, doc_key: str, anchor: str
-) -> tuple[Any, Any]:
+) -> tuple[Document, Section]:
     """Find (doc, section) for the given (project, doc_key, anchor) or raise NotFound."""
     doc = docs.get(session, project_db_id, doc_key)
     if doc is None or doc.row_id is None:
@@ -99,6 +102,7 @@ def section_edit_form(
     proj = get_project(slug)
     session, project_db_id = db
     doc, section = _resolve_section(session, project_db_id, doc_key, anchor)
+    assert section.row_id is not None
     head_rev = revisions.head_for_entity(
         session, EntityKind.SECTION, section.row_id, project_id=project_db_id
     )
@@ -151,6 +155,7 @@ def section_patch(
     session, project_db_id = db
     doc, _section = _resolve_section(session, project_db_id, doc_key, anchor)
 
+    assert doc.row_id is not None
     expected: str | None = expected_parent_revision_id or None
     try:
         updated = docs.patch_section(
@@ -171,6 +176,7 @@ def section_patch(
         session.rollback()
         # Re-read current section so the user sees the latest state inline.
         _doc2, current = _resolve_section(session, project_db_id, doc_key, anchor)
+        assert current.row_id is not None
         raise ConflictWebError(
             f"Конфликт ревизий — секция была изменена другим автором. "
             f"Текущий head: {revisions.head_for_entity(session, EntityKind.SECTION, current.row_id, project_id=project_db_id)}"

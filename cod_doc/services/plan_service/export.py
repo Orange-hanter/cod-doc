@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -14,7 +14,7 @@ from .reads import ready, recalc
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Task
+    from cod_doc.domain.entities import Document, Task
     from cod_doc.domain.ids import ProjectId
 
     from ._types import PlanProgress
@@ -125,7 +125,7 @@ def freeze_projection(
     project_id: ProjectId,
     author: str,
     reason: str | None = None,
-) -> Any:
+) -> Document:
     """COD-052: snapshot the current projection markdown into a Document.
 
     Creates an immutable EXECUTION_LOG document with status=ACTIVE under the

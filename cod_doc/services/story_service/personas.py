@@ -16,6 +16,7 @@ from cod_doc.domain.entities import PersonaKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra.models import PersonaModel, RelationModel, UserStoryModel
 from cod_doc.services import persona_lookup, relation_service, search_service
+from cod_doc.services.serializers import PersonaRefPayload, StoryRoles
 
 from ._internals import _require_story
 from ._types import StoryPersonasError
@@ -26,6 +27,18 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
+
+class PersonaSetsPayload(TypedDict):
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
+
+
+class SetPersonasPayload(TypedDict):
+    story_id: str
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
+    changed: bool
 
 
 def _resolve(session: Session, project_id: ProjectId, names: Sequence[str]) -> list[PersonaModel]:
@@ -60,13 +73,11 @@ def _current(session: Session, project_id: ProjectId, story_uid: str | None) -> 
     return have
 
 
-def _view(p: PersonaModel) -> dict[str, str]:
+def _view(p: PersonaModel) -> PersonaRefPayload:
     return {"key": p.key, "title": p.title, "kind": p.kind}
 
 
-def get_personas(
-    session: Session, *, project_id: ProjectId, story_id: str
-) -> dict[str, list[dict[str, str]]]:
+def get_personas(session: Session, *, project_id: ProjectId, story_id: str) -> PersonaSetsPayload:
     """Исполнители и адресаты истории в порядке рёбер: ``{"acted_by": [...], "concerns": [...]}``."""
     model = _require_story(session, story_id, project_id=project_id)
     rows = session.execute(
@@ -79,15 +90,15 @@ def get_personas(
         )
         .order_by(RelationModel.row_id)
     )
-    out: dict[str, list[dict[str, str]]] = {"acted_by": [], "concerns": []}
+    out: PersonaSetsPayload = {"acted_by": [], "concerns": []}
     for type_name, persona in rows:
-        out[type_name].append(_view(persona))
+        out["acted_by" if type_name == "acted_by" else "concerns"].append(_view(persona))
     return out
 
 
 def personas_by_story(
     session: Session, *, project_id: ProjectId, story_ids: Collection[str] | None = None
-) -> dict[str, dict[str, list[dict[str, str]]]]:
+) -> dict[str, PersonaSetsPayload]:
     """``get_personas`` для историй проекта одним запросом: ``{story_id: {...}}``.
 
     ``story_ids`` сужает выборку; ``None`` — все истории. Истории без рёбер в
@@ -107,16 +118,11 @@ def personas_by_story(
     if story_ids is not None:
         stmt = stmt.where(UserStoryModel.story_id.in_(story_ids))
     rows = session.execute(stmt)
-    out: dict[str, dict[str, list[dict[str, str]]]] = {}
+    out: dict[str, PersonaSetsPayload] = {}
     for story_id, type_name, persona in rows:
-        out.setdefault(story_id, {"acted_by": [], "concerns": []})[type_name].append(_view(persona))
+        sets = out.setdefault(story_id, {"acted_by": [], "concerns": []})
+        sets["acted_by" if type_name == "acted_by" else "concerns"].append(_view(persona))
     return out
-
-
-class StoryRoles(TypedDict):
-    persona: str
-    acted_by: list[dict[str, str]]
-    concerns: list[dict[str, str]]
 
 
 class _StoryLike(Protocol):
@@ -171,7 +177,7 @@ def set_personas(
     acted_by: Sequence[str],
     concerns: Sequence[str],
     author: str,
-) -> dict[str, object]:
+) -> SetPersonasPayload:
     """Заменить исполнителей и адресатов истории; повтор того же набора ничего не пишет."""
     model = _require_story(session, story_id, project_id=project_id)
     actors = _resolve(session, project_id, acted_by)

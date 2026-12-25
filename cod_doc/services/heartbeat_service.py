@@ -15,11 +15,19 @@ Invariants:
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind, TaskStatus, canonical_task_status
+# Не под TYPE_CHECKING: FastMCP разбирает аннотации TypedDict в рантайме.
+from cod_doc.domain.entities import (
+    EntityKind,
+    Priority,
+    TaskStatus,
+    TaskType,
+    UserStoryStatus,
+    canonical_task_status,
+)
 from cod_doc.infra.models import (
     DependencyModel,
     PlanModel,
@@ -53,6 +61,77 @@ _RECENT_CHANGES_MAX = 20
 _BLOCKED_BY_MAX = 16
 
 
+# Значения словарей берутся из колонок как есть, поэтому рядом с enum стоит ``str``.
+
+
+class HeartbeatTaskPayload(TypedDict):
+    id: str
+    status: TaskStatus | str
+    title: str
+    type: TaskType | str
+    priority: Priority | str
+    blocked_by: list[str]
+    blocked_reason: str | None
+
+
+class ProjectRefPayload(TypedDict):
+    slug: str
+    title: str
+
+
+class PlanRefPayload(TypedDict):
+    scope: str
+
+
+class SectionRefPayload(TypedDict):
+    letter: str
+    title: str
+
+
+class StoryRefPayload(TypedDict):
+    id: str
+    status: UserStoryStatus | str
+    priority: Priority | str
+
+
+class AncestryPayload(TypedDict):
+    project: ProjectRefPayload | None
+    plan: PlanRefPayload | None
+    section: SectionRefPayload | None
+    story: StoryRefPayload | None
+
+
+class TaskDocumentRefPayload(TypedDict):
+    key: str
+    title: str
+    format: str
+
+
+class PendingApprovalPayload(TypedDict):
+    approval_id: str
+    approval_type: str
+    requested_by: str
+    expires_at: str | None
+
+
+class RecentChangePayload(TypedDict):
+    revision_id: str
+    at: str | None
+    author: str
+    op: str
+
+
+class HeartbeatPayload(TypedDict):
+    task: HeartbeatTaskPayload
+    ancestry: AncestryPayload
+    linked_docs_summary: list[str]  # пока всегда пуст
+    task_documents: list[TaskDocumentRefPayload]
+    pending_approvals: list[PendingApprovalPayload]
+    recent_changes: list[RecentChangePayload]
+    active_skills_hint: list[str]
+    next_action_guess: str
+
+
 # --------------------------------------------------------------------------- #
 # Helpers                                                                     #
 # --------------------------------------------------------------------------- #
@@ -76,11 +155,11 @@ def _resolve_blocked_by_ids(session: Session, task_row_id: int) -> list[str]:
     return list(session.execute(stmt).scalars())
 
 
-def _resolve_ancestry(session: Session, model: TaskModel) -> dict[str, Any]:
+def _resolve_ancestry(session: Session, model: TaskModel) -> AncestryPayload:
     project = session.get(ProjectModel, model.project_id)
     plan = session.get(PlanModel, model.plan_id)
     section = session.get(PlanSectionModel, model.section_id)
-    out: dict[str, Any] = {
+    out: AncestryPayload = {
         "project": (
             {"slug": project.slug, "title": project.title} if project is not None else None
         ),
@@ -110,7 +189,7 @@ def _resolve_ancestry(session: Session, model: TaskModel) -> dict[str, Any]:
 
 def _recent_changes_for_task(
     session: Session, task_row_id: int, since_revision_id: str | None
-) -> list[dict[str, Any]]:
+) -> list[RecentChangePayload]:
     """Return revisions of this task newer than ``since_revision_id``.
 
     No since → empty list (caller is doing a cold-start; the full history
@@ -140,7 +219,7 @@ def _recent_changes_for_task(
         .order_by(RevisionModel.at.asc(), RevisionModel.row_id.asc())
         .limit(_RECENT_CHANGES_MAX)
     )
-    out: list[dict[str, Any]] = []
+    out: list[RecentChangePayload] = []
     for rev in session.execute(stmt).scalars():
         try:
             diff = json.loads(rev.diff)
@@ -177,7 +256,7 @@ def _next_action_guess(task: TaskModel, blocked_by_ids: list[str]) -> str:
 
 def _resolve_task_documents(
     session: Session, task_row_id: int, *, project_id: ProjectId
-) -> list[dict[str, Any]]:
+) -> list[TaskDocumentRefPayload]:
     """PCA-916: compact list of task-bound docs (key/title/format)."""
     try:
         from cod_doc.services import task_doc_service
@@ -190,7 +269,7 @@ def _resolve_task_documents(
 
 def _resolve_pending_approvals(
     session: Session, project_id: ProjectId, task_id: str
-) -> list[dict[str, Any]]:
+) -> list[PendingApprovalPayload]:
     """PCA-916: approvals linked to task_id with status='pending'."""
     try:
         from cod_doc.infra.models.approvals import ApprovalModel, ApprovalTaskLinkModel
@@ -235,7 +314,7 @@ def heartbeat_context(
     project_id: ProjectId,
     task_id: str,
     since_revision_id: str | None = None,
-) -> dict[str, Any]:
+) -> HeartbeatPayload:
     """Return a compact iteration-start snapshot for ``task_id``.
 
     Raises ``TaskNotFoundError`` if the task isn't in the DB.

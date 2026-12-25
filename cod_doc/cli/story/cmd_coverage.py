@@ -43,17 +43,7 @@ def story_coverage(ctx: click.Context, story_id: str, project: str, as_json: boo
     if as_json:
         click.echo(
             _json.dumps(
-                {
-                    "story_id": cov.story_id,
-                    "status": cov.status.value,
-                    "tasks_total": cov.tasks_total,
-                    "tasks_done": cov.tasks_done,
-                    "tasks_in_progress": cov.tasks_in_progress,
-                    "tasks_cancelled": cov.tasks_cancelled,
-                    "acceptance_total": cov.acceptance_total,
-                    "acceptance_met": cov.acceptance_met,
-                    "acceptance_superseded": cov.acceptance_superseded,
-                },
+                cov.to_payload(),
                 indent=2,
             )
         )

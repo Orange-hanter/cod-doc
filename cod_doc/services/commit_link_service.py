@@ -20,7 +20,7 @@ import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
@@ -61,9 +61,16 @@ def _known_task_ids(session: Session, project_id: ProjectId) -> set[str]:
     return {r for r in rows if r}
 
 
-def _parse_git_log(output: str) -> list[dict[str, Any]]:
+class _ParsedCommit(TypedDict):
+    sha: str
+    author: str
+    ts: datetime | None
+    message: str
+
+
+def _parse_git_log(output: str) -> list[_ParsedCommit]:
     """Parse ``git log --pretty='%H|%an|%aI|%s'`` output into dicts."""
-    out: list[dict[str, Any]] = []
+    out: list[_ParsedCommit] = []
     for line in output.splitlines():
         if not line.strip():
             continue

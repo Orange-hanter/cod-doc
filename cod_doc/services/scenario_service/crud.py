@@ -216,7 +216,7 @@ def update(
     if kind is not None and kind.value != model.kind:
         validation.validate_scenario_kind(kind.value)
         changed["kind"] = kind.value
-        model.kind = kind.value
+        model.kind = kind
     if preconditions is not None and preconditions != model.preconditions:
         changed["preconditions"] = preconditions
         model.preconditions = preconditions
@@ -229,7 +229,7 @@ def update(
     if status is not None and status.value != model.status:
         validation.validate_scenario_status(status.value)
         changed["status"] = status.value
-        model.status = status.value
+        model.status = status
     if section_anchor is not None and section_anchor != model.section_anchor:
         _, doc_content_hash = _resolve_doc_anchor(
             session,
@@ -297,7 +297,7 @@ def retire(
         return current
 
     old_status = model.status
-    model.status = ScenarioStatus.RETIRED.value
+    model.status = ScenarioStatus.RETIRED
     model.last_updated = datetime.now(UTC)
     session.flush()
 

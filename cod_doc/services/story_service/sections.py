@@ -39,6 +39,7 @@ from ._types import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from types import EllipsisType
 
     from sqlalchemy.orm import Session
@@ -81,7 +82,7 @@ def _spec_doc(session: Session, project_id: ProjectId, doc_key: str | None) -> D
     return doc
 
 
-def _journal(fields: dict[str, object]) -> dict[str, object]:
+def _journal(fields: Mapping[str, object]) -> dict[str, object]:
     """Поля для ревизии: вместо ключа документа — ``<set>``.
 
     Ревизия уезжает на другие реплики, а документ могут закрыть уже после записи.
@@ -354,7 +355,7 @@ def update_section(
     ``title``). Без фактических изменений не пишет ни ревизию, ни событие.
     """
     model = _require_section(session, project_id, key)
-    before = story_section_to_dict(_snapshot(session, model))
+    before: Mapping[str, object] = story_section_to_dict(_snapshot(session, model))
     # Все отказы — до первой правки: иначе пойманная ошибка оставила бы её без ревизии.
     if title is not ...:
         validation.validate_story_section_title(title)
@@ -371,7 +372,7 @@ def update_section(
     session.flush()
 
     section = _snapshot(session, model)
-    after = story_section_to_dict(section)
+    after: Mapping[str, object] = story_section_to_dict(section)
     changes = {f: {"from": before[f], "to": after[f]} for f in after if after[f] != before[f]}
     if not changes:
         return section

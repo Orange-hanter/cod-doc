@@ -10,13 +10,14 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    String,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import Priority, TaskType
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base
+from .types import StrEnumType
 
 
 class TaskMetricsModel(Base):
@@ -47,5 +48,5 @@ class TaskMetricsModel(Base):
     blocked_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     revision_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     commit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    priority: Mapped[str] = mapped_column(String(16), nullable=False)
-    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    priority: Mapped[Priority] = mapped_column(StrEnumType(Priority, 16), nullable=False)
+    type: Mapped[TaskType] = mapped_column(StrEnumType(TaskType, 16), nullable=False)

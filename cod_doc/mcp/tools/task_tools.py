@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
-from cod_doc.domain.entities import actor_kind_for_author
+from pydantic import BaseModel
+
+from cod_doc.domain.entities import (
+    Priority,
+    TaskStatus,
+    TaskType,
+    actor_kind_for_author,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
-from cod_doc.services.task_service import TaskSummary
+from cod_doc.services.heartbeat_service import HeartbeatPayload
+from cod_doc.services.serializers import TaskPayload
+from cod_doc.services.task_service import (
+    DependencyOp,
+    DependencyWarningPayload,
+    TaskSummary,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -16,6 +29,59 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 logger = logging.getLogger(__name__)
+
+
+class _TaskSpec(BaseModel):
+    """Элемент ``task_create_many``; лишние ключи агента игнорируются."""
+
+    title: str
+    type: str = TaskType.FEATURE  # str: чужое значение отвергает ``TaskType(...)``
+    priority: str = Priority.MEDIUM
+    task_id: str | None = None
+    id_prefix: str | None = None
+    description: str | None = None
+    acceptance: str | None = None
+    affects_files: list[str] | None = None
+    blocked_by: list[str] | None = None
+    story_id: str | None = None
+    module: str | None = None
+    reason: str | None = None
+    allow_duplicate: bool = False
+
+
+# Тул, чей ответ несёт необязательный ключ верхнего уровня (``dry_run``, ``warnings``),
+# отдаёт ``dict[str, object]``: FastMCP дописал бы отсутствующий ключ как null и
+# сам же отверг бы ответ по своей схеме.
+
+
+class ReadyTaskPayload(TaskPayload):
+    skipped_foreign: int
+
+
+class TaskListPayload(TypedDict):
+    items: list[TaskPayload]
+    total: int
+    limit: int
+    offset: int
+
+
+class TaskDependencyPayload(TaskPayload):
+    op: DependencyOp | None
+    warnings: list[DependencyWarningPayload]
+
+
+class TaskBatchError(TypedDict):
+    index: int | None
+    title: object  # как прислал агент
+    message: str
+    code: Literal["conflict", "duplicate", "validation", "internal"]
+    next_free_id: NotRequired[str]
+
+
+class TaskBatchPayload(TypedDict):
+    created: list[TaskPayload]
+    errors: list[TaskBatchError]
+    committed: bool
 
 
 def _link_addressed_questions(
@@ -50,7 +116,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         plan_scope: str | None = None,
         local_only: bool = True,
-    ) -> dict[str, Any] | None:
+    ) -> ReadyTaskPayload | None:
         """Cycle-4: return the **ready** task at the top of the project queue, or ``None``.
 
         Order is that of ``roadmap_get``: place in the queue (``queue_list``),
@@ -117,26 +183,27 @@ def register(mcp: FastMCP) -> None:
             ready = [t for t in ready if t.row_id not in locked]
             if not ready:
                 return None
-            result = task_to_dict(ready[0], session=session)
-            result["skipped_foreign"] = batch.skipped_foreign
-            return result
+            return {
+                **task_to_dict(ready[0], session=session),
+                "skipped_foreign": batch.skipped_foreign,
+            }
 
     @mcp.tool(name="task_list")
     def task_list(
         project: str,
-        status: str | None = None,
-        priority: str | None = None,
+        status: TaskStatus | None = None,
+        priority: Priority | None = None,
         plan_scope: str | None = None,
         section_letter: str | None = None,
         module: str | None = None,
-        type: str | None = None,
+        type: TaskType | None = None,
         completed_since: str | None = None,
         updated_since: str | None = None,
         has_commit: bool | None = None,
         limit: int = 50,
         offset: int = 0,
         include_body: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TaskListPayload:
         """List DB tasks for a project — paginated, with filters (RFC 27 F7).
 
         Parameters
@@ -179,7 +246,6 @@ def register(mcp: FastMCP) -> None:
         Each item row carries ``plan_scope`` / ``section_letter`` resolved
         from plan / plan_section, and ``module_key`` (null outside `stream`).
         """
-        from cod_doc.domain.entities import Priority, TaskStatus, TaskType
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_service
 
@@ -233,7 +299,7 @@ def register(mcp: FastMCP) -> None:
     def task_stale(
         project: str,
         threshold_hours: float = 24.0,
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskPayload]:
         """List in-progress tasks idle longer than threshold_hours (default 24h).
 
         Surfaces stuck agents — tasks whose last revision was more than
@@ -256,7 +322,7 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         message: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> TaskPayload:
         """Record a progress note on an in-progress task.
 
         Touches ``last_updated`` (so the task no longer looks stale) and
@@ -289,7 +355,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         task_id: str,
         since_revision_id: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> HeartbeatPayload:
         """Compact iteration-start snapshot for an agent (PCA-010, proposal 02).
 
         Replaces the ``get_master + task_get + read_context`` triple with one
@@ -333,7 +399,7 @@ def register(mcp: FastMCP) -> None:
             return task_service.summarize_for_project(session, project_id)
 
     @mcp.tool(name="task_get")
-    def task_get(project: str, task_id: str) -> dict[str, Any]:
+    def task_get(project: str, task_id: str) -> dict[str, object]:
         """Get a single DB task by its task_id (e.g. COD-011).
 
         On hit returns the task dict (``task_id`` field present).
@@ -368,7 +434,7 @@ def register(mcp: FastMCP) -> None:
                 pid = None
             t = None if pid is None else task_service.get(session, task_id, project_id=pid)
             if t is not None:
-                out = task_to_dict(t, session=session)
+                out: dict[str, object] = dict(task_to_dict(t, session=session))
                 if t.task_id != task_id:
                     # CLO-030: провизорный ID закреплён push'ем — нашли по алиасу.
                     out["renamed_from"] = task_id
@@ -401,8 +467,8 @@ def register(mcp: FastMCP) -> None:
     def task_create(
         project: str,
         title: str,
-        type: str,
-        priority: str,
+        type: TaskType,
+        priority: Priority,
         plan_scope: str | None = None,
         section_letter: str | None = None,
         module: str | None = None,
@@ -419,7 +485,7 @@ def register(mcp: FastMCP) -> None:
         allow_duplicate: bool = False,
         dry_run: bool = False,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a new DB task under one of three roots.
 
         Root: a plan section (``plan_scope`` + ``section_letter``; ``story_id``
@@ -462,7 +528,6 @@ def register(mcp: FastMCP) -> None:
 
         from sqlalchemy.exc import IntegrityError
 
-        from cod_doc.domain.entities import Priority, TaskType
         from cod_doc.infra.db import transactional
         from cod_doc.infra.models import ProjectModel
         from cod_doc.infra.repositories import PlanRepository, PlanSectionRepository
@@ -522,7 +587,7 @@ def register(mcp: FastMCP) -> None:
                     reason=reason,
                     allow_duplicate=allow_duplicate,
                 )
-                result = task_to_dict(t, session=session)
+                result: dict[str, object] = dict(task_to_dict(t, session=session))
                 if addresses:
                     result["addresses"] = _link_addressed_questions(
                         session, project_id, t.task_id, addresses, author
@@ -534,7 +599,7 @@ def register(mcp: FastMCP) -> None:
                     root_path = project_row.root_path if project_row is not None else ""
                     warning = foreign_paths_warning(affects_files, root_path)
                     if warning is not None:
-                        result.setdefault("warnings", []).append(warning)
+                        result["warnings"] = [warning]
         except DuplicateTaskError as exc:
             raise ValueError(
                 f"duplicate_of={exc.existing_task_id} "
@@ -568,10 +633,10 @@ def register(mcp: FastMCP) -> None:
         project: str,
         plan_scope: str,
         section_letter: str,
-        items: list[dict[str, Any]],
+        items: list[dict[str, object]],
         author: str = "mcp",
         continue_on_error: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TaskBatchPayload:
         """Create many tasks in a single transaction (PCA-946).
 
         Each ``items`` element accepts the same keys as ``task_create`` except
@@ -599,7 +664,6 @@ def register(mcp: FastMCP) -> None:
         """
         from sqlalchemy.exc import IntegrityError
 
-        from cod_doc.domain.entities import Priority, TaskType
         from cod_doc.infra.db import transactional
         from cod_doc.infra.repositories import PlanRepository, PlanSectionRepository
         from cod_doc.infra.sql_helpers import ensure_outer_transaction
@@ -624,11 +688,11 @@ def register(mcp: FastMCP) -> None:
                 raise ValueError(f"Section '{section_letter}' not found in plan {plan_scope!r}")
             plan_id, section_id = plan.row_id, section.row_id
 
-        created: list[dict[str, Any]] = []
-        errors: list[dict[str, Any]] = []
+        created: list[TaskPayload] = []
+        errors: list[TaskBatchError] = []
         committed = False
 
-        def _item_error(i: int, title: str, exc: Exception) -> dict[str, Any]:
+        def _item_error(i: int, title: object, exc: Exception) -> TaskBatchError:
             if isinstance(exc, DuplicateTaskIdError):
                 return {
                     "index": i,
@@ -647,10 +711,12 @@ def register(mcp: FastMCP) -> None:
                     "message": "unique constraint conflict",
                     "code": "conflict",
                 }
-            code = "duplicate" if isinstance(exc, DuplicateTaskError) else "validation"
+            code: Literal["duplicate", "validation"] = (
+                "duplicate" if isinstance(exc, DuplicateTaskError) else "validation"
+            )
             return {"index": i, "title": title, "message": str(exc), "code": code}
 
-        def _run_in_session(session: Any) -> None:
+        def _run_in_session(session: Session) -> None:
             nonlocal created, errors
             # STO-022: без внешней транзакции RELEASE savepoint'а на SQLite
             # коммитит элемент, и откат батча его уже не отменит.
@@ -671,25 +737,26 @@ def register(mcp: FastMCP) -> None:
                     continue
                 try:
                     with session.begin_nested():
+                        item = _TaskSpec.model_validate(spec)
                         t = task_service.create(
                             session,
                             project_id=project_id,
                             plan_id=plan_id,
                             section_id=section_id,
-                            title=title,
-                            type=TaskType(spec.get("type", "feature")),
-                            priority=Priority(spec.get("priority", "medium")),
+                            title=item.title,
+                            type=TaskType(item.type),
+                            priority=Priority(item.priority),
                             author=author,
-                            task_id=spec.get("task_id"),
-                            id_prefix=spec.get("id_prefix"),
-                            description=spec.get("description"),
-                            acceptance=spec.get("acceptance"),
-                            affected_files=spec.get("affects_files"),
-                            blocked_by=spec.get("blocked_by"),
-                            story_id=spec.get("story_id"),
-                            module=spec.get("module"),
-                            reason=spec.get("reason"),
-                            allow_duplicate=spec.get("allow_duplicate", False),
+                            task_id=item.task_id,
+                            id_prefix=item.id_prefix,
+                            description=item.description,
+                            acceptance=item.acceptance,
+                            affected_files=item.affects_files,
+                            blocked_by=item.blocked_by,
+                            story_id=item.story_id,
+                            module=item.module,
+                            reason=item.reason,
+                            allow_duplicate=item.allow_duplicate,
                         )
                         task_dict = task_to_dict(t, session=session)
                     created.append(task_dict)
@@ -743,7 +810,7 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         reason: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> TaskPayload:
         """Mark a task as externally blocked (free-text reason).
 
         Distinct from task→task ``dependency`` edges; ``reason`` records
@@ -793,7 +860,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         task_id: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> TaskPayload:
         """Clear the external blocker on a task (no-op if already clear).
 
         Ответ имеет форму task_get (plan_scope, section_letter, blocked_by,
@@ -832,7 +899,7 @@ def register(mcp: FastMCP) -> None:
         blocker_id: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> TaskPayload:
         """Remove a task→task ``dependency`` edge (task ← blocked by ← blocker).
 
         Inverse of the ``blocked_by`` list accepted by ``task_create``:
@@ -876,7 +943,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         adopt: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TaskDependencyPayload:
         """Add a task→task ``dependency`` edge (task ← blocked by ← blocker) with a note.
 
         Upsert (RFC 26 §3.2, ADO-202): no edge — create it (op=add_dependency);
@@ -922,7 +989,7 @@ def register(mcp: FastMCP) -> None:
                     task_id=task_id,
                     blocker_task_id=blocker_id,
                 )
-                out = {
+                out: TaskDependencyPayload = {
                     **task_to_dict(change.task, session=session),
                     "op": change.op,
                     "warnings": warnings,
@@ -934,7 +1001,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="task_list_blocked")
     def task_list_blocked(
         project: str,
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskPayload]:
         """List tasks with an external blocker set (excluding DONE tasks)."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_service
@@ -949,7 +1016,7 @@ def register(mcp: FastMCP) -> None:
     def task_find_duplicate(
         project: str,
         title: str,
-    ) -> dict[str, Any] | None:
+    ) -> TaskPayload | None:
         """Probe for a same-title task in the project (read-only, no insert).
 
         Returns the existing task dict if found, else None. Comparison is
@@ -969,13 +1036,13 @@ def register(mcp: FastMCP) -> None:
     def task_update_status(
         project: str,
         task_id: str,
-        new_status: str,
+        new_status: TaskStatus,
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
         blocked_by: list[str] | None = None,
         waiting_for: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Update a task's status directly.
 
         new_status accepts the full 7-state TaskStatus taxonomy (proposal 08):
@@ -1033,7 +1100,7 @@ def register(mcp: FastMCP) -> None:
                 )
                 # FLW-001: событие task.status_changed (с old_status) пишет сам
                 # сервис; второе отсюда дублировало переход в ленте и метриках.
-                out = task_to_dict(t, session=session)
+                out: dict[str, object] = dict(task_to_dict(t, session=session))
         except TaskNotFoundError:
             raise ValueError(f"Task '{task_id}' not found.") from None
         except StatusTransitionError as exc:
@@ -1054,7 +1121,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Groom an existing task: description / acceptance / priority / affects_files.
 
         ADO-067: до этого тула правка этих полей была доступна только из web —
@@ -1180,7 +1247,7 @@ def register(mcp: FastMCP) -> None:
                     warnings.extend(change.warnings)
                     if change.changed:
                         changed.append("affects_files")
-                out = task_to_dict(t, session=session)
+                out: dict[str, object] = dict(task_to_dict(t, session=session))
         except TaskNotFoundError:
             raise ValueError(f"Task '{task_id}' not found.") from None
         out["updated_fields"] = changed
@@ -1197,7 +1264,7 @@ def register(mcp: FastMCP) -> None:
         person_hours: float | None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> TaskPayload:
         """Set or clear a task's estimate in person-hours (RFC 36 §3.2.3, ROAD-009).
 
         Effort of one executor (human or agent), not a duration and not a
@@ -1238,7 +1305,7 @@ def register(mcp: FastMCP) -> None:
         reason: str | None = None,
         continue_on_error: bool = False,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Move tasks into another section of the SAME plan — backlog grooming.
 
         Секции плана — единственная группировка бэклога, но перекладывать
@@ -1270,6 +1337,7 @@ def register(mcp: FastMCP) -> None:
         from cod_doc.services.task_service import (
             CrossPlanMoveError,
             SectionNotFoundError,
+            TaskMoveErrorPayload,
             TaskNotFoundError,
         )
 
@@ -1278,9 +1346,9 @@ def register(mcp: FastMCP) -> None:
 
         sf, _ = session_factory(project)
 
-        moved: list[dict[str, Any]] = []
+        moved: list[TaskPayload] = []
         skipped: list[str] = []
-        errors: list[dict[str, Any]] = []
+        errors: list[TaskMoveErrorPayload] = []
         committed = False
 
         with transactional(sf, commit=not dry_run) as session:
@@ -1327,7 +1395,7 @@ def register(mcp: FastMCP) -> None:
                         raise ValueError(f"{task_id}: {message}") from None
             committed = not dry_run
 
-        result: dict[str, Any] = {
+        result: dict[str, object] = {
             "moved": moved,
             "skipped": skipped,
             "errors": errors,
@@ -1353,7 +1421,7 @@ def register(mcp: FastMCP) -> None:
         reason: str | None = None,
         continue_on_error: bool = False,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Move tasks into a section of ANOTHER plan of the same project (ADO-243).
 
         Разбор бэклога на тематические планы: внутри одного плана —
@@ -1412,7 +1480,7 @@ def register(mcp: FastMCP) -> None:
         ) as exc:
             raise ValueError(str(exc)) from None
 
-        result: dict[str, Any] = {
+        result: dict[str, object] = {
             "moved": moved,
             "skipped": res.skipped,
             "errors": res.errors,
@@ -1437,7 +1505,7 @@ def register(mcp: FastMCP) -> None:
         reason: str | None = None,
         dry_run: bool = False,
         pr: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Mark a task done. Validates all blocking dependencies are done first.
         Raises if the task is already done or any blocker is not yet complete.
 
@@ -1476,7 +1544,7 @@ def register(mcp: FastMCP) -> None:
                 )
                 # FLW-001: task.completed пишет сам task_service.complete — второе
                 # событие отсюда было дублем того же вида.
-                out = task_to_dict(t, session=session)
+                out: dict[str, object] = dict(task_to_dict(t, session=session))
         except TaskNotFoundError:
             raise ValueError(f"Task '{task_id}' not found.") from None
         except TaskAlreadyDoneError:

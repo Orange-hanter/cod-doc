@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -40,13 +39,13 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/health")
-def health() -> dict[str, Any]:
+def health() -> dict[str, str | bool | int]:
     cfg = get_config()
     return {"status": "ok", "configured": cfg.is_configured, "projects": len(cfg.list_projects())}
 
 
 @router.get("/config")
-def read_config() -> dict[str, Any]:
+def read_config() -> dict[str, object]:
     cfg = get_config()
     data = cfg.model_dump()
     # ADO-096: секретов теперь несколько (LLM, Anthropic, эмбеддер) — вырезаем
@@ -57,7 +56,7 @@ def read_config() -> dict[str, Any]:
 
 
 @router.patch("/config")
-def update_config(update: ConfigUpdate, request: Request) -> dict[str, Any]:
+def update_config(update: ConfigUpdate, request: Request) -> dict[str, bool]:
     ensure_loopback_client(request)  # ADO-035: endpoint пишет LLM-ключ
     cfg = get_config()
     for field, value in update.model_dump(exclude_none=True).items():
@@ -70,7 +69,7 @@ def update_config(update: ConfigUpdate, request: Request) -> dict[str, Any]:
 
 
 @router.get("/projects")
-def list_projects() -> list[dict[str, Any]]:
+def list_projects() -> list[dict[str, object]]:
     cfg = get_config()
     return [
         {**entry.model_dump(), "stats": project_stats.stats_for_entry(entry)}
@@ -79,7 +78,7 @@ def list_projects() -> list[dict[str, Any]]:
 
 
 @router.post("/projects", status_code=201)
-def create_project(data: ProjectCreate) -> dict[str, Any]:
+def create_project(data: ProjectCreate) -> dict[str, str]:
     cfg = get_config()
     entry = ProjectEntry(**data.model_dump())
     cfg.add_project(entry)
@@ -89,7 +88,7 @@ def create_project(data: ProjectCreate) -> dict[str, Any]:
 
 
 @router.delete("/projects/{name}")
-def delete_project(name: str) -> dict[str, Any]:
+def delete_project(name: str) -> dict[str, str]:
     cfg = get_config()
     if not cfg.remove_project(name):
         raise HTTPException(404, f"Проект не найден: {name}")
@@ -97,7 +96,7 @@ def delete_project(name: str) -> dict[str, Any]:
 
 
 @router.get("/projects/{name}")
-def read_project(name: str) -> dict[str, Any]:
+def read_project(name: str) -> dict[str, object]:
     proj = get_project(name)
     return {
         **proj.entry.model_dump(),
@@ -107,7 +106,7 @@ def read_project(name: str) -> dict[str, Any]:
 
 
 @router.get("/projects/{name}/master")
-def read_master(name: str) -> dict[str, Any]:
+def read_master(name: str) -> dict[str, str]:
     proj = get_project(name)
     content = proj.read_master()
     if content is None:
@@ -116,7 +115,7 @@ def read_master(name: str) -> dict[str, Any]:
 
 
 @router.get("/projects/{name}/health")
-def read_project_health(name: str) -> dict[str, Any]:
+def read_project_health(name: str) -> dict[str, object]:
     """Read-only DB health summary for automation and dashboards."""
     proj = get_project(name)
     engine = get_engine_for_slug(name)
@@ -156,6 +155,10 @@ def _id_list(value: object) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
 
 
+def _opt_str(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
 def _legacy_session(name: str) -> tuple[Session, ProjectId]:
     """(session, project_id) для DB-backed legacy-эндпоинтов или HTTP-ошибка."""
     resolution = resolve_engine(name)
@@ -179,7 +182,7 @@ def _legacy_session(name: str) -> tuple[Session, ProjectId]:
 
 
 @router.get("/projects/{name}/tasks")
-def list_tasks(name: str, status: str | None = None) -> list[dict[str, Any]]:
+def list_tasks(name: str, status: str | None = None) -> list[legacy_tasks.LegacyTaskPayload]:
     session, project_id = _legacy_session(name)
     try:
         try:
@@ -194,7 +197,7 @@ def list_tasks(name: str, status: str | None = None) -> list[dict[str, Any]]:
 
 
 @router.post("/projects/{name}/tasks", status_code=201)
-def create_task(name: str, data: TaskCreate) -> dict[str, Any]:
+def create_task(name: str, data: TaskCreate) -> legacy_tasks.LegacyTaskPayload:
     session, project_id = _legacy_session(name)
     try:
         plan_id: int | None = None
@@ -217,7 +220,9 @@ def create_task(name: str, data: TaskCreate) -> dict[str, Any]:
             module=data.module,
         )
         session.commit()
-        return {**legacy_tasks.to_legacy_dict(task), "story_id": data.story_id}
+        payload = legacy_tasks.to_legacy_dict(task)
+        payload["story_id"] = data.story_id
+        return payload
     except ValueError as exc:
         session.rollback()
         raise HTTPException(422, str(exc)) from exc
@@ -229,7 +234,7 @@ def create_task(name: str, data: TaskCreate) -> dict[str, Any]:
 
 
 @router.patch("/projects/{name}/tasks/{task_id}")
-def update_task(name: str, task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_tasks.LegacyTaskPayload:
     unknown = set(body) - _SUPPORTED_PATCH_FIELDS
     if unknown:
         raise HTTPException(422, f"Неподдерживаемые поля: {', '.join(sorted(unknown))}")
@@ -263,10 +268,10 @@ def update_task(name: str, task_id: str, body: dict[str, Any]) -> dict[str, Any]
                         task_id=task_id,
                         new_status=TaskStatus(new_status),
                         author=legacy_tasks.AUTHOR,
-                        reason=body.get("reason"),
+                        reason=_opt_str(body.get("reason")),
                         strict=True,
                         blocked_by=_id_list(body.get("blocked_by")),
-                        waiting_for=body.get("waiting_for"),
+                        waiting_for=_opt_str(body.get("waiting_for")),
                     )
             except ValueError as exc:
                 # StatusTransitionError / TaskAlreadyDoneError / TaskBlockedError
@@ -287,7 +292,7 @@ def update_task(name: str, task_id: str, body: dict[str, Any]) -> dict[str, Any]
 
 
 @router.post("/projects/{name}/run")
-async def run_agent(name: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def run_agent(name: str, background_tasks: BackgroundTasks) -> dict[str, bool | str]:
     """Запустить агент в фоне для проекта."""
     proj = get_project(name)
     cfg = get_config()
@@ -307,7 +312,7 @@ async def run_agent(name: str, background_tasks: BackgroundTasks) -> dict[str, A
 
 
 @router.get("/daemon/status")
-def daemon_status() -> dict[str, Any]:
+def daemon_status() -> dict[str, object]:
     """Статус автономного агента."""
     cfg = get_config()
     return {
@@ -320,14 +325,14 @@ def daemon_status() -> dict[str, Any]:
 
 
 @router.post("/daemon/stop")
-async def daemon_stop() -> dict[str, Any]:
+async def daemon_stop() -> dict[str, bool]:
     """Остановить автономного агента (без перезапуска контейнера)."""
     was_running = stop_daemon()
     return {"stopped": was_running, "running": False}
 
 
 @router.post("/daemon/start")
-async def daemon_start() -> dict[str, Any]:
+async def daemon_start() -> dict[str, bool]:
     """Запустить автономного агента (если был остановлен)."""
     cfg = get_config()
     if not cfg.is_configured:
@@ -339,7 +344,7 @@ async def daemon_start() -> dict[str, Any]:
 
 
 @router.post("/projects/{name}/daemon/stop")
-def project_daemon_stop(name: str) -> dict[str, Any]:
+def project_daemon_stop(name: str) -> dict[str, str | bool]:
     """Pause the autonomous agent for one project (ADO-110).
 
     Sets ``daemon_enabled=false`` so the next daemon tick skips this
@@ -365,7 +370,7 @@ def project_daemon_stop(name: str) -> dict[str, Any]:
 
 
 @router.post("/projects/{name}/daemon/start")
-def project_daemon_start(name: str) -> dict[str, Any]:
+def project_daemon_start(name: str) -> dict[str, str | bool]:
     """Resume the autonomous agent for one project (ADO-110)."""
     cfg = get_config()
     if cfg.get_project(name) is None:

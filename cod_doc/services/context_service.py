@@ -1015,10 +1015,13 @@ def _build_story_context(
     questions = story_context.story_questions(
         session, project_id, story, [t["task_id"] for t in tasks]
     )
-    own = {"tasks": tasks, "questions": questions}
+    own: dict[str, list[dict[str, object]]] = {
+        "tasks": [dict(t) for t in tasks],
+        "questions": [dict(q) for q in questions],
+    }
     _relations_into(packet, session, project_id, views, budget, own=own)
     packet.hints["open_questions"] = _affordable(
-        story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS), budget
+        [dict(h) for h in story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS)], budget
     )
     return packet
 

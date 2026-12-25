@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
     from cod_doc.domain.json_types import JsonObject
     from cod_doc.services.plan_service import ChainEntry
+    from cod_doc.services.serializers import PersonaRefPayload
 
 # Re-export for backward compatibility
 __all__ = ["TOOL_DEFINITIONS", "ToolExecutor"]
@@ -161,8 +162,8 @@ class CriterionPayload(TypedDict):
 class StoryPayload(TypedDict):
     story_id: str
     persona: str
-    acted_by: list[dict[str, str]]
-    concerns: list[dict[str, str]]
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
     narrative: str
     status: str
     priority: str

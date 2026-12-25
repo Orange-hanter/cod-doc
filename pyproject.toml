@@ -226,16 +226,12 @@ runtime-evaluated-decorators = [
 # в список НЕ добавляются: новая запись здесь = отклонение политики, а не фикс.
 # Burn-down трекается docs/system/standards/code-quality.md §3.
 # ANN401 — bare `Any` в сигнатурах (40 мест на момент включения):
-"cod_doc/api/web/fragments/_shared.py" = ["ANN401"]
-"cod_doc/api/web/fragments/sections.py" = ["ANN401"]
-"cod_doc/api/web/fragments/tasks_fields.py" = ["ANN401"]
 "cod_doc/cli/cmd_audit.py" = ["ANN401", "PERF401"]
 "cod_doc/core/reindex.py" = ["ANN401", "PERF401"]
 "cod_doc/mcp/tools/_db.py" = ["ANN401"]
 "cod_doc/mcp/tools/link_tools.py" = ["ANN401"]
-"cod_doc/mcp/tools/task_doc_tools.py" = ["ANN401"]
 "cod_doc/services/import_service.py" = ["ANN401"]
-"cod_doc/services/plan_service/export.py" = ["ANN401", "PERF401"]
+"cod_doc/services/plan_service/export.py" = ["PERF401"]
 # PLR2004 — магические числа (39 мест на момент включения):
 "cod_doc/agent/retry.py" = ["PLR2004"]
 "cod_doc/agent/skill_matcher.py" = ["PLR2004"]
@@ -280,8 +276,8 @@ runtime-evaluated-decorators = [
 # Файлы сразу в нескольких списках:
 "cod_doc/agent/orchestrator.py" = ["PLR2004", "C901"]
 "cod_doc/mcp/tools/context_tools.py" = ["PLR2004", "C901"]
-"cod_doc/mcp/tools/plan_tools.py" = ["ANN401", "C901"]
-"cod_doc/mcp/tools/task_tools.py" = ["ANN401", "C901"]
+"cod_doc/mcp/tools/plan_tools.py" = ["C901"]
+"cod_doc/mcp/tools/task_tools.py" = ["C901"]
 
 [tool.mypy]
 # ADO-097: одна поддерживаемая версия — с 2026-10-05 это 3.14 (`requires-python >=3.14`),

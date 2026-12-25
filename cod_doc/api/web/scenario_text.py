@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.api.web.markdown import render_inline, render_markdown
 from cod_doc.api.web.prose_links import ProseLinks
@@ -35,6 +35,13 @@ def _command(m: re.Match[str]) -> str:
     )
 
 
+class ScenarioHtml(TypedDict):
+    preconditions: str
+    steps: list[str]
+    expected: str
+    notes: str
+
+
 def scenario_html(
     session: Session,
     project_id: ProjectId,
@@ -44,7 +51,7 @@ def scenario_html(
     steps: Sequence[str],
     expected: str | None,
     notes: str | None = None,
-) -> dict[str, Any]:
+) -> ScenarioHtml:
     """HTML полей сценария: ``preconditions``, ``steps`` (список), ``expected``, ``notes``.
 
     Кнопка копирования — у команд в предусловиях и шагах: в ожидаемом результате код —

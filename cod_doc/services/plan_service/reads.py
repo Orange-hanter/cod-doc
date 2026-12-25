@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select, text
 
@@ -21,6 +21,7 @@ from ._types import (
     DerivedStatus,
     PlanNotFoundError,
     PlanProgress,
+    PlanSummaryPayload,
     ReadyBatch,
     SectionProgress,
 )
@@ -262,7 +263,7 @@ _DERIVED_STATUS_ALIASES = {"in_progress": DerivedStatus.IN_PROGRESS.value}
 
 def list_plans_summary(
     session: Session, project_id: ProjectId, *, status: str | None = None
-) -> list[dict[str, Any]]:
+) -> list[PlanSummaryPayload]:
     """Сводка планов проекта: scope, principle, статус и счётчики (RFC 27 F8).
 
     ``principle`` вместо ``title``: колонки заголовка у плана нет, его
@@ -282,7 +283,7 @@ def list_plans_summary(
         {
             "scope": p.scope,
             "principle": principles.get(p.plan_id),
-            "status": p.status.value,
+            "status": p.status,
             "total": p.total,
             "done": p.done,
             "in_progress": p.in_progress,

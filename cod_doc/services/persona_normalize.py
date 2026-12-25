@@ -51,7 +51,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
 import yaml
 from sqlalchemy import select
@@ -104,6 +104,28 @@ _TRANSLIT: dict[int, str | int | None] = {
 }
 
 
+class DraftSummaryPayload(TypedDict):
+    rows: int
+    stories: int
+    review: int
+    unresolved: int
+
+
+class UnresolvedStoryPayload(TypedDict):
+    story_id: str
+    reason: str
+
+
+class ApplySummaryPayload(TypedDict):
+    personas_created: int
+    personas_updated: int
+    stories_changed: int
+    stories_skipped: list[str]
+    unresolved: list[UnresolvedStoryPayload]
+    rewritten: int
+    tags_set: int
+
+
 class NormalizeError(ValueError):
     """Файл конфига не разобран: текст ошибки называет раздел."""
 
@@ -118,7 +140,7 @@ class StoryIn(NamedTuple):
 class CatalogEntry:
     key: str
     title: str
-    kind: str = PersonaKind.HUMAN.value
+    kind: PersonaKind = PersonaKind.HUMAN
     aliases: tuple[str, ...] = ()
 
 
@@ -146,7 +168,7 @@ class StoryPlan:
 class Draft:
     doc: dict[str, object]
     stories: dict[str, StoryPlan]
-    summary: dict[str, int]
+    summary: DraftSummaryPayload
 
 
 # --- конфиг -----------------------------------------------------------------
@@ -169,7 +191,7 @@ def _entry(raw: object) -> CatalogEntry:
     kind = str(raw.get("kind") or PersonaKind.HUMAN.value)
     if kind not in {k.value for k in PersonaKind}:
         raise NormalizeError(f"personas: {raw['key']}: неизвестный kind {kind!r}")
-    return CatalogEntry(raw["key"], raw["title"], kind, tuple(str(a) for a in aliases))
+    return CatalogEntry(raw["key"], raw["title"], PersonaKind(kind), tuple(str(a) for a in aliases))
 
 
 def _parse(text: str | Mapping[str, object]) -> Mapping[str, object]:
@@ -279,7 +301,7 @@ class _Catalog:
         while key in self.entries:
             key, n = f"{base}-{n}", n + 1
         kind = PersonaKind.SYSTEM if system else PersonaKind.HUMAN
-        entry = CatalogEntry(key, part[:1].upper() + part[1:], kind.value)
+        entry = CatalogEntry(key, part[:1].upper() + part[1:], kind)
         self.entries[key] = entry
         self.index[fold(part)] = entry
         self.proposed.add(key)
@@ -319,7 +341,7 @@ def _story(
         acted, concerns = [e.key for _, e in parts], []
 
     rewrite = unresolved = None
-    if any(catalog.entries[k].kind == PersonaKind.SYSTEM.value for k in acted):
+    if any(catalog.entries[k].kind == PersonaKind.SYSTEM for k in acted):
         new = _SYSTEM_RULE.sub(lambda r: (r.group(1) or "") + "Система должна ", story.narrative)
         rewrite = new if new != story.narrative else None
         reason = story.narrative.casefold().partition("чтобы")[2]
@@ -404,7 +426,7 @@ def plan(
         plans |= row_plans
     doc: dict[str, object] = {
         "personas": [
-            {"key": e.key, "title": e.title, "kind": e.kind, "aliases": list(e.aliases)}
+            {"key": e.key, "title": e.title, "kind": str(e.kind), "aliases": list(e.aliases)}
             for e in book.entries.values()
         ],
         "qualifiers": dict(cfg.qualifiers),
@@ -412,7 +434,7 @@ def plan(
         "beneficiaries": dict(cfg.beneficiaries),
         "rows": rows,
     }
-    summary = {
+    summary: DraftSummaryPayload = {
         "rows": len(rows),
         "stories": len(plans),
         "review": sum(1 for r in rows.values() if isinstance(r, dict) and r.get("review")),
@@ -486,10 +508,10 @@ def _target(
     return _Target(acted, concerns, list(_unique(tags)), rewrite)
 
 
-def _targets(rows: object) -> tuple[dict[str, _Target], list[dict[str, str]]]:
+def _targets(rows: object) -> tuple[dict[str, _Target], list[UnresolvedStoryPayload]]:
     """Итог по историям из ``rows`` и пропущенные истории ``unresolved`` с причиной."""
     targets: dict[str, _Target] = {}
-    unresolved: list[dict[str, str]] = []
+    unresolved: list[UnresolvedStoryPayload] = []
     for name, raw in _dict(rows, "rows").items():
         row = _dict(raw, f"rows: {name!r}")
         stories = _strs(row.get("stories"), f"rows: {name!r}: stories")
@@ -574,7 +596,7 @@ def _apply_story(
 
 def _write(
     session: Session, project_id: ProjectId, data: Mapping[str, object], author: str
-) -> dict[str, object]:
+) -> ApplySummaryPayload:
     cfg = load_config(data)
     targets, unresolved = _targets(data.get("rows"))
     known = {e.key for e in cfg.personas} | {p.key for p in all_for_project(session, project_id)}
@@ -613,7 +635,7 @@ def apply(
     map_doc: str | Mapping[str, object],
     author: str,
     dry_run: bool = False,
-) -> dict[str, object]:
+) -> ApplySummaryPayload:
     """Записать проверенный файл сопоставления: справочник, нарративы, рёбра, теги.
 
     Порядок: роли из ``personas`` (новые — ``persona_service.create``; у существующих

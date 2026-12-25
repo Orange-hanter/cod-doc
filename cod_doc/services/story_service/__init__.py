@@ -29,6 +29,8 @@ Caller owns the transaction.
 
 from __future__ import annotations
 
+from cod_doc.services.serializers import StoryRoles
+
 from ._types import (
     AcceptanceNotFoundError,
     BrokenLinkError,
@@ -39,6 +41,7 @@ from ._types import (
     SectionNotFoundError,
     StoryAlreadyExistsError,
     StoryCoverage,
+    StoryCoveragePayload,
     StoryNotFoundError,
     StoryPersonasError,
 )
@@ -64,7 +67,14 @@ from .crud import (
     update_status,
 )
 from .links import link
-from .personas import StoryRoles, get_personas, personas_by_story, role_labels, set_personas
+from .personas import (
+    PersonaSetsPayload,
+    SetPersonasPayload,
+    get_personas,
+    personas_by_story,
+    role_labels,
+    set_personas,
+)
 from .sections import (
     assign_section,
     create_section,
@@ -83,12 +93,15 @@ __all__ = [
     "AcceptanceNotFoundError",
     "BrokenLinkError",
     "CoverageStatus",
+    "PersonaSetsPayload",
     "SectionAlreadyExistsError",
     "SectionHasStoriesError",
     "SectionMerge",
     "SectionNotFoundError",
+    "SetPersonasPayload",
     "StoryAlreadyExistsError",
     "StoryCoverage",
+    "StoryCoveragePayload",
     "StoryNotFoundError",
     "StoryPersonasError",
     "StoryRoles",
