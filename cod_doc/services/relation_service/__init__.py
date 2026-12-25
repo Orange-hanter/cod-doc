@@ -16,7 +16,7 @@ from ._types import (
     VerifyReport,
 )
 from .edges import relate, unrelate
-from .read import edges, relations
+from .read import edges, neighbours, relations
 from .serialize import edge_to_dict, report_to_dict, type_info_to_dict, view_to_dict
 from .types import define_type, deprecate_type, relation_types
 from .verify import verify
@@ -32,6 +32,7 @@ __all__ = [
     "deprecate_type",
     "edge_to_dict",
     "edges",
+    "neighbours",
     "relate",
     "relation_types",
     "relations",

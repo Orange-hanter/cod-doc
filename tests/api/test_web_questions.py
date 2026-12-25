@@ -20,7 +20,8 @@ from cod_doc.domain.entities import (
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import doc_service, question_service
+from cod_doc.services import doc_service, question_service, relation_service
+from cod_doc.services.project_lookup import require_project_id
 from tests._assist_mcp import assist_demo, close_session, open_session, say  # noqa: F401
 from tests.api.test_web_assist_proposals import _propose
 
@@ -234,6 +235,32 @@ def test_document_page_lists_linked_questions(q_client) -> None:  # type: ignore
     assert r.status_code == 200
     assert 'id="questions"' in r.text
     assert f'href="/p/{SLUG}/questions/Q-001"' in r.text
+
+
+def test_document_page_lists_question_linked_through_graph(q_client, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """REL-019: связь, записанная ``relate``, видна в блоке «Вопросы», а не только в связях."""
+    engine = make_engine(f"sqlite:///{tmp_path / SLUG / '.cod-doc' / 'state.db'}")
+    with transactional(make_session_factory(engine)) as session:
+        pid = require_project_id(session, SLUG)
+        question_service.create(
+            session,
+            project_id=pid,
+            title="Граф?",
+            question="?",
+            author="human:test",
+            question_id="Q-900",
+        )
+        relation_service.relate(
+            session,
+            project_id=pid,
+            from_ref="question:Q-900",
+            type="about",
+            to_ref="document:docs/billing",
+            author="human:test",
+        )
+    engine.dispose()
+    block = q_client.get(f"/p/{SLUG}/docs/docs/billing").text.partition('id="questions"')[2]
+    assert f'href="/p/{SLUG}/questions/Q-900"' in block.partition('id="relations"')[0]
 
 
 def test_list_tabs_count_every_status_and_keep_filters(q_client) -> None:  # type: ignore[no-untyped-def]
