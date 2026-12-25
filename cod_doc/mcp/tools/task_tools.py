@@ -970,6 +970,8 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
+        blocked_by: list[str] | None = None,
+        waiting_for: str | None = None,
     ) -> dict[str, Any]:
         """Update a task's status directly.
 
@@ -988,6 +990,15 @@ def register(mcp: FastMCP) -> None:
         Legal transitions and aliases are the single source of truth in
         cod_doc/services/task_status_machine.py (ALLOWED_TRANSITIONS).
         Raises ValueError("Invalid status transition: …") on illegal edges.
+
+        ``blocked`` needs a cause (WRK-004): ``blocked_by`` (task IDs, stored as
+        dependency edges) or ``waiting_for`` (the person or event expected,
+        stored in ``blocked_reason``), each with ``reason`` saying what must
+        happen. A cause recorded earlier (task_set_blocker, an open blocker) is
+        enough. Moving back to todo / in_progress clears ``blocked_reason``.
+
+        ``in_review`` waits for a human: put the awaited decision in ``reason``
+        (approval_request moves linked tasks there itself).
 
         Does not validate blocking dependencies — use task.complete for the
         guarded done transition.
@@ -1014,6 +1025,8 @@ def register(mcp: FastMCP) -> None:
                     new_status=TaskStatus(new_status),
                     author=author,
                     reason=reason,
+                    blocked_by=blocked_by or (),
+                    waiting_for=waiting_for,
                 )
                 # FLW-001: событие task.status_changed (с old_status) пишет сам
                 # сервис; второе отсюда дублировало переход в ленте и метриках.

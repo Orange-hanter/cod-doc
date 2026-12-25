@@ -194,7 +194,12 @@ def test_update_status_response_carries_relations(
     tools = _tools(monkeypatch, factory, pid)
 
     dry = tools["task_update_status"](
-        project=PROJECT, task_id="TA-003", new_status="blocked", dry_run=True
+        project=PROJECT,
+        task_id="TA-003",
+        new_status="blocked",
+        waiting_for="API",
+        reason="ключ",
+        dry_run=True,
     )
     assert dry["dry_run"] is True
     assert dry["plan_scope"] == PLAN_SCOPE
@@ -203,7 +208,13 @@ def test_update_status_response_carries_relations(
     assert dry["blocked_by"] == ["TA-002"]
     assert _status(factory, pid, "TA-003") == "todo"
 
-    out = tools["task_update_status"](project=PROJECT, task_id="TA-003", new_status="blocked")
+    out = tools["task_update_status"](
+        project=PROJECT,
+        task_id="TA-003",
+        new_status="blocked",
+        waiting_for="API",
+        reason="ключ",
+    )
     assert "dry_run" not in out
     assert out["plan_scope"] == PLAN_SCOPE
     assert out["section_letter"] == SECTION_LETTER
@@ -273,7 +284,11 @@ def test_mutation_response_matches_task_get(
         ("task_complete", {"task_id": "TA-003", "commit_sha": "abc1234"}, "TA-003"),
         ("task_set_blocker", {"task_id": "TA-001", "reason": "ждём API"}, "TA-001"),
         ("task_clear_blocker", {"task_id": "TA-001"}, "TA-001"),
-        ("task_update_status", {"task_id": "TA-001", "new_status": "blocked"}, "TA-001"),
+        (
+            "task_update_status",
+            {"task_id": "TA-001", "new_status": "blocked", "waiting_for": "API", "reason": "ключ"},
+            "TA-001",
+        ),
         ("task_remove_dependency", {"task_id": "TA-005", "blocker_id": "TA-004"}, "TA-005"),
     ]
     for name, kwargs, task_id in mutations:
@@ -319,7 +334,10 @@ def test_query_count_not_above_task_get(
         ("task_complete", {"task_id": "TA-003", "commit_sha": "abc1234"}),
         ("task_set_blocker", {"task_id": "TA-001", "reason": "ждём API"}),
         ("task_clear_blocker", {"task_id": "TA-001"}),
-        ("task_update_status", {"task_id": "TA-001", "new_status": "blocked"}),
+        (
+            "task_update_status",
+            {"task_id": "TA-001", "new_status": "blocked", "waiting_for": "API", "reason": "ключ"},
+        ),
         ("task_remove_dependency", {"task_id": "TA-005", "blocker_id": "TA-004"}),
     ]
     for name, kwargs in mutations:

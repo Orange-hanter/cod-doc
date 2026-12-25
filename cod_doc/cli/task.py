@@ -499,7 +499,9 @@ def task_create(
 @click.argument("new_status", metavar="STATUS", type=click.Choice(_STATUS_VALUES))
 @click.option("--project", "-p", required=True, help="Project slug")
 @click.option("--author", default="cli", show_default=True)
-@click.option("--reason", default=None)
+@click.option("--reason", default=None, help="Why; for 'blocked' — what must happen")
+@click.option("--blocked-by", multiple=True, metavar="TASK_ID", help="Blocking task; repeatable")
+@click.option("--waiting-for", default=None, help="Person or event the blocked task waits for")
 @click.pass_context
 def task_status(
     ctx: click.Context,
@@ -508,12 +510,17 @@ def task_status(
     project: str,
     author: str,
     reason: str | None,
+    blocked_by: tuple[str, ...],
+    waiting_for: str | None,
 ) -> None:
-    """Update task status (does not validate deps; use 'complete' for done)."""
+    """Update task status (does not validate deps; use 'complete' for done).
+
+    'blocked' needs a cause: --blocked-by or --waiting-for, with --reason.
+    """
     from cod_doc.infra.db import transactional
     from cod_doc.services import task_service
     from cod_doc.services.task_service import TaskNotFoundError
-    from cod_doc.services.task_status_machine import StatusTransitionError
+    from cod_doc.services.task_status_machine import BlockReasonRequiredError
 
     cfg: Config = ctx.obj["config"]
     sf = _make_session(project, cfg)
@@ -527,11 +534,19 @@ def task_status(
                 new_status=TaskStatus(new_status),
                 author=author,
                 reason=reason,
+                blocked_by=blocked_by,
+                waiting_for=waiting_for,
             )
     except TaskNotFoundError:
         console.print(f"[red]Task '{task_id}' not found.[/red]")
         sys.exit(1)
-    except StatusTransitionError as exc:
+    except BlockReasonRequiredError as exc:
+        console.print(str(exc), style="red", markup=False)
+        base = f"  → cod-doc task status {task_id} blocked -p {project} --reason '…'"
+        console.print(f"{base} --blocked-by ID", style="dim", markup=False)
+        console.print(f"{base} --waiting-for '…'", style="dim", markup=False)
+        sys.exit(1)
+    except ValueError as exc:
         # ADO-039: todo→in_progress enforce'ится через checkout. Текст ошибки
         # приходит из сервиса и называет MCP-тул `task_checkout`; для того, кто
         # работает из терминала, дописываем реальную CLI-команду (ADO-157).

@@ -120,6 +120,7 @@ def _render_task_head(
     project_name: str,
     task: Any,
     inline_alert: tuple[str, str] | None = None,
+    ask_block: dict[str, str] | None = None,
     repo_url: str | None = None,
 ) -> HTMLResponse:
     """Шапка задачи вместо строки — ответ контролам карточки (`view=detail`).
@@ -128,14 +129,16 @@ def _render_task_head(
     таблицы там нет, и `<tr>` из `_render_task_row` htmx вставил бы внутрь
     самого `<select>`. Удачная запись дополнительно шлёт `HX-Trigger`: по нему
     шторка перечитает список под собой при закрытии. Отказ задачу не менял —
-    событие не нужно, только алерт.
+    событие не нужно, только алерт. ``ask_block`` — введённое в форму причины
+    блокировки (WRK-004): шапка возвращается с раскрытой формой.
     """
     head_html = templates.get_template("_frag/task_head.html").render(
         request=request,
         project={"name": project_name},
+        ask_block=ask_block,
         **task_head_context(session, project_db_id, task, repo_url=repo_url),
     )
     response = HTMLResponse(head_html + _render_oob_alert(inline_alert))
-    if inline_alert is None:
+    if inline_alert is None and ask_block is None:
         response.headers.update(task_changed_header(task.task_id))
     return response

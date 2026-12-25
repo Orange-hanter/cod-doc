@@ -452,6 +452,57 @@ def test_status_done_records_completion(tasks_client) -> None:
     assert _events(entry, "AUTH-002")[-1] == "task.completed"
 
 
+def _post_block(client: TestClient, **fields: str) -> str:
+    r = client.post(
+        "/p/demo/tasks/AUTH-001/status",
+        data={"status": "blocked", "view": "detail", **fields},
+        headers={"HX-Request": "true"},
+    )
+    assert r.status_code == 200
+    return r.text
+
+
+def test_blocked_from_the_card_asks_for_the_cause(tasks_client) -> None:
+    """WRK-004: выбор blocked раскрывает форму, а не переводит задачу молча."""
+    client, entry = tasks_client
+    asked = _post_block(client)
+    assert 'name="waiting_for"' in asked
+    assert "task-block-error" not in asked
+    assert _task_row(entry, "AUTH-001") == ("todo", None)
+
+    refused = _post_block(client, blocked_by="AUTH-404", reason="нужен <b>API</b>")
+    assert "AUTH-404 не найдена" in refused
+    nobody = _post_block(client, reason="нужен API")
+    assert "Укажите задачу или человека" in nobody
+    assert "blocked_by)" not in nobody  # имён полей сервиса на экране нет
+    assert "нужен &lt;b&gt;API&lt;/b&gt;" in refused  # введённое не теряется
+    assert _task_row(entry, "AUTH-001") == ("todo", None)
+
+    blocked = _post_block(client, blocked_by="AUTH-002", waiting_for="Данил", reason="нужен API")
+    assert 'name="waiting_for"' not in blocked
+    assert _task_row(entry, "AUTH-001")[0] == "blocked"
+    page = client.get("/p/demo/tasks/AUTH-001").text
+    assert "Ждём: Данил — нужен API" in page
+    assert '<a href="/p/demo/tasks/AUTH-002" data-peek>AUTH-002</a>' in page
+
+
+def test_blocked_from_the_table_names_what_is_missing(tasks_client) -> None:
+    client, entry = tasks_client
+    body = _post_status(client, "AUTH-001", "blocked")
+    assert "alert-error" in body
+    assert "Укажите задачу или человека" in body
+    assert _task_row(entry, "AUTH-001") == ("todo", None)
+
+
+@pytest.mark.parametrize(("was", "wanted"), [("done", "blocked"), ("cancelled", "in_progress")])
+def test_closed_task_does_not_jump_in_web(tasks_client, was: str, wanted: str) -> None:
+    client, entry = tasks_client
+    with sqlite3.connect(f"{entry.path}/.cod-doc/state.db") as conn:
+        conn.execute("UPDATE task SET status = ? WHERE task_id = 'AUTH-001'", (was,))
+    assert "only these are allowed" in _post_status(client, "AUTH-001", wanted)
+    assert _task_row(entry, "AUTH-001")[0] == was
+
+
 def test_status_done_is_refused_while_blocker_is_open(tasks_client) -> None:
     client, entry = tasks_client
     engine = make_engine(f"sqlite:///{entry.path}/.cod-doc/state.db")

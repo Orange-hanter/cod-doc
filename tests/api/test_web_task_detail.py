@@ -271,7 +271,7 @@ def test_task_detail_status_select_offers_only_canonical(task_detail_client) -> 
     _force_raw_status(entry, "DET-002", "todo")
 
     body = client.get(f"/p/{entry.name}/tasks/DET-002").text
-    for canonical in ("backlog", "todo", "in_progress", "in_review", "blocked", "done"):
+    for canonical in ("backlog", "todo", "in_progress", "blocked", "cancelled"):
         assert f'<option value="{canonical}"' in body
     assert '<option value="pending"' not in body
     assert '<option value="in-progress"' not in body

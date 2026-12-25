@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
     TaskStatus,
     canonical_task_status,
 )
+from cod_doc.services.task_status_machine import ALLOWED_TRANSITIONS
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates" / "web"
 STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
@@ -70,13 +71,20 @@ DOCUMENT_TYPES: list[str] = [t.value for t in DocumentType]
 def task_status_choices(current: str | None = None) -> list[tuple[str, str]]:
     """Пары `(value, label)` для `<select name="status">`.
 
-    Канонические семь — плюс собственное написание задачи, если оно легаси:
+    WRK-004: для задачи — её статус и те, куда из него можно перейти
+    (`ALLOWED_TRANSITIONS`); без `current` и для чужого написания — все семь. Плюс собственное написание задачи, если оно легаси:
     иначе `<select>` молча теряет выбранный пункт и показывает первый по
     списку. Так выглядит ещё не мигрированная БД или восстановленный бэкап,
     и врать о её содержимом форма не должна. Легаси помечено в видимой
     подписи, а не только в тултипе.
     """
-    options = [(value, value) for value in TASK_STATUS_OPTIONS]
+    bucket = canonical_task_status(current) if current else ""
+    allowed = ALLOWED_TRANSITIONS.get(bucket)
+    options = [
+        (value, value)
+        for value in TASK_STATUS_OPTIONS
+        if allowed is None or value in allowed or value == bucket
+    ]
     if current and current not in TASK_STATUS_OPTIONS:
         label = f"{current} (legacy)" if current in TASK_STATUS_ALIASES else current
         options.append((current, label))

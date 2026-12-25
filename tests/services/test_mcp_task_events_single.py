@@ -85,12 +85,25 @@ def test_status_change_via_mcp_writes_one_event_with_old_status(
     tools: dict[str, Callable[..., Any]], sf: sessionmaker[Session]
 ) -> None:
     tools["task_update_status"](
-        project="ev", task_id="EV-001", new_status="blocked", author=AUTHOR, reason="waits"
+        project="ev",
+        task_id="EV-001",
+        new_status="blocked",
+        author=AUTHOR,
+        reason="waits",
+        waiting_for="infra",
     )
     events = _events(sf, "task.status_changed")
     assert len(events) == 1, events
     assert events[0].get("old_status") == "todo"
     assert events[0].get("new_status") == "blocked"
+
+
+def test_blocked_via_mcp_needs_a_cause(tools: dict[str, Callable[..., Any]]) -> None:
+    """WRK-004: одного ``reason`` мало — не сказано, кого ждём."""
+    with pytest.raises(ValueError, match="waiting_for"):
+        tools["task_update_status"](
+            project="ev", task_id="EV-001", new_status="blocked", author=AUTHOR, reason="waits"
+        )
 
 
 def test_complete_via_mcp_writes_one_completed_event(

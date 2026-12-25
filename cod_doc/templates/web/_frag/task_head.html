@@ -53,6 +53,18 @@ and an id target would hit the page behind. #}
   </div>
 </header>
 
+{#- WRK-004: чего ждёт задача. Ребро на блокер — ссылкой, внешняя причина — текстом. -#}
+{%- if task.blocked_reason or task.open_blockers %}
+<div class="l-banner l-banner-info" role="status">
+  <span class="l-banner-text">
+    {%- if task.blocked_reason %}{{ task.blocked_reason }}{% endif %}
+    {%- if task.open_blockers %}{{ " · " if task.blocked_reason }}Ждёт задачи:
+      {% for id in task.open_blockers %}<a href="/p/{{ project.name }}/tasks/{{ id }}" data-peek>{{ id }}</a>{{ ", " if not loop.last }}{% endfor %}
+    {%- endif -%}
+  </span>
+</div>
+{%- endif %}
+
 <aside class="task-head-actions">
   <form class="task-status-form"
         method="post"
@@ -100,4 +112,36 @@ and an id target would hit the page behind. #}
     </form>
   {% endif %}
 </aside>
+
+{#- Форма причины: выбран blocked без причины, либо задача уже заблокирована без неё. -#}
+{%- set _no_cause = task.status == "blocked" and not task.blocked_reason and not task.open_blockers -%}
+{%- if ask_block or _no_cause %}
+{%- set _b = ask_block or {} %}
+<form method="post"
+      action="/p/{{ project.name }}/tasks/{{ task.task_id }}/status"
+      class="task-head-actions task-block-form"
+      hx-post="/p/{{ project.name }}/tasks/{{ task.task_id }}/status"
+      hx-vals='{"view": "detail"}'
+      hx-target="closest .task-head"
+      hx-swap="outerHTML">
+  <input type="hidden" name="status" value="blocked">
+  <p class="task-block-title">
+    {{- "Причина блокировки не указана. Чего ждёт задача?" if _no_cause else "Чего ждёт задача? Заполните первое или второе поле." -}}
+  </p>
+  {% if _b.error %}<p class="task-block-error" role="alert">{{ _b.error }}</p>{% endif %}
+  <div class="task-complete-fields">
+    <label class="field"><span class="l-eyebrow">Другую задачу</span>
+      <input type="text" name="blocked_by" value="{{ _b.blocked_by or "" }}" placeholder="WRK-12"
+             autocomplete="off" spellcheck="false"{{ " autofocus" if ask_block }}></label>
+    <label class="field"><span class="l-eyebrow">Человека или событие</span>
+      <input type="text" name="waiting_for" value="{{ _b.waiting_for or "" }}" placeholder="Данил" autocomplete="off"></label>
+    <label class="field field-wide"><span class="l-eyebrow">Что должно произойти</span>
+      <textarea name="reason" rows="2" required>{{ _b.reason or "" }}</textarea></label>
+  </div>
+  <div class="task-block-actions">
+    {{ ui.button("Записать причину" if _no_cause else "Заблокировать", "primary", type="submit") }}
+    {% if not _no_cause %}{{ ui.button("Отмена", "ghost", attrs={"onclick": "this.closest('form').remove()"}) }}{% endif %}
+  </div>
+</form>
+{%- endif %}
 </div>

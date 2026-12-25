@@ -105,6 +105,12 @@ def task_head_context(
             "status": task.status.value,
             "priority": task.priority.value,
             "completed_commit": task.completed_commit,
+            "blocked_reason": task.blocked_reason,
+            "open_blockers": (
+                tasks.open_blockers(session, task.row_id)
+                if task.status is TaskStatus.BLOCKED and task.row_id is not None
+                else []
+            ),
         },
         "plan": (
             {"plan_id": plan.row_id, "scope": plan.scope}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -12,10 +12,15 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import revision_service as rev
 from cod_doc.services import task_service
+from cod_doc.services.task_status_machine import BlockReasonRequiredError
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.entities import Task
 
 
 def _seed(session: Session) -> tuple[int, int, int]:
@@ -210,3 +215,97 @@ def test_list_blocked_excludes_done_tasks(engine_with_schema) -> None:  # type: 
         )
 
         assert task_service.list_blocked(session, p) == []
+
+
+# ── WRK-004: перевод в blocked требует причину ──────────────────────────────
+
+
+def _status(session: Session, p: int, tid: str, status: TaskStatus, **kwargs: Any) -> Task:
+    return task_service.update_status(
+        session, project_id=p, task_id=tid, new_status=status, author="human:test", **kwargs
+    )
+
+
+@pytest.fixture
+def two_tasks(engine_with_schema) -> Iterator[tuple[Session, int]]:  # type: ignore[no-untyped-def]
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        p, pl, s = _seed(session)
+        _make(session, p, pl, s, "PR-001")
+        _make(session, p, pl, s, "PR-002")
+        yield session, p
+
+
+@pytest.mark.parametrize(
+    ("cause", "message"),
+    [
+        ({}, "чего ждёт задача"),
+        ({"reason": "потом"}, "чего ждёт задача"),
+        ({"waiting_for": "Данил"}, "пояснение"),
+        ({"blocked_by": ["PR-002"]}, "пояснение"),
+        ({"blocked_by": ["PR-404"], "reason": "x"}, "PR-404 не найдена"),
+        ({"blocked_by": ["PR-001"], "reason": "x"}, "ждали бы друг друга"),
+    ],
+)
+def test_blocked_is_refused_without_a_full_cause(
+    two_tasks: tuple[Session, int], cause: dict[str, Any], message: str
+) -> None:
+    session, p = two_tasks
+    for strict in (True, False):
+        with pytest.raises(BlockReasonRequiredError, match=message):
+            _status(session, p, "PR-001", TaskStatus.BLOCKED, strict=strict, **cause)
+    task = task_service.get(session, "PR-001", project_id=p)
+    assert task is not None
+    assert task.status is TaskStatus.TODO
+    assert task.blocked_reason is None
+
+
+def test_blocked_by_a_task_becomes_an_edge(two_tasks: tuple[Session, int]) -> None:
+    session, p = two_tasks
+    task = _status(session, p, "PR-001", TaskStatus.BLOCKED, blocked_by=["PR-002"], reason="API")
+    assert task.status is TaskStatus.BLOCKED
+    assert task.row_id is not None
+    assert task_service.open_blockers(session, task.row_id) == ["PR-002"]
+
+
+def test_closed_task_cannot_hold_another(two_tasks: tuple[Session, int]) -> None:
+    session, p = two_tasks
+    task_service.complete(session, project_id=p, task_id="PR-002", author="human:test")
+    with pytest.raises(BlockReasonRequiredError, match="уже закрыта"):
+        _status(session, p, "PR-001", TaskStatus.BLOCKED, blocked_by=["PR-002"], reason="API")
+
+
+def test_external_cause_is_stored_and_lifted_with_the_status(
+    two_tasks: tuple[Session, int],
+) -> None:
+    session, p = two_tasks
+    blocked = _status(
+        session, p, "PR-001", TaskStatus.BLOCKED, waiting_for="Данил", reason="пришлёт ключ"
+    )
+    assert blocked.blocked_reason == "Ждём: Данил — пришлёт ключ"
+    # С оставшейся причиной задача в todo не вернулась бы в ready_tasks.
+    assert _status(session, p, "PR-001", TaskStatus.TODO).blocked_reason is None
+
+
+def test_cause_recorded_earlier_is_enough(two_tasks: tuple[Session, int]) -> None:
+    session, p = two_tasks
+    task_service.set_blocker(
+        session, project_id=p, task_id="PR-001", reason="ждём Данила", author="human:test"
+    )
+    task = _status(session, p, "PR-001", TaskStatus.BLOCKED)
+    assert (task.status, task.blocked_reason) == (TaskStatus.BLOCKED, "ждём Данила")
+
+
+def test_task_blocked_before_the_rule_keeps_working(two_tasks: tuple[Session, int]) -> None:
+    """Старую задачу без причины можно оставить, дополнить причиной и вернуть в работу."""
+    session, p = two_tasks
+    _status(session, p, "PR-001", TaskStatus.BLOCKED, force=True)
+    assert _status(session, p, "PR-001", TaskStatus.BLOCKED).blocked_reason is None
+    named = _status(session, p, "PR-001", TaskStatus.BLOCKED, waiting_for="Данил", reason="ключ")
+    assert named.blocked_reason == "Ждём: Данил — ключ"
+    assert _status(session, p, "PR-001", TaskStatus.TODO).status is TaskStatus.TODO
+
+
+def test_cause_belongs_to_blocked_only(two_tasks: tuple[Session, int]) -> None:
+    session, p = two_tasks
+    with pytest.raises(ValueError, match="только при переводе в blocked"):
+        _status(session, p, "PR-001", TaskStatus.BACKLOG, waiting_for="Данил", reason="ключ")

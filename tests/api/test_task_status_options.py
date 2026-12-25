@@ -38,14 +38,25 @@ def test_options_are_ordered_by_lifecycle_not_by_enum() -> None:
 
 def test_choices_default_to_canonical_only() -> None:
     assert [value for value, _label in task_status_choices()] == TASK_STATUS_OPTIONS
-    assert [value for value, _label in task_status_choices("done")] == TASK_STATUS_OPTIONS
+
+
+def test_choices_for_a_task_follow_the_transition_table() -> None:
+    """WRK-004: форма не предлагает переход, который сервис отклонит."""
+    assert [value for value, _label in task_status_choices("done")] == [
+        "todo",
+        "in_progress",
+        "done",
+    ]
+    assert "blocked" not in {value for value, _label in task_status_choices("cancelled")}
 
 
 def test_choices_keep_a_legacy_current_value() -> None:
     """Не мигрированная БД (или восстановленный бэкап) не теряет выбранный пункт."""
     choices = task_status_choices("pending")
     assert ("pending", "pending (legacy)") in choices
-    assert [value for value, _label in choices][:-1] == TASK_STATUS_OPTIONS
+    assert [value for value, _label in choices][:-1] == [
+        value for value, _label in task_status_choices("todo")
+    ]
 
 
 def test_choices_keep_an_unknown_current_value_unlabelled() -> None:
