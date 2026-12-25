@@ -1204,13 +1204,14 @@ def _open_questions(
     session: Session, project_id: ProjectId, target_kind: str, target_id: str
 ) -> list[dict[str, Any]]:
     link_kind = _QUESTION_TARGET_KINDS.get(target_kind)
-    return question_service.open_questions_for_context(
+    found = question_service.open_questions_for_context(
         session,
         project_id,
         target_kind=QuestionLinkKind(link_kind) if link_kind else None,
         target_ref=target_id if link_kind else None,
         limit=_MAX_OPEN_QUESTIONS,
     )
+    return [dict(q) for q in found]
 
 
 def _master_stale(session: Session, project_id: ProjectId) -> bool:

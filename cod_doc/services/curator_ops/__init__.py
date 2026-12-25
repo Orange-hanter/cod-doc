@@ -12,13 +12,12 @@ Approval ``doc_patch`` несёт операцию и её аргументы, �
 from __future__ import annotations
 
 from . import adr_ops, doc_ops, graph_ops, question_ops, story_ops, task_ops
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, HeadKind
+from ._base import ApplyContext, CuratorOp, CuratorOpError, HeadKind
 from .doc_ops import retarget_links
 
 __all__ = [
     "CURATOR_OPS",
     "ApplyContext",
-    "Args",
     "CuratorOp",
     "CuratorOpError",
     "HeadKind",

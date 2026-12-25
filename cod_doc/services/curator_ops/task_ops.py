@@ -10,15 +10,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind, Priority, TaskType
+from cod_doc.domain.json_types import JsonValue  # noqa: TC001 — pydantic читает в рантайме
 from cod_doc.infra.models import DependencyModel
 from cod_doc.services import plan_service, revision_service, story_service, task_service
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, field_diff
+from ._base import (
+    ApplyContext,
+    CuratorOp,
+    CuratorOpError,
+    Op,
+    Params,
+    enum_arg,
+    field_diff,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -39,6 +48,67 @@ _SERVICE_ERRORS = (
 )
 
 
+class _NoSubject(TypedDict):
+    """Головы у операции нет — ``head`` не читает ни одного аргумента."""
+
+
+class TaskCreateArgs(TypedDict):
+    plan_scope: JsonValue
+    section_letter: JsonValue
+    title: JsonValue
+    type: JsonValue
+    priority: JsonValue
+    description: NotRequired[JsonValue]
+    acceptance: NotRequired[JsonValue]
+    affects_files: NotRequired[JsonValue]
+    blocked_by: NotRequired[JsonValue]
+    story_id: NotRequired[JsonValue]
+
+
+class TaskSubject(TypedDict):
+    task_id: JsonValue
+
+
+class TaskUpdateArgs(TaskSubject):
+    description: NotRequired[JsonValue]
+    acceptance: NotRequired[JsonValue]
+
+
+class DependencyArgs(TaskSubject):
+    blocker_task_id: JsonValue
+    note: JsonValue
+
+
+class _CreateTaskFields(TypedDict):
+    """Именованные аргументы ``task_service.create``."""
+
+    plan_id: int
+    section_id: int
+    title: str
+    type: TaskType
+    priority: Priority
+    description: str | None
+    acceptance: str | None
+    affected_files: list[str]
+    blocked_by: list[str]
+    story_id: str | None
+
+
+class TaskIdResult(TypedDict):
+    task_id: str | None
+
+
+class TaskChangedResult(TypedDict):
+    task_id: str
+    changed: list[str]
+
+
+class DependencyResult(TypedDict):
+    task_id: str
+    blocker_task_id: str
+    op: str | None
+
+
 def _task(session: Session, project_id: ProjectId, task_id: object) -> Task:
     found = task_service.get(session, str(task_id), project_id=project_id)
     if found is None or found.row_id is None:
@@ -46,15 +116,13 @@ def _task(session: Session, project_id: ProjectId, task_id: object) -> Task:
     return found
 
 
-def _str_list(args: Args, key: str) -> list[str]:
-    value = args.get(key, [])
+def _str_list(value: object, key: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise CuratorOpError(f"{key} — список строк")
     return value
 
 
-def _opt_text(args: Args, key: str) -> str | None:
-    value = args.get(key)
+def _opt_text(value: object, key: str) -> str | None:
     if value is not None and not isinstance(value, str):
         raise CuratorOpError(f"{key} — строка")
     return value
@@ -65,16 +133,18 @@ def _opt_text(args: Args, key: str) -> str | None:
 # --------------------------------------------------------------------- #
 
 
-def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: _NoSubject) -> str | None:
     return None
 
 
-def _create_plan(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
+def _create_plan(
+    session: Session, project_id: ProjectId, args: TaskCreateArgs
+) -> _CreateTaskFields:
     title = args["title"]
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE_CHARS:
         raise CuratorOpError(f"title — непустая строка до {MAX_TITLE_CHARS} символов")
     try:
-        kind, priority = TaskType(args["type"]), Priority(args["priority"])
+        kind, priority = enum_arg(TaskType, args["type"]), enum_arg(Priority, args["priority"])
         plan_id = plan_service.require_plan_in_project(session, project_id, str(args["plan_scope"]))
     except ValueError as exc:
         raise CuratorOpError(str(exc)) from None
@@ -92,10 +162,10 @@ def _create_plan(session: Session, project_id: ProjectId, args: Args) -> dict[st
         )
     if (twin := task_service.find_duplicate_by_title(session, project_id, title)) is not None:
         raise CuratorOpError(f"задача с таким заголовком уже есть: {twin.task_id}")
-    blocked_by = _str_list(args, "blocked_by")
+    blocked_by = _str_list(args.get("blocked_by", []), "blocked_by")
     for blocker in blocked_by:
         _task(session, project_id, blocker)
-    story_id = _opt_text(args, "story_id")
+    story_id = _opt_text(args.get("story_id"), "story_id")
     if story_id is not None and story_service.get(session, story_id, project_id=project_id) is None:
         raise CuratorOpError(f"истории {story_id!r} нет")
     return {
@@ -104,15 +174,15 @@ def _create_plan(session: Session, project_id: ProjectId, args: Args) -> dict[st
         "title": title,
         "type": kind,
         "priority": priority,
-        "description": _opt_text(args, "description"),
-        "acceptance": _opt_text(args, "acceptance"),
-        "affected_files": _str_list(args, "affects_files"),
+        "description": _opt_text(args.get("description"), "description"),
+        "acceptance": _opt_text(args.get("acceptance"), "acceptance"),
+        "affected_files": _str_list(args.get("affects_files", []), "affects_files"),
         "blocked_by": blocked_by,
         "story_id": story_id,
     }
 
 
-def _task_create_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _task_create_preview(session: Session, project_id: ProjectId, args: TaskCreateArgs) -> str:
     _create_plan(session, project_id, args)
     lines = [
         f"+ task (todo): {args['title']}",
@@ -125,13 +195,13 @@ def _task_create_preview(session: Session, project_id: ProjectId, args: Args) ->
         if value := args.get(key):
             lines += [f"+ {key}:", *(f"+   {line}" for line in str(value).splitlines())]
     for key in ("affects_files", "blocked_by"):
-        lines += [f"+ {key}: {item}" for item in _str_list(args, key)]
+        lines += [f"+ {key}: {item}" for item in _str_list(args.get(key, []), key)]
     return "\n".join(lines) + "\n"
 
 
 def _task_create_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: TaskCreateArgs, author: str, ctx: ApplyContext
+) -> TaskIdResult:
     plan = _create_plan(session, project_id, args)
     try:
         created = task_service.create(
@@ -152,7 +222,7 @@ def _task_create_apply(
 # --------------------------------------------------------------------- #
 
 
-def _task_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _task_head(session: Session, project_id: ProjectId, args: TaskSubject) -> str | None:
     found = _task(session, project_id, args["task_id"])
     assert found.row_id is not None
     return revision_service.head_for_entity(
@@ -161,14 +231,14 @@ def _task_head(session: Session, project_id: ProjectId, args: Args) -> str | Non
 
 
 def _update_changes(
-    session: Session, project_id: ProjectId, args: Args
+    session: Session, project_id: ProjectId, args: TaskUpdateArgs
 ) -> tuple[Task, dict[str, str]]:
     found = _task(session, project_id, args["task_id"])
     changes: dict[str, str] = {}
     for field in _TEXT_FIELDS:
         if field not in args:
             continue
-        new = _opt_text(args, field)
+        new = _opt_text(args.get(field), field)
         if new is None:
             raise CuratorOpError(f"{field} — строка")
         if new != (getattr(found, field) or ""):
@@ -178,7 +248,7 @@ def _update_changes(
     return found, changes
 
 
-def _task_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _task_update_preview(session: Session, project_id: ProjectId, args: TaskUpdateArgs) -> str:
     found, changes = _update_changes(session, project_id, args)
     return "\n".join(
         field_diff(f"{found.task_id}.{f}", getattr(found, f), new) for f, new in changes.items()
@@ -186,8 +256,8 @@ def _task_update_preview(session: Session, project_id: ProjectId, args: Args) ->
 
 
 def _task_update_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: TaskUpdateArgs, author: str, ctx: ApplyContext
+) -> TaskChangedResult:
     found, changes = _update_changes(session, project_id, args)
     assert found.task_id is not None
     reason = ctx.reason("task_update", found.task_id)
@@ -220,7 +290,9 @@ def _task_update_apply(
 # --------------------------------------------------------------------- #
 
 
-def _dependency_pair(session: Session, project_id: ProjectId, args: Args) -> tuple[Task, Task, str]:
+def _dependency_pair(
+    session: Session, project_id: ProjectId, args: DependencyArgs
+) -> tuple[Task, Task, str]:
     note = args["note"]
     if not isinstance(note, str) or not note.strip():
         raise CuratorOpError("note обязателен: ребро несёт мотивацию")
@@ -248,14 +320,14 @@ def _dependency_pair(session: Session, project_id: ProjectId, args: Args) -> tup
     return task, blocker, note
 
 
-def _dependency_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _dependency_preview(session: Session, project_id: ProjectId, args: DependencyArgs) -> str:
     task, blocker, note = _dependency_pair(session, project_id, args)
     return f"+ {task.task_id} blocked_by {blocker.task_id}: {note}\n"
 
 
 def _dependency_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: DependencyArgs, author: str, ctx: ApplyContext
+) -> DependencyResult:
     task, blocker, note = _dependency_pair(session, project_id, args)
     assert task.task_id is not None and blocker.task_id is not None
     try:
@@ -274,10 +346,12 @@ def _dependency_apply(
 
 
 OPS: dict[str, CuratorOp] = {
-    "task_create": CuratorOp(
-        head=_no_head,
-        apply=_task_create_apply,
-        preview=_task_create_preview,
+    "task_create": Op(
+        head_args=_NoSubject,
+        args=TaskCreateArgs,
+        head_fn=_no_head,
+        apply_fn=_task_create_apply,
+        preview_fn=_task_create_preview,
         head_kind="none",
         params=Params(
             {
@@ -295,18 +369,22 @@ OPS: dict[str, CuratorOp] = {
             },
         ),
     ),
-    "task_update": CuratorOp(
-        head=_task_head,
-        apply=_task_update_apply,
-        preview=_task_update_preview,
+    "task_update": Op(
+        head_args=TaskSubject,
+        args=TaskUpdateArgs,
+        head_fn=_task_head,
+        apply_fn=_task_update_apply,
+        preview_fn=_task_update_preview,
         head_kind="revision",
         params=Params({"task_id": "id задачи"}, _TEXTS),
         subject_keys=("task_id",),
     ),
-    "task_add_dependency": CuratorOp(
-        head=_task_head,
-        apply=_dependency_apply,
-        preview=_dependency_preview,
+    "task_add_dependency": Op(
+        head_args=TaskSubject,
+        args=DependencyArgs,
+        head_fn=_task_head,
+        apply_fn=_dependency_apply,
+        preview_fn=_dependency_preview,
         head_kind="revision",
         params=Params(
             {

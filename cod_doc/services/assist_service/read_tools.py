@@ -253,18 +253,7 @@ class _StructureData(TypedDict):
     suggestedFiles: list[str]
 
 
-class _ExcerptLine(TypedDict):
-    no: int
-    text: str
-
-
-class _Excerpt(TypedDict):
-    path: str
-    lines: list[_ExcerptLine]
-
-
 _STRUCTURE: Final = TypeAdapter(_StructureData)
-_EXCERPT: Final = TypeAdapter(_Excerpt)
 
 
 def _str_or_none(value: JsonValue) -> str | None:
@@ -771,10 +760,9 @@ def _code_excerpt(ctx: ReadContext, a: _CodeArgs) -> _Draft:
     except ValueError:
         raise _Refused("llm-ignore") from None
     _gate_path(ctx, real.as_posix())
-    found = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
-    if found is None:
+    ex = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
+    if ex is None:
         raise LookupError(ref)
-    ex = _EXCERPT.validate_python(found)
     _gate_path(ctx, ex["path"])
     lines = "\n".join(f"{ln['no']}: {ln['text']}" for ln in ex["lines"])
     sources = lens_context.file_refs(ctx.session, ctx.project_id, ex["path"])

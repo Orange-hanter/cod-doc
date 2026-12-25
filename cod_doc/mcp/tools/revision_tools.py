@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping  # FastMCP читает аннотацию в рантайме
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.revision_service import RevisionPayload, RevisionSummaryPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
 
@@ -22,7 +25,7 @@ _KIND_MAP = {
 }
 
 
-def _resolve_entity_id(session: Any, kind: str, ref: str, project_id: ProjectId) -> int:
+def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: ProjectId) -> int:
     """Resolve a user-facing ref to an entity row_id."""
     from sqlalchemy import select
 
@@ -84,6 +87,12 @@ def _resolve_entity_id(session: Any, kind: str, ref: str, project_id: ProjectId)
         raise ValueError(f"For kind='{kind}', ref must be an integer row_id.") from None
 
 
+class RevertedPayload(TypedDict):
+    reverted: str
+    new_revision_id: str
+    author: str
+
+
 def register(mcp: FastMCP) -> None:
     """Register revision.* tools on the given FastMCP instance."""
 
@@ -96,7 +105,7 @@ def register(mcp: FastMCP) -> None:
         since: str | None = None,
         author: str | None = None,
         entity_kind: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Mapping[str, object]]:
         """List revisions: entity history (kind+ref) or project feed (neither).
 
         Entity mode — kind and ref both given: history of one entity, newest
@@ -135,17 +144,7 @@ def register(mcp: FastMCP) -> None:
                 revisions = revision_service.list_for_entity(
                     session, EntityKind(kind), entity_id, limit=limit, project_id=project_id
                 )
-            return [
-                {
-                    "revision_id": r.revision_id,
-                    "author": r.author,
-                    "at": r.at.isoformat() if r.at else None,
-                    "reason": r.reason,
-                    "parent_revision_id": r.parent_revision_id,
-                    "diff": r.diff,
-                }
-                for r in revisions
-            ]
+            return [revision_service.history_to_dict(r) for r in revisions]
 
         if entity_kind is not None and entity_kind not in _KIND_MAP:
             raise ValueError(
@@ -161,17 +160,7 @@ def register(mcp: FastMCP) -> None:
                 since=parse_since(since) if since else None,
                 author=author,
             )
-        return [
-            {
-                "revision_id": r.revision_id,
-                "entity_kind": r.entity_kind.value,
-                "entity_id": r.entity_id,
-                "author": r.author,
-                "at": r.at.isoformat() if r.at else None,
-                "reason": r.reason,
-            }
-            for r in revisions
-        ]
+        return [revision_service.feed_to_dict(r) for r in revisions]
 
     @mcp.tool(name="revision_summary")
     def revision_summary(
@@ -179,7 +168,7 @@ def register(mcp: FastMCP) -> None:
         since: str,
         until: str | None = None,
         group_by: list[str] | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[RevisionSummaryPayload]:
         """Aggregate revisions by day/entity_kind/author over a period in one call.
 
         Rows: [{<group keys>, n}] — e.g. [{'entity_kind': 'task', 'n': 2}, …].
@@ -206,7 +195,7 @@ def register(mcp: FastMCP) -> None:
             )
 
     @mcp.tool(name="revision_get")
-    def revision_get(project: str, revision_id: str) -> dict[str, Any] | None:
+    def revision_get(project: str, revision_id: str) -> RevisionPayload | None:
         """Get a single revision by its ULID revision_id. Returns null if not found.
 
         Only revisions of ``project`` are visible: a revision of another project in
@@ -222,24 +211,14 @@ def register(mcp: FastMCP) -> None:
             if r is None:
                 return None
 
-        return {
-            "revision_id": r.revision_id,
-            "entity_kind": r.entity_kind.value,
-            "entity_id": r.entity_id,
-            "author": r.author,
-            "at": r.at.isoformat() if r.at else None,
-            "reason": r.reason,
-            "parent_revision_id": r.parent_revision_id,
-            "commit_sha": r.commit_sha,
-            "diff": r.diff,
-        }
+        return revision_service.revision_to_dict(r)
 
     @mcp.tool(name="revision_revert")
     def revision_revert(
         project: str,
         revision_id: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> RevertedPayload:
         """Revert a revision by creating an inverse revision (history is append-only).
         Supported: TASK status/complete/affects_files, SECTION unified-diff, DOCUMENT rename.
         TASK affects_files is restored with ``replace`` to the whole ``old`` set stored

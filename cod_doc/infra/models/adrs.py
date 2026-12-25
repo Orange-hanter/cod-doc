@@ -17,9 +17,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import ADRRelationKind, ADRStatus, ADRTaskRelation
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class ADRModel(SyncUidMixin, Base):
@@ -39,7 +41,9 @@ class ADRModel(SyncUidMixin, Base):
     )
     adr_id: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="proposed")
+    status: Mapped[ADRStatus] = mapped_column(
+        StrEnumType(ADRStatus, 16), nullable=False, default=ADRStatus.PROPOSED
+    )
     decided_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
     decision: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -114,7 +118,7 @@ class ADRSupersedeModel(SyncUidMixin, Base):
 
 #: ARG-001 (RFC 34 §3.1): виды связи между ADR помимо замены. Замена живёт
 #: в ``adr_supersedes``: она меняет статус старого решения, эти — нет.
-ADR_RELATION_KINDS: tuple[str, ...] = ("amends", "depends_on")
+ADR_RELATION_KINDS: tuple[str, ...] = tuple(k.value for k in ADRRelationKind)
 
 
 class ADRRelationModel(SyncUidMixin, Base):
@@ -140,7 +144,7 @@ class ADRRelationModel(SyncUidMixin, Base):
     to_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("adr.row_id", ondelete="CASCADE"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[ADRRelationKind] = mapped_column(StrEnumType(ADRRelationKind, 16), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
@@ -199,6 +203,8 @@ class ADRTaskModel(SyncUidMixin, Base):
         Integer, ForeignKey("adr.row_id", ondelete="CASCADE"), nullable=False
     )
     task_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    relation: Mapped[str] = mapped_column(String(16), nullable=False, default="implements")
+    relation: Mapped[ADRTaskRelation] = mapped_column(
+        StrEnumType(ADRTaskRelation, 16), nullable=False, default=ADRTaskRelation.IMPLEMENTS
+    )
 
     adr: Mapped[ADRModel] = relationship(back_populates="task_links")

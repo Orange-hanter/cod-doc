@@ -593,10 +593,9 @@ def ctx_next(
         engine.dispose()
 
     payload["card"]["drift"]["project"] = project
-    payload = {"project": project, **payload}
-
     if as_json:
-        click.echo(_json.dumps(payload, ensure_ascii=False, indent=2))
+        out = {"project": project, **payload}
+        click.echo(_json.dumps(out, ensure_ascii=False, indent=2))
         return
 
     counts = payload["meta"]["counts"]
@@ -715,8 +714,8 @@ def ctx_sweep(
 
     mode = "запись" if apply else "сухой прогон"
     console.rule(f"[bold]Прогон куратора — {project} ({mode})[/bold]")
-    repair = report.repair or {}
-    planned = [a for a in repair.get("actions", []) if not a.get("skipped")]
+    actions = report.repair["actions"] if report.repair else []
+    planned = [a for a in actions if not a["skipped"]]
     console.print(f"В БД: починка {len(planned)}, раскладка {len(report.placed)}")
     if report.sync is not None:
         console.print(

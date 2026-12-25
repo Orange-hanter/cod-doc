@@ -18,9 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import AgentRunStatus, EntityKind
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, _utcnow
+from .types import StrEnumType
 
 
 class RevisionModel(Base):
@@ -36,7 +38,7 @@ class RevisionModel(Base):
     project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
-    entity_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    entity_kind: Mapped[EntityKind] = mapped_column(StrEnumType(EntityKind, 16), nullable=False)
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
     parent_revision_id: Mapped[str | None] = mapped_column(String(26))
     author: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -84,5 +86,7 @@ class AgentRunModel(Base):
     llm_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     llm_tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     llm_tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    status: Mapped[AgentRunStatus] = mapped_column(
+        StrEnumType(AgentRunStatus, 16), nullable=False, default=AgentRunStatus.RUNNING
+    )
     summary: Mapped[str | None] = mapped_column(Text)

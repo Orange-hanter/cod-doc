@@ -12,7 +12,6 @@ same template with a ``selected_run`` payload assembled from
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -22,6 +21,8 @@ from cod_doc.api.web.assist_ui import SCREEN_RUN, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.core.project import Project
 from cod_doc.services import activity_service, run_service
+from cod_doc.services.activity_service import ActivityEventPayload
+from cod_doc.services.run_service import RunPayload
 
 router = APIRouter()
 
@@ -45,7 +46,15 @@ def _humanize_age(ts: datetime | None) -> str:
     return f"{secs // 86_400}d"
 
 
-def _decorate_run(r: dict[str, Any]) -> dict[str, Any]:
+class _RunRow(RunPayload):
+    age: str
+
+
+class _EventRow(ActivityEventPayload):
+    ts_short: str
+
+
+def _decorate_run(r: RunPayload) -> _RunRow:
     """Attach view-only fields (age) to a run dict from run_service."""
     return {**r, "age": _humanize_age(r["started_at"])}
 
@@ -53,11 +62,11 @@ def _decorate_run(r: dict[str, Any]) -> dict[str, Any]:
 def _console_context(
     proj: Project,
     *,
-    runs: list[dict[str, Any]],
-    active_run: dict[str, Any] | None,
-    selected_run: dict[str, Any] | None,
-    selected_events: list[dict[str, Any]],
-) -> dict[str, Any]:
+    runs: list[_RunRow],
+    active_run: _RunRow | None,
+    selected_run: _RunRow | None,
+    selected_events: list[_EventRow],
+) -> dict[str, object]:
     return {
         "project": {"name": proj.entry.name},
         "runs": runs,
@@ -69,7 +78,7 @@ def _console_context(
     }
 
 
-def _event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
+def _event_counts(events: list[_EventRow]) -> dict[str, int]:
     """Счётчики фильтров для реплея.
 
     ADO-115: в шаблоне они были захардкожены нулями и обновлялись только JS
@@ -84,8 +93,8 @@ def _event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
     """
     counts: dict[str, int] = {}
     for event in events:
-        kind = event.get("kind")
-        if isinstance(kind, str) and kind.startswith("agent."):
+        kind = event["kind"]
+        if kind.startswith("agent."):
             short = kind.removeprefix("agent.")
             counts[short] = counts.get(short, 0) + 1
     return counts
@@ -137,14 +146,12 @@ def run_detail(
     raw_runs = run_service.list_recent(session, project_db_id, limit=_RUN_HISTORY_LIMIT)
     runs = [_decorate_run(r) for r in raw_runs]
     active_run = next((r for r in runs if r["status"] == "running"), None)
-    events = activity_service.events_for_run(session, project_db_id, run_id, limit=500)
-    for e in events:
-        # activity_service returns ts as ISO string; render a short HH:MM:SS
-        # in the handler so the template stays string-only on event rows.
-        if e.get("ts") and isinstance(e["ts"], str) and "T" in e["ts"]:
-            e["ts_short"] = e["ts"].split("T", 1)[1][:8]
-        else:
-            e["ts_short"] = ""
+    # activity_service returns ts as ISO string; render a short HH:MM:SS
+    # in the handler so the template stays string-only on event rows.
+    events: list[_EventRow] = [
+        {**e, "ts_short": e["ts"].split("T", 1)[1][:8] if e["ts"] and "T" in e["ts"] else ""}
+        for e in activity_service.events_for_run(session, project_db_id, run_id, limit=500)
+    ]
 
     return templates.TemplateResponse(
         request,

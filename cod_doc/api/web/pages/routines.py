@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -12,6 +12,9 @@ from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_ROUTINES, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import routine_service
+
+if TYPE_CHECKING:
+    from cod_doc.domain.entities import OnFinding, RoutineRunStatus, RoutineTrigger
 
 router = APIRouter()
 
@@ -26,6 +29,27 @@ def _next_fire(last_run_at: datetime | None, cron: str | None) -> datetime | Non
     return routine_service._cron_next_fire(cron, base) or base + timedelta(minutes=60)
 
 
+class _HistoryRow(TypedDict):
+    started_at: datetime
+    status: RoutineRunStatus
+    findings_count: int
+
+
+class _RoutineRow(TypedDict):
+    next_fire_pct: int | None
+    name: str
+    check_name: str
+    trigger: RoutineTrigger
+    cron: str
+    on_finding: OnFinding
+    enabled: bool
+    last_run_at: datetime | None
+    last_run_status: RoutineRunStatus | None
+    last_findings: int | None
+    next_fire_at: datetime | None
+    history: list[_HistoryRow]
+
+
 @router.get("/p/{slug}/routines", response_class=HTMLResponse)
 def routines_list(
     request: Request,
@@ -37,7 +61,7 @@ def routines_list(
     session, project_db_id = db
 
     routines = routine_service.list_routines(session, project_db_id)
-    rows: list[dict[str, Any]] = []
+    rows: list[_RoutineRow] = []
     for r in routines:
         try:
             history = routine_service.history(session, project_db_id, r.name, limit=5)

@@ -13,9 +13,11 @@ transaction — the wrappers deliberately do NOT emit a second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from cod_doc.domain.entities import FindingStatus, OnFinding
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.finding_service import FindingPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -31,10 +33,10 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="finding_list")
     def finding_list(
         project: str,
-        status: str | None = None,
+        status: FindingStatus | None = None,
         source: str | None = None,
         limit: int = 100,
-    ) -> list[dict[str, Any]]:
+    ) -> list[FindingPayload]:
         """List external findings for a project, newest-seen first.
 
         status: open | resolved | dismissed | promoted (RFC 22 §3.2).
@@ -56,7 +58,7 @@ def register(mcp: FastMCP) -> None:
             )
 
     @mcp.tool(name="finding_get")
-    def finding_get(project: str, finding_uid: str) -> dict[str, Any] | None:
+    def finding_get(project: str, finding_uid: str) -> FindingPayload | None:
         """Get a single finding by its stable ``finding_uid``. Returns null if not found."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import finding_service
@@ -72,10 +74,10 @@ def register(mcp: FastMCP) -> None:
         finding_uid: str,
         plan_scope: str,
         section_letter: str,
-        on_finding: str = "create_task",
+        on_finding: OnFinding = OnFinding.CREATE_TASK,
         id_prefix: str = "FND",
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Promote a finding into a task per the ``on_finding`` policy.
 
         on_finding: create_task | update_existing_task | comment_only
@@ -89,16 +91,18 @@ def register(mcp: FastMCP) -> None:
 
         sf, _ = session_factory(project)
         with transactional(sf) as session:
-            return finding_service.promote_finding_by_ref(
-                session,
-                project_id=require_project_id(session, project),
-                finding_uid=finding_uid,
-                plan_scope=plan_scope,
-                section_letter=section_letter,
-                on_finding=on_finding,
-                author=author,
-                id_prefix=id_prefix,
-            )
+            return {
+                **finding_service.promote_finding_by_ref(
+                    session,
+                    project_id=require_project_id(session, project),
+                    finding_uid=finding_uid,
+                    plan_scope=plan_scope,
+                    section_letter=section_letter,
+                    on_finding=on_finding,
+                    author=author,
+                    id_prefix=id_prefix,
+                )
+            }
 
     @mcp.tool(name="finding_dismiss")
     def finding_dismiss(
@@ -106,7 +110,7 @@ def register(mcp: FastMCP) -> None:
         finding_uid: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> FindingPayload:
         """Mark a finding ``dismissed`` (operator triage: not worth a task).
 
         The underlying service emits the ``finding.dismissed`` activity event

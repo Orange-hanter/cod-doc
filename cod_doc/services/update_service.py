@@ -279,7 +279,7 @@ class PlanPayload(TypedDict):
     repo: str | None
     projects: list[str]
     hub_projects: list[str]
-    repair: list[dict[str, object]]
+    repair: list[repair_service.RepairPlanPayload]
     skip: dict[str, object]
     ttl_minutes: int
     has_irreversible: bool
@@ -295,7 +295,7 @@ class ReportPayload(TypedDict):
     phases: list[dict[str, object]]
     install: JsonObject | None
     migrate: list[dict[str, object]]
-    repair: list[dict[str, object]]
+    repair: list[repair_service.RepairResultPayload]
 
 
 @dataclass(slots=True)

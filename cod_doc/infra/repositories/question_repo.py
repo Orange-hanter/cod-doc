@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -51,28 +51,28 @@ class OpenQuestionRepository(BaseRepository[OpenQuestion, OpenQuestionModel]):
         )
 
     def _to_model(self, entity: OpenQuestion) -> OpenQuestionModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "question_id": entity.question_id,
-            "title": entity.title,
-            "question": entity.question,
-            "context": entity.context,
-            "status": entity.status.value,
-            "priority": entity.priority.value,
-            "owner": entity.owner,
-            "resolution": entity.resolution,
-            "resolved_by_adr": entity.resolved_by_adr,
-            "resolved_at": entity.resolved_at,
-            "source_doc_key": entity.source_doc_key,
-            "author": entity.author,
-        }
+        model = OpenQuestionModel(
+            project_id=entity.project_id,
+            question_id=entity.question_id,
+            title=entity.title,
+            question=entity.question,
+            context=entity.context,
+            status=entity.status,
+            priority=entity.priority,
+            owner=entity.owner,
+            resolution=entity.resolution,
+            resolved_by_adr=entity.resolved_by_adr,
+            resolved_at=entity.resolved_at,
+            source_doc_key=entity.source_doc_key,
+            author=entity.author,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
-        return OpenQuestionModel(**kwargs)
+            model.last_updated = entity.last_updated
+        return model
 
     def get_by_question_id(self, project_id: ProjectId, question_id: str) -> OpenQuestion | None:
         stmt = select(OpenQuestionModel).where(
@@ -98,17 +98,17 @@ class QuestionOptionRepository(BaseRepository[QuestionOption, QuestionOptionMode
         )
 
     def _to_model(self, entity: QuestionOption) -> QuestionOptionModel:
-        kwargs: dict[str, Any] = {
-            "question_row_id": entity.question_row_id,
-            "position": entity.position,
-            "rank": entity.rank,
-            "title": entity.title,
-            "body": entity.body,
-            "chosen": entity.chosen,
-        }
+        model = QuestionOptionModel(
+            question_row_id=entity.question_row_id,
+            position=entity.position,
+            rank=entity.rank,
+            title=entity.title,
+            body=entity.body,
+            chosen=entity.chosen,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return QuestionOptionModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_question(self, question_row_id: int) -> list[QuestionOption]:
         stmt = (
@@ -136,19 +136,19 @@ class QuestionLinkRepository(BaseRepository[QuestionLink, QuestionLinkModel]):
         )
 
     def _to_model(self, entity: QuestionLink) -> QuestionLinkModel:
-        kwargs: dict[str, Any] = {
-            "question_row_id": entity.question_row_id,
-            "to_kind": entity.to_kind.value,
-            "to_ref": entity.to_ref,
-            "relation": entity.relation.value,
-            "note": entity.note,
-            "resolved": entity.resolved,
-            "broken_reason": entity.broken_reason,
-            "last_checked": entity.last_checked,
-        }
+        model = QuestionLinkModel(
+            question_row_id=entity.question_row_id,
+            to_kind=entity.to_kind,
+            to_ref=entity.to_ref,
+            relation=entity.relation,
+            note=entity.note,
+            resolved=entity.resolved,
+            broken_reason=entity.broken_reason,
+            last_checked=entity.last_checked,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return QuestionLinkModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_question(self, question_row_id: int) -> list[QuestionLink]:
         stmt = (

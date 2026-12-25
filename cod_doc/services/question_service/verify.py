@@ -37,7 +37,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import link_service
 
 from ._internals import _require_question, split_code_ref
-from ._types import LinkCheck, VerifyReport
+from ._types import CodeExcerptPayload, LinkCheck, VerifyReport
 
 # Тот же фрагмент строк, что у ``link_service`` (``L10-L20`` / ``L10-20`` / ``L10``).
 _LINE_RANGE_RE = re.compile(r"^L(?P<start>\d+)(?:-L?(?P<end>\d+))?$")
@@ -194,7 +194,7 @@ _SYMBOL_CONTEXT = 6
 _WHOLE_FILE_HEAD = 12
 
 
-def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> dict[str, object] | None:
+def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> CodeExcerptPayload | None:
     """Строки файла, на которые указывает code-ссылка: для показа рядом с вопросом.
 
     ``path#L10-L20`` — этот диапазон (не длиннее ``_EXCERPT_MAX_LINES``),

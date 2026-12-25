@@ -56,9 +56,9 @@ hash ``STALE``       реестр ``MASTER.md`` разошёлся с файла
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.curator_payloads import DocCard
 
 __all__ = [
     "DEFAULT_TTL_MINUTES",
@@ -143,6 +144,48 @@ class RepairAction:
     skipped: bool = False
 
 
+class RepairActionPayload(TypedDict):
+    kind: str
+    ref: str
+    applied: bool
+    detail: str | None
+    error: str | None
+    skipped: bool
+
+
+class RepairPlanPayload(TypedDict):
+    project: str
+    curable: dict[str, int]
+    skipped: int
+    not_collected: list[str]
+    reported_only: dict[str, int]
+    actions: list[RepairActionPayload]
+
+
+class RepairResultPayload(TypedDict):
+    project: str
+    dry_run: bool
+    ok: bool
+    applied: int
+    skipped: int
+    not_collected: list[str]
+    actions: list[RepairActionPayload]
+    reported_only: dict[str, int]
+    errors: list[str]
+    deferred: str | None
+
+
+def _action_payload(action: RepairAction) -> RepairActionPayload:
+    return {
+        "kind": action.kind,
+        "ref": action.ref,
+        "applied": action.applied,
+        "detail": action.detail,
+        "error": action.error,
+        "skipped": action.skipped,
+    }
+
+
 @dataclass(slots=True)
 class RepairPlan:
     """Что чинится и что только докладывается — до всякой записи.
@@ -169,7 +212,7 @@ class RepairPlan:
         """Сколько действий выключено вызывающим."""
         return sum(1 for action in self.actions if action.skipped)
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> RepairPlanPayload:
         """Плоский JSON-safe снимок — симметрично :meth:`RepairResult.as_dict`.
 
         ``update_service`` сериализует план дважды — в ``--json`` и в
@@ -183,7 +226,7 @@ class RepairPlan:
             "skipped": self.skipped,
             "not_collected": list(self.not_collected),
             "reported_only": dict(self.reported_only),
-            "actions": [asdict(action) for action in self.actions],
+            "actions": [_action_payload(action) for action in self.actions],
         }
 
 
@@ -217,7 +260,7 @@ class RepairResult:
         """Сколько действий выключено вызывающим (``skip_kinds``)."""
         return sum(1 for action in self.actions if action.skipped)
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> RepairResultPayload:
         """Плоский JSON-safe снимок: ни Path, ни datetime наружу не уходят."""
         return {
             "project": self.project,
@@ -226,7 +269,7 @@ class RepairResult:
             "applied": self.applied,
             "skipped": self.skipped,
             "not_collected": list(self.not_collected),
-            "actions": [asdict(action) for action in self.actions],
+            "actions": [_action_payload(action) for action in self.actions],
             "reported_only": dict(self.reported_only),
             "errors": list(self.errors),
             "deferred": self.deferred,
@@ -320,11 +363,11 @@ def _stale_hash_detail(entries: Sequence[dict[str, str]]) -> str:
 
 def _build_actions(
     session: Session,
-    card: dict[str, Any],
+    card: DocCard,
     ctx: _Context,
 ) -> list[RepairAction]:
     """Действия в порядке исполнения — он же порядок протокола ``drift.md``."""
-    issues: list[dict[str, Any]] = card["drift"]["issues"]
+    issues = card["drift"]["issues"]
     edited = [i for i in issues if i["status"] == DriftStatus.EDITED_IN_PLACE.value]
     stale_refs = [e for e in card["master"] if e["status"] == _MASTER_STALE]
     registry = _registry_paths(session, ctx)
@@ -430,9 +473,9 @@ def _counts_by_kind(actions: Sequence[RepairAction], *, skipped: bool = False) -
     return counts
 
 
-def _reported_only(card: dict[str, Any]) -> dict[str, int]:
+def _reported_only(card: DocCard) -> dict[str, int]:
     """Счётчики того, что не чинится никогда — но и молчать о чём нельзя."""
-    issues: list[dict[str, Any]] = card["drift"]["issues"]
+    issues = card["drift"]["issues"]
     return {
         DriftStatus.STALE_EXPORT.value: sum(
             1 for i in issues if i["status"] == DriftStatus.STALE_EXPORT.value
@@ -491,7 +534,7 @@ def _diagnose_with_context(session: Session, ctx: _Context) -> RepairPlan:
         # парсинг, а обход оставался бы.
         skip_links=KIND_LINK_BACKFILL in ctx.skip_kinds,
     )
-    card: dict[str, Any] = payload["card"]
+    card = payload["card"]
     actions = _build_actions(session, card, ctx)
     return RepairPlan(
         project=ctx.slug,

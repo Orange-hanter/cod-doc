@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.domain.entities import TraceCall
 from cod_doc.infra.repositories import TraceCallRepository
@@ -21,7 +21,19 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.entities import ToolCallTrace
     from cod_doc.domain.ids import ProjectId
+
+
+class ModelUsage(TypedDict):
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    duration_ms: int
+    cost_usd: float
+    priced: bool
 
 
 def record(
@@ -33,7 +45,7 @@ def record(
     input_tokens: int = 0,
     output_tokens: int = 0,
     duration_ms: int = 0,
-    tool_calls: list[dict[str, Any]] | None = None,
+    tool_calls: list[ToolCallTrace] | None = None,
     error: str | None = None,
 ) -> TraceCall:
     """Persist one LLM-call trace row. Caller commits the transaction."""
@@ -59,7 +71,7 @@ def list_for_task(session: Session, task_row_id: int) -> Sequence[TraceCall]:
 def aggregate_by_model_for_project(
     session: Session,
     project_id: ProjectId,
-) -> list[dict[str, Any]]:
+) -> list[ModelUsage]:
     """PCA-925 follow-up UI: per-model totals (calls, tokens, cost USD).
 
     Used by the cost dashboard.  Cost is computed via the OpenAI-compat
@@ -86,7 +98,7 @@ def aggregate_by_model_for_project(
         .order_by(func.sum(TraceCallModel.input_tokens + TraceCallModel.output_tokens).desc())
     ).all()
 
-    out: list[dict[str, Any]] = []
+    out: list[ModelUsage] = []
     for model, calls, in_tok, out_tok, dur in rows:
         rates = _PRICING_USD_PER_MTOK.get(model) or _PRICING_USD_PER_MTOK.get(
             model.rsplit("/", 1)[-1] if "/" in model else model
@@ -118,7 +130,7 @@ class TraceCollector:
     input_tokens: int = 0
     output_tokens: int = 0
     duration_ms: int = 0
-    tool_calls: list[dict[str, Any]] | None = None
+    tool_calls: list[ToolCallTrace] | None = None
     error: str | None = None
 
 

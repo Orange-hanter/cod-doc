@@ -13,16 +13,52 @@ which emits in the same transaction. The wrappers do NOT emit a second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from cod_doc.domain.entities import QuestionLinkKind, QuestionRelation
+from cod_doc.domain.entities import (
+    Priority,
+    QuestionLinkKind,
+    QuestionRelation,
+    QuestionStatus,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.question_service import (
+    ImportResultPayload,
+    OptionPayload,
+    QuestionPayload,
+    QuestionSummaryPayload,
+)
 
 # Рантайм-импорт: FastMCP строит JSON-схему тула из аннотаций, enum'ы дают
 # в ней `enum` со значениями (RFC 39, фаза 0). В TYPE_CHECKING схема бы сломалась.
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class QuestionDeletedPayload(QuestionSummaryPayload):
+    deleted: bool
+
+
+class OptionRemovedPayload(TypedDict):
+    question_id: str
+    removed: int
+
+
+class BrokenLinkPayload(TypedDict):
+    question_id: str
+    to_kind: str
+    to_ref: str
+    relation: str
+    broken_reason: str | None
+
+
+class VerifyPayload(TypedDict):
+    checked: int
+    ok: int
+    broken: int
+    unchecked: int
+    broken_links: list[BrokenLinkPayload]
 
 
 def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на семью тулов
@@ -34,13 +70,13 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         title: str,
         question: str,
         context: str | None = None,
-        priority: str = "medium",
+        priority: Priority = Priority.MEDIUM,
         owner: str | None = None,
         options: list[dict[str, str]] | None = None,
         links: list[dict[str, str]] | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionPayload:
         """Open a question: a formulation without a decision yet.
 
         Use a question (not an ADR, not a task) when there is no answer and no
@@ -55,7 +91,6 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
 
         Returns the full question card (same shape as ``question_get``).
         """
-        from cod_doc.domain.entities import Priority, QuestionLinkKind, QuestionRelation
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
 
@@ -90,7 +125,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
             return question_service.question_to_dict(session, fresh)
 
     @mcp.tool(name="question_get")
-    def question_get(project: str, question_id: str) -> dict[str, Any] | None:
+    def question_get(project: str, question_id: str) -> QuestionPayload | None:
         """One question with context, options and links (with last verify result).
 
         Returns null if not found.
@@ -109,19 +144,18 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
     @mcp.tool(name="question_list")
     def question_list(
         project: str,
-        status: str | None = "open",
+        status: QuestionStatus | None = QuestionStatus.OPEN,
         owner: str | None = None,
-        priority: str | None = None,
-        linked_kind: str | None = None,
+        priority: Priority | None = None,
+        linked_kind: QuestionLinkKind | None = None,
         linked_ref: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[QuestionSummaryPayload]:
         """List questions; open first, then by priority.
 
         status: open (default) | resolved | dropped | null for all.
         linked_kind + linked_ref: only questions linked to that target, e.g.
           ``task`` + ``ADO-042`` or ``code`` + ``cod_doc/app.py``.
         """
-        from cod_doc.domain.entities import Priority, QuestionLinkKind, QuestionStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
 
@@ -150,13 +184,12 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         title: str | None = None,
         question: str | None = None,
         context: str | None = None,
-        priority: str | None = None,
+        priority: Priority | None = None,
         owner: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionPayload:
         """Patch fields of a question. Empty string clears ``context`` / ``owner``."""
-        from cod_doc.domain.entities import Priority
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
 
@@ -186,7 +219,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         chosen_option: int | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionPayload:
         """Close an open question with an answer.
 
         Needs at least one of: ``resolution`` (answer text), ``by_adr``
@@ -219,7 +252,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         resolution: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionPayload:
         """Close a question without an answer; ``resolution`` says why."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
@@ -243,7 +276,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         question_id: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionPayload:
         """Return a resolved/dropped question to ``open``; the old answer is cleared."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
@@ -266,7 +299,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         question_id: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QuestionDeletedPayload:
         """Delete a question with its options and links — for duplicates and junk.
 
         Irreversible: the row is gone, only the ``deleted`` revision keeps its
@@ -295,7 +328,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         title: str,
         body: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> OptionPayload:
         """Append an answer option. Positions are stable ids: removal leaves a gap."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
@@ -321,7 +354,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         title: str | None = None,
         body: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> OptionPayload:
         """Patch an option's title/body. Empty ``body`` clears it."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
@@ -346,7 +379,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         question_id: str,
         position: int,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> OptionRemovedPayload:
         """Remove an answer option by position."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import question_service
@@ -373,7 +406,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         note: str | None = None,
         detach: bool = False,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Attach (or, with detach=true, remove) one question edge.
 
         to_kind: document | section | task | adr | story | scenario | finding |
@@ -424,7 +457,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
             }
 
     @mcp.tool(name="question_verify")
-    def question_verify(project: str, question_id: str | None = None) -> dict[str, Any]:
+    def question_verify(project: str, question_id: str | None = None) -> VerifyPayload:
         """Re-check links of one question (or all) and stamp resolved/broken.
 
         Code refs use the same rule as document ``code`` links: file under the
@@ -464,7 +497,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         dry_run: bool = True,
         keep_doc: bool = False,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ImportResultPayload:
         """Move a legacy ``type: open-question`` document into question rows.
 
         **dry_run defaults to true**: the apply step deletes the document from

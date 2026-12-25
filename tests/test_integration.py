@@ -339,3 +339,10 @@ def test_agent_run_full_cycle(app_client) -> None:
 
     assert r.status_code == 200
     assert r.json()["started"] is True
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]", b'{"repository": "x"}'])
+def test_github_webhook_rejects_unexpected_shape(app_client, body: bytes) -> None:
+    client, _, _ = app_client
+    r = client.post("/api/webhook/github", content=body)
+    assert r.status_code == 400

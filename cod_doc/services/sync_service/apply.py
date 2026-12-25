@@ -1251,7 +1251,7 @@ def _renumber(session: Session, touched: Touched) -> None:
     for table, parent in sorted(touched.renumber, key=repr):
         model = cast("type[RankMixin]", _mapper(table).class_)
         where: dict[str, object] = dict(parent)
-        ordering.renumber(ordering.siblings(session, model, **where))
+        ordering.renumber_parent(session, model, start=0, **where)
 
 
 def _rebuild_links(session: Session, section_ids: Iterable[int]) -> None:

@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Final, TypedDict
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
@@ -27,6 +27,7 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ActorKind
 from cod_doc.domain.ids import ProjectId
 from cod_doc.services import activity_service
+from cod_doc.services.activity_service import ActivityEventPayload, ActivitySummaryPayload
 
 router = APIRouter()
 
@@ -46,11 +47,22 @@ _WHO: Final[tuple[str, ...]] = ("people", "routines", "all")
 _SCOPE_PATH: Final[dict[str, str]] = {"document": "doc", "doc": "doc", "task": "task"}
 
 
+class _LinkedEvent(ActivityEventPayload):
+    href: str | None
+
+
+class _Day(TypedDict):
+    day: str
+    rows: list[_LinkedEvent]
+    digest: list[tuple[str, int]]
+    noise_total: int
+
+
 def _rows(
     session: Session, project_id: ProjectId, kinds: tuple[str, ...], since: datetime
-) -> list[dict[str, Any]]:
+) -> list[ActivityEventPayload]:
     """Последние события перечисленных видов актора, свежие сверху."""
-    items: list[dict[str, Any]] = []
+    items: list[ActivityEventPayload] = []
     for kind in kinds:
         page = activity_service.list_events(
             session, project_id, actor_kind=kind, since=since, limit=ROWS_PER_KIND
@@ -60,32 +72,34 @@ def _rows(
     return items
 
 
-def _with_links(slug: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _with_links(slug: str, events: list[ActivityEventPayload]) -> list[_LinkedEvent]:
+    linked: list[_LinkedEvent] = []
     for event in events:
-        path_kind = _SCOPE_PATH.get(event.get("scope_kind") or "", event.get("scope_kind") or "")
-        ref = event.get("scope_id")
-        event["href"] = hit_url(slug, path_kind, ref) if ref else None
+        path_kind = _SCOPE_PATH.get(event["scope_kind"] or "", event["scope_kind"] or "")
+        ref = event["scope_id"]
+        href = hit_url(slug, path_kind, ref) if ref else None
         # ASI-075: пояснение пишется в области сущности, ссылка — на саму ревизию
-        rid = (event.get("payload") or {}).get("revision_id")
-        if event.get("kind") == "revision.annotated" and isinstance(rid, str) and rid:
-            event["href"] = f"/p/{slug}/revisions/{quote(rid, safe='')}"
-    return events
+        rid = event["payload"].get("revision_id")
+        if event["kind"] == "revision.annotated" and isinstance(rid, str) and rid:
+            href = f"/p/{slug}/revisions/{quote(rid, safe='')}"
+        linked.append({**event, "href": href})
+    return linked
 
 
 def _by_day(
-    events: list[dict[str, Any]], summary: list[dict[str, Any]], show_noise_rows: bool
-) -> list[dict[str, Any]]:
+    events: list[_LinkedEvent], summary: list[ActivitySummaryPayload], show_noise_rows: bool
+) -> list[_Day]:
     """Дни свежие сверху: строки событий и сводка шума дня по видам."""
     noise: dict[str, dict[str, int]] = {}
     for item in summary:
         if item["actor_kind"] in NOISE_KINDS:
             day_noise = noise.setdefault(item["day"], {})
             day_noise[item["kind"]] = day_noise.get(item["kind"], 0) + item["n"]
-    rows_by_day: dict[str, list[dict[str, Any]]] = {}
+    rows_by_day: dict[str, list[_LinkedEvent]] = {}
     for event in events:
         rows_by_day.setdefault((event["ts"] or "")[:10], []).append(event)
     days = sorted(set(rows_by_day) | set(noise), reverse=True)
-    result = []
+    result: list[_Day] = []
     for day in days:
         digest = sorted(noise.get(day, {}).items(), key=lambda kv: (-kv[1], kv[0]))
         result.append(

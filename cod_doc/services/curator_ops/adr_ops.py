@@ -8,15 +8,18 @@ ADR создаётся только ``proposed`` и правится тольк�
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.json_types import JsonValue  # noqa: TC001 — pydantic читает в рантайме
 from cod_doc.domain.relations import RefKind, RefSyntaxError, parse_ref
 from cod_doc.services import adr_service, entity_ref, relation_service, revision_service
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, field_diff
+from ._base import ApplyContext, CuratorOp, CuratorOpError, Op, Params, field_diff
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
@@ -31,14 +34,49 @@ _TEXTS = {
 _TEXT_FIELDS = tuple(_TEXTS)
 
 
-def _text(args: Args, key: str) -> str | None:
+class _NoSubject(TypedDict):
+    """Головы у операции нет — ``head`` не читает ни одного аргумента."""
+
+
+class AdrCreateArgs(TypedDict):
+    title: JsonValue
+    context: NotRequired[JsonValue]
+    decision: NotRequired[JsonValue]
+    alternatives: NotRequired[JsonValue]
+    consequences: NotRequired[JsonValue]
+    resolves: NotRequired[JsonValue]
+
+
+class AdrSubject(TypedDict):
+    adr_id: JsonValue
+
+
+class AdrUpdateArgs(AdrSubject):
+    title: NotRequired[JsonValue]
+    context: NotRequired[JsonValue]
+    decision: NotRequired[JsonValue]
+    alternatives: NotRequired[JsonValue]
+    consequences: NotRequired[JsonValue]
+
+
+class AdrCreatedResult(TypedDict):
+    adr_id: str
+    resolves: list[str]
+
+
+class AdrChangedResult(TypedDict):
+    adr_id: str
+    changed: list[str]
+
+
+def _text(args: Mapping[str, object], key: str) -> str | None:
     value = args.get(key)
     if value is not None and not isinstance(value, str):
         raise CuratorOpError(f"{key} — строка")
     return value
 
 
-def _resolves(session: Session, project_id: ProjectId, args: Args) -> list[str]:
+def _resolves(session: Session, project_id: ProjectId, args: AdrCreateArgs) -> list[str]:
     refs = args.get("resolves", [])
     if not isinstance(refs, list):
         raise CuratorOpError("resolves — список ссылок question:Q-NNN")
@@ -59,11 +97,13 @@ def _resolves(session: Session, project_id: ProjectId, args: Args) -> list[str]:
 # --------------------------------------------------------------------- #
 
 
-def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: _NoSubject) -> str | None:
     return None
 
 
-def _create_plan(session: Session, project_id: ProjectId, args: Args) -> tuple[str, list[str]]:
+def _create_plan(
+    session: Session, project_id: ProjectId, args: AdrCreateArgs
+) -> tuple[str, list[str]]:
     title = args["title"]
     if not isinstance(title, str) or not title.strip():
         raise CuratorOpError("title — непустая строка")
@@ -74,7 +114,7 @@ def _create_plan(session: Session, project_id: ProjectId, args: Args) -> tuple[s
     return title, _resolves(session, project_id, args)
 
 
-def _adr_create_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _adr_create_preview(session: Session, project_id: ProjectId, args: AdrCreateArgs) -> str:
     title, resolves = _create_plan(session, project_id, args)
     lines = [f"+ ADR (proposed): {title}"]
     for f in _TEXT_FIELDS:
@@ -85,8 +125,8 @@ def _adr_create_preview(session: Session, project_id: ProjectId, args: Args) -> 
 
 
 def _adr_create_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: AdrCreateArgs, author: str, ctx: ApplyContext
+) -> AdrCreatedResult:
     title, resolves = _create_plan(session, project_id, args)
     try:
         row = adr_service.create(
@@ -120,14 +160,14 @@ def _adr_create_apply(
 # --------------------------------------------------------------------- #
 
 
-def _adr(session: Session, project_id: ProjectId, args: Args) -> ADRModel:
+def _adr(session: Session, project_id: ProjectId, args: AdrSubject) -> ADRModel:
     row = adr_service.get(session, project_id, str(args["adr_id"]))
     if row is None:
         raise CuratorOpError(f"ADR {args['adr_id']!r} больше нет")
     return row
 
 
-def _proposed(session: Session, project_id: ProjectId, args: Args) -> ADRModel:
+def _proposed(session: Session, project_id: ProjectId, args: AdrSubject) -> ADRModel:
     row = _adr(session, project_id, args)
     # adr_service.update на accepted молча возвращает строку, если поля совпали.
     if row.status != "proposed":
@@ -137,7 +177,7 @@ def _proposed(session: Session, project_id: ProjectId, args: Args) -> ADRModel:
     return row
 
 
-def _adr_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _adr_head(session: Session, project_id: ProjectId, args: AdrSubject) -> str | None:
     row = _adr(session, project_id, args)
     return revision_service.head_for_entity(
         session, EntityKind.ADR, row.row_id, project_id=project_id
@@ -145,7 +185,7 @@ def _adr_head(session: Session, project_id: ProjectId, args: Args) -> str | None
 
 
 def _update_changes(
-    session: Session, project_id: ProjectId, args: Args
+    session: Session, project_id: ProjectId, args: AdrUpdateArgs
 ) -> tuple[ADRModel, dict[str, str]]:
     row = _proposed(session, project_id, args)
     changes = {}
@@ -162,7 +202,7 @@ def _update_changes(
     return row, changes
 
 
-def _adr_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _adr_update_preview(session: Session, project_id: ProjectId, args: AdrUpdateArgs) -> str:
     row, changes = _update_changes(session, project_id, args)
     return "\n".join(
         field_diff(f"{row.adr_id}.{f}", getattr(row, f), new) for f, new in changes.items()
@@ -170,8 +210,8 @@ def _adr_update_preview(session: Session, project_id: ProjectId, args: Args) -> 
 
 
 def _adr_update_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: AdrUpdateArgs, author: str, ctx: ApplyContext
+) -> AdrChangedResult:
     row, changes = _update_changes(session, project_id, args)
     try:
         adr_service.update(
@@ -192,20 +232,24 @@ def _adr_update_apply(
 
 
 OPS: dict[str, CuratorOp] = {
-    "adr_create": CuratorOp(
-        head=_no_head,
-        apply=_adr_create_apply,
-        preview=_adr_create_preview,
+    "adr_create": Op(
+        head_args=_NoSubject,
+        args=AdrCreateArgs,
+        head_fn=_no_head,
+        apply_fn=_adr_create_apply,
+        preview_fn=_adr_create_preview,
         head_kind="none",
         params=Params(
             {"title": "заголовок ADR"},
             {**_TEXTS, "resolves": "закрываемые вопросы: список question:Q-NNN"},
         ),
     ),
-    "adr_update": CuratorOp(
-        head=_adr_head,
-        apply=_adr_update_apply,
-        preview=_adr_update_preview,
+    "adr_update": Op(
+        head_args=AdrSubject,
+        args=AdrUpdateArgs,
+        head_fn=_adr_head,
+        apply_fn=_adr_update_apply,
+        preview_fn=_adr_update_preview,
         head_kind="revision",
         params=Params({"adr_id": "id ADR"}, {"title": "новый заголовок", **_TEXTS}),
         subject_keys=("adr_id",),

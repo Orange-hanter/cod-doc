@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
@@ -132,6 +132,22 @@ def _diff(op: str, **fields: object) -> str:
     return json.dumps({"op": op, **fields}, ensure_ascii=False, default=str)
 
 
+class AuditKwargs(TypedDict):
+    """Именованные аргументы ``write_revision_and_emit_event``."""
+
+    project_id: ProjectId
+    entity_kind: EntityKind
+    entity_id: int
+    author: str
+    diff: str
+    reason: str
+    activity_kind: str
+    activity_scope_kind: str
+    activity_scope_id: str
+    activity_payload: dict[str, object]
+    activity_summary: str
+
+
 def audit_kwargs(
     model: OpenQuestionModel,
     *,
@@ -140,7 +156,7 @@ def audit_kwargs(
     reason: str | None,
     summary: str,
     payload: dict[str, object],
-) -> dict[str, Any]:
+) -> AuditKwargs:
     """Аргументы ``write_revision_and_emit_event`` для одной мутации вопроса.
 
     Сам вызов делает ``_record`` в каждом модуле мутаций: детектор паритета

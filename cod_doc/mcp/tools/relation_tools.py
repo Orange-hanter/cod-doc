@@ -15,12 +15,35 @@ Activity events (ADO-040): каждая запись идёт через ``relat
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.relation_service import (
+    EdgePayload,
+    RelationTypePayload,
+    RelationVerifyPayload,
+    RelationViewPayload,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class RelationRemovedPayload(TypedDict):
+    removed: bool
+
+
+class DefinedTypePayload(TypedDict):
+    name: str
+    inverse: str
+    from_kinds: list[str]
+    to_kinds: list[str]
+
+
+class DeprecatedTypePayload(TypedDict):
+    name: str
+    deprecated: bool
+    changed: bool
 
 
 def register(mcp: FastMCP) -> None:
@@ -34,7 +57,7 @@ def register(mcp: FastMCP) -> None:
         to_ref: str,
         note: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> EdgePayload:
         """Связать две сущности отношением ``type``.
 
         from_ref / to_ref: ``kind:key`` — task, story, criterion (``US-1#2``),
@@ -73,7 +96,7 @@ def register(mcp: FastMCP) -> None:
         type: str,
         to_ref: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> RelationRemovedPayload:
         """Снять связь (те же аргументы, что у ``relate``). ``removed: false`` — её не было."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import relation_service
@@ -98,7 +121,7 @@ def register(mcp: FastMCP) -> None:
         direction: str = "both",
         types: list[str] | None = None,
         include_derived: bool = True,
-    ) -> list[dict[str, Any]]:
+    ) -> list[RelationViewPayload]:
         """Все связи сущности одной лентой: ``label``, ``other`` (``kind:key``), ``direction``.
 
         direction: out | in | both. types: фильтр по именам типов.
@@ -126,7 +149,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="relation_types")
     def relation_types(
         project: str, from_kind: str | None = None, to_kind: str | None = None
-    ) -> list[dict[str, Any]]:
+    ) -> list[RelationTypePayload]:
         """Словарь отношений: встроенные и проектные типы с числом рёбер.
 
         from_kind / to_kind (task, story, document, …) оставляют типы, у
@@ -155,7 +178,7 @@ def register(mcp: FastMCP) -> None:
         allow_forward: bool = False,
         description: str = "",
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> DefinedTypePayload:
         """Завести проектный тип отношения без миграции.
 
         inverse — имя со стороны цели (у symmetric совпадает с name). Встроенное
@@ -189,7 +212,9 @@ def register(mcp: FastMCP) -> None:
             }
 
     @mcp.tool(name="relation_type_deprecate")
-    def relation_type_deprecate(project: str, name: str, author: str = "mcp") -> dict[str, Any]:
+    def relation_type_deprecate(
+        project: str, name: str, author: str = "mcp"
+    ) -> DeprecatedTypePayload:
         """Запретить новые рёбра проектного типа; существующие остаются и читаются."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import relation_service
@@ -203,7 +228,7 @@ def register(mcp: FastMCP) -> None:
             return {"name": name, "deprecated": True, "changed": changed}
 
     @mcp.tool(name="relation_verify")
-    def relation_verify(project: str, refs: list[str] | None = None) -> dict[str, Any]:
+    def relation_verify(project: str, refs: list[str] | None = None) -> RelationVerifyPayload:
         """Проверить концы ``code:``/``url:`` и ссылки вперёд; дописать ``to_uid``, когда цель появилась.
 
         refs: только рёбра этих источников (``kind:key``); без них — весь проект.

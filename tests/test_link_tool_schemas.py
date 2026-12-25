@@ -11,14 +11,18 @@
 
 from __future__ import annotations
 
-import typing
+import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from sqlalchemy import CheckConstraint
 
 from cod_doc.domain.entities import (
+    ADRRelationKind,
+    ADRStatus,
+    ADRTaskRelation,
     QuestionLinkKind,
     QuestionRelation,
     ScenarioLinkKind,
@@ -26,12 +30,19 @@ from cod_doc.domain.entities import (
     StoryLinkKind,
     StoryRelation,
 )
-from cod_doc.infra.models.adrs import ADR_RELATION_KINDS
+from cod_doc.infra.models.adrs import (
+    ADR_RELATION_KINDS,
+    ADRModel,
+    ADRRelationModel,
+    ADRTaskModel,
+)
 from cod_doc.mcp.tools import adr_tools, question_tools, scenario_tools, story_tools
 from cod_doc.services import adr_service
 
 if TYPE_CHECKING:
     from enum import StrEnum
+
+    from cod_doc.infra.models.base import Base
 
 _ADR_TASK_RELATIONS: frozenset[str] = frozenset(adr_service._LEGAL_RELATIONS)
 
@@ -78,10 +89,22 @@ async def test_link_tool_schema_lists_allowed_values(
     assert _enum_of(await _schema(server, tool), param) == expected
 
 
-def test_adr_literals_match_storage() -> None:
-    """Literal'ы ADR — копия CHECK-ограничений; расхождение ловится здесь."""
-    assert frozenset(typing.get_args(adr_tools.ADRRelationKind)) == frozenset(ADR_RELATION_KINDS)
-    assert frozenset(typing.get_args(adr_tools.ADRTaskRelation)) == _ADR_TASK_RELATIONS
+@pytest.mark.parametrize(
+    ("model", "constraint", "enum"),
+    [
+        (ADRModel, "ck_adr_status", ADRStatus),
+        (ADRRelationModel, "ck_adr_relation_kind", ADRRelationKind),
+        (ADRTaskModel, "ck_adr_task_relation", ADRTaskRelation),
+    ],
+)
+def test_adr_enums_match_storage(model: type[Base], constraint: str, enum: type[StrEnum]) -> None:
+    """Enum'ы ADR повторяют CHECK-ограничения; расхождение ловится здесь."""
+    checks = {
+        c.name: str(c.sqltext)
+        for c in model.__table__.constraints
+        if isinstance(c, CheckConstraint)
+    }
+    assert frozenset(re.findall(r"'(\w+)'", checks[constraint])) == frozenset(enum)
 
 
 async def test_story_link_error_names_every_invalid_param(server: FastMCP) -> None:

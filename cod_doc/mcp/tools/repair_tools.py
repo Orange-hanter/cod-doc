@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from cod_doc.infra.db import transactional
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services import hash_service, repair_service
+from cod_doc.services.repair_service import RepairResultPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -35,7 +36,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         dry_run: bool = True,
         ttl_minutes: int = repair_service.DEFAULT_TTL_MINUTES,
-    ) -> dict[str, Any]:
+    ) -> RepairResultPayload:
         """ADO-192 фаза D: починить состояние проекта по карточке куратора.
 
         Диагноз берётся у ``curator_next`` — второго диагноста в системе нет.
