@@ -34,6 +34,10 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 `task:implemented_by`, `task:fixes`, `question:about:task:<id>`; у вопроса с
 несколькими связями — ближняя цель. `hints.open_questions` истории — только её
 вопросы, без срочных по проекту.
+Связи истории, вопроса и ADR (COR-045) ограничены только бюджетом: урезанный слот
+назван в `meta.related_total` с общим числом связей, `meta.truncated` — `true`.
+Короткие слоты заполняются первыми, задачи идут открытыми вперёд; у задач в пакете
+вопроса и ADR тоже есть `status`, `type` и `priority`.
 CLI — `cod-doc ctx docs|drift|search`,
 не `context get`.
 
@@ -184,4 +188,4 @@ CLI — `cod-doc ctx docs|drift|search`,
 
 - Ответ не включает контент других проектов, если target не cross-project.
 - Ответ не включает ссылок на приватные секции (`audience: [internal]`) если вызов — `mcp:<external-client>`.
-- Size bound: если `truncated: true`, `meta.missing_hints[]` подсказывает, какие слоты выкинуты; агент может запросить их явным follow-up.
+- Size bound: если `truncated: true`, `meta.related_total` называет урезанные слоты `related` истории, вопроса и ADR с общим числом связей; агент может запросить их через `relations` или с большим бюджетом.
