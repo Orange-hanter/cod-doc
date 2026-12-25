@@ -26,6 +26,14 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 ребром `verifies` на критерий, `related.scenarios` — на саму историю; у каждого
 `{scenario_id, title, kind, status, evidence}`. `retired` не отдаются,
 `evidence` — `null` до COR-024. При малом бюджете сначала идёт текст критериев.
+`related.tasks` истории (COR-004) — задачи `implemented_by` (граф и прежний
+`story_link`) и баги `fixes` на её сценарии: `status`, `type`, `priority`, открытые
+первыми, затем приоритет и `task_id`. `related.questions` — открытые вопросы
+`about`/`blocks` на историю, её критерии и задачи, плюс решённые на историю и
+критерии с `resolution` (до 600 символов) и `resolved_by_adr`. `why` —
+`task:implemented_by`, `task:fixes`, `question:about:task:<id>`; у вопроса с
+несколькими связями — ближняя цель. `hints.open_questions` истории — только её
+вопросы, без срочных по проекту.
 CLI — `cod-doc ctx docs|drift|search`,
 не `context get`.
 

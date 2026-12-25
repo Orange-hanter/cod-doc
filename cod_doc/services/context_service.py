@@ -32,6 +32,11 @@ Depth levels:  L0 (metadata only)
 У каждого ``kind``, ``status`` (намерение: ``draft``/``confirmed``) и
 ``evidence`` — пока всегда ``None``. Сценарии ``retired`` в пакет не идут.
 
+Задачи и вопросы истории (COR-004) собирает ``story_context``: ``related.tasks``
+со ``status`` и ``type``, ``related.questions`` со ``status`` и ``resolution``;
+``why`` вида ``task:implemented_by`` и ``question:about:task:<id>``.
+``hints.open_questions`` истории — только её вопросы, без срочных по проекту.
+
 Соседи задачи по секции плана отсортированы по приоритету (critical
 первыми), затем по ``task_id``: повторный вызов даёт тот же список.
 """
@@ -70,7 +75,13 @@ from cod_doc.infra.models import (
     TaskModel,
     UserStoryModel,
 )
-from cod_doc.services import adr_service, question_service, relation_service, story_service
+from cod_doc.services import (
+    adr_service,
+    question_service,
+    relation_service,
+    story_context,
+    story_service,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -803,23 +814,33 @@ def _criteria_with_scenarios(
     return criteria
 
 
-def _relations_into(
-    packet: _Packet, session: Session, project_id: int, ref: str, budget: _Budget
-) -> None:
-    """Прямые связи сущности по слотам ``related`` (только чтение графа RFC 39)."""
+def _direct_relations(
+    session: Session, project_id: int, ref: str
+) -> list[relation_service.RelationView]:
+    """Прямые связи сущности (только чтение графа RFC 39); неизвестный адрес — пусто."""
     try:
-        views = relation_service.relations(
-            session, project_id=project_id, ref=ref, direction="both"
-        )
+        return relation_service.relations(session, project_id=project_id, ref=ref, direction="both")
     except relation_service.RelationError:
-        return
+        return []
+
+
+def _relations_into(
+    packet: _Packet,
+    session: Session,
+    project_id: int,
+    views: Sequence[relation_service.RelationView],
+    budget: _Budget,
+    *,
+    own_slots: frozenset[str] = frozenset(),
+) -> None:
+    """Прямые связи по слотам ``related``; ``own_slots`` вызывающий заполняет сам."""
     live = _live_scenarios(session, project_id, views)
     slots: dict[str, list[dict[str, Any]]] = {}
     for view in views:
         if view.other is None:  # коммит: не сущность
             continue
         slot = _RELATED_SLOT.get(view.other.kind)
-        if slot is None:
+        if slot is None or slot in own_slots:
             continue
         scenario: dict[str, Any] = {}
         if view.other.kind is RefKind.SCENARIO:
@@ -881,7 +902,8 @@ def _build_question_context(
     )
     if q.resolution and (taken := budget.take(q.resolution)) is not None:
         packet.core["answer"] = taken
-    _relations_into(packet, session, project_id, f"question:{q.question_id}", budget)
+    views = _direct_relations(session, project_id, f"question:{q.question_id}")
+    _relations_into(packet, session, project_id, views, budget)
     return packet
 
 
@@ -908,7 +930,8 @@ def _build_adr_context(
         text = getattr(adr, key)
         if text and (taken := budget.take(text, _ADR_FIELD_CHARS)) is not None:
             packet.core[key] = taken
-    _relations_into(packet, session, project_id, f"adr:{adr.adr_id}", budget)
+    views = _direct_relations(session, project_id, f"adr:{adr.adr_id}")
+    _relations_into(packet, session, project_id, views, budget)
     return packet
 
 
@@ -961,7 +984,20 @@ def _build_story_context(
                 "out_of_scope": bounds.get("out_of_scope"),
             }
     packet.core["criteria"] = _criteria_with_scenarios(session, project_id, story, budget)
-    _relations_into(packet, session, project_id, f"story:{story.story_id}", budget)
+    views = _direct_relations(session, project_id, f"story:{story.story_id}")
+    # Вопросы ищутся по всем задачам истории, а не по тем, что влезли в бюджет.
+    tasks = story_context.story_tasks(session, project_id, story, views)
+    questions = story_context.story_questions(
+        session, project_id, story, [t["task_id"] for t in tasks]
+    )
+    packet.related["tasks"] = _affordable(tasks, budget)
+    packet.related["questions"] = _affordable(questions, budget)
+    _relations_into(
+        packet, session, project_id, views, budget, own_slots=frozenset({"tasks", "questions"})
+    )
+    packet.hints["open_questions"] = _affordable(
+        story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS), budget
+    )
     return packet
 
 
@@ -1254,7 +1290,8 @@ def context_get(
             budget.charge(stale_cost)
 
     packet = _assemble(session, project_id, target_kind, target_id, depth, budget)
-    if depth != "L0":
+    # История кладёт свои вопросы сама: добор срочными по проекту к ней не относится.
+    if depth != "L0" and target_kind != "story":
         packet.hints["open_questions"] = _affordable(
             [
                 e
