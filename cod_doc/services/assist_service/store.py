@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -39,11 +39,12 @@ from cod_doc.infra.sql_helpers import ensure_outer_transaction, is_unique_violat
 from .errors import AssistBusyError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Mapping
     from datetime import datetime
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.entities import AssistPayload, ContextChip
     from cod_doc.domain.ids import ProjectId
 
 _ID_RE = re.compile(r"^AS-(\d+)$")
@@ -70,7 +71,7 @@ def upsert_policy(
     session: Session,
     project_id: ProjectId,
     *,
-    values: dict[str, Any],
+    values: Mapping[str, AssistAccessLevel | int | None],
     changed_by: str,
     now: datetime,
 ) -> AssistPolicyModel:
@@ -257,11 +258,11 @@ def create_session(
     lens: str,
     author: str,
     title: str,
-    context: list[dict[str, Any]],
+    context: list[ContextChip],
     now: datetime,
 ) -> AssistSessionModel:
     """Новая открытая сессия с ``AS-NNN``; ``IntegrityError`` по индексу предмета — наружу."""
-    kind = AssistTargetKind(kind).value
+    kind = AssistTargetKind(kind)
     for attempt in range(_ATTEMPTS):
         model = AssistSessionModel(
             project_id=project_id,
@@ -270,7 +271,7 @@ def create_session(
             target_ref=ref,
             target_uid=uid,
             lens=lens,
-            status=AssistSessionStatus.OPEN.value,
+            status=AssistSessionStatus.OPEN,
             author=author,
             title=title,
             context_json=context,
@@ -301,7 +302,7 @@ def get_or_create_open_session(
     lens: str,
     author: str,
     title: str,
-    context: list[dict[str, Any]],
+    context: list[ContextChip],
     now: datetime,
 ) -> tuple[AssistSessionModel, bool]:
     """Открытая сессия предмета и признак «создана».
@@ -368,7 +369,7 @@ def create_turn(
     now: datetime,
 ) -> AssistTurnModel:
     """Новый ход в ``queued``; активный ход в сессии — ``AssistBusyError``."""
-    mode = AssistMode(mode).value
+    mode = AssistMode(mode)
     for attempt in range(_ATTEMPTS):
         turn_no = (
             session.scalar(
@@ -382,7 +383,7 @@ def create_turn(
             session_id=s.row_id,
             turn_no=turn_no,
             mode=mode,
-            status=AssistTurnStatus.QUEUED.value,
+            status=AssistTurnStatus.QUEUED,
             requested_by=requested_by,
             spend_actor=spend_actor,
             requester_role=requester_role,
@@ -424,12 +425,12 @@ def append_message(
     kind: str,
     author: str,
     body: str,
-    payload: dict[str, Any] | list[Any] | None = None,
+    payload: AssistPayload | None = None,
     now: datetime,
 ) -> AssistMessageModel:
     """Реплика с ``seq = max + 1`` в сессии; ``role``/``kind`` вне перечисления — ``ValueError``."""
-    role = AssistMessageRole(role).value
-    kind = AssistMessageKind(kind).value
+    role = AssistMessageRole(role)
+    kind = AssistMessageKind(kind)
     seq = (
         session.scalar(
             select(func.max(AssistMessageModel.seq)).where(

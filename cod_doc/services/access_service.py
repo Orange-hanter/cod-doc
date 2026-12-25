@@ -42,7 +42,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -59,6 +59,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import Config, ProjectEntry
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
 
 __all__ = [
     "KIND_AGENT",
@@ -261,7 +262,7 @@ def _emit(
     *,
     scope_kind: str,
     scope_id: str,
-    payload: dict[str, Any],
+    payload: JsonObject,
 ) -> None:
     project_id = _store_project_id(session)
     assert project_id is not None  # create=True бросает раньше

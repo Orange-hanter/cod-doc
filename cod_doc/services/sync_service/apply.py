@@ -89,7 +89,7 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from sqlalchemy import func, insert, select
 
@@ -1250,8 +1250,8 @@ def rebuild_derived(session: Session, project: ProjectRef, touched: Touched) -> 
 def _renumber(session: Session, touched: Touched) -> None:
     for table, parent in sorted(touched.renumber, key=repr):
         model = cast("type[RankMixin]", _mapper(table).class_)
-        where: dict[str, Any] = dict(parent)
-        ordering.renumber_parent(session, model, **where)
+        where: dict[str, object] = dict(parent)
+        ordering.renumber(ordering.siblings(session, model, **where))
 
 
 def _rebuild_links(session: Session, section_ids: Iterable[int]) -> None:
@@ -1278,7 +1278,7 @@ def _rebuild_links(session: Session, section_ids: Iterable[int]) -> None:
             )
 
 
-def _indexers() -> Mapping[str, tuple[type[object], Callable[[Session, Any], None]]]:
+def _indexers() -> Mapping[str, tuple[type[object], Callable[..., None]]]:
     """Таблица → (модель, ``search_service.index_*``) — те же хуки, что у write-путей."""
     from cod_doc.infra.models import (
         ADRModel,

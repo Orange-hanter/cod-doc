@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, NotRequired, Protocol, TypedDict
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -35,6 +35,71 @@ from cod_doc.agent.adapters.base import (
     Reasoning,
     ToolCall,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from cod_doc.agent.adapters.base import MessageParam, ToolParam
+    from cod_doc.domain.json_types import JsonValue
+
+
+class AnthropicTool(TypedDict):
+    name: str
+    description: str
+    input_schema: dict[str, object]
+
+
+class AnthropicTextBlock(TypedDict):
+    type: Literal["text"]
+    text: str | Iterable[object]
+
+
+class AnthropicToolUseBlock(TypedDict):
+    type: Literal["tool_use"]
+    id: str
+    name: str
+    input: JsonValue
+
+
+class AnthropicToolResultBlock(TypedDict):
+    type: Literal["tool_result"]
+    tool_use_id: str
+    content: str | Iterable[object]
+
+
+class AnthropicMessage(TypedDict):
+    role: Literal["user", "assistant"]
+    content: list[AnthropicTextBlock | AnthropicToolUseBlock | AnthropicToolResultBlock]
+
+
+class _CreateParams(TypedDict):
+    model: str
+    max_tokens: int
+    messages: list[AnthropicMessage | MessageParam]
+    tools: list[AnthropicTool]
+    temperature: NotRequired[float]
+
+
+class _Block(Protocol):
+    """Блок ответа SDK: ``text`` или ``tool_use``; чужие поля читаются по ``type``."""
+
+    type: str
+    text: str
+    id: str
+    name: str
+    input: JsonValue
+
+
+class _Usage(Protocol):
+    input_tokens: int
+    output_tokens: int
+
+
+class _Response(Protocol):
+    content: Sequence[_Block]
+    stop_reason: str | None
+    usage: _Usage | None
+    model: str | None
 
 
 class AnthropicAdapter:
@@ -59,7 +124,7 @@ class AnthropicAdapter:
         "claude-haiku-4-5": (0.00025, 0.00125),
     }
 
-    def __init__(self, *, api_key: str, model: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *, api_key: str, model: str | None = None, **_ignored: object) -> None:
         try:
             import anthropic
         except ImportError as exc:
@@ -71,8 +136,8 @@ class AnthropicAdapter:
 
     async def chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
@@ -87,12 +152,12 @@ class AnthropicAdapter:
         anthropic_tools = _to_anthropic_tools(tools)
         anthropic_messages = _to_anthropic_messages(messages)
 
-        kwargs: dict[str, Any] = dict(
-            model=model,
-            max_tokens=max_tokens,
-            messages=anthropic_messages,
-            tools=anthropic_tools,
-        )
+        kwargs: _CreateParams = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "messages": anthropic_messages,
+            "tools": anthropic_tools,
+        }
         if temperature is not None:
             kwargs["temperature"] = temperature
 
@@ -122,23 +187,26 @@ class AnthropicAdapter:
 # --------------------------------------------------------------------------- #
 
 
-def _to_anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _to_anthropic_tools(tools: list[ToolParam]) -> list[AnthropicTool]:
     """OpenAI-format tools → Anthropic tools."""
-    out: list[dict[str, Any]] = []
+    out: list[AnthropicTool] = []
     for t in tools:
         if t.get("type") == "function":
             fn = t["function"]
+            empty: dict[str, object] = {"type": "object", "properties": {}}
             out.append(
                 {
                     "name": fn["name"],
                     "description": fn.get("description", ""),
-                    "input_schema": fn.get("parameters", {"type": "object", "properties": {}}),
+                    "input_schema": fn.get("parameters", empty),
                 }
             )
     return out
 
 
-def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _to_anthropic_messages(
+    messages: list[MessageParam],
+) -> list[AnthropicMessage | MessageParam]:
     """Convert OpenAI-format message list to Anthropic format.
 
     Key differences:
@@ -146,32 +214,28 @@ def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any
     - Tool results: role="tool" → role="user" with type="tool_result" content.
     - Tool calls in assistant messages: tool_calls → content=[{type:"tool_use",...}].
     """
-    out: list[dict[str, Any]] = []
+    out: list[AnthropicMessage | MessageParam] = []
     for m in messages:
-        role = m.get("role")
-        if role == "system":
+        if m["role"] == "system":
             # Anthropic system is top-level; skip here (handled at call site).
             continue
-        if role == "tool":
+        if m["role"] == "tool":
             # Convert tool result to Anthropic format.
-            out.append(
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": m.get("tool_call_id", ""),
-                            "content": m.get("content", ""),
-                        }
-                    ],
-                }
-            )
+            result: AnthropicToolResultBlock = {
+                "type": "tool_result",
+                "tool_use_id": m.get("tool_call_id", ""),
+                "content": m.get("content", ""),
+            }
+            out.append({"role": "user", "content": [result]})
             continue
-        if role == "assistant" and m.get("tool_calls"):
-            content: list[dict[str, Any]] = []
-            if m.get("content"):
-                content.append({"type": "text", "text": m["content"]})
+        if m["role"] == "assistant" and m.get("tool_calls"):
+            content: list[AnthropicTextBlock | AnthropicToolUseBlock | AnthropicToolResultBlock]
+            content = []
+            if text := m.get("content"):
+                content.append({"type": "text", "text": text})
             for tc in m["tool_calls"]:
+                if tc["type"] == "custom":
+                    continue
                 fn = tc["function"]
                 content.append(
                     {
@@ -189,7 +253,7 @@ def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any
     return out
 
 
-def _from_anthropic(raw: Any) -> ChatResponse:
+def _from_anthropic(raw: _Response) -> ChatResponse:
     """Convert Anthropic response to neutral ChatResponse."""
     text_parts: list[str] = []
     tool_calls: list[ToolCall] = []

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.infra.db import transactional
 from cod_doc.infra.sync_capture import SyncCaptureError
@@ -47,7 +47,7 @@ def _as_value_error() -> Iterator[None]:
         raise ValueError(str(exc)) from exc
 
 
-def _to_dict(obj: object) -> dict[str, Any]:
+def _to_dict(obj: object) -> dict[str, object]:
     assert dataclasses.is_dataclass(obj) and not isinstance(obj, type)
     out = dataclasses.asdict(obj)
     return {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in out.items()}
@@ -57,7 +57,9 @@ def register(mcp: FastMCP) -> None:
     """Register sync tools on the given FastMCP instance."""
 
     @mcp.tool(name="sync_status")
-    def sync_status(project: str, remote: str = "origin", verify: bool = False) -> dict[str, Any]:
+    def sync_status(
+        project: str, remote: str = "origin", verify: bool = False
+    ) -> dict[str, object]:
         """RFC 29 §3.9: где реплика проекта относительно remote.
 
         С настроенным remote делает fetch (скачивает и проверяет новые
@@ -86,7 +88,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="sync_pull")
     def sync_pull(
         project: str, remote: str = "origin", author: str = "mcp", dry_run: bool = False
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """RFC 29 §3.6: fetch + fast-forward — применить чужие changeset'ы.
 
         Эпоха remote новее эпохи реплики — ``SYNC-105`` до скачивания:
@@ -110,7 +112,7 @@ def register(mcp: FastMCP) -> None:
         return _to_dict(result)
 
     @mcp.tool(name="sync_push")
-    def sync_push(project: str, remote: str = "origin", author: str = "mcp") -> dict[str, Any]:
+    def sync_push(project: str, remote: str = "origin", author: str = "mcp") -> dict[str, object]:
         """RFC 29 §3.6: упаковать неотправленные операции и сдвинуть refs/main.
 
         Remote ушёл вперёд — pull и повтор (до трёх раз), дальше ``SYNC-103``.
@@ -133,7 +135,7 @@ def register(mcp: FastMCP) -> None:
         return _to_dict(result)
 
     @mcp.tool(name="sync_conflicts")
-    def sync_conflicts(project: str, status: str = "open") -> list[dict[str, Any]]:
+    def sync_conflicts(project: str, status: str = "open") -> list[dict[str, object]]:
         """RFC 29 §3.7: конфликты слияния проекта — в БД «наше», «их» лежит здесь.
 
         Args:
@@ -157,7 +159,7 @@ def register(mcp: FastMCP) -> None:
         take: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """RFC 29 §3.7: разрешить конфликт — значение, операция, ревизия, событие.
 
         Запись уезжает следующим push'ем. ``SYNC-302`` — конфликта нет или он

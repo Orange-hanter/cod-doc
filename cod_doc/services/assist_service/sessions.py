@@ -10,7 +10,7 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import delete, select
 
@@ -45,7 +45,9 @@ if TYPE_CHECKING:
 
     from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
+    from cod_doc.domain.entities import ContextChip
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonValue
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
 __all__ = [
@@ -210,7 +212,7 @@ def own_project_session_id(
 
 def _new_chip(
     session: Session, project_id: ProjectId, raw: str, caller: policy.Caller, cfg: Config
-) -> dict[str, Any]:
+) -> ContextChip:
     try:
         parsed = parse_ref(raw)
     except RefSyntaxError as exc:
@@ -246,7 +248,7 @@ def context_set(
     )  # fmt: skip
     if row.status != AssistSessionStatus.OPEN.value:
         raise AssistSessionClosedError(session_id)
-    chips = [dict(c) for c in row.context_json]
+    chips = [c.copy() for c in row.context_json]
     for ref in remove:
         chip = next((c for c in chips if c["ref"] == ref), None)
         if chip is None:
@@ -303,7 +305,7 @@ def _close(
 ) -> None:
     """Общая запись закрытия для ``close`` и ``sweep``: итог, реплика ``summary``, событие, индекс."""
     text = (summary or "").strip()[:SUMMARY_CHARS] or _deterministic_summary(session, row)
-    row.status = AssistSessionStatus.CLOSED.value
+    row.status = AssistSessionStatus.CLOSED
     row.closed_at = now
     row.summary = text
     store.append_message(
@@ -426,11 +428,11 @@ class SweepResult:
 _FINISHED_STOPS: Final = ("answered", "clarify", "max_steps")
 
 
-def _slim_evidence(payload: object) -> list[dict[str, Any]] | None:
+def _slim_evidence(payload: object) -> list[JsonValue] | None:
     """``[{id, ref, revision}]``; ``None`` — сводить уже нечего."""
     if not isinstance(payload, list):
         return None
-    slim = [
+    slim: list[JsonValue] = [
         {k: e.get(k) for k in ("id", "ref", "revision")} for e in payload if isinstance(e, dict)
     ]
     return None if slim == payload else slim
@@ -469,7 +471,7 @@ def sweep(
             _close(session, row, summary=None, closed_by="system", now=now, cfg=cfg)
             closed += 1
         else:
-            row.status = AssistSessionStatus.ABANDONED.value
+            row.status = AssistSessionStatus.ABANDONED
             row.closed_at = now
             abandoned += 1
 

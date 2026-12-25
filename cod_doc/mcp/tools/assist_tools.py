@@ -12,10 +12,25 @@ from __future__ import annotations
 
 import functools
 import inspect
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
+from cod_doc.domain.entities import (
+    AssistAccessLevel,
+    AssistMode,
+    AssistSessionStatus,
+    AssistTargetKind,
+    ContextChip,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.mcp.tools.context_tools import _envelope_error
+from cod_doc.services.assist_service.serialize import (
+    GapCardPayload,
+    PolicyPayload,
+    SessionPayload,
+    SessionViewPayload,
+    TicketPayload,
+    TurnResultPayload,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -37,38 +52,63 @@ _HINTS: dict[str, tuple[str, list[str]]] = {
 _RETRY_SAFE = frozenset({"assist_busy", "assist_llm_unavailable"})
 
 
-def _enveloped(fn: Callable[..., Any]) -> Callable[..., Any]:
+class SessionListPayload(TypedDict):
+    sessions: list[SessionPayload]
+
+
+class SessionOpenedPayload(TypedDict):
+    session_id: str
+    created: bool
+
+
+class TurnCancelPayload(TypedDict):
+    session_id: str
+    turn_no: int | None
+    cancelled: bool
+
+
+class ContextSetPayload(TypedDict):
+    session_id: str
+    context: list[ContextChip]
+
+
+def _enveloped[**P, R](fn: Callable[P, R]) -> Callable[P, object]:
     """``AssistError``/ошибка шлюза → конверт ошибки вместо исключения."""
     from cod_doc.services.assist_service import AssistError
     from cod_doc.services.llm_gateway import LLMUnavailableError
 
-    def fail(exc: Exception) -> dict[str, Any]:
+    def fail(exc: AssistError | LLMUnavailableError) -> object:
         code = getattr(exc, "code", "assist_llm_unavailable")
         hint, related = _HINTS.get(code, (None, []))
         return _envelope_error(
             code, str(exc), hint=hint, related_tools=related, retry_safe=code in _RETRY_SAFE
         )
 
+    wrapper: Callable[P, object]
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn)
-        async def awrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        async def awrapper(*args: P.args, **kwargs: P.kwargs) -> object:
             try:
-                result: dict[str, Any] = await fn(*args, **kwargs)
+                return await fn(*args, **kwargs)
             except (AssistError, LLMUnavailableError) as exc:
                 return fail(exc)
-            return result
 
-        return awrapper
+        wrapper = awrapper
+    else:
 
-    @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        try:
-            result: dict[str, Any] = fn(*args, **kwargs)
-        except (AssistError, LLMUnavailableError) as exc:
-            return fail(exc)
-        return result
+        @functools.wraps(fn)
+        def swrapper(*args: P.args, **kwargs: P.kwargs) -> object:
+            try:
+                return fn(*args, **kwargs)
+            except (AssistError, LLMUnavailableError) as exc:
+                return fail(exc)
 
+        wrapper = swrapper
+    # FastMCP проверяет ответ по аннотации: конверт ошибки не прошёл бы TypedDict успеха.
+    wrapper.__dict__["__signature__"] = inspect.signature(fn, eval_str=True).replace(
+        return_annotation=dict[str, object]
+    )
     return wrapper
 
 
@@ -77,7 +117,9 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="assist_gaps")
     @_enveloped
-    def assist_gaps(project: str, target_kind: str, target_ref: str = "") -> dict[str, Any]:
+    def assist_gaps(
+        project: str, target_kind: AssistTargetKind, target_ref: str = ""
+    ) -> GapCardPayload:
         """Gap card of a subject: rule-based findings, no LLM spend.
 
         ``target_kind``: question | adr | task | plan | story | finding | document | section |
@@ -102,7 +144,7 @@ def register(mcp: FastMCP) -> None:
     @_enveloped
     def assist_get(
         project: str, session_id: str, after_seq: int = 0, include_steps: bool = False
-    ) -> dict[str, Any]:
+    ) -> SessionViewPayload:
         """Assistant session thread: messages after ``after_seq``, context chips, active turn.
 
         ``include_steps`` adds the model's tool-call step messages.
@@ -125,12 +167,12 @@ def register(mcp: FastMCP) -> None:
     @_enveloped
     def assist_list(
         project: str,
-        target_kind: str | None = None,
+        target_kind: AssistTargetKind | None = None,
         target_ref: str | None = None,
-        status: str | None = None,
+        status: AssistSessionStatus | None = None,
         author: str | None = None,
         limit: int = 20,
-    ) -> dict[str, Any]:
+    ) -> SessionListPayload:
         """Assistant sessions of a project, newest first.
 
         Filters: subject (``target_kind`` + ``target_ref``), ``status``
@@ -152,10 +194,8 @@ def register(mcp: FastMCP) -> None:
             return {"sessions": [serialize.session_to_dict(s) for s in found]}
 
     @mcp.tool(name="assist_policy_get")
-    def assist_policy_get(project: str) -> dict[str, Any]:
+    def assist_policy_get(project: str) -> PolicyPayload:
         """Assistant access level of a project (own and effective) and token limits."""
-        from dataclasses import asdict
-
         from cod_doc.config import Config
         from cod_doc.infra.db import transactional
         from cod_doc.services import request_identity
@@ -170,8 +210,8 @@ def register(mcp: FastMCP) -> None:
                 request_identity.ROLE_READER,
                 request_identity.ROLE_RESPONDER,
             )
-            limits = asdict(policy.effective_limits(row, cfg, weak_role=weak))
-            return serialize.policy_to_dict(row) | {"limits": limits}
+            limits = serialize.limits_to_dict(policy.effective_limits(row, cfg, weak_role=weak))
+            return {**serialize.policy_to_dict(row), "limits": limits}
 
 
 def _register_turn(mcp: FastMCP) -> None:
@@ -180,8 +220,8 @@ def _register_turn(mcp: FastMCP) -> None:
     @mcp.tool(name="assist_open")
     @_enveloped
     def assist_open(
-        project: str, target_kind: str, author: str, target_ref: str = ""
-    ) -> dict[str, Any]:
+        project: str, target_kind: AssistTargetKind, author: str, target_ref: str = ""
+    ) -> SessionOpenedPayload:
         """Open the assistant session of a subject, or return the already open one.
 
         ``author`` (``human:…`` / ``agent:…``) is required: sessions and their LLM spend are
@@ -209,16 +249,16 @@ def _register_turn(mcp: FastMCP) -> None:
         project: str,
         text: str,
         author: str,
-        mode: str = "discuss",
+        mode: AssistMode = AssistMode.DISCUSS,
         session_id: str | None = None,
-        target_kind: str | None = None,
+        target_kind: AssistTargetKind | None = None,
         target_ref: str | None = None,
         reply_to: int | None = None,
         option: int | None = None,
         selection: str | None = None,
         anchor: str | None = None,
         wait: bool = True,
-    ) -> dict[str, Any]:
+    ) -> TicketPayload | TurnResultPayload:
         """One assistant turn (spends LLM tokens booked to ``author``).
 
         ``mode``: discuss | generate | check. Continue a session with ``session_id`` or start
@@ -233,7 +273,7 @@ def _register_turn(mcp: FastMCP) -> None:
         from cod_doc.config import Config
         from cod_doc.infra.db import transactional
         from cod_doc.services import assist_service, llm_gateway
-        from cod_doc.services.assist_service import AssistMode, TargetRef, policy, serialize
+        from cod_doc.services.assist_service import TargetRef, policy, serialize
 
         sf, _ = session_factory(project)
         cfg = Config.load()
@@ -257,14 +297,14 @@ def _register_turn(mcp: FastMCP) -> None:
             wait=wait,
         )
         if isinstance(result, assist_service.TurnTicket):
-            return serialize.ticket_to_dict(result) | {"turn_id": result.turn_id}
+            return {**serialize.ticket_to_dict(result), "turn_id": result.turn_id}
         return serialize.turn_result_to_dict(result)
 
     @mcp.tool(name="assist_turn_cancel")
     @_enveloped
     def assist_turn_cancel(
         project: str, session_id: str, turn_no: int | None = None, author: str = "mcp"
-    ) -> dict[str, Any]:
+    ) -> TurnCancelPayload:
         """Request cancellation of a turn (default: the session's active turn).
 
         A running LLM call is not interrupted: the turn stops once it returns.
@@ -299,7 +339,7 @@ def _register_turn(mcp: FastMCP) -> None:
         add: list[str] | None = None,
         remove: list[str] | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ContextSetPayload:
         """Attach (``add``) or drop (``remove``) context chips ``kind:ref`` of an open session."""
         from cod_doc.config import Config
         from cod_doc.infra.db import transactional
@@ -323,7 +363,7 @@ def _register_turn(mcp: FastMCP) -> None:
     @_enveloped
     async def assist_close(
         project: str, session_id: str, author: str, summarize: bool = True
-    ) -> dict[str, Any]:
+    ) -> SessionPayload:
         """Close a session. ``summarize=True`` asks the model for the summary (spends tokens
         booked to ``author``); without it, or when the LLM is unavailable, a deterministic
         summary is stored.
@@ -346,7 +386,7 @@ def _register_turn(mcp: FastMCP) -> None:
                 adapter=llm_gateway.adapter_from_config(cfg), cfg=cfg,
             )  # fmt: skip
 
-        def close() -> dict[str, Any]:
+        def close() -> SessionPayload:
             with transactional(sf) as session:
                 row = assist_service.close(
                     session, project_id, session_id, caller=caller, cfg=cfg, summary=summary
@@ -359,20 +399,17 @@ def _register_turn(mcp: FastMCP) -> None:
     @_enveloped
     def assist_policy_set(
         project: str,
-        access_level: str | None = None,
+        access_level: AssistAccessLevel | None = None,
         tokens_per_turn: int | str | None = None,
         tokens_per_day: int | str | None = None,
         tokens_per_member_day: int | str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> PolicyPayload:
         """Set the assistant level (off | read | draft) and token limits (admin only).
 
         A limit omitted stays as is; ``"default"`` resets it to the node value.
         """
-        from dataclasses import asdict
-
         from cod_doc.config import Config
-        from cod_doc.domain.entities import AssistAccessLevel
         from cod_doc.infra.db import transactional
         from cod_doc.services import assist_service
         from cod_doc.services.assist_service import policy, serialize
@@ -393,5 +430,5 @@ def _register_turn(mcp: FastMCP) -> None:
                 tokens_per_day=limit(tokens_per_day),
                 tokens_per_member_day=limit(tokens_per_member_day),
             )  # fmt: skip
-            limits = asdict(policy.effective_limits(row, cfg, weak_role=False))
-            return serialize.policy_to_dict(row) | {"limits": limits}
+            limits = serialize.limits_to_dict(policy.effective_limits(row, cfg, weak_role=False))
+            return {**serialize.policy_to_dict(row), "limits": limits}

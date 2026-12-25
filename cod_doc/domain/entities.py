@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, TypedDict
+
+# Рантайм-импорт: pydantic разворачивает ``AssistPayload`` в ответах тулов.
+from cod_doc.domain.json_types import JsonObject, JsonValue
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -944,6 +947,25 @@ class AssistAccessLevel(StrEnum):
     DRAFT = "draft"
 
 
+#: Откуда элемент пакета контекста попал в ход.
+type ContextSource = Literal["target", "lens", "attached"]
+#: ``assist_message.payload_json``: форма зависит от ``kind`` реплики.
+type AssistPayload = JsonObject | list[JsonValue]
+
+
+class ContextChip(TypedDict):
+    """Чип контекста в ``assist_session.context_json``: без тела."""
+
+    ref: str | None
+    source: ContextSource
+    by: str
+    excluded: bool
+    # Чип предмета пишется без них: ход заполняет при первом пакете.
+    revision: NotRequired[str | None]
+    tokens: NotRequired[int]
+    title: NotRequired[str | None]
+
+
 @dataclass(slots=True)
 class AssistPolicy:
     project_id: ProjectId
@@ -972,7 +994,7 @@ class AssistSession:
     updated_at: datetime
     target_uid: str | None = None
     summary: str | None = None
-    context: list[dict[str, Any]] = field(default_factory=list)
+    context: list[ContextChip] = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
     closed_at: datetime | None = None
@@ -1019,4 +1041,4 @@ class AssistMessage:
     body: str
     created_at: datetime
     turn_id: int | None = None
-    payload: dict[str, Any] | list[Any] | None = None
+    payload: AssistPayload | None = None

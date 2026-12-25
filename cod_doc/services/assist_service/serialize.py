@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
+
+# Рантайм-импорт: FastMCP разрешает аннотации TypedDict при регистрации тулов.
+from cod_doc.domain.entities import AssistPayload, ContextChip  # noqa: TC001
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -15,15 +18,137 @@ if TYPE_CHECKING:
 
     from .lens_context import ContextItem
     from .lenses import GapCard
+    from .policy import Limits
     from .sessions import SessionView
     from .turns import TurnResult, TurnTicket
+
+
+class SessionPayload(TypedDict):
+    session_id: str
+    target_kind: str
+    target_ref: str
+    lens: str
+    status: str
+    author: str
+    title: str
+    summary: str | None
+    tokens_in: int
+    tokens_out: int
+    created_at: str | None
+    updated_at: str | None
+    closed_at: str | None
+
+
+class TurnPayload(TypedDict):
+    turn_no: int
+    mode: str
+    status: str
+    stopped: str | None
+    requested_by: str
+    requester_role: str
+    steps: int
+    llm_calls: int
+    tokens_in: int
+    tokens_out: int
+    cancel_requested: bool
+    error_code: str | None
+    created_at: str | None
+    started_at: str | None
+    finished_at: str | None
+
+
+class MessagePayload(TypedDict):
+    seq: int
+    role: str
+    kind: str
+    author: str
+    body: str
+    payload: AssistPayload | None
+    created_at: str | None
+
+
+class SessionViewPayload(TypedDict):
+    session: SessionPayload
+    messages: list[MessagePayload]
+    context: list[ContextChip]
+    active_turn: TurnPayload | None
+    pending_proposals: list[str]
+
+
+class GapTargetPayload(TypedDict):
+    kind: str
+    ref: str
+
+
+class GapPayload(TypedDict):
+    rule: str
+    text: str
+    ref: str | None
+    severity: str
+
+
+class GapCardPayload(TypedDict):
+    target: GapTargetPayload
+    lens: str
+    gaps: list[GapPayload]
+
+
+class LimitsPayload(TypedDict):
+    tokens_per_turn: int
+    tokens_per_day: int
+    tokens_per_member_day: int
+
+
+class PolicyPayload(TypedDict):
+    access_level: str
+    effective_level: str | None
+    tokens_per_turn: int | None
+    tokens_per_day: int | None
+    tokens_per_member_day: int | None
+    changed_by: str
+    changed_at: str | None
+    limits: NotRequired[LimitsPayload]
+
+
+class TicketPayload(TypedDict):
+    session_id: str
+    turn_no: int
+    user_seq: int
+    created_session: bool
+    turn_id: NotRequired[int]
+
+
+class RemarkPayload(TypedDict):
+    rule: object
+    severity: object
+    ref: object
+    text: str
+
+
+class BudgetLeftPayload(TypedDict):
+    project: int | None
+    member: int | None
+    resets_at: str | None
+
+
+class TurnResultPayload(TypedDict):
+    session_id: str
+    turn_no: int
+    mode: str
+    stopped: str | None
+    messages: list[MessagePayload]
+    proposals: list[str]
+    remarks: list[RemarkPayload]
+    tokens_in: int
+    tokens_out: int
+    budget_left: BudgetLeftPayload
 
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def session_to_dict(s: AssistSession) -> dict[str, Any]:
+def session_to_dict(s: AssistSession) -> SessionPayload:
     return {
         "session_id": s.session_id,
         "target_kind": s.target_kind.value,
@@ -41,7 +166,7 @@ def session_to_dict(s: AssistSession) -> dict[str, Any]:
     }
 
 
-def turn_to_dict(t: AssistTurn) -> dict[str, Any]:
+def turn_to_dict(t: AssistTurn) -> TurnPayload:
     return {
         "turn_no": t.turn_no,
         "mode": t.mode.value,
@@ -61,7 +186,7 @@ def turn_to_dict(t: AssistTurn) -> dict[str, Any]:
     }
 
 
-def message_to_dict(m: AssistMessage) -> dict[str, Any]:
+def message_to_dict(m: AssistMessage) -> MessagePayload:
     return {
         "seq": m.seq,
         "role": m.role.value,
@@ -73,7 +198,7 @@ def message_to_dict(m: AssistMessage) -> dict[str, Any]:
     }
 
 
-def context_item_to_dict(i: ContextItem) -> dict[str, Any]:
+def context_item_to_dict(i: ContextItem) -> ContextChip:
     return {
         "ref": i.ref,
         "source": i.source,
@@ -85,7 +210,7 @@ def context_item_to_dict(i: ContextItem) -> dict[str, Any]:
     }
 
 
-def view_to_dict(v: SessionView) -> dict[str, Any]:
+def view_to_dict(v: SessionView) -> SessionViewPayload:
     return {
         "session": session_to_dict(v.session),
         "messages": [message_to_dict(m) for m in v.messages],
@@ -95,7 +220,7 @@ def view_to_dict(v: SessionView) -> dict[str, Any]:
     }
 
 
-def gap_card_to_dict(c: GapCard) -> dict[str, Any]:
+def gap_card_to_dict(c: GapCard) -> GapCardPayload:
     return {
         "target": {"kind": c.target.kind, "ref": c.target.ref},
         "lens": c.lens,
@@ -105,7 +230,7 @@ def gap_card_to_dict(c: GapCard) -> dict[str, Any]:
     }
 
 
-def policy_to_dict(p: AssistPolicy) -> dict[str, Any]:
+def policy_to_dict(p: AssistPolicy) -> PolicyPayload:
     return {
         "access_level": p.access_level.value,
         "effective_level": p.effective_level.value if p.effective_level else None,
@@ -117,7 +242,15 @@ def policy_to_dict(p: AssistPolicy) -> dict[str, Any]:
     }
 
 
-def ticket_to_dict(t: TurnTicket) -> dict[str, Any]:
+def limits_to_dict(limits: Limits) -> LimitsPayload:
+    return {
+        "tokens_per_turn": limits.tokens_per_turn,
+        "tokens_per_day": limits.tokens_per_day,
+        "tokens_per_member_day": limits.tokens_per_member_day,
+    }
+
+
+def ticket_to_dict(t: TurnTicket) -> TicketPayload:
     return {
         "session_id": t.session_id,
         "turn_no": t.turn_no,
@@ -126,7 +259,7 @@ def ticket_to_dict(t: TurnTicket) -> dict[str, Any]:
     }
 
 
-def turn_result_to_dict(r: TurnResult) -> dict[str, Any]:
+def turn_result_to_dict(r: TurnResult) -> TurnResultPayload:
     return {
         "session_id": r.session_id,
         "turn_no": r.turn_no,

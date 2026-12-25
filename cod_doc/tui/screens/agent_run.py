@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from textual import on
 from textual.binding import Binding, BindingType
@@ -16,6 +16,8 @@ from cod_doc.agent.orchestrator import AgentEvent, Orchestrator
 from cod_doc.logging_config import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from textual.app import ComposeResult
 
     from cod_doc.config import Config
@@ -35,7 +37,7 @@ EVENT_STYLES = {
 }
 
 
-class AgentRunScreen(Screen[Any]):
+class AgentRunScreen(Screen[None]):
     """Экран выполнения задачи агентом."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -110,8 +112,8 @@ class AgentRunScreen(Screen[Any]):
         )
         style, icon = EVENT_STYLES.get(event.type, ("white", "•"))
         if event.type == "tool_call":
-            data = event.data if isinstance(event.data, dict) else {}
-            self._log(f"{data.get('name', '')}({data.get('args', '')[:100]})", style, icon)
+            data: Mapping[str, object] = event.data if isinstance(event.data, dict) else {}
+            self._log(f"{data.get('name', '')}({str(data.get('args', ''))[:100]})", style, icon)
         elif event.type == "tool_result":
             data = event.data if isinstance(event.data, dict) else {}
             result_str = str(data.get("result", ""))[:200]

@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import curator_service, project_root
@@ -42,7 +42,7 @@ _ARROW: Final = " → "
 _SPACE: Final = "%20"
 
 
-def curator_item_key(item: Mapping[str, Any]) -> str | None:
+def curator_item_key(item: Mapping[str, object]) -> str | None:
     """``'<kind>:<ref>'`` без пробелов; ``None`` у ``finding`` и агрегатов."""
     kind, ref = str(item["kind"]), str(item["ref"])
     if kind not in SUPPORTED_KINDS:

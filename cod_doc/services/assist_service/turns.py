@@ -12,7 +12,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
 
     from .lenses import TargetInfo
 
@@ -116,8 +117,8 @@ def _finish(
     retryable: bool,
 ) -> None:
     """Закрыть ход без исполнителя: ``done/<stopped>``, реплика ``error`` и событие ``assist.turn``."""
-    turn.status = AssistTurnStatus.DONE.value
-    turn.stopped = stopped.value
+    turn.status = AssistTurnStatus.DONE
+    turn.stopped = stopped
     turn.finished_at = now
     store.append_message(
         session, s, turn=turn, role="agent", kind="error", author=ASSIST_AUTHOR, body=body,
@@ -359,14 +360,14 @@ def turn_start(
         lite_model=llm_gateway.lite_model(cfg), now=now,
     )  # fmt: skip
     chips = [c["ref"] for c in row.context_json if not c.get("excluded") and c.get("ref")]
-    payload: dict[str, Any] = {"mode": mode.value}
+    payload: JsonObject = {"mode": mode.value}
     if ref.selection:
         payload["selection"] = {"text": ref.selection, "anchor": ref.anchor}
     if ref.screen or ref.filters:  # линза project: экран вопроса доходит до промпта (ASI-076)
         payload["screen"] = {"name": ref.screen, "filters": ref.filters}
     if reply_to is not None:
         payload |= {"reply_to": reply_to, "option": option}
-    payload["context"] = chips
+    payload["context"] = list(chips)
     msg = store.append_message(
         session, row, turn=turn, role="user", kind=kind, author=caller.author, body=clean,
         payload=payload, now=now,
@@ -413,8 +414,8 @@ def cancel(
     ownerless = turn.status == AssistTurnStatus.QUEUED.value and turn.started_at is None
     if ownerless and _aware(turn.created_at) < now - timedelta(seconds=QUEUED_GRACE_S):
         # Исполнителя нет — флаг никто не прочтёт: закрыть сразу.
-        turn.status = AssistTurnStatus.DONE.value
-        turn.stopped = AssistStopped.CANCELLED.value
+        turn.status = AssistTurnStatus.DONE
+        turn.stopped = AssistStopped.CANCELLED
         turn.finished_at = now
         store.append_message(
             session, row, turn=turn, role="agent", kind="error", author=ASSIST_AUTHOR,
@@ -505,7 +506,7 @@ def _claim(
             AssistTurnModel.row_id == turn_id,
             AssistTurnModel.status == AssistTurnStatus.QUEUED.value,
         )
-        .values(status=AssistTurnStatus.RUNNING.value, started_at=moment, heartbeat_at=moment)
+        .values(status=AssistTurnStatus.RUNNING, started_at=moment, heartbeat_at=moment)
         .execution_options(synchronize_session=False)
     )
     if not getattr(claimed, "rowcount", 0):
@@ -567,7 +568,7 @@ def _result(
         messages=tuple(store.to_message(m) for m in thread),
         proposals=tuple(
             dict.fromkeys(
-                m.payload_json["approval_id"]
+                str(m.payload_json["approval_id"])
                 for m in thread
                 if m.kind == AssistMessageKind.PROPOSAL.value and isinstance(m.payload_json, dict)
             )

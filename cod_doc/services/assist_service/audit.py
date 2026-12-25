@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import socket
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from cod_doc.domain.entities import ASSIST_AUTHOR, AssistTargetKind
 from cod_doc.services import activity_service, request_identity
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
 
 __all__ = [
@@ -76,7 +77,7 @@ def emit(
     kind: str,
     *,
     scope: EventScope,
-    payload: dict[str, Any],
+    payload: JsonObject,
     summary: str | None = None,
 ) -> None:
     """Записать событие ассистента от ``agent:assist``; ``kind`` обязан начинаться с ``assist.``."""
@@ -102,7 +103,7 @@ def emit_turn(
     turn: AssistTurnModel,
     *,
     project_slug: str,
-    read: Sequence[dict[str, Any]] = (),
+    read: Sequence[JsonObject] = (),
     proposals: Sequence[str] = (),
     remarks: int = 0,
     unconfirmed: int = 0,

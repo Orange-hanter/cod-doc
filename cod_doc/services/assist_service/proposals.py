@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from cod_doc.domain.entities import ASSIST_AUTHOR, AssistMessageKind
 from cod_doc.services import approval_service, curator_ops
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import AssistSettings
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonMapping, JsonObject
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -42,7 +43,7 @@ class ProposalDraft:
     """Одно предложение из действия модели; ``basis`` уже проверен ``citations``."""
 
     op: str
-    args: dict[str, Any]
+    args: JsonObject
     rationale: str
     basis: tuple[str, ...]
     body_blocks: Mapping[str, Sequence[Block]] | None = None
@@ -57,18 +58,18 @@ class ProposalOutcome:
     dropped_blocks: tuple[str, ...] = ()
 
 
-def _ref(arg: str) -> Callable[[TargetInfo], dict[str, Any]]:
+def _ref(arg: str) -> Callable[[TargetInfo], JsonObject]:
     return lambda t: {arg: t.ref}
 
 
 #: Операция → (вид предмета сессии или None — любой, аргументы по умолчанию из предмета).
 #: Операция сессию не читает: всё нужное лежит в ``args``, от них считается отпечаток.
-_SUBJECT: Final[Mapping[str, tuple[str | None, Callable[[TargetInfo], dict[str, Any]]]]] = {
+_SUBJECT: Final[Mapping[str, tuple[str | None, Callable[[TargetInfo], JsonObject]]]] = {
     "question_create": (None, lambda t: {"about": [t.graph_ref]} if t.graph_ref else {}),
     "adr_create": ("question", lambda t: {"resolves": [t.graph_ref]}),
     "section_patch": (
         "section",
-        lambda t: dict(zip(("doc_key", "anchor"), t.ref.split("#", 1), strict=False)),
+        lambda t: {k: v for k, v in zip(("doc_key", "anchor"), t.ref.split("#", 1), strict=False)},
     ),
     "question_update": ("question", _ref("question_id")),
     "question_option_add": ("question", _ref("question_id")),
@@ -86,7 +87,7 @@ _SUBJECT: Final[Mapping[str, tuple[str | None, Callable[[TargetInfo], dict[str, 
 #: Аргумент, который обязан совпасть с предметом сессии: модель не поясняет чужую ревизию.
 _PINNED: Final[Mapping[str, str]] = {"revision_annotate": "revision_id"}
 #: Та же операция при другом виде предмета: задача по истории (ASI-069).
-_SUBJECT_ALT: Final[Mapping[tuple[str, str], Callable[[TargetInfo], dict[str, Any]]]] = {
+_SUBJECT_ALT: Final[Mapping[tuple[str, str], Callable[[TargetInfo], JsonObject]]] = {
     ("task_create", "story"): _ref("story_id"),
 }
 
@@ -102,7 +103,7 @@ _REF_ARGS: Final = ("about", "resolves", "from_ref", "to_ref")
 _ANCHOR_ARGS: Final = ("anchor", "section_anchor", "after_anchor")
 
 
-def _named_refs(args: Mapping[str, Any]) -> list[str]:
+def _named_refs(args: JsonMapping) -> list[str]:
     """Объекты, которые называют аргументы операции, в грамматике RFC 39."""
 
     def many(v: object) -> list[str]:
@@ -120,7 +121,7 @@ def _named_refs(args: Mapping[str, Any]) -> list[str]:
 
 
 def _closed_arg(
-    session: Session, project_id: ProjectId, args: Mapping[str, Any], policy: PrivacyPolicy
+    session: Session, project_id: ProjectId, args: JsonMapping, policy: PrivacyPolicy
 ) -> str | None:
     """Первый объект аргументов, закрытый от LLM тем же гейтом, что предмет хода."""
     for ref in _named_refs(args):
@@ -138,7 +139,7 @@ def _closed_arg(
     return None
 
 
-def _with_subject(op: str, args: Mapping[str, Any], target: TargetInfo) -> dict[str, Any]:
+def _with_subject(op: str, args: JsonMapping, target: TargetInfo) -> JsonObject:
     """Дописать предмет сессии; заданное моделью не перезаписывается (линза вопроса правит ADR)."""
     if (alt := _SUBJECT_ALT.get((op, target.kind))) is not None:
         return {**alt(target), **args}
@@ -179,10 +180,10 @@ def _one(
     cfg: AssistSettings,
     now: datetime,
     policy: PrivacyPolicy,
-) -> tuple[ProposalOutcome, dict[str, Any]]:
+) -> tuple[ProposalOutcome, JsonObject]:
     def refuse(
         outcome: Outcome, detail: str, dropped: tuple[str, ...] = ()
-    ) -> tuple[ProposalOutcome, dict[str, Any]]:
+    ) -> tuple[ProposalOutcome, JsonObject]:
         return ProposalOutcome(draft.op, outcome, None, detail, dropped), {}
 
     if approval_service.count_pending(session, project_id, known) >= cfg.max_pending:
@@ -217,7 +218,7 @@ def _one(
         # Отказ операции мог вызвать сам фильтр (пустой resolution, «нет изменений»).
         lost = f"; блоки без цитаты отброшены: {' | '.join(dropped)}" if dropped else ""
         return refuse("rejected", f"{exc}{lost}", dropped)
-    extra = {
+    extra: JsonObject = {
         "session_id": row.session_id,
         "turn_no": turn.turn_no,
         "basis": list(dict.fromkeys((*draft.basis, *strict.cites))),
@@ -276,7 +277,7 @@ def propose(
         outcomes.append(out)
         if out.approval_id is None:
             kind, body = AssistMessageKind.ERROR, f"Предложение {out.op} не создано: {out.detail}."
-            payload: dict[str, Any] = {"code": out.outcome, "op": out.op, "retryable": False}
+            payload: JsonObject = {"code": out.outcome, "op": out.op, "retryable": False}
             if out.dropped_blocks:
                 payload["dropped_blocks"] = list(out.dropped_blocks)
         else:

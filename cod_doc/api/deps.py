@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, TypedDict
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.engine import Engine
@@ -36,9 +36,16 @@ from cod_doc.services.project_lookup import find_project_id
 logger = logging.getLogger("cod_doc.api")
 
 # Runtime-состояние (задаётся в lifespan)
-_daemon_task: asyncio.Task[Any] | None = None
+_daemon_task: asyncio.Task[object] | None = None
 _config: Config | None = None
-webhook_registry: dict[str, dict[str, Any]] = {}
+
+
+class WebhookEntry(TypedDict):
+    project: str
+    secret: str
+
+
+webhook_registry: dict[str, WebhookEntry] = {}
 
 
 def set_config(cfg: Config) -> None:
@@ -46,12 +53,12 @@ def set_config(cfg: Config) -> None:
     _config = cfg
 
 
-def set_daemon_task(task: asyncio.Task[Any] | None) -> None:
+def set_daemon_task(task: asyncio.Task[object] | None) -> None:
     global _daemon_task
     _daemon_task = task
 
 
-def get_daemon_task() -> asyncio.Task[Any] | None:
+def get_daemon_task() -> asyncio.Task[object] | None:
     return _daemon_task
 
 

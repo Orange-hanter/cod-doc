@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.entities import ContextChip
     from cod_doc.domain.ids import ProjectId
 
 __all__ = ["on_document_renamed", "on_entity_deleted", "on_section_anchor_changed", "register"]
@@ -61,7 +62,9 @@ def _rewrite_chips(session: Session, project_id: ProjectId, rename: Callable[[st
     for row in session.scalars(
         select(AssistSessionModel).where(AssistSessionModel.project_id == project_id)
     ):
-        chips = [dict(c, ref=rename(c["ref"])) for c in row.context_json if c.get("ref")]
+        chips: list[ContextChip] = [
+            {**c, "ref": rename(ref)} for c in row.context_json if (ref := c.get("ref"))
+        ]
         if chips and chips != list(row.context_json):
             row.context_json = chips
 

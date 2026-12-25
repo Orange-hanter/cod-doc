@@ -16,7 +16,7 @@ Usage::
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,11 +25,17 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
 
 
+class _PluginClass(Protocol):
+    """Класс внешнего адаптера из ``adapters.json``."""
+
+    def from_config(self, config: Config) -> LLMAdapter: ...
+
+
 # Dict of name → factory(config) → adapter instance.
-_REGISTRY: dict[str, Callable[[Any], LLMAdapter]] = {}
+_REGISTRY: dict[str, Callable[[Config], LLMAdapter]] = {}
 
 
-def register_adapter(name: str, factory: Callable[[Any], LLMAdapter]) -> None:
+def register_adapter(name: str, factory: Callable[[Config], LLMAdapter]) -> None:
     """Register a factory under ``name``.  Overwrites any prior registration."""
     _REGISTRY[name] = factory
 
@@ -92,10 +98,10 @@ def _load_plugins() -> None:
             module_path = entry["module"]
             class_name = entry["class"]
             mod = importlib.import_module(module_path)
-            cls = getattr(mod, class_name)
+            cls: _PluginClass = getattr(mod, class_name)
 
-            def _factory(cfg: Any, adapter_cls: Any = cls) -> LLMAdapter:
-                return cast("LLMAdapter", adapter_cls.from_config(cfg))
+            def _factory(cfg: Config, adapter_cls: _PluginClass = cls) -> LLMAdapter:
+                return adapter_cls.from_config(cfg)
 
             register_adapter(name, _factory)
     except Exception as exc:  # plugin loading is best-effort (covered by test_degraded_paths)
@@ -120,7 +126,7 @@ def _anthropic_factory(config: Config) -> LLMAdapter:
 
     # The Anthropic adapter uses its own API key; fall back to the generic
     # api_key when a dedicated anthropic_api_key is not configured.
-    api_key = getattr(config, "anthropic_api_key", None) or config.api_key
+    api_key = config.anthropic_api_key or config.api_key
     return AnthropicAdapter(api_key=api_key)
 
 

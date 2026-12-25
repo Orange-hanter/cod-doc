@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, TypedDict
 from urllib.parse import parse_qsl
 
 from sqlalchemy import or_, select
@@ -68,7 +68,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Link, Revision, Task
+    from cod_doc.domain.entities import ContextChip, ContextSource, Link, Revision, Task
     from cod_doc.domain.ids import ProjectId
 
     from .lenses import Lens, TargetInfo, TargetRef
@@ -171,14 +171,15 @@ _READABLE: Final = frozenset({"document", "task", "plan", "module", "question", 
 _REVISIONED: Final = _READABLE | {"section", "scenario"}
 _ID_KEYS: Final = (("task_id", "task"), ("story_id", "story"), ("doc_key", "document"))
 
-Source = Literal["target", "lens", "attached"]
 Refusal = Literal["llm-ignore", "restricted", "not-found"]
 
 
 @dataclass(frozen=True, slots=True)
 class ContextItem:
-    ref: str  # 'question:Q-012', 'document:KEY', 'section:KEY#anchor', 'adr:ADR-021'
-    source: Source
+    ref: (
+        str | None
+    )  # None — чип предмета project до первого хода; 'question:Q-012', 'document:KEY', 'section:KEY#anchor', 'adr:ADR-021'
+    source: ContextSource
     by: str  # 'agent:assist' для target/lens, автор чипа для attached
     excluded: bool = False
     revision: str | None = None
@@ -207,7 +208,7 @@ class PacketResult:
 @dataclass(frozen=True, slots=True)
 class _Cand:
     ref: str
-    source: Source
+    source: ContextSource
     by: str
     title: str | None = None
     why: str = ""
@@ -220,18 +221,22 @@ def _tokens(text: str) -> int:
     return max(1, len(text) // _CHARS_PER_TOKEN)
 
 
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def _inline(value: object) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{k}: {v}" for k, v in value.items() if v not in (None, "", [], {}))
     return str(value)
 
 
-def render_data(data: Mapping[str, Any]) -> str:
+def render_data(data: GatedContext) -> str:
     """``target_summary`` + ``core`` ответа ``context_get`` в компактный текст."""
     return render_fields({**data["target_summary"], **data["core"]})
 
 
-def render_fields(fields: Mapping[str, Any]) -> str:
+def render_fields(fields: Mapping[str, object]) -> str:
     """Словарь полей в строки ``key: value``; списки — маркированными строками."""
     lines: list[str] = []
     for key, value in fields.items():
@@ -283,6 +288,15 @@ def _refusal(
     return None
 
 
+class GatedContext(TypedDict):
+    """Части ответа ``context_get``, которые идут в пакет, и источники его ``core``."""
+
+    target_summary: Mapping[str, object]
+    core: Mapping[str, object]
+    related: Mapping[str, Sequence[Mapping[str, object]]]
+    sources: tuple[str, ...]
+
+
 def gated_context_get(
     session: Session,
     project_id: ProjectId,
@@ -292,7 +306,7 @@ def gated_context_get(
     depth: str,
     token_budget: int,
     policy: llm_privacy.PrivacyPolicy,
-) -> dict[str, Any]:
+) -> GatedContext:
     """``context_get`` без закрытых документов, которые он вкладывает в ``core`` сам.
 
     Таких два: ``core.spec_sections`` у ``module`` (выдержки ``module.spec_doc_id``) и
@@ -321,8 +335,12 @@ def gated_context_get(
             module["spec_doc_key"] = spec = None
     else:
         spec = None
-    data["sources"] = (f"{kind}:{key}", *([f"document:{spec}"] if spec else []))
-    return data
+    return {
+        "target_summary": data["target_summary"],
+        "core": data["core"],
+        "related": data["related"],
+        "sources": (f"{kind}:{key}", *([f"document:{spec}"] if spec else [])),
+    }
 
 
 def _read(
@@ -345,13 +363,16 @@ def _read(
     return (f"связь: {cand.why}\n{text}" if cand.why else text), sources
 
 
-def related_cands(data: Mapping[str, Any]) -> list[_Cand]:
+def related_cands(data: GatedContext) -> list[_Cand]:
     out: list[_Cand] = []
     for entries in data["related"].values():
         for e in entries:
-            ref = e.get("ref") or next((f"{kind}:{e[k]}" for k, kind in _ID_KEYS if e.get(k)), None)
+            ref = _str_or_none(e.get("ref")) or next(
+                (f"{kind}:{e[k]}" for k, kind in _ID_KEYS if e.get(k)), None
+            )
             if ref and e.get("resolved") is not False:
-                out.append(_Cand(ref, "lens", AGENT, e.get("title"), e.get("why", "")))
+                why = _str_or_none(e.get("why")) or ""
+                out.append(_Cand(ref, "lens", AGENT, _str_or_none(e.get("title")), why))
     return out
 
 
@@ -726,7 +747,9 @@ def _path_tokens(text: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def finding_refs(session: Session, project_id: ProjectId, f: Mapping[str, Any]) -> tuple[str, ...]:
+def finding_refs(
+    session: Session, project_id: ProjectId, f: Mapping[str, object]
+) -> tuple[str, ...]:
     """Источники находки для гейта: файл ``path``, документы и пути из payload, документы и
     пути, названные в заголовке и тексте (у находок рутин ``path`` пуст, а текст их называет).
 
@@ -1032,7 +1055,7 @@ def mentioned_sources(session: Session, project_id: ProjectId, key: str) -> tupl
 
 
 def _item_sources(
-    session: Session, project_id: ProjectId, item: Mapping[str, Any]
+    session: Session, project_id: ProjectId, item: Mapping[str, object]
 ) -> tuple[str, ...] | None:
     """Источники пункта очереди; ``None`` — не установить (агрегат), пункт не показывается."""
     if (key := curator_items.curator_item_key(item)) is not None:
@@ -1199,14 +1222,14 @@ def _target_items(
     target: TargetRef,
     policy: llm_privacy.PrivacyPolicy,
     budget: ContextBudget,
-) -> tuple[list[ContextItem], int, dict[str, Any]]:
+) -> tuple[list[ContextItem], int, GatedContext]:
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
     # Предмет исключить из пакета нельзя: закрыт любой его источник — отказ хода целиком
     for ref in gate_refs(info):
         if (closed := source_closed(session, project_id, ref, policy)) is not None:
             raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _SHARED else budget.tokens
-    data: dict[str, Any] = {"related": {}, "sources": ()}
+    data: GatedContext = {"target_summary": {}, "core": {}, "related": {}, "sources": ()}
     if info.kind == "project":
         body = _project_text(session, project_id, target)
     elif (own := _TARGET_TEXT.get(info.kind)) is not None:
@@ -1289,7 +1312,7 @@ def build(
     info: TargetInfo,
     target: TargetRef,
     *,
-    chips: Sequence[Mapping[str, Any]],
+    chips: Sequence[ContextChip],
     policy: llm_privacy.PrivacyPolicy,
     budget: ContextBudget,
     utterance: str | None = None,
@@ -1300,9 +1323,9 @@ def build(
     dropped = [c for c in chips if c.get("excluded") and c.get("source") != "target"]
     off = {c["ref"] for c in dropped}
     cands = [
-        _Cand(c["ref"], "attached", c.get("by") or AGENT, c.get("title"))
+        _Cand(ref, "attached", c.get("by") or AGENT, c.get("title"))
         for c in chips
-        if c.get("source") == "attached" and not c.get("excluded")
+        if c.get("source") == "attached" and not c.get("excluded") and (ref := c["ref"])
     ]
     if lens.name == "document":
         cands += _comment_cands(session, project_id, info.ref)
@@ -1356,9 +1379,9 @@ def build(
             )
         )
 
-    head_of = heads(session, project_id, [i.ref for i in kept])
+    head_of = heads(session, project_id, [i.ref for i in kept if i.ref])
     return PacketResult(
-        items=(*items, *(replace(i, revision=head_of.get(i.ref)) for i in kept)),
+        items=(*items, *(replace(i, revision=head_of.get(i.ref or "")) for i in kept)),
         refused=tuple(refused),
         truncated=truncated,
         masked=masked,
@@ -1383,7 +1406,7 @@ def render(packet: PacketResult) -> str:
     )
 
 
-def chips_for_storage(packet: PacketResult) -> list[dict[str, Any]]:
+def chips_for_storage(packet: PacketResult) -> list[ContextChip]:
     """Форма ``assist_session.context_json``: без тел; снятые чипы остаются."""
     return [
         {

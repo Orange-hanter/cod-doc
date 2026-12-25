@@ -13,14 +13,14 @@ import getpass
 import json as _json
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 
 from cod_doc.cli._common import require_project_id_click as _project_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session, sessionmaker
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage, AssistSession
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject, JsonValue
     from cod_doc.services.assist_service import GapCard, TurnResult
     from cod_doc.services.assist_service.policy import Caller
 
@@ -59,7 +60,7 @@ class _AskGroup(click.Group):
         return super().resolve_command(ctx, args)
 
 
-def _emit(payload: dict[str, Any]) -> None:
+def _emit(payload: Mapping[str, object]) -> None:
     click.echo(_json.dumps(payload, ensure_ascii=False, indent=2, default=str))
 
 
@@ -142,21 +143,25 @@ def _errors(as_json: bool) -> Iterator[None]:
 # --- вывод -------------------------------------------------------------------------------
 
 
-def _payload(m: AssistMessage) -> dict[str, Any]:
+def _payload(m: AssistMessage) -> JsonObject:
     return m.payload if isinstance(m.payload, dict) else {}
 
 
-def _evidence_items(m: AssistMessage) -> list[dict[str, Any]]:
-    return m.payload if isinstance(m.payload, list) else []
+def _list(value: JsonValue) -> list[JsonValue]:
+    return value if isinstance(value, list) else []
+
+
+def _objects(value: JsonValue) -> list[JsonObject]:
+    return [v for v in _list(value) if isinstance(v, dict)]
 
 
 def _cited(result: TurnResult) -> set[str]:
     return {
-        c
+        str(c)
         for m in result.messages
         if m.kind.value == "text" and m.role.value == "agent"
-        for b in _payload(m).get("blocks", [])
-        for c in b.get("cites", [])
+        for b in _objects(_payload(m).get("blocks"))
+        for c in _list(b.get("cites"))
     }
 
 
@@ -165,13 +170,13 @@ def _render_message(m: AssistMessage, hint_session: str) -> None:
     if m.role.value == "user" or kind in ("evidence", "step"):
         return
     if kind == "text":
-        for block in payload.get("blocks") or [{"text": m.body, "confirmed": True}]:
+        for block in _objects(payload.get("blocks")) or [{"text": m.body, "confirmed": True}]:
             mark = "" if block.get("confirmed", True) else "[не подтверждено] "
             click.echo(f"\n{mark}{block['text']}")
     elif kind == "clarify":
         click.echo(f"\n{payload['ask']}")
         click.echo(f"Почему спрашиваю: {payload['why']}")
-        for n, option in enumerate(payload["options"], 1):
+        for n, option in enumerate(_list(payload["options"]), 1):
             click.echo(f"  {n}. {option}")
         click.echo(
             f"Ответ: cod-doc ask turn --session {hint_session} --reply-to {m.seq} --option N"
@@ -185,7 +190,7 @@ def _render_message(m: AssistMessage, hint_session: str) -> None:
         click.echo(f"\n{m.body}")
 
 
-def _ref_suffix(payload: dict[str, Any]) -> str:
+def _ref_suffix(payload: JsonObject) -> str:
     return f" ({payload['ref']})" if payload.get("ref") else ""
 
 
@@ -199,13 +204,13 @@ def _render_result(result: TurnResult) -> None:
         e
         for m in result.messages
         if m.kind.value == "evidence"
-        for e in _evidence_items(m)
-        if e["id"] in cited
+        for e in _objects(m.payload)
+        if str(e["id"]) in cited
     ]
     if evidence:
         click.echo("\nИсточники:")
         for e in evidence:
-            click.echo(f"  {e['id']} {e['ref']} rev={(e.get('revision') or '-')[:_REV_CHARS]}")
+            click.echo(f"  {e['id']} {e['ref']} rev={str(e.get('revision') or '-')[:_REV_CHARS]}")
     left = result.budget_left
     unlimited = "без лимита"
     click.echo(
@@ -597,14 +602,12 @@ def ask_policy() -> None:
 @click.pass_context
 def ask_policy_show(ctx: click.Context, project: str, as_json: bool) -> None:
     """Действующий уровень и лимиты токенов."""
-    from dataclasses import asdict
-
     from cod_doc.services.assist_service import policy, serialize
 
     with _txn(ctx, project, as_json) as (s, project_id, cfg):
         row = policy.policy_get(s, project_id, cfg=cfg)
-        limits = asdict(policy.effective_limits(row, cfg, weak_role=False))
-    data = serialize.policy_to_dict(row) | {"limits": limits}
+        limits = serialize.limits_to_dict(policy.effective_limits(row, cfg, weak_role=False))
+    data: serialize.PolicyPayload = {**serialize.policy_to_dict(row), "limits": limits}
     if as_json:
         _emit(data)
         return
@@ -686,7 +689,9 @@ def _remember(state: _ReplState, result: TurnResult) -> None:
     clarify = next((m for m in reversed(result.messages) if m.kind.value == "clarify"), None)
     asked = clarify is not None and result.stopped is not None and result.stopped.value == "clarify"
     state.clarify = (
-        (clarify.seq, list(_payload(clarify).get("options", []))) if clarify and asked else None
+        (clarify.seq, [str(o) for o in _list(_payload(clarify).get("options"))])
+        if clarify and asked
+        else None
     )
 
 

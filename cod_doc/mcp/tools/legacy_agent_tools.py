@@ -139,7 +139,7 @@ def register(mcp: FastMCP) -> None:
             gen = orch.run_task(task, wake=wake)
 
         async for event in gen:
-            events.append(event.to_dict())
+            events.append(dict(event.to_dict()))
         return events
 
     @mcp.tool()

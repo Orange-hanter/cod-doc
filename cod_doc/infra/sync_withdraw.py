@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from sqlalchemy import and_, delete, or_, select, update
 from ulid import ULID
@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from sqlalchemy import Table
+    from sqlalchemy.engine import Row as SARow
     from sqlalchemy.orm import Session
     from sqlalchemy.sql.elements import ColumnElement
 
@@ -61,6 +62,8 @@ _CHUNK: Final = 500
 MARKER_KIND: Final = "sync_resolution"
 
 Row = dict[str, object]
+# строка select'а журнала: атрибуты колонок SQLAlchemy не типизирует
+type _OpRow = SARow[*tuple[object, ...]]
 
 
 def _ops_table() -> Table:
@@ -168,7 +171,7 @@ def _in_subtree(kind: str, uid: str, raw_fields: object, subtree: set[str]) -> b
     return kind == MARKER_KIND and _loads(raw_fields).get("entity_uid") in subtree
 
 
-def _subtree(session: Session, doc: Mapping[str, object], tail: Iterable[Any]) -> set[str]:
+def _subtree(session: Session, doc: Mapping[str, object], tail: Iterable[_OpRow]) -> set[str]:
     """uid документа и его тела — неподвижная точка по живым строкам и хвосту."""
     doc_uid = str(doc.get(_UID))
     subtree = {doc_uid}
@@ -232,7 +235,7 @@ def _regate_tail(session: Session, project_id: ProjectId, tail: Iterable[object]
     return drop
 
 
-def _blank_former_refs(session: Session, tail: Iterable[Any], doc_uids: set[str]) -> None:
+def _blank_former_refs(session: Session, tail: Iterable[_OpRow], doc_uids: set[str]) -> None:
     """Снятые ссылки на restricted-документ в хвосте → ``None`` (COR-030).
 
     ``_regate_tail`` судит по текущей строке: ссылка снята или строка удалена —
@@ -275,7 +278,7 @@ def restricted_documents(session: Session, project_id: ProjectId) -> list[Row]:
     ]
 
 
-def _is_withdraw_op(op: Any) -> bool:  # noqa: ANN401 — строка select'а журнала
+def _is_withdraw_op(op: _OpRow) -> bool:
     return (
         op.entity_kind == _DOCUMENT
         and op.kind != _DELETE

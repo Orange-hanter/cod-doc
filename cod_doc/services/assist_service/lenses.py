@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 from urllib.parse import parse_qsl, urlencode
 
 from sqlalchemy import select
@@ -69,6 +69,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.entities import ContextChip
     from cod_doc.domain.ids import ProjectId
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -220,7 +221,7 @@ class _Context(Protocol):
         p: ProjectId,
         info: TargetInfo,
         target: TargetRef,
-        chips: Sequence[Mapping[str, Any]],
+        chips: Sequence[ContextChip],
         policy: PrivacyPolicy,
         budget: ContextBudget,
         /,
@@ -522,7 +523,7 @@ def _packet(
     p: ProjectId,
     info: TargetInfo,
     target: TargetRef,
-    chips: Sequence[Mapping[str, Any]],
+    chips: Sequence[ContextChip],
     policy: PrivacyPolicy,
     budget: ContextBudget,
     /,

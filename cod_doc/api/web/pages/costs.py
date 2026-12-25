@@ -8,7 +8,7 @@ ASI-061: плюс суточный учёт ``llm_spend`` по корзинам 
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -22,10 +22,21 @@ from cod_doc.domain.ids import ProjectId
 from cod_doc.services import llm_spend, trace_service
 from cod_doc.services.assist_service import policy
 
+if TYPE_CHECKING:
+    from datetime import date
+
 router = APIRouter()
 
 
-def _spend(session: Session, project_id: ProjectId) -> dict[str, Any] | None:
+class _Spend(TypedDict):
+    days: list[llm_spend.SpendDay]
+    today: date
+    actors: list[llm_spend.ActorSpend]
+    limit_day: int
+    left_today: int | None
+
+
+def _spend(session: Session, project_id: ProjectId) -> _Spend | None:
     """Блок «Суточный расход»; ``None`` — схема без ``llm_spend`` (блок скрыт)."""
     cfg = get_config()
     today = llm_spend.utc_day()

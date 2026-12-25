@@ -14,12 +14,13 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
 
 PAYLOAD_BUDGET_BYTES = 4096
 """Hard limit on the JSON-encoded ``WakeContext.payload``.
@@ -88,7 +89,7 @@ class WakeContext:
     task_id: str | None = None
     triggering_doc_ref: str | None = None
     triggering_revision_id: str | None = None
-    payload: dict[str, Any] = field(default_factory=dict)
+    payload: JsonObject = field(default_factory=dict)
     skills_to_preload: list[str] = field(default_factory=list)
     assembled_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -165,7 +166,7 @@ class WakeContext:
 # --------------------------------------------------------------------------- #
 
 
-def _trim_payload_to_budget(payload: dict[str, Any]) -> dict[str, Any]:
+def _trim_payload_to_budget(payload: JsonObject) -> JsonObject:
     """If payload exceeds budget, drop the most variable fields until it fits.
 
     Strategy: heartbeat_context payload has fixed-shape skeleton + variable
@@ -224,7 +225,7 @@ def build_wake_context(
     needs to widen scope manually).
     """
     skills_to_preload = list(skills_to_preload) if skills_to_preload else ["orchestrator"]
-    payload: dict[str, Any] = {}
+    payload: JsonObject = {}
 
     if reason in (WakeReason.TASK_ASSIGNED, WakeReason.APPROVAL_RESOLVED):
         if not task_id:

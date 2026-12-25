@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 from cod_doc.domain.entities import PersonaKind
 from cod_doc.services import persona_lookup
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import Config
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject, JsonValue
     from cod_doc.infra.models import PersonaModel
 
 
@@ -377,7 +378,7 @@ def _resolve_names(
 
 def _chat_json(
     system_prompt: str, user_msg: str, *, cfg: Config, max_tokens: int | None = None
-) -> tuple[dict[str, Any], GenerationMeta]:
+) -> tuple[JsonObject, GenerationMeta]:
     """Run a single chat completion that must return JSON; parse + return.
 
     ``max_tokens`` lets callers override the default ``cfg.max_tokens`` cap —
@@ -429,7 +430,7 @@ _VALID_PRIORITIES = {"critical", "high", "medium", "low"}
 _VALID_TASK_TYPES = {"feature", "test", "bug", "refactor", "migration", "docs", "chore"}
 
 
-def _coerce_story(item: Any) -> StoryDraft:
+def _coerce_story(item: JsonValue) -> StoryDraft:
     if not isinstance(item, dict):
         raise AIBackendError(f"Bad story item: {item!r}")
     persona = str(item.get("persona") or "").strip()
@@ -441,7 +442,8 @@ def _coerce_story(item: Any) -> StoryDraft:
     if priority not in _VALID_PRIORITIES:
         priority = "medium"
     raw_acc = item.get("acceptance") or []
-    acceptance = [str(a).strip() for a in raw_acc if str(a).strip()]
+    # Не-итерируемое значение падает TypeError, его ловит вызывающий.
+    acceptance = [str(a).strip() for a in cast("list[JsonValue]", raw_acc) if str(a).strip()]
     return StoryDraft(
         persona=persona,
         narrative=narrative,
@@ -452,13 +454,13 @@ def _coerce_story(item: Any) -> StoryDraft:
     )
 
 
-def _names(raw: Any) -> list[str]:
+def _names(raw: JsonValue) -> list[str]:
     """Список имён ролей из ответа модели: строка или массив строк."""
     items = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
     return [str(n).strip() for n in items if str(n).strip()]
 
 
-def _coerce_task(item: Any) -> TaskDraft:
+def _coerce_task(item: JsonValue) -> TaskDraft:
     if not isinstance(item, dict):
         raise AIBackendError(f"Bad task item: {item!r}")
     title = str(item.get("title") or "").strip()

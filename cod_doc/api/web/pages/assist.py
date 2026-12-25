@@ -28,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Final, Protocol, TypedDict
 from urllib.parse import urlencode
 
 import anyio.to_thread
@@ -92,11 +92,15 @@ from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Coroutine
+    from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+    from datetime import datetime
 
+    from cod_doc.api.web.assist_view import MessageView, ProposalCard
     from cod_doc.config import Config
-    from cod_doc.domain.entities import AssistSession
+    from cod_doc.domain.entities import AssistSession, AssistTurn
+    from cod_doc.domain.json_types import JsonObject, JsonValue
     from cod_doc.services.assist_service import SessionView
+    from cod_doc.services.assist_service.gaps import Gap
     from cod_doc.services.assist_service.protocol import StreamEvent
 
 #: Ответ HTMX-запросу при выключенном ассистенте: htmx не вставляет 4xx, опрос
@@ -112,7 +116,7 @@ class _EnabledRoute(APIRoute):
     (``AssistDisabledError``) — на случай смены уровня другим процессом в пределах TTL.
     """
 
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+    def get_route_handler(self) -> Callable[[Request], Coroutine[object, None, Response]]:
         handler = super().get_route_handler()
 
         async def guarded(request: Request) -> Response:
@@ -175,15 +179,15 @@ _CARD_STATE: Final = {
 }
 
 
-def _editable(op: str, args: dict[str, Any]) -> list[tuple[str, str]]:
+def _editable(op: str, args: Mapping[str, object]) -> list[tuple[str, str]]:
     """Редактируемые поля предложения: только заданные в нём строки."""
-    return [(k, args[k]) for k in _EDITABLE_ARGS.get(op, ()) if isinstance(args.get(k), str)]
+    return [(k, value) for k in _EDITABLE_ARGS.get(op, ()) if isinstance(value := args.get(k), str)]
 
 
-def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
+def _proposal_card(slug: str, a: approval_service.Approval) -> ProposalCard:
     """Approval ``doc_patch`` ассистента → контекст ``_frag/assist_proposal.html``."""
     p = a.payload
-    extra = p.get("extra") or {}
+    extra: Mapping[str, JsonValue] = p.get("extra") or {}
     op = str(p.get("op", ""))
     args = p.get("applied_args") or p.get("args") or {}
     cop = curator_ops.CURATOR_OPS.get(op)
@@ -198,8 +202,8 @@ def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
         "diff_lines": diff_lines(str(p.get("applied_diff") or p.get("diff") or "")),
         "state": _CARD_STATE.get(a.status, "pending"),
         "rationale": str(p.get("rationale") or ""),
-        "basis": extra.get("basis") or (),
-        "dropped": extra.get("dropped_blocks") or (),
+        "basis": extra.get("basis") or [],
+        "dropped": extra.get("dropped_blocks") or [],
         "resolved_by": a.resolved_by,
         "comment": a.decision_comment,
         "editable": bool(_editable(op, p.get("args") or {})),
@@ -211,7 +215,7 @@ def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
 def _feed_context(
     session: Session, pid: ProjectId, slug: str, view: SessionView | None, after: int, *,
     steps: bool = False,
-) -> dict[str, Any]:  # fmt: skip
+) -> FeedContext:  # fmt: skip
     """Реплики после ``after`` и состояние ``#assist-live``; предложения — карточками.
 
     Зовётся внутри ``identity_scope``: кнопку «Сгенерировать правку» решают права
@@ -299,6 +303,52 @@ def _turn_ops(
     return ops_for(lens, info, allowed.ops)
 
 
+class FeedContext(TypedDict):
+    """Контекст ``_frag/assist_messages.html``."""
+
+    slug: str
+    sid: str
+    messages: list[MessageView]
+    last_seq: int
+    active: AssistTurn | None
+    stream: bool
+    steps: bool
+    notice: str | None
+
+
+class ContextChipView(TypedDict):
+    ref: str | None
+    title: str | None
+    excluded: bool
+    href: str
+    remove_vals: str
+
+
+class PanelContext(FeedContext):
+    """Контекст ``_frag/assist_panel.html``."""
+
+    target: TargetRef
+    target_label: str
+    target_href: str
+    lens: str
+    rights: str
+    gaps: tuple[Gap, ...]
+    context: list[ContextChipView]
+    session_open: bool
+    modes: list[tuple[str, str, str | None]]
+    composer: str
+    composer_reason: str | None
+    budget: tuple[str, datetime] | None
+    panel_notice: str | None
+    actions: list[QuickAction]
+    gaps_mode: str | None
+    gaps_text: str
+
+
+class _Panel(Protocol):
+    def __call__(self, *, composer: str = "on", notice: str | None = None) -> PanelContext: ...
+
+
 def _action_shown(a: QuickAction, ops: tuple[str, ...] | None) -> bool:
     """generate — если операция действия (или хоть одна у действия без ``op``) разрешена."""
     if ops is None:
@@ -312,7 +362,7 @@ def _panel_context(
     session: Session, pid: ProjectId, slug: str, target: TargetRef, cfg: Config, *,
     steps: bool = False, composer: str = "on", notice: str | None = None, sid: str = "",
     author: str | None = None,
-) -> dict[str, Any]:  # fmt: skip
+) -> PanelContext:  # fmt: skip
     """Контекст ``_frag/assist_panel.html``; ``composer``: on | disabled | off.
 
     ``sid`` — эта сессия (страница сессии), иначе открытая сессия предмета.
@@ -333,7 +383,8 @@ def _panel_context(
     ops = {m: _turn_ops(session, pid, lens, info, owner, m, cfg) for m in AssistMode}
     gaps_mode = "generate" if ops[AssistMode.GENERATE] else "discuss"
     ctx = _feed_context(session, pid, slug, view, 0, steps=steps)
-    return ctx | {
+    return {
+        **ctx,
         "target": target,
         "target_label": _target_label(lens.name, info, target),
         "target_href": ref_href(slug, info.graph_ref or ""),
@@ -345,7 +396,7 @@ def _panel_context(
                 "ref": c.ref,
                 "title": c.title,
                 "excluded": c.excluded,
-                "href": ref_href(slug, c.ref),
+                "href": ref_href(slug, c.ref or ""),
                 # str, не Markup из `| tojson`: xmlattr экранирует только str, а кавычки
                 # JSON закрыли бы атрибут.
                 "remove_vals": json.dumps({"remove": c.ref}, ensure_ascii=False),
@@ -410,8 +461,10 @@ def _target(
     )  # fmt: skip
 
 
-def _fragment(request: Request, name: str, ctx: dict[str, Any], **headers: str) -> HTMLResponse:
-    response = templates.TemplateResponse(request, name, ctx)
+def _fragment(
+    request: Request, name: str, ctx: Mapping[str, object], **headers: str
+) -> HTMLResponse:
+    response = templates.TemplateResponse(request, name, dict(ctx))
     response.headers.update(headers)
     return response
 
@@ -420,8 +473,8 @@ def _state_response(
     request: Request,
     exc: Exception,
     *,
-    feed: Callable[[], dict[str, Any]] | None = None,
-    panel: Callable[..., dict[str, Any]] | None = None,
+    feed: Callable[[], FeedContext] | None = None,
+    panel: _Panel | None = None,
     back: str = "",
 ) -> Response:
     """Ошибка ассистента → ответ; одна таблица на все маршруты (§22.3).
@@ -531,7 +584,7 @@ def assist_new(
     if ctx["sid"]:
         query = f"?{urlencode({'error': error})}" if error else ""
         return RedirectResponse(f"/p/{slug}/assist/{ctx['sid']}{query}", status_code=303)
-    page = ctx | {
+    page: dict[str, object] = {**ctx,
         "assist_session": None, "error": error, "assist_target": assist_target(screen=SCREEN_ASSIST)
     }  # fmt: skip
     return templates.TemplateResponse(request, "project/assist_session.html", page)
@@ -661,15 +714,22 @@ async def assist_turn(
             if pid is None:
                 raise HTTPException(404, f"Проект не найден в БД: {slug}")
 
-            def feed() -> dict[str, Any]:
+            def feed() -> FeedContext:
                 with identity_scope(request, slug):
                     view = _view(s, pid, cfg, sid=sid, target=target, author=web_author(request))
                     return _feed_context(s, pid, slug, view, after)
 
-            def panel(**kw: Any) -> dict[str, Any]:
+            def panel(*, composer: str = "on", notice: str | None = None) -> PanelContext:
                 with identity_scope(request, slug):
                     return _panel_context(
-                        s, pid, slug, target, cfg, author=web_author(request), **kw
+                        s,
+                        pid,
+                        slug,
+                        target,
+                        cfg,
+                        author=web_author(request),
+                        composer=composer,
+                        notice=notice,
                     )
 
             try:
@@ -760,7 +820,7 @@ def assist_cancel(
 
 def _sse(event: StreamEvent) -> str:
     """Кадр SSE; HTML блока — партиал с очищенным ``render_markdown``, остальное — автоэскейп."""
-    data: dict[str, Any] = {"index": event.index}
+    data: dict[str, int | str] = {"index": event.index}
     if event.kind == "block":
         data["html"] = templates.get_template("_frag/assist_stream_block.html").render(
             html=render_markdown(event.text), cites=event.cites, confirmed=event.confirmed
@@ -886,10 +946,19 @@ def assist_close(
     caller = policy.caller_from_request(web_author(request))
     target: TargetRef | None = None
 
-    def panel(**kw: Any) -> dict[str, Any]:
+    def panel(*, composer: str = "on", notice: str | None = None) -> PanelContext:
         assert target is not None
         with identity_scope(request, slug):
-            return _panel_context(session, pid, slug, target, cfg, author=web_author(request), **kw)
+            return _panel_context(
+                session,
+                pid,
+                slug,
+                target,
+                cfg,
+                author=web_author(request),
+                composer=composer,
+                notice=notice,
+            )
 
     try:
         with identity_scope(request, slug):
@@ -961,7 +1030,7 @@ def _decide(
     try:
         with identity_scope(request, slug):
             a = _own_proposal(session, pid, sid, approval_id)
-            edited_args: dict[str, Any] | None = None
+            edited_args: JsonObject | None = None
             if edited is not None:
                 args = dict(a.payload.get("args") or {})
                 fields = _editable(str(a.payload.get("op", "")), args)
@@ -1077,7 +1146,7 @@ def assist_session_page(
             )  # fmt: skip
     except _EXPECTED as exc:
         return _state_response(request, exc)
-    page = ctx | {
+    page: dict[str, object] = {**ctx,
         "assist_session": s, "error": error, "assist_target": assist_target(screen=SCREEN_ASSIST)
     }  # fmt: skip
     return templates.TemplateResponse(request, "project/assist_session.html", page)
