@@ -17,6 +17,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
 
 
@@ -32,7 +34,7 @@ class ADRModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     adr_id: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -161,7 +163,7 @@ class ADRTopicModel(RankMixin, SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlencode, urlsplit
 
 from cod_doc.api.web.errors import same_site_path
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ def _source(request: Request, slug: str) -> str | None:
     return found
 
 
-def entity_labels(session: Session, project_id: int) -> EntityLabel:
+def entity_labels(session: Session, project_id: ProjectId) -> EntityLabel:
     """Подписи родителей из БД: план в адресе — row_id, человеку нужен scope."""
 
     def label(tab: str, key: str) -> str | None:

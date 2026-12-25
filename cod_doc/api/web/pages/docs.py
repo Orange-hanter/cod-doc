@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from cod_doc.api.deps import (
+    ProjectDb,
     get_config,
     get_project,
-    get_project_db,
     try_open_project_db,
 )
 from cod_doc.api.web.assist_ui import (
@@ -39,6 +39,7 @@ from cod_doc.domain.entities import (
     EntityKind,
     QuestionLinkKind,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service as docs
 from cod_doc.services import doc_tree_service as doc_tree
 from cod_doc.services import import_service as imports
@@ -58,7 +59,7 @@ router = APIRouter()
 async def doc_accept(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """COD-052: promote a Document's status to ACTIVE (the 'accept' transition).
 
@@ -435,7 +436,7 @@ def _selected_title(rail: list[dict[str, Any]], selected: str) -> str:
     return selected
 
 
-def _drifting_doc_keys(session: Session, project_id: int, root: Path) -> set[str]:
+def _drifting_doc_keys(session: Session, project_id: ProjectId, root: Path) -> set[str]:
     """Ключи документов, чья markdown-проекция разошлась с БД.
 
     Считается тем же вызовом, что и карточка дрейфа на обзоре проекта, —
@@ -478,7 +479,7 @@ _SOURCE_QUERY = Query(default=None)
 def doc_new_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     description: str = Query(""),
     type: str = Query(""),
 ) -> HTMLResponse:
@@ -535,7 +536,7 @@ def doc_suggest(
 def doc_new_submit(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     doc_key: str = Form(...),
     title: str = Form(...),
     type: str = Form("module-spec"),
@@ -597,7 +598,7 @@ def doc_new_submit(
 def doc_generate_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     intent: str = Query(""),
     type: str = Query(""),
     source: list[str] | None = _SOURCE_QUERY,
@@ -632,7 +633,7 @@ def doc_generate_form(
 async def doc_generate_preview(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Run the AI generator over the selected source docs; return a preview
     fragment with a save form. The DB isn't touched until /generate/save."""
@@ -706,7 +707,7 @@ async def doc_generate_preview(
 async def doc_generate_save(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -831,7 +832,7 @@ def _flash_import_warnings(
 def docs_import(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     doc_key: str = Form(""),
     type: str = Form("module-spec"),
     file: UploadFile = File(...),  # noqa: B008 — standard FastAPI form-upload pattern
@@ -893,7 +894,7 @@ def docs_import(
 def docs_import_scan(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     path: str = Query(default="."),
 ) -> JSONResponse:
     """PCA-400: Scan project folder and return manifest diff vs DB.
@@ -954,7 +955,7 @@ def docs_import_page(
 async def docs_import_apply(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """PCA-401: Apply selected files from the bulk-import manifest.
 
@@ -1029,7 +1030,7 @@ async def docs_import_apply(
 def suggestions_run(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     doc_key: str = Form(...),
 ) -> JSONResponse:
     """PCA-422 UI: Generate semantic suggestions for one document's sections.
@@ -1067,7 +1068,7 @@ def suggestion_accept(
     request: Request,
     slug: str,
     row_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """PCA-422 UI: Accept a link suggestion.
 
@@ -1134,7 +1135,7 @@ def suggestion_reject(
     request: Request,
     slug: str,
     row_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """PCA-422 UI: Mark a suggestion as rejected (no body change)."""
     from cod_doc.services.link_service import semantic
@@ -1148,7 +1149,9 @@ def suggestion_reject(
     return JSONResponse({"rejected": True, "row_id": row_id})
 
 
-def _doc_node_chain(session: Session, project_id: int, node_id: int | None) -> list[dict[str, str]]:
+def _doc_node_chain(
+    session: Session, project_id: ProjectId, node_id: int | None
+) -> list[dict[str, str]]:
     """Крошка раздела документа: node_id → ключ → цепочка предков.
 
     Документ без раздела (Инбокс) остаётся с прежними крошками.
@@ -1174,7 +1177,7 @@ class _DocComments:
 
 def _doc_comments(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     doc_id: int,
     sections_html: list[dict[str, Any]],
 ) -> _DocComments:
@@ -1218,7 +1221,7 @@ def _doc_comments(
 
 def _doc_suggestions(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     doc_id: int,
     sections_db: list[Any],
 ) -> list[dict[str, Any]]:
@@ -1264,7 +1267,7 @@ def doc_show(
     request: Request,
     slug: str,
     doc_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     raw: int = 0,
 ) -> HTMLResponse:
     proj = get_project(slug)

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 __all__ = [
     "UNSET",
@@ -147,7 +148,7 @@ def _effective(row: AssistAccessLevel, cfg: Config) -> AssistAccessLevel:
     return min(row, node, key=_level_index)
 
 
-def policy_get(session: Session, project_id: int, *, cfg: Config) -> AssistPolicy:
+def policy_get(session: Session, project_id: ProjectId, *, cfg: Config) -> AssistPolicy:
     """Политика проекта; строки нет — ``read`` (RFC 37 §15.2)."""
     model = session.get(AssistPolicyModel, project_id)
     policy = (
@@ -222,7 +223,7 @@ def allowed_ops(lens: _LensLike | None, mode: AssistMode | None, role: str) -> t
 
 def authorize(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     caller: Caller,
     action: Action,
@@ -276,7 +277,7 @@ def _snapshot(policy: AssistPolicy) -> dict[str, str | int | None]:
 
 def policy_set(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     caller: Caller,
     access_level: AssistAccessLevel | None = None,

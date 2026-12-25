@@ -10,12 +10,11 @@ import io
 import json
 import logging
 from datetime import UTC, date, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, HTTPException, Query
 
-from cod_doc.api.deps import get_project_db
+from cod_doc.api.deps import ProjectDb
 from cod_doc.api.v1.schemas import (
     ContextDepth,
     ContextResponse,
@@ -37,7 +36,6 @@ logger = logging.getLogger("cod_doc.api")
 
 router = APIRouter(prefix="/api/v1")
 
-ProjectDb = Annotated[tuple[Session, int], Depends(get_project_db)]
 
 _TOKEN_BUDGET_MIN = 100
 _TOKEN_BUDGET_MAX = 100_000

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -12,6 +13,7 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import TaskStatus, equivalent_task_statuses
 from cod_doc.services import task_service
+from cod_doc.services.task_service import TaskSummary
 
 router = APIRouter()
 
@@ -19,7 +21,7 @@ INDEX_DEFAULT_LIMIT = 20
 INDEX_MAX_LIMIT = 200
 
 
-def _bucket(by_status: dict, status: TaskStatus) -> int:  # type: ignore[type-arg]
+def _bucket(by_status: Mapping[str, int], status: TaskStatus) -> int:
     """Сумма по всему классу эквивалентности статуса.
 
     ``summarize_for_project`` группирует по ХРАНИМОЙ строке, поэтому один
@@ -27,17 +29,17 @@ def _bucket(by_status: dict, status: TaskStatus) -> int:  # type: ignore[type-ar
     бэкфилла ADO-156. Точное чтение одного ключа давало бы KPI «pending» = 0
     на мигрированном проекте.
     """
-    return sum(int(by_status.get(spelling, 0)) for spelling in equivalent_task_statuses(status))
+    return sum(by_status.get(spelling, 0) for spelling in equivalent_task_statuses(status))
 
 
-def _normalize_stats(raw: dict) -> dict:  # type: ignore[type-arg]
+def _normalize_stats(raw: TaskSummary) -> dict[str, Any]:
     """Convert task_service.summarize_for_project output to the flat shape used in templates."""
-    by_status = raw.get("by_status", {})
+    by_status = raw["by_status"]
     pending = _bucket(by_status, TaskStatus.TODO)
     in_progress = _bucket(by_status, TaskStatus.IN_PROGRESS_NEW)
     done = by_status.get("done", 0)
     failed = by_status.get("failed", 0)
-    total = raw.get("total", pending + in_progress + done + failed)
+    total = raw["total"]
     pct = round(done / total * 100) if total else 0
     return {
         "total": total,

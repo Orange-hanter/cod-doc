@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 
 @dataclass
@@ -125,7 +126,9 @@ Rules:
 """
 
 
-def dominant_personas(session: Session, *, project_id: int, story_ids: Sequence[str]) -> list[str]:
+def dominant_personas(
+    session: Session, *, project_id: ProjectId, story_ids: Sequence[str]
+) -> list[str]:
     """Названия самых частых исполнителей (acted_by) историй секции; ничья — все.
 
     Адресаты (concerns) не считаются. Истории без рёбер не голосуют: без

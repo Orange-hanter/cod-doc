@@ -36,10 +36,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def backfill_projection_fidelity(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     root_path: Path,
     dry_run: bool = False,

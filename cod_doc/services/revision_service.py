@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class RevisionConflictError(RuntimeError):
     """Raised when `expected_parent_revision_id` does not match the current head.
@@ -85,7 +87,7 @@ def _to_domain(model: RevisionModel) -> Revision:
 
 
 def _current_head(
-    session: Session, entity_kind: EntityKind, entity_id: int, project_id: int
+    session: Session, entity_kind: EntityKind, entity_id: int, project_id: ProjectId
 ) -> str | None:
     """Latest `revision_id` for the entity, or None if no revisions yet.
 
@@ -105,7 +107,7 @@ def _current_head(
 def write(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -155,7 +157,7 @@ def append_foreign(
     session: Session,
     *,
     revision_id: str,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -232,7 +234,7 @@ def diff_preview(diff: str | None, *, limit: int = DIFF_PREVIEW_CHARS) -> str:
 
 
 def _revision_in_project(
-    session: Session, revision_id: str, project_id: int
+    session: Session, revision_id: str, project_id: ProjectId
 ) -> RevisionModel | None:
     """Строка ревизии в скоупе проекта — общий запрос `get` и `revert`."""
     return session.execute(
@@ -242,7 +244,7 @@ def _revision_in_project(
     ).scalar_one_or_none()
 
 
-def get(session: Session, revision_id: str, *, project_id: int) -> Revision | None:
+def get(session: Session, revision_id: str, *, project_id: ProjectId) -> Revision | None:
     """Ревизия по ULID — только ревизия проекта ``project_id``.
 
     ``project_id`` обязателен и не принимает ``None`` (AFT-022): MCP
@@ -259,7 +261,7 @@ def list_for_entity(
     entity_id: int,
     *,
     limit: int | None = None,
-    project_id: int,
+    project_id: ProjectId,
 ) -> list[Revision]:
     """History for the entity, oldest → newest.
 
@@ -304,7 +306,7 @@ def head_for_entity(
     entity_kind: EntityKind,
     entity_id: int,
     *,
-    project_id: int,
+    project_id: ProjectId,
 ) -> str | None:
     """Return the current head revision_id for an entity, or None.
 
@@ -324,7 +326,7 @@ def heads_for_entities(
     entity_kind: EntityKind,
     entity_ids: Sequence[int],
     *,
-    project_id: int,
+    project_id: ProjectId,
 ) -> dict[int, str | None]:
     """Batch-вариант :func:`head_for_entity`: head каждой сущности одним SELECT.
 
@@ -354,7 +356,7 @@ def heads_for_entities(
 
 def list_recent_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 5,
 ) -> list[Revision]:
@@ -369,7 +371,7 @@ def list_recent_for_project(
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 50,
     entity_kind: EntityKind | None = None,
@@ -413,7 +415,7 @@ _SIMPLE_GROUP_COLUMNS: dict[str, InstrumentedAttribute[str]] = {
 
 def summarize(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     since: datetime,
     until: datetime | None = None,

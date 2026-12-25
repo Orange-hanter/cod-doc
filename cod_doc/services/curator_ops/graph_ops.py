@@ -23,8 +23,10 @@ from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _no_head(session: Session, project_id: int, args: Args) -> str | None:
+
+def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return None
 
 
@@ -35,7 +37,7 @@ def _note(args: Args) -> str | None:
     return note
 
 
-def _check(session: Session, project_id: int, args: Args) -> None:
+def _check(session: Session, project_id: ProjectId, args: Args) -> None:
     try:
         # shortcut: публичной проверки без записи нет, _prepare ничего не пишет;
         # заменить, когда relation_service её выставит.
@@ -51,7 +53,7 @@ def _check(session: Session, project_id: int, args: Args) -> None:
         raise CuratorOpError(str(exc)) from None
 
 
-def _relate_preview(session: Session, project_id: int, args: Args) -> str:
+def _relate_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     _check(session, project_id, args)
     note = _note(args)
     return f"+ {args['from_ref']} —{args['type']}→ {args['to_ref']}\n" + (
@@ -60,7 +62,7 @@ def _relate_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _relate_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     _check(session, project_id, args)
     try:
@@ -83,18 +85,18 @@ def _relate_apply(
 # --------------------------------------------------------------------- #
 
 
-def _finding(session: Session, project_id: int, args: Args) -> dict[str, Any]:
+def _finding(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
     found = finding_service.get_finding(session, project_id, str(args["finding_uid"]))
     if found is None:
         raise CuratorOpError(f"находки {args['finding_uid']!r} нет")
     return found
 
 
-def _finding_head(session: Session, project_id: int, args: Args) -> str | None:
+def _finding_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return f"finding:{_finding(session, project_id, args)['status']}"
 
 
-def _dismissal(session: Session, project_id: int, args: Args) -> tuple[str, str]:
+def _dismissal(session: Session, project_id: ProjectId, args: Args) -> tuple[str, str]:
     reason = args["reason"]
     if not isinstance(reason, str) or not reason.strip():
         raise CuratorOpError("reason обязателен: решение должно быть объяснимо в журнале")
@@ -104,13 +106,13 @@ def _dismissal(session: Session, project_id: int, args: Args) -> tuple[str, str]
     return str(found["finding_uid"]), reason.strip()
 
 
-def _finding_preview(session: Session, project_id: int, args: Args) -> str:
+def _finding_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     uid, reason = _dismissal(session, project_id, args)
     return f"- finding {uid}: open\n+ finding {uid}: dismissed ({reason})\n"
 
 
 def _finding_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     uid, reason = _dismissal(session, project_id, args)
     try:
@@ -141,7 +143,7 @@ _SCOPE_KINDS = {
 
 
 def annotation_scope(
-    session: Session, project_id: int, kind: EntityKind, row_id: int
+    session: Session, project_id: ProjectId, kind: EntityKind, row_id: int
 ) -> tuple[str, str]:
     """Область события — сущность ревизии: у области ``revision`` нет репликации и ленты."""
     if kind in (EntityKind.QUESTION, EntityKind.SCENARIO):
@@ -164,7 +166,9 @@ def annotation_scope(
     raise CuratorOpError(f"сущность ревизии ({kind.value} #{row_id}) не найдена или без ключа")
 
 
-def _annotation(session: Session, project_id: int, args: Args) -> tuple[dict[str, Any], str, str]:
+def _annotation(
+    session: Session, project_id: ProjectId, args: Args
+) -> tuple[dict[str, Any], str, str]:
     summary, questions = args["summary"], args.get("questions", [])
     if not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_SUMMARY_CHARS:
         raise CuratorOpError(f"summary — непустая строка до {MAX_SUMMARY_CHARS} символов")
@@ -184,7 +188,7 @@ def _annotation(session: Session, project_id: int, args: Args) -> tuple[dict[str
     return payload, scope_kind, scope_id
 
 
-def _annotate_preview(session: Session, project_id: int, args: Args) -> str:
+def _annotate_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     payload, _, _ = _annotation(session, project_id, args)
     return "\n".join(
         [
@@ -195,7 +199,7 @@ def _annotate_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _annotate_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     payload, scope_kind, scope_id = _annotation(session, project_id, args)
     event = activity_service.emit_for_write(

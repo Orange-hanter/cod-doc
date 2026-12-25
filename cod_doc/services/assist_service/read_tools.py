@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = [
     "INTERNAL_READ_TOOLS",
     "READ_TOOLS",
@@ -112,7 +114,7 @@ class ReadResult:
 @dataclass(frozen=True, slots=True)
 class ReadContext:
     session: Session
-    project_id: int
+    project_id: ProjectId
     policy: llm_privacy.PrivacyPolicy
     read_tokens: int  # cfg.assist.read_tokens
 

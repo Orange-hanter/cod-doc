@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from cod_doc.domain.entities import EntityKind, Revision
+    from cod_doc.domain.ids import ProjectId
 
 
 def _uuid7() -> str:
@@ -96,7 +97,7 @@ def _make_id() -> str:
 
 def emit(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     *,
     actor_kind: str = "system",
@@ -167,7 +168,7 @@ def _actor_kind_for_author(author: str) -> str:
 
 def emit_for_write(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     author: str,
     *,
@@ -200,7 +201,7 @@ def emit_for_write(
 def write_revision_and_emit_event(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -248,7 +249,7 @@ def write_revision_and_emit_event(
 
 def list_events(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     scope_kind: str | None = None,
     scope_id: str | None = None,
@@ -318,7 +319,7 @@ _SIMPLE_GROUP_COLUMNS: dict[str, InstrumentedAttribute[str] | InstrumentedAttrib
 
 def summarize(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     since: datetime,
     until: datetime | None = None,
@@ -368,7 +369,7 @@ def summarize(
 
 def events_for_run(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     run_id: str,
     limit: int = 200,
 ) -> list[dict[str, Any]]:

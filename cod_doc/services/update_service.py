@@ -126,6 +126,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config, ProjectEntry
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.project_service import MigrateResult
 
 __all__ = [
@@ -1102,7 +1103,7 @@ def _since(started: float) -> float:
     return time.monotonic() - started
 
 
-def _project_id(session: Session, slug: str) -> int | None:
+def _project_id(session: Session, slug: str) -> ProjectId | None:
     row = ProjectRepository(session).get_by_slug(slug)
     return None if row is None else row.row_id
 

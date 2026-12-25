@@ -20,6 +20,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
 
 if TYPE_CHECKING:
@@ -46,7 +48,7 @@ class DocNodeModel(RankMixin, SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     node_key: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -113,7 +115,7 @@ class DocumentModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     doc_key: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -206,7 +208,7 @@ class LinkModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     from_section_id: Mapped[int] = mapped_column(

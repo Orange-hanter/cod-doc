@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_TASKS_LEGACY, SCREEN_TASKS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
@@ -29,6 +29,7 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.core.project import TaskStatus as LegacyTaskStatus
 from cod_doc.domain.entities import TaskStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service as tasks
 
@@ -117,7 +118,7 @@ def _board_keys(hide_closed: bool) -> list[str]:
 
 
 def _task_rows(
-    session: Session, project_db_id: int, plans_models: list[Any]
+    session: Session, project_db_id: ProjectId, plans_models: list[Any]
 ) -> list[dict[str, Any]]:
     """Все задачи проекта плоскими строками для доски (общий источник страницы и `/tasks/rows`)."""
     scope_by_pid: dict[int, str] = {}
@@ -201,7 +202,7 @@ def _enrich_chain(
     session: Session,
     plan_id: int,
     scope: str,
-    project_id: int,
+    project_id: ProjectId,
     sort: SortState,
     dates: dict[str, dict[str, Any]],
     *,
@@ -655,7 +656,7 @@ def tasks_legacy_list(
 async def legacy_tasks_import(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     dry_run: bool = Query(default=False),
 ) -> JSONResponse:
     """PCA-410 / WEB-031: Migrate (or preview) legacy YAML tasks → DB.
@@ -748,7 +749,7 @@ def task_show(
     request: Request,
     slug: str,
     task_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Task detail: header + description + acceptance + chains + revisions.
 

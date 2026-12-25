@@ -12,13 +12,12 @@ same template with a ``selected_run`` payload assembled from
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_RUN, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.core.project import Project
@@ -96,7 +95,7 @@ def _event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
 def run_console(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Live agent console — current run + history sidebar."""
     proj = get_project(slug)
@@ -125,7 +124,7 @@ def run_detail(
     request: Request,
     slug: str,
     run_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Drill-down: events of a single past run, replayed onto the same console."""
     proj = get_project(slug)
@@ -166,7 +165,7 @@ def run_step_detail(
     slug: str,
     run_id: str,
     index: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """Полное тело одного шага прогона — кнопка «показать целиком» на строке.
 

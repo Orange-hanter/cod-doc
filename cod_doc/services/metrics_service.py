@@ -26,6 +26,8 @@ from cod_doc.services import activity_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # ----------------------------------------------------------------- #
 # Helpers                                                            #
@@ -216,7 +218,7 @@ class RebuildReport:
 def rebuild(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
     dry_run: bool = False,
 ) -> RebuildReport:
@@ -307,7 +309,7 @@ def rebuild(
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     since: datetime | None = None,
     limit: int = 200,
@@ -321,7 +323,7 @@ def list_for_project(
 
 def summary(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     since: datetime | None = None,
 ) -> dict[str, Any]:
@@ -362,7 +364,7 @@ def summary(
 
 def sparkline_buckets(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     days: int = 30,
 ) -> list[dict[str, Any]]:

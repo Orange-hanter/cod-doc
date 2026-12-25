@@ -37,7 +37,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, Streamin
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project_db, session_factory_for_slug
+from cod_doc.api.deps import ProjectDb, get_config, session_factory_for_slug
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import SCREEN_ASSIST, SCREEN_ASSIST_LIST, assist_target, assist_ui
@@ -61,6 +61,7 @@ from cod_doc.domain.entities import (
     AssistSessionStatus,
     AssistTargetKind,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import approval_service, assist_service, curator_ops, llm_gateway
 from cod_doc.services.assist_service import (
     AssistAccessError,
@@ -208,7 +209,7 @@ def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
 
 
 def _feed_context(
-    session: Session, pid: int, slug: str, view: SessionView | None, after: int, *,
+    session: Session, pid: ProjectId, slug: str, view: SessionView | None, after: int, *,
     steps: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
     """Реплики после ``after`` и состояние ``#assist-live``; предложения — карточками.
@@ -243,7 +244,7 @@ def _feed_context(
     }
 
 
-def _can_generate(session: Session, pid: int, view: SessionView) -> bool:
+def _can_generate(session: Session, pid: ProjectId, view: SessionView) -> bool:
     """Ход generate по замечанию возможен: сессия открыта, уровень draft, операции есть."""
     if view.session.status is not AssistSessionStatus.OPEN:
         return False
@@ -259,7 +260,7 @@ def _can_generate(session: Session, pid: int, view: SessionView) -> bool:
 
 
 def _view(
-    session: Session, pid: int, cfg: Config, *, sid: str = "", target: TargetRef | None = None,
+    session: Session, pid: ProjectId, cfg: Config, *, sid: str = "", target: TargetRef | None = None,
     steps: bool = False, author: str | None = None,
 ) -> SessionView | None:  # fmt: skip
     """Сессия по ``sid`` или открытая сессия предмета; ``None`` — её нет.
@@ -284,7 +285,7 @@ def _view(
 
 
 def _turn_ops(
-    session: Session, pid: int, lens: Lens, info: TargetInfo, owner: str | None,
+    session: Session, pid: ProjectId, lens: Lens, info: TargetInfo, owner: str | None,
     mode: AssistMode, cfg: Config,
 ) -> tuple[str, ...] | None:  # fmt: skip
     """Операции хода ``mode`` для вызывающего; ``None`` — ход в этом режиме не разрешён."""
@@ -308,7 +309,7 @@ def _action_shown(a: QuickAction, ops: tuple[str, ...] | None) -> bool:
 
 
 def _panel_context(
-    session: Session, pid: int, slug: str, target: TargetRef, cfg: Config, *,
+    session: Session, pid: ProjectId, slug: str, target: TargetRef, cfg: Config, *,
     steps: bool = False, composer: str = "on", notice: str | None = None, sid: str = "",
     author: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
@@ -474,7 +475,7 @@ def _state_response(
 def assist_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     kind: str = "",
     ref: str = "",
     status: str = "",
@@ -510,7 +511,7 @@ def assist_list(
 def assist_new(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     kind: str = "",
     ref: str = "",
     screen: str = "",
@@ -540,7 +541,7 @@ def assist_new(
 def assist_panel(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     kind: str = "",
     ref: str = "",
     screen: str = "",
@@ -567,7 +568,7 @@ def assist_panel(
 def assist_gaps(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     kind: str = "",
     ref: str = "",
 ) -> Response:
@@ -586,7 +587,7 @@ def assist_gaps(
 def assist_attach(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     q: str = "",
     sid: str = "",
 ) -> Response:
@@ -610,7 +611,7 @@ def assist_attach(
     return _fragment(request, "_frag/assist_attach.html", ctx)
 
 
-def _closed(session: Session, pid: int, ref: str, cfg: Config) -> bool:
+def _closed(session: Session, pid: ProjectId, ref: str, cfg: Config) -> bool:
     try:
         check_ref(session, pid, ref, cfg)
     except AssistPrivacyError:
@@ -654,7 +655,7 @@ async def assist_turn(
         text = quick.text + "".join(f"\n{label}: {value}" for label, value in extra if value)
     new_page = f"/p/{slug}/assist/new?{urlencode({'kind': kind, 'ref': ref})}"
 
-    def start() -> tuple[Response, int, assist_service.TurnTicket | None]:
+    def start() -> tuple[Response, ProjectId, assist_service.TurnTicket | None]:
         with factory() as s:
             pid = find_project_id(s, slug)
             if pid is None:
@@ -715,7 +716,7 @@ def assist_messages(
     request: Request,
     slug: str,
     sid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     after: int = 0,
     steps: bool = False,
 ) -> Response:
@@ -735,7 +736,7 @@ def assist_cancel(
     slug: str,
     sid: str,
     turn_no: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     after: int = 0,
 ) -> Response:
     session, pid = db
@@ -830,7 +831,7 @@ def assist_context(
     request: Request,
     slug: str,
     sid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     add: Annotated[list[str] | None, Form()] = None,
     remove: Annotated[list[str] | None, Form()] = None,
 ) -> Response:
@@ -858,7 +859,9 @@ def assist_context(
     return _fragment(request, "_frag/assist_chips.html", ctx, **headers)
 
 
-def _summarize(slug: str, pid: int, sid: str, caller: policy.Caller, cfg: Config) -> str | None:
+def _summarize(
+    slug: str, pid: ProjectId, sid: str, caller: policy.Caller, cfg: Config
+) -> str | None:
     """Итог моделью lite; ``None`` — LLM не настроен или шлюз отказал (итог соберёт ``close``)."""
     try:
         adapter = llm_gateway.adapter_from_config(cfg)
@@ -875,7 +878,7 @@ def assist_close(
     request: Request,
     slug: str,
     sid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Итог моделью lite в потоке обработчика (отказ шлюза — детерминированный) и закрытие."""
     session, pid = db
@@ -918,7 +921,7 @@ _PROPOSAL: Final = "/p/{slug}/assist/{sid}/proposals/{approval_id}"
 
 
 def _own_proposal(
-    session: Session, pid: int, sid: str, approval_id: str
+    session: Session, pid: ProjectId, sid: str, approval_id: str
 ) -> approval_service.Approval:
     """Предложение ассистента из этой сессии; чужой approval по подобранному id — 404."""
     a = approval_service.get(session, pid, approval_id)
@@ -933,7 +936,7 @@ def _own_proposal(
 
 
 def _proposal_response(
-    request: Request, session: Session, pid: int, slug: str, sid: str, approval_id: str,
+    request: Request, session: Session, pid: ProjectId, slug: str, sid: str, approval_id: str,
     outcome: ProposalOutcome | None = None,
 ) -> Response:  # fmt: skip
     """Карточка в текущем состоянии; без HTMX — 303 на страницу сессии."""
@@ -952,7 +955,7 @@ def _proposal_response(
 
 
 def _decide(
-    request: Request, session: Session, pid: int, slug: str, sid: str, approval_id: str, *,
+    request: Request, session: Session, pid: ProjectId, slug: str, sid: str, approval_id: str, *,
     decision: str, comment: str | None = None, edited: dict[str, str] | None = None,
 ) -> Response:  # fmt: skip
     try:
@@ -984,7 +987,7 @@ def assist_proposal(
     slug: str,
     sid: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     session, pid = db
     return _proposal_response(request, session, pid, slug, sid, approval_id)
@@ -996,7 +999,7 @@ def assist_proposal_apply(
     slug: str,
     sid: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     session, pid = db
     return _decide(request, session, pid, slug, sid, approval_id, decision="approve")
@@ -1008,7 +1011,7 @@ def assist_proposal_deny(
     slug: str,
     sid: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str, Form()] = "",
 ) -> Response:
     session, pid = db
@@ -1024,7 +1027,7 @@ def assist_proposal_edit_form(
     slug: str,
     sid: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     session, pid = db
     a = _own_proposal(session, pid, sid, approval_id)
@@ -1043,7 +1046,7 @@ def assist_proposal_edit(
     slug: str,
     sid: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     form: Annotated[dict[str, str], Depends(_form_fields)],
 ) -> Response:
     """Одобрить с правлеными аргументами (``resolve(edited_args=…)``); предмет не меняется."""
@@ -1056,7 +1059,7 @@ def assist_session_page(
     request: Request,
     slug: str,
     sid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     steps: bool = False,
     error: str = "",
 ) -> Response:

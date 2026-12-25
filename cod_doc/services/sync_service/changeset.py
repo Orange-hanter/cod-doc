@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Final
 
+from cod_doc.domain.json_types import JsonValue
 from cod_doc.infra.hlc import Hlc
 from cod_doc.services.sync_service.errors import ObjectMissingError
 
@@ -59,7 +60,6 @@ __all__ = [
     "to_dict",
 ]
 
-type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 #: Значение поля на входе: JSON плюс время, которое приводится к форме §10.4.
 type FieldValue = (
     bool

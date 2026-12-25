@@ -28,8 +28,10 @@ from ._types import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def get_by_scope(session: Session, scope: str, *, project_id: int) -> Plan | None:
+
+def get_by_scope(session: Session, scope: str, *, project_id: ProjectId) -> Plan | None:
     """Return the project's Plan by its ``scope`` slug, or None.
 
     ``scope`` is unique within a project, not across the DB (STO-018,
@@ -41,12 +43,12 @@ def get_by_scope(session: Session, scope: str, *, project_id: int) -> Plan | Non
     return PlanRepository(session).get_by_scope(scope, project_id=project_id)
 
 
-def section_count_in_scopes(session: Session, scopes: list[str], project_id: int) -> int:
+def section_count_in_scopes(session: Session, scopes: list[str], project_id: ProjectId) -> int:
     """Сколько секций у планов проекта с одним из ``scopes`` (отпечаток гонки создания)."""
     return PlanRepository(session).section_count_in_scopes(scopes, project_id)
 
 
-def list_sections(session: Session, plan_id: int, *, project_id: int) -> list[PlanSection]:
+def list_sections(session: Session, plan_id: int, *, project_id: ProjectId) -> list[PlanSection]:
     """Return the plan's sections in their stored order.
 
     ``project_id`` обязателен (AFT-023): ``plan_id`` — row_id на всю hub-БД,
@@ -58,7 +60,7 @@ def list_sections(session: Session, plan_id: int, *, project_id: int) -> list[Pl
 
 
 def get_section_by_letter(
-    session: Session, plan_id: int, letter: str, *, project_id: int
+    session: Session, plan_id: int, letter: str, *, project_id: ProjectId
 ) -> PlanSection | None:
     """Секция плана по букве без учёта регистра; None — нет такой.
 
@@ -73,7 +75,7 @@ def get_section_by_letter(
     return next((s for s in sections if s.letter.upper() == wanted), None)
 
 
-def get_for_project(session: Session, plan_id: int, *, project_id: int) -> Plan | None:
+def get_for_project(session: Session, plan_id: int, *, project_id: ProjectId) -> Plan | None:
     """Return the plan iff it belongs to the project; None otherwise.
 
     Used by web handlers to reject cross-project plan access (404).
@@ -100,7 +102,7 @@ def _plan_from_model(model: PlanModel) -> Plan:
     )
 
 
-def list_for_project(session: Session, project_id: int) -> list[Plan]:
+def list_for_project(session: Session, project_id: ProjectId) -> list[Plan]:
     """All plans owned by the project, in queue order (``plan.rank``, RFC 36).
 
     До 0054 порядок был ``created`` — бэкфилл ранга его сохранил, дальше его
@@ -116,7 +118,7 @@ def list_for_project(session: Session, project_id: int) -> list[Plan]:
     return [_plan_from_model(m) for m in session.execute(stmt).scalars()]
 
 
-def recalc_for_project(session: Session, project_id: int) -> dict[int, PlanProgress]:
+def recalc_for_project(session: Session, project_id: ProjectId) -> dict[int, PlanProgress]:
     """COD-075: O(1)-query progress for every plan in a project.
 
     Avoids the N+1 of calling ``recalc()`` per-plan during the overview
@@ -151,7 +153,7 @@ def recalc_for_project(session: Session, project_id: int) -> dict[int, PlanProgr
     }
 
 
-def plan_scopes(session: Session, project_id: int) -> list[str]:
+def plan_scopes(session: Session, project_id: ProjectId) -> list[str]:
     """Scope'ы планов проекта в порядке :func:`list_for_project` (RFC 27 F8).
 
     Выбирается одна колонка ``scope``: список нужен для подсказки в ошибке
@@ -165,7 +167,7 @@ def plan_scopes(session: Session, project_id: int) -> list[str]:
     return [str(s) for s in session.execute(stmt).scalars()]
 
 
-def require_plan_in_project(session: Session, project_id: int, plan_scope: str) -> int:
+def require_plan_in_project(session: Session, project_id: ProjectId, plan_scope: str) -> int:
     """``row_id`` плана ``plan_scope`` в проекте; иначе ``PlanNotFoundError``.
 
     Проверка идёт по паре (scope, project_id): scope уникален в пределах
@@ -187,7 +189,7 @@ def require_plan_in_project(session: Session, project_id: int, plan_scope: str) 
 
 
 def section_progress_for_project(
-    session: Session, project_id: int
+    session: Session, project_id: ProjectId
 ) -> dict[int, list[SectionProgress]]:
     """Прогресс по секциям всех планов проекта одним SQL (RFC 27 F8).
 
@@ -232,7 +234,7 @@ def section_progress_for_project(
 
 
 def progress_for_project(
-    session: Session, project_id: int, *, by_section: bool = False
+    session: Session, project_id: ProjectId, *, by_section: bool = False
 ) -> list[PlanProgress]:
     """Прогресс всех планов проекта в порядке :func:`list_for_project`.
 
@@ -259,7 +261,7 @@ _DERIVED_STATUS_ALIASES = {"in_progress": DerivedStatus.IN_PROGRESS.value}
 
 
 def list_plans_summary(
-    session: Session, project_id: int, *, status: str | None = None
+    session: Session, project_id: ProjectId, *, status: str | None = None
 ) -> list[dict[str, Any]]:
     """Сводка планов проекта: scope, principle, статус и счётчики (RFC 27 F8).
 
@@ -311,12 +313,12 @@ def foreign_row_ids(session: Session, row_ids: list[int], root_path: str) -> set
     return {tid for tid, paths in paths_by_task.items() if is_foreign(paths, root_path)}
 
 
-def project_root_path(session: Session, project_id: int) -> str:
+def project_root_path(session: Session, project_id: ProjectId) -> str:
     project = session.get(ProjectModel, project_id)
     return project.root_path if project is not None else ""
 
 
-def recalc(session: Session, plan_id: int, *, project_id: int) -> PlanProgress:
+def recalc(session: Session, plan_id: int, *, project_id: ProjectId) -> PlanProgress:
     """Read derived progress from `section_totals` + `plan_totals` views."""
     plan = _require_plan(session, plan_id, project_id)
 
@@ -379,7 +381,7 @@ def ready_batch(
     session: Session,
     plan_id: int,
     *,
-    project_id: int,
+    project_id: ProjectId,
     limit: int | None = None,
     local_only: bool = True,
 ) -> ReadyBatch:
@@ -423,7 +425,7 @@ def ready(
     session: Session,
     plan_id: int,
     *,
-    project_id: int,
+    project_id: ProjectId,
     limit: int | None = None,
     local_only: bool = True,
 ) -> list[Task]:

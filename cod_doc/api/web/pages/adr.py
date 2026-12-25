@@ -19,11 +19,11 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import (
     SCREEN_ADR_GRAPH,
     SCREEN_ADR_LIST,
@@ -45,6 +45,7 @@ from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import SortKey, SortSpec, SortState, sort_state
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ADRStatus, EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     adr_health,
     adr_service,
@@ -441,7 +442,7 @@ def _parse_date(s: str | None) -> date | None:
 def adr_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     status: str | None = None,
     view: str | None = None,
 ) -> HTMLResponse:
@@ -538,7 +539,7 @@ def adr_list(
 def adr_new_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     amends: str | None = None,
 ) -> HTMLResponse:
     """ADR-005: empty form to create a new ADR.
@@ -599,7 +600,7 @@ def adr_preview(
 @router.post("/p/{slug}/adr/new")
 def adr_new_submit(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     status: Annotated[str, Form()] = "proposed",
     decided_at: Annotated[str | None, Form()] = None,
@@ -666,7 +667,7 @@ def adr_new_submit(
 def adr_graph_page(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """ADR-006: граф решений — замены и связи (ARG-006) одной mermaid-схемой."""
     proj = get_project(slug)
@@ -743,7 +744,7 @@ def _move_focus(
 def adr_shelves_page(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     moved: str | None = None,
     direction: Annotated[str | None, Query(alias="dir")] = None,
 ) -> HTMLResponse:
@@ -779,7 +780,7 @@ def adr_shelves_page(
 @router.post("/p/{slug}/adr/shelves")
 def adr_shelves_submit(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     action: Annotated[str, Form()],
     name: Annotated[str, Form()],
     new_name: Annotated[str | None, Form()] = None,
@@ -847,7 +848,7 @@ def adr_show(
     request: Request,
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """ADR-005: detail page with diagrams + task links + edit form."""
     proj = get_project(slug)
@@ -992,7 +993,7 @@ def adr_show(
 def adr_set_topic_form(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     topic: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-010: выбрать полку с карточки — в любом статусе; пусто — «No topic»."""
@@ -1016,7 +1017,7 @@ def adr_set_topic_form(
 def adr_accept(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     decided_at: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-005: принять черновик с карточки. Без даты сервис поставит сегодняшнюю (ARG-002)."""
@@ -1027,7 +1028,7 @@ def adr_accept(
 def adr_reject(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-005: отклонить черновик с карточки; причина уходит в ревизию."""
@@ -1037,7 +1038,7 @@ def adr_reject(
 def _decide(
     slug: str,
     adr_id: str,
-    db: tuple[Session, int],
+    db: tuple[Session, ProjectId],
     *,
     status: str,
     decided_at: date | None = None,
@@ -1071,7 +1072,7 @@ def _decide(
 def adr_edit(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     status: Annotated[str, Form()],
     decided_at: Annotated[str | None, Form()] = None,
@@ -1109,7 +1110,7 @@ def adr_edit(
 def adr_add_diagram(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     mermaid: Annotated[str, Form()],
     title: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
@@ -1134,7 +1135,7 @@ def adr_add_diagram(
 def adr_supersede_post(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     superseded_adr_id: Annotated[str, Form()],
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
@@ -1163,7 +1164,7 @@ def adr_supersede_post(
 def adr_deprecate_post(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """Transition an ADR (PROPOSED or ACCEPTED) to DEPRECATED."""

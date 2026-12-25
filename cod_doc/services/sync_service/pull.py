@@ -85,6 +85,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import RefValue, RemoteStore
     from cod_doc.services.sync_service.changeset import Op
 
@@ -130,7 +131,7 @@ class _Fetched:
 # --- fetch ------------------------------------------------------------------------
 
 
-def _applied_shas(session: Session, project_id: int) -> set[str]:
+def _applied_shas(session: Session, project_id: ProjectId) -> set[str]:
     return set(
         session.scalars(
             select(ChangesetModel.sha).where(

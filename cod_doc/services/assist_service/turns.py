@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage
+    from cod_doc.domain.ids import ProjectId
 
     from .lenses import TargetInfo
 
@@ -143,7 +144,11 @@ def _stale(turn: AssistTurnModel, cfg: Config, now: datetime) -> bool:
 
 
 def recover_interrupted(
-    session: Session, *, cfg: Config, project_id: int | None = None, now: datetime | None = None
+    session: Session,
+    *,
+    cfg: Config,
+    project_id: ProjectId | None = None,
+    now: datetime | None = None,
 ) -> int:
     """Закрыть ходы ``queued``/``running`` без heartbeat дольше порога; вернуть их число.
 
@@ -192,7 +197,9 @@ def recover_registered(cfg: Config) -> int:
     return total
 
 
-def _limits(session: Session, project_id: int, cfg: Config, requester_role: str) -> policy.Limits:
+def _limits(
+    session: Session, project_id: ProjectId, cfg: Config, requester_role: str
+) -> policy.Limits:
     return policy.effective_limits(
         policy.policy_get(session, project_id, cfg=cfg),
         cfg,
@@ -201,7 +208,7 @@ def _limits(session: Session, project_id: int, cfg: Config, requester_role: str)
 
 
 def budget_left(
-    session: Session, project_id: int, *, caller: policy.Caller, cfg: Config,
+    session: Session, project_id: ProjectId, *, caller: policy.Caller, cfg: Config,
     now: datetime | None = None,
 ) -> llm_spend.BudgetLeft:  # fmt: skip
     """Суточный остаток ``caller`` в корзине ``assist`` — ровно то, что проверит ход (§15.3)."""
@@ -240,7 +247,7 @@ def _reply_kind(
 
 
 def _target_of(
-    session: Session, project_id: int, session_id: str | None, target: TargetRef | None
+    session: Session, project_id: ProjectId, session_id: str | None, target: TargetRef | None
 ) -> TargetRef:
     if (session_id is None) == (target is None):
         raise ValueError("нужен ровно один из session_id и target")
@@ -255,7 +262,7 @@ def _target_of(
     return TargetRef.parse(f"{row.target_kind}:{row.target_ref}")
 
 
-def check_ref(session: Session, project_id: int, ref: str, cfg: Config) -> None:
+def check_ref(session: Session, project_id: ProjectId, ref: str, cfg: Config) -> None:
     """``AssistPrivacyError``, если источник ``kind:key`` закрыт от LLM (llm-ignore, restricted)."""
     pol = policy_for(session, project_id, cfg)
     kind, _, key = ref.partition(":")
@@ -267,13 +274,13 @@ def check_ref(session: Session, project_id: int, ref: str, cfg: Config) -> None:
         raise AssistPrivacyError(ref, "llm-ignore")
 
 
-def check_privacy(session: Session, project_id: int, info: TargetInfo, cfg: Config) -> None:
+def check_privacy(session: Session, project_id: ProjectId, info: TargetInfo, cfg: Config) -> None:
     for ref in lens_context.gate_refs(info):
         check_ref(session, project_id, ref, cfg)
 
 
 def question_owner(
-    session: Session, project_id: int, lens_name: str, info: TargetInfo
+    session: Session, project_id: ProjectId, lens_name: str, info: TargetInfo
 ) -> str | None:
     if lens_name != "question":
         return None
@@ -283,7 +290,7 @@ def question_owner(
 
 def turn_start(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     text: str,
     mode: AssistMode,
@@ -369,7 +376,7 @@ def turn_start(
 
 def cancel(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     turn_no: int,
     *,
@@ -419,7 +426,7 @@ def cancel(
 
 def abort(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     turn_no: int,
     *,
@@ -471,7 +478,7 @@ def _utcnow() -> datetime:
 
 
 def _owned(
-    session: Session, project_id: int, turn_id: int
+    session: Session, project_id: ProjectId, turn_id: int
 ) -> tuple[AssistTurnModel, AssistSessionModel]:
     turn = session.get(AssistTurnModel, turn_id)
     row = session.get(AssistSessionModel, turn.session_id) if turn is not None else None
@@ -483,7 +490,7 @@ def _owned(
 def _claim(
     session: Session,
     session_factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     turn_id: int,
     adapter: LLMAdapter,
     cfg: Config,
@@ -543,7 +550,7 @@ def _claim(
 
 
 def _result(
-    session: Session, project_id: int, turn_id: int, cfg: Config, now: datetime
+    session: Session, project_id: ProjectId, turn_id: int, cfg: Config, now: datetime
 ) -> TurnResult:
     turn, row = _owned(session, project_id, turn_id)
     limits = _limits(session, project_id, cfg, turn.requester_role)
@@ -605,7 +612,7 @@ async def _heartbeat(
 
 async def turn_run(
     session_factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     turn_id: int,
     *,
     adapter: LLMAdapter,
@@ -644,7 +651,7 @@ async def turn_run(
 
 async def turn(
     session_factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     *,
     text: str,
     mode: AssistMode,

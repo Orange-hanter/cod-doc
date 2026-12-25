@@ -9,6 +9,8 @@ from cod_doc.mcp.tools._db import require_project_id, session_factory
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
+    from cod_doc.domain.ids import ProjectId
+
 _KIND_MAP = {
     "document": "document",
     "section": "section",
@@ -20,7 +22,7 @@ _KIND_MAP = {
 }
 
 
-def _resolve_entity_id(session: Any, kind: str, ref: str, project_id: int) -> int:
+def _resolve_entity_id(session: Any, kind: str, ref: str, project_id: ProjectId) -> int:
     """Resolve a user-facing ref to an entity row_id."""
     from sqlalchemy import select
 

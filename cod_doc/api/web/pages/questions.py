@@ -31,11 +31,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_ui import SCREEN_QUESTION_NEW, SCREEN_QUESTIONS_LIST, assist_target
 from cod_doc.api.web.assist_view import question_assist
@@ -223,7 +223,7 @@ QUESTION_SORT = SortSpec(
 def questions_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     status: str = "open",
     priority: str | None = None,
     owner: str | None = None,
@@ -294,7 +294,7 @@ def questions_list(
 def question_new_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
 ) -> HTMLResponse:
     proj = get_project(slug)
@@ -316,7 +316,7 @@ def question_new_form(
 def question_new_submit(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     question: Annotated[str, Form()],
     context: Annotated[str | None, Form()] = None,
@@ -357,7 +357,7 @@ def question_show(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
     edit: int = 0,
 ) -> HTMLResponse:
@@ -410,7 +410,7 @@ def question_edit(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     question: Annotated[str, Form()],
     context: Annotated[str, Form()] = "",
@@ -441,7 +441,7 @@ def question_resolve(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     resolution: Annotated[str, Form()] = "",
     by_adr: Annotated[str, Form()] = "",
     chosen_option: Annotated[str, Form()] = "",
@@ -468,7 +468,7 @@ def question_drop(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     resolution: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     session, project_id = db
@@ -491,7 +491,7 @@ def question_reopen(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _mutate(
@@ -509,7 +509,7 @@ def question_delete(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     """Удалить вопрос; карточки больше нет, поэтому назад — к списку."""
     session, project_id = db
@@ -532,7 +532,7 @@ def question_option_add(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     body: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
@@ -559,7 +559,7 @@ def question_option_change(
     slug: str,
     qid: str,
     position: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     op: Annotated[str, Form()] = "update",
     title: Annotated[str, Form()] = "",
     body: Annotated[str, Form()] = "",
@@ -602,7 +602,7 @@ def question_link(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     to_kind: Annotated[str, Form()],
     to_ref: Annotated[str, Form()],
     relation: Annotated[str, Form()] = "about",
@@ -649,7 +649,7 @@ def question_verify(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _mutate(

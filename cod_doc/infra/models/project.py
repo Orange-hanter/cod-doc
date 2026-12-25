@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import JSON, DateTime, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
 
 if TYPE_CHECKING:
@@ -17,7 +19,7 @@ if TYPE_CHECKING:
 class ProjectModel(SyncUidMixin, Base):
     __tablename__ = "project"
 
-    row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    row_id: Mapped[ProjectId] = mapped_column(Integer, primary_key=True)
     slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     root_path: Mapped[str] = mapped_column(Text, nullable=False)

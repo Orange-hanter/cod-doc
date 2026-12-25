@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import UserStory
+    from cod_doc.domain.ids import ProjectId
 
 MAX_CRITERION_CHARS = 500
 _SERVICE_ERRORS = (
@@ -41,7 +42,7 @@ _SERVICE_ERRORS = (
 )
 
 
-def _no_head(session: Session, project_id: int, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return None
 
 
@@ -50,14 +51,14 @@ def _no_head(session: Session, project_id: int, args: Args) -> str | None:
 # --------------------------------------------------------------------- #
 
 
-def _story(session: Session, project_id: int, args: Args) -> UserStory:
+def _story(session: Session, project_id: ProjectId, args: Args) -> UserStory:
     story = story_service.get(session, str(args["story_id"]), project_id=project_id)
     if story is None or story.row_id is None:
         raise CuratorOpError(f"истории {args['story_id']!r} нет")
     return story
 
 
-def _story_head(session: Session, project_id: int, args: Args) -> str | None:
+def _story_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     story = _story(session, project_id, args)
     assert story.row_id is not None
     return revision_service.head_for_entity(
@@ -65,7 +66,7 @@ def _story_head(session: Session, project_id: int, args: Args) -> str | None:
     )
 
 
-def _criterion(session: Session, project_id: int, args: Args) -> tuple[UserStory, str, int]:
+def _criterion(session: Session, project_id: ProjectId, args: Args) -> tuple[UserStory, str, int]:
     story = _story(session, project_id, args)
     text = args["criterion"]
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CRITERION_CHARS:
@@ -74,13 +75,13 @@ def _criterion(session: Session, project_id: int, args: Args) -> tuple[UserStory
     return story, text, story_service.next_position(session, story.row_id, project_id=project_id)
 
 
-def _criterion_preview(session: Session, project_id: int, args: Args) -> str:
+def _criterion_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     story, text, position = _criterion(session, project_id, args)
     return f"+ {story.story_id}: критерий #{position}: {text}\n"
 
 
 def _criterion_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     story, text, _ = _criterion(session, project_id, args)
     assert story.story_id is not None
@@ -103,7 +104,7 @@ def _criterion_apply(
 # --------------------------------------------------------------------- #
 
 
-def _scenario_plan(session: Session, project_id: int, args: Args) -> dict[str, Any]:
+def _scenario_plan(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
     for key in ("title", "preconditions", "expected"):
         if not isinstance(args[key], str) or not args[key].strip():
             raise CuratorOpError(f"{key} — непустая строка")
@@ -150,7 +151,7 @@ def _scenario_plan(session: Session, project_id: int, args: Args) -> dict[str, A
     }
 
 
-def _scenario_preview(session: Session, project_id: int, args: Args) -> str:
+def _scenario_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     plan = _scenario_plan(session, project_id, args)
     lines = [
         f"+ сценарий (draft, agent): {plan['title']}",
@@ -168,7 +169,7 @@ def _scenario_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _scenario_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     plan = _scenario_plan(session, project_id, args)
     try:

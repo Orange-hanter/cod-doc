@@ -30,6 +30,8 @@ from ._internals import _require_question, audit_kwargs, validate_ref
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _record(
     session: Session,
@@ -76,7 +78,7 @@ def _find_edge(
 def link(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     to_kind: QuestionLinkKind,
     to_ref: str,
@@ -122,7 +124,7 @@ def link(
 def unlink(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     to_kind: QuestionLinkKind,
     to_ref: str,
@@ -151,7 +153,7 @@ def unlink(
 
 def questions_for_targets(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     targets: list[tuple[QuestionLinkKind, str]],
     *,
     status: QuestionStatus | None = QuestionStatus.OPEN,
@@ -192,7 +194,7 @@ def questions_for_targets(
 
 def linked_questions(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     target_kind: QuestionLinkKind,
     target_ref: str,
@@ -232,7 +234,7 @@ def linked_questions(
 
 def open_questions_for_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     target_kind: QuestionLinkKind | None,
     target_ref: str | None,
@@ -284,7 +286,7 @@ def _hint_entry(model: OpenQuestionModel, relation: str | None) -> dict[str, obj
     }
 
 
-def answered_by_tasks(session: Session, project_id: int) -> list[dict[str, object]]:
+def answered_by_tasks(session: Session, project_id: ProjectId) -> list[dict[str, object]]:
     """Открытые вопросы, все задачи ``addressed_by`` которых сделаны.
 
     Задача, заведённая под вопрос (``task create --addresses``), закрыта —

@@ -18,6 +18,7 @@ from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.domain.entities import AssistAccessLevel, AssistMessageKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import approval_service, assist_service, llm_gateway
 from cod_doc.services.assist_service import AssistAccessError, AssistError, TargetRef, policy
 from cod_doc.services.assist_service.lenses import resolve_target
@@ -151,7 +152,7 @@ def _adr_draft(slug: str, a: approval_service.Approval) -> dict[str, Any]:
 
 
 def question_assist(
-    request: Request, session: Session, pid: int, slug: str, qid: str
+    request: Request, session: Session, pid: ProjectId, slug: str, qid: str
 ) -> dict[str, Any]:
     """Тред всех сессий вопроса и черновики ADR; ``{}`` — ассистент выключен или не виден."""
     if not assist_ui(slug).enabled:
@@ -194,7 +195,7 @@ def question_assist(
 
 
 def subject_sessions(
-    request: Request, session: Session, pid: int, slug: str, kind: str, ref: str
+    request: Request, session: Session, pid: ProjectId, slug: str, kind: str, ref: str
 ) -> list[Any]:
     """Последние ``SESSIONS_LIMIT`` сессий предмета для блока «Сессии»; пусто — не виден."""
     if not assist_ui(slug).enabled:
@@ -215,7 +216,7 @@ def subject_sessions(
         return []
 
 
-def budget_out(session: Session, pid: int, cfg: Config) -> tuple[str, datetime] | None:
+def budget_out(session: Session, pid: ProjectId, cfg: Config) -> tuple[str, datetime] | None:
     """Исчерпан суточный лимит хода — ``(область, время сброса)``; та же проверка, что у хода.
 
     Без привязки автор хода — всегда веб-автор; с привязкой квоту ведёт member.
@@ -228,7 +229,7 @@ def budget_out(session: Session, pid: int, cfg: Config) -> tuple[str, datetime] 
 
 
 def page_action(
-    request: Request, session: Session, pid: int, slug: str, kind: str, ref: str, name: str
+    request: Request, session: Session, pid: ProjectId, slug: str, kind: str, ref: str, name: str
 ) -> dict[str, Any] | None:
     """Быстрое действие линзы кнопкой на странице предмета (ASI-062, §16.6).
 

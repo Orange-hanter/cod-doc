@@ -18,11 +18,11 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, Final
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_ui import SCREEN_VERIFICATION, assist_target
 from cod_doc.api.web.errors import ConflictWebError, NotFoundWebError
@@ -30,6 +30,7 @@ from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.domain.entities import ScenarioKind, ScenarioRunVerdict, UserStoryStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     release_tags,
     scenario_run_service,
@@ -48,7 +49,6 @@ if TYPE_CHECKING:
 
 router = APIRouter()
 
-ProjectDb = Annotated[tuple[Session, int], Depends(get_project_db)]
 
 _PASSED, _FAILED = ScenarioRunVerdict.PASSED.value, ScenarioRunVerdict.FAILED.value
 #: Отметка → (подпись, тон метки).
@@ -427,7 +427,7 @@ def verification_start(
     return RedirectResponse(_url(name, story_id), status_code=303)
 
 
-def _order_ids(session: Session, project_id: int, story_id: str) -> list[str]:
+def _order_ids(session: Session, project_id: ProjectId, story_id: str) -> list[str]:
     v = story_verification_service.get(session, project_id=project_id, story_id=story_id)
     positions = [
         c.position
@@ -437,7 +437,7 @@ def _order_ids(session: Session, project_id: int, story_id: str) -> list[str]:
     return [s.scenario_id for s in _walk_order(v, positions)]
 
 
-def _after(session: Session, project_id: int, story_id: str, scenario_id: str) -> str:
+def _after(session: Session, project_id: ProjectId, story_id: str, scenario_id: str) -> str:
     ids = _order_ids(session, project_id, story_id)
     at = ids.index(scenario_id) + 1 if scenario_id in ids else len(ids)
     return ids[at] if at < len(ids) else _END

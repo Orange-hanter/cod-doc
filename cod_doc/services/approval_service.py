@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: ACU-008 (RFC 28 §3.6): готовая правка документации от фонового куратора —
 #: одна операция с diff, которую человек одобряет или отклоняет.
 DOC_PATCH = "doc_patch"
@@ -70,7 +72,7 @@ _QUESTION_ANSWER_OPS: Final = frozenset({"question_answer", "question_option_add
 class Approval:
     row_id: int
     approval_id: str
-    project_id: int
+    project_id: ProjectId
     approval_type: str
     status: str
     requested_by: str
@@ -144,7 +146,7 @@ def to_dict(approval: Approval) -> dict[str, Any]:
 
 def _cancel_existing_pending(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task_refs: list[str],
     reason: str = "superseded",
 ) -> None:
@@ -179,7 +181,7 @@ def _cancel_existing_pending(
 
 def request(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     approval_type: str,
     requested_by: str,
@@ -301,7 +303,7 @@ def doc_patch_fingerprint(op: str, args: dict[str, Any]) -> str:
 
 def request_doc_patch(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     op: str,
     args: dict[str, Any],
@@ -368,7 +370,7 @@ def request_doc_patch(
     return DocPatchRequest("created", fingerprint, approval)
 
 
-def count_pending(session: Session, project_id: int, approval_ids: Sequence[str]) -> int:
+def count_pending(session: Session, project_id: ProjectId, approval_ids: Sequence[str]) -> int:
     """Сколько из ``approval_ids`` ещё ждут решения."""
     if not approval_ids:
         return 0
@@ -401,7 +403,9 @@ def _provenance(m: ApprovalModel) -> dict[str, Any]:
     }
 
 
-def _object_preauthorized(session: Session, project_id: int, m: ApprovalModel, author: str) -> bool:
+def _object_preauthorized(
+    session: Session, project_id: ProjectId, m: ApprovalModel, author: str
+) -> bool:
     """Право решить approval; значение — ``preauthorized`` для событий решения.
 
     Роли ниже writer решают только ``doc_patch`` с операцией из
@@ -428,7 +432,7 @@ def _as_utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
-def get(session: Session, project_id: int, approval_id: str) -> Approval | None:
+def get(session: Session, project_id: ProjectId, approval_id: str) -> Approval | None:
     m = session.execute(
         select(ApprovalModel).where(
             ApprovalModel.approval_id == approval_id,
@@ -440,7 +444,7 @@ def get(session: Session, project_id: int, approval_id: str) -> Approval | None:
 
 def list_approvals(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
     approval_type: str | None = None,
@@ -487,7 +491,7 @@ def list_approvals(
 
 def resolve(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     approval_id: str,
     *,
     decision: str,
@@ -616,7 +620,7 @@ def resolve(
 
 
 def _doc_patch_stale_reason(
-    session: Session, project_id: int, payload: dict[str, Any]
+    session: Session, project_id: ProjectId, payload: dict[str, Any]
 ) -> str | None:
     """Почему doc_patch устарел, или None. Незнакомая операция — ошибка сразу.
 
@@ -637,7 +641,7 @@ def _doc_patch_stale_reason(
 
 def _expire_stale(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     m: ApprovalModel,
     *,
     resolved_by: str,
@@ -671,7 +675,7 @@ def _expire_stale(
 
 def cancel(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     approval_id: str,
     *,
     reason: str,

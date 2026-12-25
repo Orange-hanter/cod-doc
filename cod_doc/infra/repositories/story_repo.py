@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 
@@ -24,6 +24,9 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.infra.repositories.base import BaseRepository, require_int_project_id, require_key
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
@@ -60,7 +63,7 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
             kwargs["section_id"] = entity.section_id
         return UserStoryModel(**kwargs)
 
-    def get_by_story_id(self, story_id: str, *, project_id: int) -> UserStory | None:
+    def get_by_story_id(self, story_id: str, *, project_id: ProjectId) -> UserStory | None:
         # STO-023: story_id уникален в проекте (0047), не во всей БД.
         require_int_project_id(project_id)
         require_key(story_id, "story_id")
@@ -70,7 +73,7 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[UserStory]:
+    def list_for_project(self, project_id: ProjectId) -> list[UserStory]:
         stmt = (
             select(UserStoryModel)
             .where(UserStoryModel.project_id == project_id)
@@ -179,7 +182,7 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
             kwargs["row_id"] = entity.row_id
         return StorySectionModel(**kwargs)
 
-    def get_by_key(self, project_id: int, key: str) -> StorySection | None:
+    def get_by_key(self, project_id: ProjectId, key: str) -> StorySection | None:
         # key уникален в проекте (uq_story_section_project_key): с
         # project_id=None или key=None запрос тихо вернул бы «не найдено».
         require_int_project_id(project_id)
@@ -191,7 +194,7 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[StorySection]:
+    def list_for_project(self, project_id: ProjectId) -> list[StorySection]:
         """Секции в порядке показа — по рангу (CLO-004, ``ordering.order_by``)."""
         stmt = (
             select(StorySectionModel)
@@ -200,7 +203,7 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def next_position(self, project_id: int) -> int:
+    def next_position(self, project_id: ProjectId) -> int:
         """Следующая позиция в конце списка.
 
         ADO-161. Считается агрегатом, а не выгрузкой всех секций проекта:

@@ -56,6 +56,8 @@ from cod_doc.services.sync_service import leases
 if TYPE_CHECKING:
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _diff(op: str, **fields: object) -> str:
     return json.dumps({"op": op, **fields}, ensure_ascii=False)
@@ -107,7 +109,7 @@ def _validate_adr_id(adr_id: str) -> None:
 _ADR_PREFIX = "ADR"
 
 
-def _next_adr_id(session: Session, project_id: int, *, consume: bool = False) -> str:
+def _next_adr_id(session: Session, project_id: ProjectId, *, consume: bool = False) -> str:
     """Assign ``ADR-NNN`` as max-existing-N + 1, zero-padded to 3.
 
     CLO-030: с настроенным remote — номер из аренды (``consume=True``) или
@@ -132,7 +134,7 @@ def _next_adr_id(session: Session, project_id: int, *, consume: bool = False) ->
     return f"ADR-{max_n + 1:03d}"
 
 
-def next_adr_id(session: Session, project_id: int) -> str:
+def next_adr_id(session: Session, project_id: ProjectId) -> str:
     """Какой ``ADR-NNN`` получит следующий ``create`` без явного id (ADO-235).
 
     Только подсказка для формы: между показом и сохранением номер может
@@ -141,7 +143,7 @@ def next_adr_id(session: Session, project_id: int) -> str:
     return _next_adr_id(session, project_id)
 
 
-def _require(session: Session, project_id: int, adr_id: str) -> ADRModel:
+def _require(session: Session, project_id: ProjectId, adr_id: str) -> ADRModel:
     row = get(session, project_id, adr_id)
     if row is None:
         raise ADRNotFoundError(f"ADR not found: {adr_id} (project_id={project_id})")
@@ -156,7 +158,7 @@ def _require(session: Session, project_id: int, adr_id: str) -> ADRModel:
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     status: str = "proposed",
     decided_at: date | None = None,
@@ -223,7 +225,7 @@ def create(
     return row
 
 
-def get(session: Session, project_id: int, adr_id: str) -> ADRModel | None:
+def get(session: Session, project_id: ProjectId, adr_id: str) -> ADRModel | None:
     """ADR проекта; закреплённый провизорный ``ADR-~xxxx`` — по алиасу (CLO-030)."""
 
     def _by_id(value: str) -> ADRModel | None:
@@ -241,7 +243,7 @@ def get(session: Session, project_id: int, adr_id: str) -> ADRModel | None:
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
 ) -> list[ADRModel]:
@@ -259,7 +261,7 @@ _TERMINAL_STATUSES = {"superseded", "deprecated", "rejected"}
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     title: str | None = None,
     status: str | None = None,
@@ -381,7 +383,7 @@ _SYNCABLE_FIELDS = ("title", "decided_at", "context", "decision", "alternatives"
 def sync_body(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     title: str | None = None,
     decided_at: date | None = None,
@@ -486,7 +488,7 @@ def sync_body(
 def deprecate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     reason: str | None = None,
     author: str = "human",
@@ -534,7 +536,7 @@ def deprecate(
 def add_diagram(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     mermaid: str,
     title: str | None = None,
@@ -597,7 +599,7 @@ def add_diagram(
 def supersede(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     superseding_adr_id: str,
     superseded_adr_id: str,
     reason: str | None = None,
@@ -716,7 +718,7 @@ def _has_path(session: Session, *, start_id: int, target_id: int) -> bool:
 def set_topic(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     topic: str | None,
     author: str = "human",
@@ -767,7 +769,7 @@ def topic_name(session: Session, adr: ADRModel) -> str | None:
 def link_task(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     task_id: str,
     relation: str = "implements",
@@ -851,7 +853,7 @@ def _has_relation_path(session: Session, *, start_id: int, target_id: int, kind:
 def relate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_adr_id: str,
     to_adr_id: str,
     kind: str,
@@ -927,7 +929,7 @@ def relate(
 def unrelate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_adr_id: str,
     to_adr_id: str,
     kind: str,
@@ -1012,7 +1014,7 @@ def relations(session: Session, adr: ADRModel) -> dict[str, list[dict[str, Any]]
     }
 
 
-def graph(session: Session, project_id: int) -> dict[str, Any]:
+def graph(session: Session, project_id: ProjectId) -> dict[str, Any]:
     """Return the supersede DAG for ``project_id``:
 
     {
@@ -1072,7 +1074,9 @@ def graph(session: Session, project_id: int) -> dict[str, Any]:
 # ----------------------------------------------------------------- #
 
 
-def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[dict[str, Any]]]:
+def backlinks(
+    session: Session, project_id: ProjectId, adr_id: str
+) -> dict[str, list[dict[str, Any]]]:
     """ADO-230: кто ссылается на ``adr_id`` — секции документов, задачи, ADR.
 
     Документы — по таблице ``link``: парсер ссылок уже ловит голое
@@ -1146,7 +1150,7 @@ def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[
     return {"docs": docs, "tasks": tasks, "adrs": adrs}
 
 
-def reference_counts(session: Session, project_id: int) -> dict[str, dict[str, int]]:
+def reference_counts(session: Session, project_id: ProjectId) -> dict[str, dict[str, int]]:
     """ARG-004: сколько секций документов и задач ссылается на каждый ADR.
 
     Для строки фактов в списке: «на него ссылаются 6 секций, задач нет».
@@ -1251,7 +1255,7 @@ _jinja_env = Environment(
 def render_markdown(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     template: str = "adr_default.md.j2",
 ) -> str:
@@ -1280,7 +1284,7 @@ def render_markdown(
 def export_to_disk(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     out_dir: Path | str | None = None,
 ) -> list[Path]:
     """Project every ADR of ``project_id`` into ``<out_dir>/ADR-NNN.md``.

@@ -19,6 +19,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
 
 if TYPE_CHECKING:
@@ -37,7 +39,7 @@ class StorySectionModel(RankMixin, SyncUidMixin, Base):
     __table_args__ = (UniqueConstraint("project_id", "key", name="uq_story_section_project_key"),)
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -60,7 +62,7 @@ class PersonaModel(SyncUidMixin, Base):
     __table_args__ = (UniqueConstraint("project_id", "key", name="uq_persona_project_key"),)
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -86,7 +88,7 @@ class UserStoryModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     story_id: Mapped[str] = mapped_column(String(32), nullable=False)

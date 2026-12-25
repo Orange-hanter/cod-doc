@@ -36,6 +36,8 @@ from cod_doc.services.story_lookup import story_id_for_task
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # --------------------------------------------------------------------------- #
 # Constants                                                                   #
@@ -174,7 +176,7 @@ def _next_action_guess(task: TaskModel, blocked_by_ids: list[str]) -> str:
 
 
 def _resolve_task_documents(
-    session: Session, task_row_id: int, *, project_id: int
+    session: Session, task_row_id: int, *, project_id: ProjectId
 ) -> list[dict[str, Any]]:
     """PCA-916: compact list of task-bound docs (key/title/format)."""
     try:
@@ -187,7 +189,7 @@ def _resolve_task_documents(
 
 
 def _resolve_pending_approvals(
-    session: Session, project_id: int, task_id: str
+    session: Session, project_id: ProjectId, task_id: str
 ) -> list[dict[str, Any]]:
     """PCA-916: approvals linked to task_id with status='pending'."""
     try:
@@ -230,7 +232,7 @@ def _resolve_pending_approvals(
 def heartbeat_context(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     since_revision_id: str | None = None,
 ) -> dict[str, Any]:

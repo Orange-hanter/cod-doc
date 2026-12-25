@@ -61,6 +61,7 @@ if TYPE_CHECKING:
 
     from cod_doc.agent.adapters.base import ChatChunk, ChatMessage, LLMAdapter, Reasoning
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
     from .lenses import TargetInfo
@@ -137,7 +138,7 @@ class TurnState:
 @dataclass(frozen=True, slots=True)
 class LoopDeps:
     session_factory: sessionmaker[Session]
-    project_id: int
+    project_id: ProjectId
     adapter: LLMAdapter
     cfg: Config
     policy: PrivacyPolicy

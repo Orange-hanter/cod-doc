@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models.documents import DocumentModel
 
 log = logging.getLogger("cod_doc.services.link_service.semantic")
@@ -144,7 +145,9 @@ def _rejected_keys(session: Session, from_section_id: int) -> set[tuple[str, int
     return {(doc_key, target) for doc_key, target in rows}
 
 
-def _document_for_path(session: Session, project_id: int, rel_path: str) -> DocumentModel | None:
+def _document_for_path(
+    session: Session, project_id: ProjectId, rel_path: str
+) -> DocumentModel | None:
     """Документ файла: по пути, затем по ключу — нынешнему и прежнему, без ``docs/`` (WRK-005)."""
     from sqlalchemy import or_, select
 
@@ -170,7 +173,7 @@ def suggest_for_section(
     section_id: int,
     config: Config,
     *,
-    project_id: int,
+    project_id: ProjectId,
     k: int = DEFAULT_K,
     threshold: float = DEFAULT_THRESHOLD,
     top_n: int = DEFAULT_TOP_N,
@@ -290,7 +293,7 @@ def suggest_for_section(
 
 def backfill_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     config: Config,
     *,
     apply_above: float | None = None,
@@ -373,7 +376,7 @@ def _auto_accept_above(session: Session, from_section_id: int, threshold: float)
         row.updated_at = now
 
 
-def _in_project(project_id: int) -> ColumnElement[bool]:
+def _in_project(project_id: ProjectId) -> ColumnElement[bool]:
     """Условие «предложение принадлежит проекту»: через секцию-источник и её документ.
 
     У ``link_suggestion`` нет своего ``project_id``, а ``row_id`` сквозной на
@@ -396,7 +399,7 @@ def _in_project(project_id: int) -> ColumnElement[bool]:
 def list_suggestions(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_section_id: int | None = None,
     state: str = "pending",
     limit: int = 100,
@@ -432,7 +435,7 @@ def list_suggestions(
 def list_suggestions_for_document(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     state: str = "pending",
 ) -> list[dict[str, Any]]:
@@ -485,7 +488,9 @@ def list_suggestions_for_document(
     ]
 
 
-def get_suggestion(session: Session, row_id: int, *, project_id: int) -> dict[str, Any] | None:
+def get_suggestion(
+    session: Session, row_id: int, *, project_id: ProjectId
+) -> dict[str, Any] | None:
     """Return a single suggestion row as a plain dict, or None.
 
     Предложение чужого проекта — None, как несуществующее (AFT-024).
@@ -516,7 +521,7 @@ def update_suggestion_state(
     row_id: int,
     new_state: str,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
 ) -> bool:
     """Change state of a suggestion (pending → accepted | rejected).  Returns True if found.

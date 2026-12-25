@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import Config
     from cod_doc.domain.entities import Document
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.drift_gate_service import GateReport
 
 console = Console()
@@ -52,7 +53,7 @@ def _project_session(cfg: Config, project: str) -> tuple[sessionmaker[Session], 
 
 def _resolve_extra_projects(
     session: Session, cfg: Config, project: str, slugs: list[str]
-) -> dict[str, int]:
+) -> dict[str, ProjectId]:
     """CUR-013: слаги из ``--projects`` → ``{slug: project_id}``.
 
     Резолв идёт сервисным слоем (``search_service``), а не через MCP: у CLI и
@@ -118,7 +119,7 @@ def _estimate_tokens(body: str | None) -> int:
 
 
 def _collect_links_at_risk(
-    session: Session, project_id: int, docs: list[Document]
+    session: Session, project_id: ProjectId, docs: list[Document]
 ) -> list[dict[str, Any]]:
     """Сломанные ссылки из переданных документов.
 

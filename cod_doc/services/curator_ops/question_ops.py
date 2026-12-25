@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _SERVICE_ERRORS = (
     question_service.QuestionNotFoundError,
     question_service.QuestionOptionNotFoundError,
@@ -53,7 +55,7 @@ def _text(args: Args, key: str, *, required: bool = False) -> str | None:
     return value
 
 
-def _open_question(session: Session, project_id: int, args: Args) -> OpenQuestion:
+def _open_question(session: Session, project_id: ProjectId, args: Args) -> OpenQuestion:
     question = question_service.get(session, project_id, str(args["question_id"]))
     if question is None:
         raise CuratorOpError(f"вопроса {args['question_id']!r} больше нет")
@@ -73,14 +75,14 @@ def _option(session: Session, question: OpenQuestion, position: object) -> Quest
 # --------------------------------------------------------------------- #
 
 
-def _question_row_id(session: Session, project_id: int, args: Args) -> int:
+def _question_row_id(session: Session, project_id: ProjectId, args: Args) -> int:
     question = question_service.get(session, project_id, str(args["question_id"]))
     if question is None or question.row_id is None:
         raise CuratorOpError(f"вопроса {args['question_id']!r} больше нет")
     return question.row_id
 
 
-def _question_head(session: Session, project_id: int, args: Args) -> str | None:
+def _question_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return revision_service.head_for_entity(
         session,
         EntityKind.QUESTION,
@@ -96,7 +98,7 @@ def _edge_kinds(args: Args) -> tuple[QuestionLinkKind, QuestionRelation]:
         raise CuratorOpError(str(exc)) from None
 
 
-def _question_link_retarget_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_link_retarget_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     kind, relation = _edge_kinds(args)
     links = question_service.list_links(session, _question_row_id(session, project_id, args))
     old = str(args["old"])
@@ -108,7 +110,7 @@ def _question_link_retarget_preview(session: Session, project_id: int, args: Arg
 
 
 def _question_link_retarget_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     kind, relation = _edge_kinds(args)
     question_id = str(args["question_id"])
@@ -181,11 +183,11 @@ def _create_plan(args: Args) -> dict[str, Any]:
     }
 
 
-def _no_head(session: Session, project_id: int, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return None
 
 
-def _question_create_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_create_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     plan = _create_plan(args)
     _about(args)
     lines = [
@@ -202,7 +204,7 @@ def _question_create_preview(session: Session, project_id: int, args: Args) -> s
 
 
 def _question_create_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     plan, edges = _create_plan(args), _about(args)
     reason = ctx.reason("question_create", str(plan["title"]))
@@ -241,7 +243,7 @@ def _update_changes(question: OpenQuestion, args: Args) -> dict[str, str]:
     return changes
 
 
-def _question_update_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     question = _open_question(session, project_id, args)
     return "\n".join(
         field_diff(f"{question.question_id}.{f}", getattr(question, f), new)
@@ -250,7 +252,7 @@ def _question_update_preview(session: Session, project_id: int, args: Args) -> s
 
 
 def _question_update_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     changes = _update_changes(_open_question(session, project_id, args), args)
     with _service_errors():
@@ -272,18 +274,18 @@ def _question_update_apply(
 # --------------------------------------------------------------------- #
 
 
-def _option_add_args(session: Session, project_id: int, args: Args) -> tuple[str, str | None]:
+def _option_add_args(session: Session, project_id: ProjectId, args: Args) -> tuple[str, str | None]:
     _open_question(session, project_id, args)
     return str(_text(args, "title", required=True)), _text(args, "body")
 
 
-def _question_option_add_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_option_add_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     title, body = _option_add_args(session, project_id, args)
     return f"+ вариант: {title}\n" + (f"+ {body}\n" if body else "")
 
 
 def _question_option_add_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     title, body = _option_add_args(session, project_id, args)
     with _service_errors():
@@ -300,7 +302,7 @@ def _question_option_add_apply(
 
 
 def _option_changes(
-    session: Session, project_id: int, args: Args
+    session: Session, project_id: ProjectId, args: Args
 ) -> tuple[QuestionOption, dict[str, str]]:
     option = _option(session, _open_question(session, project_id, args), args["position"])
     changes = {}
@@ -313,7 +315,7 @@ def _option_changes(
     return option, changes
 
 
-def _question_option_update_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_option_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     option, changes = _option_changes(session, project_id, args)
     label = f"{args['question_id']}#{option.position}"
     return "\n".join(
@@ -322,7 +324,7 @@ def _question_option_update_preview(session: Session, project_id: int, args: Arg
 
 
 def _question_option_update_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     _, changes = _option_changes(session, project_id, args)
     with _service_errors():
@@ -345,7 +347,7 @@ def _question_option_update_apply(
 # --------------------------------------------------------------------- #
 
 
-def _answer(session: Session, project_id: int, args: Args) -> tuple[OpenQuestion, str | None]:
+def _answer(session: Session, project_id: ProjectId, args: Args) -> tuple[OpenQuestion, str | None]:
     question = _open_question(session, project_id, args)
     if question.status is not QuestionStatus.OPEN:
         raise CuratorOpError(f"{question.question_id} в статусе {question.status.value}, не open")
@@ -363,7 +365,7 @@ def _answer(session: Session, project_id: int, args: Args) -> tuple[OpenQuestion
     return question, resolution
 
 
-def _question_answer_preview(session: Session, project_id: int, args: Args) -> str:
+def _question_answer_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     question, resolution = _answer(session, project_id, args)
     lines = ["+ статус: resolved"]
     if (chosen := args.get("chosen_option")) is not None:
@@ -376,7 +378,7 @@ def _question_answer_preview(session: Session, project_id: int, args: Args) -> s
 
 
 def _question_answer_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     _, resolution = _answer(session, project_id, args)
     with _service_errors():

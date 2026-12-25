@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Document, Section
+    from cod_doc.domain.ids import ProjectId
 
 logger = logging.getLogger("cod_doc.import_service")
 
@@ -254,7 +255,7 @@ def _frontmatter_with_effective_defaults(
 def import_markdown(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     raw_markdown: str,
     fallback_title: str | None = None,
@@ -361,7 +362,7 @@ def import_markdown(
 def import_or_update_markdown(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     raw_markdown: str,
     fallback_title: str | None = None,
@@ -658,7 +659,7 @@ def _apply_file_section_order(
     session: Session,
     *,
     document_id: int,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     parsed: ParsedMarkdown,
     match: SectionMatch,
@@ -878,7 +879,7 @@ class ProjectFiles:
     ``README`` из корня — не ``docs/README.md``.
     """
 
-    def __init__(self, session: Session, project_id: int, root: Path) -> None:
+    def __init__(self, session: Session, project_id: ProjectId, root: Path) -> None:
         self.root = root
         rows = session.scalars(
             select(DocumentModel)
@@ -938,7 +939,7 @@ def _manifest_status(doc: DocumentModel | None, sha: str) -> tuple[ManifestStatu
 def scan_folder(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root: Path,
     sub_dir: str = ".",
     extensions: tuple[str, ...] = (".md",),

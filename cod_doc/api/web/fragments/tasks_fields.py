@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project
 from cod_doc.api.web.errors import (
     ConflictWebError,
     NotFoundWebError,
@@ -22,6 +22,7 @@ from cod_doc.api.web.task_detail import prose_links, task_changed_header
 from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.core.project import Project
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import ai_text, trace_service
 from cod_doc.services import task_service as tasks
 from cod_doc.services.ai_text import AIBackendError
@@ -45,7 +46,7 @@ def _render_task_field_view(
     *,
     project: Project,
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     task: Any,
     field: str,
 ) -> HTMLResponse:
@@ -113,7 +114,7 @@ def task_field_edit_form(
     slug: str,
     task_id: str,
     field: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     if field not in _TASK_FIELDS:
         raise NotFoundWebError(f"Unknown task field: {field}")
@@ -134,7 +135,7 @@ def task_field_view_fragment(
     slug: str,
     task_id: str,
     field: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     if field not in _TASK_FIELDS:
         raise NotFoundWebError(f"Unknown task field: {field}")
@@ -162,7 +163,7 @@ def task_field_improve(
     slug: str,
     task_id: str,
     field: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     body: str = Form(""),
     intent: str = Form(""),
 ) -> Response:
@@ -229,7 +230,7 @@ def task_field_patch(
     slug: str,
     task_id: str,
     field: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     body: str = Form(""),
 ) -> Response:
     if field not in _TASK_FIELDS:

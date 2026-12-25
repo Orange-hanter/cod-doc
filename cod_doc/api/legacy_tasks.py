@@ -22,6 +22,8 @@ from cod_doc.services import plan_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Legacy-задачи не знают про планы — складываем их в служебный план проекта.
 LEGACY_PLAN_SCOPE = "legacy-rest-api"
 LEGACY_SECTION_LETTER = "A"
@@ -85,7 +87,7 @@ def to_legacy_dict(task: Task) -> dict[str, Any]:
     }
 
 
-def ensure_legacy_plan(session: Session, project_id: int) -> tuple[int, int]:
+def ensure_legacy_plan(session: Session, project_id: ProjectId) -> tuple[int, int]:
     """Лениво создаёт служебный план/секцию для legacy-задач проекта.
 
     Возвращает (plan_id, section_id). Scope уникален в пределах проекта
@@ -116,7 +118,7 @@ def ensure_legacy_plan(session: Session, project_id: int) -> tuple[int, int]:
     raise AssertionError("unreachable")
 
 
-def _legacy_footprint(session: Session, project_id: int) -> tuple[bool, int]:
+def _legacy_footprint(session: Session, project_id: ProjectId) -> tuple[bool, int]:
     """Что из legacy-плана проекта уже есть в БД: план? сколько у него секций.
 
     scope уникален в проекте (0047), так что гонку проигрывают только со
@@ -128,7 +130,7 @@ def _legacy_footprint(session: Session, project_id: int) -> tuple[bool, int]:
     )
 
 
-def _ensure_legacy_plan_once(session: Session, project_id: int) -> tuple[int, int]:
+def _ensure_legacy_plan_once(session: Session, project_id: ProjectId) -> tuple[int, int]:
     scope = LEGACY_PLAN_SCOPE
     plan = plan_service.get_by_scope(session, scope, project_id=project_id)
     if plan is None:

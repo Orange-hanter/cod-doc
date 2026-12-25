@@ -22,8 +22,10 @@ from cod_doc.mcp.tools._db import require_project_id, session_factory
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
+    from cod_doc.domain.ids import ProjectId
 
-def _resolve_task_row_id(session: Any, project_id: int, task_id: str) -> int:
+
+def _resolve_task_row_id(session: Any, project_id: ProjectId, task_id: str) -> int:
     from sqlalchemy import select
 
     from cod_doc.infra.models import TaskModel

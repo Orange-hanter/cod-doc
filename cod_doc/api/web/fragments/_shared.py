@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from cod_doc.api.web.task_detail import task_changed_header, task_head_context
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -116,7 +117,7 @@ def _render_task_head(
     request: Request,
     *,
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     project_name: str,
     task: Any,
     inline_alert: tuple[str, str] | None = None,

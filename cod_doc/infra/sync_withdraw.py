@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
     from sqlalchemy.sql.elements import ColumnElement
 
+    from cod_doc.domain.ids import ProjectId
+
 _UID: Final = "uid"
 _ROW_ID: Final = "row_id"
 _DOCUMENT: Final = "document"
@@ -95,7 +97,7 @@ def _body_rows(session: Session, doc_row_id: object) -> dict[str, list[Row]]:
 # --- хвост ---------------------------------------------------------------------------
 
 
-def purge_tail(session: Session, project_id: int, doc: Mapping[str, object]) -> list[Row]:
+def purge_tail(session: Session, project_id: ProjectId, doc: Mapping[str, object]) -> list[Row]:
     """Убрать из хвоста своей реплики операции отозванного документа (решение 20).
 
     ``doc`` — строка документа (``row_id``, ``uid``). Возвращает удалённые
@@ -189,7 +191,7 @@ def _subtree(session: Session, doc: Mapping[str, object], tail: Iterable[Any]) -
     return subtree
 
 
-def _regate_tail(session: Session, project_id: int, tail: Iterable[object]) -> set[str]:
+def _regate_tail(session: Session, project_id: ProjectId, tail: Iterable[object]) -> set[str]:
     """Upsert'ы хвоста по строкам со ссылкой на документ — гейт по текущей строке.
 
     Не проходит — операция удаляется (возвращается её ``op_id``); придержанные
@@ -263,7 +265,7 @@ def _blank_former_refs(session: Session, tail: Iterable[Any], doc_uids: set[str]
 # --- пересверка хвоста при упаковке (CLO-033) --------------------------------------------
 
 
-def restricted_documents(session: Session, project_id: int) -> list[Row]:
+def restricted_documents(session: Session, project_id: ProjectId) -> list[Row]:
     """Документы проекта, метка которых сейчас не уезжает (Q-015)."""
     tbl = Base.metadata.tables[_DOCUMENT]
     return [
@@ -292,7 +294,7 @@ def _relaxed_labels(gate: Mapping[str, object]) -> Row:
     }
 
 
-def _revision_held(lookup: cap._Lookup, project_id: int, revision_id: object) -> bool:
+def _revision_held(lookup: cap._Lookup, project_id: ProjectId, revision_id: object) -> bool:
     """Ревизия не уезжает сейчас и уезжала бы, не будь restricted-документа.
 
     Ревизия чужой для документа сущности (сценарий, чья ``doc_key`` стала
@@ -321,7 +323,7 @@ def _revision_held(lookup: cap._Lookup, project_id: int, revision_id: object) ->
     return cap._ships(_REVISION, relaxed)
 
 
-def hold_restricted(session: Session, project_id: int) -> list[Row]:
+def hold_restricted(session: Session, project_id: ProjectId) -> list[Row]:
     """Пересверить неотправленный хвост по текущим меткам перед упаковкой (CLO-033).
 
     Гейт захвата судит строку на момент commit'а. Документ, повышенный до
@@ -393,7 +395,7 @@ def hold_restricted(session: Session, project_id: int) -> list[Row]:
     ]
 
 
-def restricted_uids(session: Session, project_id: int) -> tuple[frozenset[str], int, int]:
+def restricted_uids(session: Session, project_id: ProjectId) -> tuple[frozenset[str], int, int]:
     """uid restricted-документов проекта и строк их тела, число строк, число документов.
 
     Тело — ``DOCUMENT_BODY``; у ``document_tag`` uid нет (ребро), его строки
@@ -425,7 +427,9 @@ class Withdrawn:
     quarantine: dict[str, object] | None
 
 
-def withdraw_locally(session: Session, project_id: int, doc: Mapping[str, object]) -> Withdrawn:
+def withdraw_locally(
+    session: Session, project_id: ProjectId, doc: Mapping[str, object]
+) -> Withdrawn:
     """Чужой отзыв применён: вычистить свой хвост, затереть текст тела.
 
     Строки тела остаются (решение 20 реестра): после отзыва они local и в
@@ -491,7 +495,9 @@ _QUARANTINE_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
-def _drop_unshipped_revisions(session: Session, project_id: int, doc: Mapping[str, object]) -> None:
+def _drop_unshipped_revisions(
+    session: Session, project_id: ProjectId, doc: Mapping[str, object]
+) -> None:
     """Удалить ревизии документа и тела, которых нет в журнале операций реплики.
 
     Их операции вычистил ``purge_tail`` (или их не было: сущность была local).
@@ -520,7 +526,7 @@ def _drop_unshipped_revisions(session: Session, project_id: int, doc: Mapping[st
         session.flush()
 
 
-def _known_uids(session: Session, project_id: int, table: str, uids: list[str]) -> set[str]:
+def _known_uids(session: Session, project_id: ProjectId, table: str, uids: list[str]) -> set[str]:
     """uid, по которым в журнале реплики есть хоть одна операция."""
     ops = _ops_table()
     known: set[str] = set()
@@ -545,7 +551,7 @@ def _known_uids(session: Session, project_id: int, table: str, uids: list[str]) 
 def reship_ops(
     session: Session,
     doc: Mapping[str, object],
-    project_id: int,
+    project_id: ProjectId,
     seen: set[tuple[str, str]],
 ) -> list[cap.PendingOp]:
     """Первый upsert всего, что держал restricted-документ (решение 20 реестра).
@@ -596,7 +602,7 @@ def _first_upsert(
     lookup: cap._Lookup,
     info: cap.TableInfo,
     row: Mapping[str, object],
-    project_id: int,
+    project_id: ProjectId,
     columns: frozenset[str],
 ) -> cap.PendingOp | None:
     gate = cap.gating_row(lookup, info.table, row, project_id)
@@ -615,7 +621,7 @@ def _first_upsert(
 def _gone_body(
     session: Session,
     info: cap.TableInfo,
-    project_id: int,
+    project_id: ProjectId,
     doc_uid: object,
     present: set[str],
 ) -> list[cap.PendingOp]:
@@ -710,7 +716,7 @@ def _ref_condition(
 def _referrers(
     session: Session,
     lookup: cap._Lookup,
-    project_id: int,
+    project_id: ProjectId,
     doc: Mapping[str, object],
     body: Mapping[str, list[Row]],
     revisions: list[int],
@@ -743,7 +749,7 @@ def _referrers(
 def _unshipped_revisions(
     session: Session,
     lookup: cap._Lookup,
-    project_id: int,
+    project_id: ProjectId,
     affected: Iterable[tuple[str, Row]],
     seen: set[tuple[str, str]],
 ) -> list[cap.PendingOp]:
@@ -777,7 +783,7 @@ def _unshipped_revisions(
 # --- чужие операции над отозванным ---------------------------------------------------
 
 
-def _doc_by_key(lookup: cap._Lookup, project_id: int, doc_key: object) -> Row | None:
+def _doc_by_key(lookup: cap._Lookup, project_id: ProjectId, doc_key: object) -> Row | None:
     tbl = Base.metadata.tables[_DOCUMENT]
     hit = (
         lookup.conn.execute(
@@ -811,7 +817,7 @@ def _uid_document(lookup: cap._Lookup, kind: object, uid: object) -> Row | None:
 
 
 def _ref_document(
-    lookup: cap._Lookup, project_id: int, table: str, column: str, row: Mapping[str, object]
+    lookup: cap._Lookup, project_id: ProjectId, table: str, column: str, row: Mapping[str, object]
 ) -> Row | None:
     """Документ, на который смотрит ссылка ``column`` строки; ``None`` — не нашёлся."""
     value = row.get(column)
@@ -838,7 +844,7 @@ def _ref_document(
 
 
 def _relaxed(
-    session: Session, project_id: int, table: str, row: Mapping[str, object]
+    session: Session, project_id: ProjectId, table: str, row: Mapping[str, object]
 ) -> tuple[Row, Row] | None:
     """Гейт-строка и она же с метками отозванных документов, заменёнными на уезжающую.
 
@@ -869,7 +875,7 @@ def _relaxed(
 
 
 def withdrawn_hold(
-    session: Session, project_id: int, table: str, row: Mapping[str, object]
+    session: Session, project_id: ProjectId, table: str, row: Mapping[str, object]
 ) -> tuple[bool, frozenset[str]]:
     """Держит ли строку local только отозванный документ (решение 20 реестра).
 
@@ -891,7 +897,7 @@ def withdrawn_hold(
 
 
 def ships_but_for_withdrawal(
-    session: Session, project_id: int, table: str, row: Mapping[str, object]
+    session: Session, project_id: ProjectId, table: str, row: Mapping[str, object]
 ) -> bool:
     """Сущность уезжала бы целиком, не будь отозванного документа (гейт ревизии).
 
@@ -906,7 +912,7 @@ def ships_but_for_withdrawal(
     return cap._ships(table, relaxed) and not reg.withheld_columns(table, relaxed)
 
 
-def restricted_by(session: Session, project_id: int, doc_uid: object) -> str | None:
+def restricted_by(session: Session, project_id: ProjectId, doc_uid: object) -> str | None:
     """uid реплики, чей отзыв держит документ restricted здесь; ``None`` — отзыва нет.
 
     Свой отзыв — последняя своя запись метки (решение 20): реплика сама
@@ -945,7 +951,7 @@ def restricted_by(session: Session, project_id: int, doc_uid: object) -> str | N
     return None
 
 
-def withdrawn_by_peer(session: Session, project_id: int, doc_uid: object) -> bool:
+def withdrawn_by_peer(session: Session, project_id: ProjectId, doc_uid: object) -> bool:
     """Документ restricted здесь по чужому отзыву (``restricted_by``).
 
     Тогда у этой реплики от документа осталась оболочка с затёртым телом, и

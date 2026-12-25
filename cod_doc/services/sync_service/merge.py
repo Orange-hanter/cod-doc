@@ -88,6 +88,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Table
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service.changeset import Op
     from cod_doc.services.sync_service.status_merge import Rejection, Replay
     from cod_doc.services.sync_service.status_merge import Write as _Write
@@ -243,7 +244,7 @@ class KeyClash:
 class Context:
     """Состояние слияния одного pull'а: кто сливает и что получилось."""
 
-    project_id: int
+    project_id: ProjectId
     replica_uid: str
     author: str
     #: Конфликты к открытию — ``pull`` пишет их в транзакции changeset'а.
@@ -462,7 +463,7 @@ def check(foreign: Sequence[Op], tail: Sequence[Op]) -> None:
 # --- применение ------------------------------------------------------------------
 
 
-def _entity_rows(session: Session, project_id: int, op: Op) -> list[SyncOpModel]:
+def _entity_rows(session: Session, project_id: ProjectId, op: Op) -> list[SyncOpModel]:
     return list(
         session.scalars(
             select(SyncOpModel)

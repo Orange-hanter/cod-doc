@@ -19,6 +19,8 @@ from ._types import QuestionNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _QUESTION_ID_RE = re.compile(r"^Q-(\d{3,})$")
 _ID_WIDTH = 3
 _PREFIX = "Q"
@@ -38,7 +40,9 @@ _REF_SHAPES: dict[QuestionLinkKind, re.Pattern[str]] = {
 _MAX_REF_LEN = 512
 
 
-def _find_question(session: Session, project_id: int, question_id: str) -> OpenQuestionModel | None:
+def _find_question(
+    session: Session, project_id: ProjectId, question_id: str
+) -> OpenQuestionModel | None:
     """Вопрос проекта; закреплённый провизорный ``Q-~xxxx`` — по алиасу (CLO-030)."""
     for value in (
         question_id,
@@ -56,14 +60,16 @@ def _find_question(session: Session, project_id: int, question_id: str) -> OpenQ
     return None
 
 
-def _require_question(session: Session, project_id: int, question_id: str) -> OpenQuestionModel:
+def _require_question(
+    session: Session, project_id: ProjectId, question_id: str
+) -> OpenQuestionModel:
     m = _find_question(session, project_id, question_id)
     if m is None:
         raise QuestionNotFoundError(question_id)
     return m
 
 
-def _next_question_id(session: Session, project_id: int) -> str:
+def _next_question_id(session: Session, project_id: ProjectId) -> str:
     """Allocate ``Q-NNN`` as max+1 within the project (mirrors ``_next_scenario_id``).
 
     CLO-030: с настроенным remote — номер из аренды или провизорный ``Q-~xxxx``.

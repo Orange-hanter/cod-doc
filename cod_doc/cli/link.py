@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 console = Console()
 
@@ -31,7 +32,7 @@ def _make_session(project_name: str, cfg: Config) -> sessionmaker[Session]:
     return factory
 
 
-def _resolve_section_id(session: Session, project_id: int, doc_key: str, anchor: str) -> int:
+def _resolve_section_id(session: Session, project_id: ProjectId, doc_key: str, anchor: str) -> int:
     """Look up section row_id by (project_id, doc_key, anchor); exit on failure."""
     from sqlalchemy import select
 

@@ -29,9 +29,11 @@ from ._types import BrokenLinkError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _validate_link_target(
-    session: Session, project_id: int, to_kind: StoryLinkKind, to_ref: str
+    session: Session, project_id: ProjectId, to_kind: StoryLinkKind, to_ref: str
 ) -> None:
     """Raise BrokenLinkError if the target doesn't exist in the project."""
     if to_kind is StoryLinkKind.TASK:
@@ -55,7 +57,7 @@ def _validate_link_target(
 def link(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     to_kind: StoryLinkKind,
     to_ref: str,

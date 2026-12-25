@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cod_doc.domain.ids import ProjectId
+
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def require_int_project_id(project_id: object) -> int:
+def require_int_project_id(project_id: object) -> ProjectId:
     """Явный отказ на не-``int`` ``project_id`` в поиске по проектному ключу.
 
     ``scope``/``story_id`` уникальны только в проекте (STO-018/024). С
@@ -22,7 +24,7 @@ def require_int_project_id(project_id: object) -> int:
     # дали бы то же тихое «не найдено».
     if project_id <= 0:
         raise ValueError(f"project_id must be positive, got {project_id}")
-    return project_id
+    return ProjectId(project_id)
 
 
 def require_key(value: object, name: str) -> str:

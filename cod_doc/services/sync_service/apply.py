@@ -94,6 +94,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import func, insert, select
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra import sync_capture as cap
@@ -280,7 +281,7 @@ def _row_of(info: cap.TableInfo, obj: object) -> dict[str, object]:
 # --- значения ---------------------------------------------------------------------
 
 
-def alias_target(session: Session, project_id: int, table: str, uid: str) -> str | None:
+def alias_target(session: Session, project_id: ProjectId, table: str, uid: str) -> str | None:
     """Живой uid склеенной сущности (``entity_alias``, CLO-023); ``None`` — алиаса нет.
 
     Цепочка алиасов (выживший сам позже склеен) проходится до конца; цикл
@@ -516,6 +517,7 @@ def _lowers_shared_document(
     project_id = row.get(_PROJECT_ID)
     if not isinstance(project_id, int):
         return False
+    project_id = ProjectId(project_id)
     applied: dict[object, str] = session.info.get(_APPLIED_WITHDRAWALS, {})
     who = applied.get(row.get(_UID)) or cap_withdraw.restricted_by(
         session, project_id, row.get(_UID)
@@ -825,7 +827,9 @@ def _natural_twin(
     return None
 
 
-def _publish_deleted(session: Session, project_id: int, table: str, uid: str, obj: object) -> None:
+def _publish_deleted(
+    session: Session, project_id: ProjectId, table: str, uid: str, obj: object
+) -> None:
     """`EntityDeleted` для рёбер графа связей (RFC 39 §3.5); автора нет — снимаются молча.
 
     Удаление документа сносит и его секции каскадом без собственных операций,

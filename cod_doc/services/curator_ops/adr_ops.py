@@ -19,6 +19,7 @@ from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params, field_
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import ADRModel
 
 _TEXTS = {
@@ -37,7 +38,7 @@ def _text(args: Args, key: str) -> str | None:
     return value
 
 
-def _resolves(session: Session, project_id: int, args: Args) -> list[str]:
+def _resolves(session: Session, project_id: ProjectId, args: Args) -> list[str]:
     refs = args.get("resolves", [])
     if not isinstance(refs, list):
         raise CuratorOpError("resolves — список ссылок question:Q-NNN")
@@ -58,11 +59,11 @@ def _resolves(session: Session, project_id: int, args: Args) -> list[str]:
 # --------------------------------------------------------------------- #
 
 
-def _no_head(session: Session, project_id: int, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return None
 
 
-def _create_plan(session: Session, project_id: int, args: Args) -> tuple[str, list[str]]:
+def _create_plan(session: Session, project_id: ProjectId, args: Args) -> tuple[str, list[str]]:
     title = args["title"]
     if not isinstance(title, str) or not title.strip():
         raise CuratorOpError("title — непустая строка")
@@ -73,7 +74,7 @@ def _create_plan(session: Session, project_id: int, args: Args) -> tuple[str, li
     return title, _resolves(session, project_id, args)
 
 
-def _adr_create_preview(session: Session, project_id: int, args: Args) -> str:
+def _adr_create_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     title, resolves = _create_plan(session, project_id, args)
     lines = [f"+ ADR (proposed): {title}"]
     for f in _TEXT_FIELDS:
@@ -84,7 +85,7 @@ def _adr_create_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _adr_create_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     title, resolves = _create_plan(session, project_id, args)
     try:
@@ -119,14 +120,14 @@ def _adr_create_apply(
 # --------------------------------------------------------------------- #
 
 
-def _adr(session: Session, project_id: int, args: Args) -> ADRModel:
+def _adr(session: Session, project_id: ProjectId, args: Args) -> ADRModel:
     row = adr_service.get(session, project_id, str(args["adr_id"]))
     if row is None:
         raise CuratorOpError(f"ADR {args['adr_id']!r} больше нет")
     return row
 
 
-def _proposed(session: Session, project_id: int, args: Args) -> ADRModel:
+def _proposed(session: Session, project_id: ProjectId, args: Args) -> ADRModel:
     row = _adr(session, project_id, args)
     # adr_service.update на accepted молча возвращает строку, если поля совпали.
     if row.status != "proposed":
@@ -136,7 +137,7 @@ def _proposed(session: Session, project_id: int, args: Args) -> ADRModel:
     return row
 
 
-def _adr_head(session: Session, project_id: int, args: Args) -> str | None:
+def _adr_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     row = _adr(session, project_id, args)
     return revision_service.head_for_entity(
         session, EntityKind.ADR, row.row_id, project_id=project_id
@@ -144,7 +145,7 @@ def _adr_head(session: Session, project_id: int, args: Args) -> str | None:
 
 
 def _update_changes(
-    session: Session, project_id: int, args: Args
+    session: Session, project_id: ProjectId, args: Args
 ) -> tuple[ADRModel, dict[str, str]]:
     row = _proposed(session, project_id, args)
     changes = {}
@@ -161,7 +162,7 @@ def _update_changes(
     return row, changes
 
 
-def _adr_update_preview(session: Session, project_id: int, args: Args) -> str:
+def _adr_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     row, changes = _update_changes(session, project_id, args)
     return "\n".join(
         field_diff(f"{row.adr_id}.{f}", getattr(row, f), new) for f, new in changes.items()
@@ -169,7 +170,7 @@ def _adr_update_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _adr_update_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     row, changes = _update_changes(session, project_id, args)
     try:

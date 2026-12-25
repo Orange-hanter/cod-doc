@@ -42,7 +42,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -96,6 +96,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 class DependencyNotFoundError(LookupError):
@@ -175,14 +177,14 @@ _PREFIXED_TASK_ID_RE = re.compile(r"^([A-Z]{2,5})-\d+$")
 # --------------------------------------------------------------------------- #
 
 
-def _project_slug(session: Session, project_id: int) -> str | None:
+def _project_slug(session: Session, project_id: ProjectId) -> str | None:
     """Resolve a project's slug for live-event routing. Returns None if unknown."""
     return session.execute(
         select(ProjectModel.slug).where(ProjectModel.row_id == project_id)
     ).scalar_one_or_none()
 
 
-def _require_task(session: Session, task_id: str, *, project_id: int) -> TaskModel:
+def _require_task(session: Session, task_id: str, *, project_id: ProjectId) -> TaskModel:
     """Найти задачу по ``task_id`` в скоупе проекта.
 
     ``project_id`` обязателен и без значения по умолчанию (ADO-200, RFC 26
@@ -206,14 +208,14 @@ def _require_task(session: Session, task_id: str, *, project_id: int) -> TaskMod
     return model
 
 
-def _allocate_task_id(session: Session, project_id: int, prefix: str) -> str:
+def _allocate_task_id(session: Session, project_id: ProjectId, prefix: str) -> str:
     """ID под вставку: из аренды при настроенном remote (CLO-030), иначе ``max+1``."""
     if leases.enabled(session, project_id):
         return leases.lease_number(session, project_id, prefix, kind="task")
     return _next_task_id(session, project_id, prefix)
 
 
-def _next_task_id(session: Session, project_id: int, prefix: str) -> str:
+def _next_task_id(session: Session, project_id: ProjectId, prefix: str) -> str:
     """Return the next unused `{prefix}-NNN` id within the PROJECT.
 
     Скоуп обязан совпадать с ограничением целостности. Оно — ``UNIQUE
@@ -288,7 +290,7 @@ def id_prefix_for_plan(session: Session, plan_id: int) -> str:
     return id_prefix_from_scope(scope or "")
 
 
-def _require_free_task_id(session: Session, project_id: int, task_id: str) -> None:
+def _require_free_task_id(session: Session, project_id: ProjectId, task_id: str) -> None:
     """Явный `task_id` занят в проекте → `DuplicateTaskIdError` до insert."""
     taken = session.execute(
         select(TaskModel.row_id).where(
@@ -303,7 +305,7 @@ def _require_free_task_id(session: Session, project_id: int, task_id: str) -> No
 def _add_with_auto_id(
     session: Session,
     repo: TaskRepository,
-    project_id: int,
+    project_id: ProjectId,
     prefix: str,
     build: Callable[[str], Task],
 ) -> Task:
@@ -330,7 +332,7 @@ def _add_with_auto_id(
 def _add_task(
     session: Session,
     repo: TaskRepository,
-    project_id: int,
+    project_id: ProjectId,
     plan_id: int,
     task_id: str | None,
     id_prefix: str | None,
@@ -375,7 +377,7 @@ class DuplicateTaskError(ValueError):
         self.normalized_title = normalized_title
 
 
-def find_duplicate_by_title(session: Session, project_id: int, title: str) -> Task | None:
+def find_duplicate_by_title(session: Session, project_id: ProjectId, title: str) -> Task | None:
     """Return an existing task in the project with the same normalized title.
 
     Uses the indexed ``task.normalized_title`` column (COD-076). Returns
@@ -466,7 +468,7 @@ def normalize_affected_paths(paths: list[str]) -> list[str]:
 
 
 def _require_plan_section_in_project(
-    session: Session, *, project_id: int, plan_id: int, section_id: int
+    session: Session, *, project_id: ProjectId, plan_id: int, section_id: int
 ) -> None:
     """План — проекта ``project_id``, секция — этого плана (AFT-022).
 
@@ -505,7 +507,7 @@ def check_root(*, plan: object, section: object, story_id: str | None, module: s
         )
 
 
-def _find_story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
+def _find_story(session: Session, project_id: ProjectId, story_id: str) -> UserStoryModel:
     story = session.execute(
         select(UserStoryModel).where(
             UserStoryModel.project_id == project_id,
@@ -518,7 +520,7 @@ def _find_story(session: Session, project_id: int, story_id: str) -> UserStoryMo
 
 
 def _root_module(
-    session: Session, project_id: int, story: UserStoryModel | None, module: str | None
+    session: Session, project_id: ProjectId, story: UserStoryModel | None, module: str | None
 ) -> str:
     """Ключ модуля, в чью секцию потокового плана ляжет задача без плана."""
     if module is not None:
@@ -537,7 +539,7 @@ def _root_module(
     return own
 
 
-def _blocker_row_ids(session: Session, project_id: int, blocked_by: list[str]) -> list[int]:
+def _blocker_row_ids(session: Session, project_id: ProjectId, blocked_by: list[str]) -> list[int]:
     out: list[int] = []
     for task_id in blocked_by:
         row_id = session.execute(
@@ -554,7 +556,7 @@ def _blocker_row_ids(session: Session, project_id: int, blocked_by: list[str]) -
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     type: TaskType,
     priority: Priority,
@@ -831,7 +833,7 @@ def _record_block(
 def update_status(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_status: TaskStatus,
     author: str,
@@ -940,7 +942,7 @@ def update_status(
     # MCP и авточекаут-нога `complete()` пишут статус только отсюда, поэтому
     # канонизация здесь закрывает их разом. Легаси-написание принимается на
     # входе (enum его знает), но в колонку не попадает.
-    model.status = target_status
+    model.status = TaskStatus(target_status)
     model.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -991,7 +993,7 @@ def update_status(
 def _update_text_field(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     field: str,
     new_value: str,
@@ -1050,7 +1052,7 @@ def _update_text_field(
 def update_description(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_description: str,
     author: str,
@@ -1079,7 +1081,7 @@ def update_description(
 def update_acceptance(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_acceptance: str,
     author: str,
@@ -1108,7 +1110,7 @@ def update_acceptance(
 def set_estimate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     person_hours: float | None,
     author: str,
@@ -1166,7 +1168,7 @@ def set_estimate(
 def update_priority(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_priority: Priority,
     author: str,
@@ -1195,7 +1197,7 @@ def update_priority(
         assert t is not None
         return t
 
-    model.priority = new_priority.value
+    model.priority = new_priority
     model.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -1243,7 +1245,7 @@ class AffectsFilesChange:
 def update_affects_files(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     paths: list[str],
     author: str,
@@ -1370,7 +1372,7 @@ def update_affects_files(
 def move_to_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_section_id: int,
     author: str,
@@ -1458,7 +1460,7 @@ def move_to_section(
 def _move_one_to_plan(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     new_section_id: int,
     author: str,
@@ -1570,7 +1572,7 @@ def _move_one_to_plan(
 
 
 def cross_plan_dependency_warnings(
-    session: Session, *, project_id: int, task_ids: list[str]
+    session: Session, *, project_id: ProjectId, task_ids: list[str]
 ) -> list[str]:
     """Рёбра зависимостей задач `task_ids`, второй конец которых в другом плане.
 
@@ -1640,7 +1642,7 @@ class MovePlanResult:
 
 
 def _section_in_plan(
-    session: Session, *, project_id: int, plan_scope: str, letter: str
+    session: Session, *, project_id: ProjectId, plan_scope: str, letter: str
 ) -> PlanSectionModel:
     """Секция `letter` плана `plan_scope` проекта; иначе `SectionNotFoundError`.
 
@@ -1668,7 +1670,7 @@ def _section_in_plan(
 def move_tasks_to_plan(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     section_letter: str,
     author: str,
@@ -1743,7 +1745,7 @@ def move_tasks_to_plan(
 def complete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     author: str,
     commit_sha: str | None = None,
@@ -1802,7 +1804,7 @@ def complete(
     validate_transition(model.status, TaskStatus.DONE.value)
 
     now = datetime.now(UTC)
-    model.status = TaskStatus.DONE.value
+    model.status = TaskStatus.DONE
     model.completed_at = now
     model.completed_commit = commit_sha
     model.last_updated = now
@@ -1879,7 +1881,7 @@ def complete(
     return t
 
 
-def get(session: Session, task_id: str, *, project_id: int) -> Task | None:
+def get(session: Session, task_id: str, *, project_id: ProjectId) -> Task | None:
     """Задача проекта по ``task_id``; провизорный ID после закрепления — по алиасу.
 
     Закреплённую задачу (CLO-030) ищут и по старому ``ADO-~xxxx``: результат
@@ -1896,7 +1898,7 @@ def get(session: Session, task_id: str, *, project_id: int) -> Task | None:
     return found
 
 
-def get_many(session: Session, task_ids: list[str], *, project_id: int) -> dict[str, Task]:
+def get_many(session: Session, task_ids: list[str], *, project_id: ProjectId) -> dict[str, Task]:
     """Задачи проекта по списку ``task_id`` одним запросом: ``{task_id: Task}``.
 
     Отсутствующие ID в результат не попадают. Для страниц, которые
@@ -1915,7 +1917,7 @@ def get_many(session: Session, task_ids: list[str], *, project_id: int) -> dict[
     return {m.task_id: repo._to_domain(m) for m in models}
 
 
-def list_for_plan(session: Session, plan_id: int, *, project_id: int) -> list[Task]:
+def list_for_plan(session: Session, plan_id: int, *, project_id: ProjectId) -> list[Task]:
     """Задачи плана — только проекта ``project_id`` (AFT-024).
 
     Чужая задача с ``plan_id`` нашего плана (легаси-данные) не попадает в
@@ -1948,7 +1950,7 @@ def parse_since(value: str) -> datetime:
 
 def _resolve_scope_filters(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     plan_scope: str | None,
     section_letter: str | None,
@@ -1993,7 +1995,7 @@ def _resolve_scope_filters(
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: TaskStatus | None = None,
     priority: Priority | None = None,
@@ -2043,7 +2045,7 @@ def list_for_project(
 
 def count_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: TaskStatus | None = None,
     priority: Priority | None = None,
@@ -2080,7 +2082,7 @@ def count_for_project(
 def set_blocker(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     reason: str,
     author: str,
@@ -2145,7 +2147,7 @@ def set_blocker(
 def clear_blocker(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     author: str,
 ) -> Task:
@@ -2199,7 +2201,7 @@ def clear_blocker(
 def remove_dependency(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     blocker_task_id: str,
     author: str,
@@ -2333,7 +2335,7 @@ def _upsert_edge(
 def add_dependency(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     blocker_task_id: str,
     note: str,
@@ -2426,7 +2428,7 @@ def add_dependency(
 def dependency_warnings(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     blocker_task_id: str,
     kind: str = "blocks",
@@ -2493,7 +2495,7 @@ def dependency_warnings(
 
 def list_blocked(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
 ) -> list[Task]:
     """Return tasks that have an external blocker set (blocked_reason IS NOT NULL).
 
@@ -2517,7 +2519,7 @@ def list_blocked(
 
 def list_stale_in_progress(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     threshold_hours: float = 24.0,
 ) -> list[Task]:
@@ -2549,7 +2551,7 @@ def list_stale_in_progress(
 def log_progress(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     message: str,
     author: str,
@@ -2591,7 +2593,15 @@ def log_progress(
     return t
 
 
-def summarize_for_project(session: Session, project_id: int) -> dict:  # type: ignore[type-arg]
+class TaskSummary(TypedDict):
+    """Счётчики задач проекта: ``task_summary``, ``GET /tasks/summary``, дашборды."""
+
+    total: int
+    by_status: dict[str, int]
+    by_priority: dict[str, int]
+
+
+def summarize_for_project(session: Session, project_id: ProjectId) -> TaskSummary:
     """Aggregate counts by status and priority — cheap overview for big projects.
 
     Returns: {
@@ -2612,22 +2622,22 @@ def summarize_for_project(session: Session, project_id: int) -> dict:  # type: i
     from sqlalchemy import func
 
     by_status: dict[str, int] = {}
-    rows = session.execute(
+    status_rows = session.execute(
         select(TaskModel.status, func.count(TaskModel.row_id))
         .where(TaskModel.project_id == project_id)
         .group_by(TaskModel.status)
     ).all()
-    for s, n in rows:
-        by_status[s] = int(n)
+    for status, count in status_rows:
+        by_status[status.value] = count
 
     by_priority: dict[str, int] = {}
-    rows = session.execute(
+    priority_rows = session.execute(
         select(TaskModel.priority, func.count(TaskModel.row_id))
         .where(TaskModel.project_id == project_id)
         .group_by(TaskModel.priority)
     ).all()
-    for p, n in rows:
-        by_priority[p] = int(n)
+    for priority, count in priority_rows:
+        by_priority[priority.value] = count
 
     return {
         "total": sum(by_status.values()),
@@ -2661,7 +2671,7 @@ class CompletionRecord:
 
 
 def completion_record(
-    session: Session, *, project_id: int, task_row_id: int
+    session: Session, *, project_id: ProjectId, task_row_id: int
 ) -> CompletionRecord | None:
     """Последнее закрытие задачи — новейшая ревизия с `op: complete`.
 

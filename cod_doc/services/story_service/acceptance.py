@@ -27,8 +27,10 @@ from ._types import AcceptanceNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def next_position(session: Session, story_row_id: int, *, project_id: int) -> int:
+
+def next_position(session: Session, story_row_id: int, *, project_id: ProjectId) -> int:
     """Следующий свободный адрес критерия: больше любого когда-либо выданного.
 
     Удалённый номер не выдаётся повторно: иначе строковая ссылка сценария
@@ -65,7 +67,7 @@ def next_position(session: Session, story_row_id: int, *, project_id: int) -> in
 def add_criterion(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     criterion: str,
     author: str,
@@ -131,7 +133,7 @@ def _require_criterion(
 def update_criterion(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     position: int,
     criterion: str,
@@ -183,7 +185,7 @@ def update_criterion(
 def remove_criterion(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     position: int,
     author: str,
@@ -247,7 +249,7 @@ def remove_criterion(
 
 
 def _validate_replacement(
-    session: Session, *, project_id: int, story_id: str, position: int, ref: str
+    session: Session, *, project_id: ProjectId, story_id: str, position: int, ref: str
 ) -> str:
     """Проверить адрес замены: ``<story_id>#<position>`` или ``<story_id>`` того же проекта.
 
@@ -287,7 +289,7 @@ def _validate_replacement(
     return f"{target.story_id}#{target_pos}"
 
 
-def _superseded_referrers(session: Session, project_id: int, ref: str) -> list[str]:
+def _superseded_referrers(session: Session, project_id: ProjectId, ref: str) -> list[str]:
     """Критерии проекта, снятые с заменой на ``ref`` (``<story_id>#<position>``)."""
     rows = session.execute(
         select(UserStoryModel.story_id, StoryAcceptanceModel.position)
@@ -304,7 +306,7 @@ def _superseded_referrers(session: Session, project_id: int, ref: str) -> list[s
 def set_criterion_superseded(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     position: int,
     superseded_by: str | None,
@@ -365,7 +367,7 @@ def set_criterion_superseded(
 def set_criterion_met(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     position: int,
     met: bool,

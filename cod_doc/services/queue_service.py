@@ -50,6 +50,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 Address = tuple[QueueItemKind, str]
 #: (без ранга, ранг | приоритет, uid | ref, вид, ref) — порядок, одинаковый на любой реплике.
 QueueKey = tuple[int, str, str, str, str]
@@ -117,7 +119,7 @@ def _address(kind: str, ref: str) -> Address:
 # --- чтение --------------------------------------------------------------------------
 
 
-def story_owners(session: Session, project_id: int) -> dict[str, dict[str, QueueKey | None]]:
+def story_owners(session: Session, project_id: ProjectId) -> dict[str, dict[str, QueueKey | None]]:
     """task_id → истории, которые задача реализует; ключ — ``None``, если история не в очереди."""
     owners: dict[str, dict[str, QueueKey | None]] = defaultdict(dict)
     rows = session.execute(
@@ -145,7 +147,7 @@ def story_owners(session: Session, project_id: int) -> dict[str, dict[str, Queue
     return owners
 
 
-def _load(session: Session, project_id: int) -> dict[Address, _Entry]:
+def _load(session: Session, project_id: ProjectId) -> dict[Address, _Entry]:
     """Истории в очереди и все планы RFC, ещё без счётчиков задач."""
     entries: dict[Address, _Entry] = {}
     for ref, title, status, priority, rank, uid, module in session.execute(
@@ -177,7 +179,7 @@ def _load(session: Session, project_id: int) -> dict[Address, _Entry]:
     return entries
 
 
-def _entries(session: Session, project_id: int) -> list[_Entry]:
+def _entries(session: Session, project_id: ProjectId) -> list[_Entry]:
     """Очередь по порядку. Число запросов от размера проекта не зависит."""
     session.flush()  # autoflush выключен, а колонки читаются мимо identity map
     entries = _load(session, project_id)
@@ -256,7 +258,7 @@ def _item(entries: list[_Entry], index: int) -> QueueItem:
     )
 
 
-def items(session: Session, *, project_id: int) -> tuple[QueueItem, ...]:
+def items(session: Session, *, project_id: ProjectId) -> tuple[QueueItem, ...]:
     """Очередь работ проекта по порядку."""
     entries = _entries(session, project_id)
     return tuple(_item(entries, i) for i in range(len(entries)))
@@ -285,7 +287,7 @@ def item_of_task(
     return (QueueItemKind.STORY, ref), key
 
 
-def transfer_hints(session: Session, *, project_id: int) -> tuple[TransferHint, ...]:
+def transfer_hints(session: Session, *, project_id: ProjectId) -> tuple[TransferHint, ...]:
     """Задачи, которые стоит передать истории, стоящей раньше владельца. Ничего не двигает."""
     position = {e.ref: i for i, e in enumerate(_entries(session, project_id)) if _is_story(e)}
     owners = story_owners(session, project_id)
@@ -353,7 +355,7 @@ def enter(session: Session, model: UserStoryModel | TaskModel) -> dict[str, str]
 def move(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     ref: str,
     author: str,
@@ -444,7 +446,7 @@ def _rank_at(rest: list[_Entry], index: int, *, behind: bool) -> str:
     return ordering.rank_between(left, right)
 
 
-def _write_rank(session: Session, project_id: int, entry: _Entry, rank: str) -> Any:  # noqa: ANN401 — строка одной из трёх моделей
+def _write_rank(session: Session, project_id: ProjectId, entry: _Entry, rank: str) -> Any:  # noqa: ANN401 — строка одной из трёх моделей
     _, model, ref_column, rank_column = _OWNERS[entry.kind]
     row = session.scalars(
         select(model).filter_by(project_id=project_id, **{ref_column: entry.ref})
@@ -454,7 +456,9 @@ def _write_rank(session: Session, project_id: int, entry: _Entry, rank: str) -> 
     return row
 
 
-def _require(session: Session, project_id: int, entries: list[_Entry], address: Address) -> _Entry:
+def _require(
+    session: Session, project_id: ProjectId, entries: list[_Entry], address: Address
+) -> _Entry:
     found = next((e for e in entries if (e.kind, e.ref) == address), None)
     if found is None:
         kind, ref = address
@@ -462,7 +466,7 @@ def _require(session: Session, project_id: int, entries: list[_Entry], address: 
     return found
 
 
-def _why_absent(session: Session, project_id: int, kind: QueueItemKind, ref: str) -> str:
+def _why_absent(session: Session, project_id: ProjectId, kind: QueueItemKind, ref: str) -> str:
     if kind is QueueItemKind.PLAN and ref == STREAM_SCOPE:
         return "потоковый план представлен своими историями и задачами поддержки"
     _, model, ref_column, _ = _OWNERS[kind]

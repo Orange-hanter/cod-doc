@@ -30,6 +30,7 @@ from cod_doc.services.finding_service import FindingSeed
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.doc_tree_service import NodeStat
 
 #: Доля самого частого типа, выше которой корпус считается нетипизированным.
@@ -171,7 +172,7 @@ def assess_corpus(
     return issues
 
 
-def assess(session: Session, project_id: int, *, project_slug: str) -> list[HealthIssue]:
+def assess(session: Session, project_id: ProjectId, *, project_slug: str) -> list[HealthIssue]:
     """Собрать данные и посчитать все детерминированные пробелы.
 
     Пустой список означает две разные вещи — «всё хорошо» и «дерева нет»; их
@@ -208,7 +209,7 @@ def assess(session: Session, project_id: int, *, project_slug: str) -> list[Heal
     )
 
 
-def tree_is_seeded(session: Session, project_id: int) -> bool:
+def tree_is_seeded(session: Session, project_id: ProjectId) -> bool:
     """Заведены ли разделы вообще. Без них любой вердикт бессмыслен."""
     from cod_doc.services import doc_tree_service
 
@@ -265,7 +266,7 @@ def _seed_for(issue: HealthIssue) -> FindingSeed:
 def sync(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     project_slug: str,
     author: str = DEFAULT_AUTHOR,
 ) -> SyncResult:

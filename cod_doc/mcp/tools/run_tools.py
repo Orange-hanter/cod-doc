@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # --------------------------------------------------------------------------- #
 # Query helpers (testable without FastMCP)                                    #
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
 
 def list_runs_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
     limit: int = 50,

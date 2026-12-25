@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import UserStoryModel
 
 _RESOLUTION_EXCERPT_CHARS = 600
@@ -50,7 +51,7 @@ def _own_targets(story: UserStoryModel) -> set[tuple[RefKind, str]]:
     return {(RefKind.STORY, story.story_id), *criteria}
 
 
-def _fixing_tasks(session: Session, project_id: int, story: UserStoryModel) -> set[str]:
+def _fixing_tasks(session: Session, project_id: ProjectId, story: UserStoryModel) -> set[str]:
     """Баги, что чинят сценарии истории; без рёбер ``fixes`` ``verifies`` не читается."""
     fixes = relation_service.edges(
         session,
@@ -77,7 +78,7 @@ def _fixing_tasks(session: Session, project_id: int, story: UserStoryModel) -> s
 
 
 def task_cards(
-    session: Session, project_id: int, task_ids: Iterable[str]
+    session: Session, project_id: ProjectId, task_ids: Iterable[str]
 ) -> dict[str, dict[str, Any]]:
     """Карточки задач по ``task_id``; у задачи, которой нет в БД, поля — ``None``."""
     cards: dict[str, dict[str, Any]] = {
@@ -119,7 +120,7 @@ def task_order(card: Mapping[str, Any]) -> tuple[bool, bool, int, str]:
 
 def story_tasks(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     story: UserStoryModel,
     views: Iterable[relation_service.RelationView],
 ) -> list[dict[str, Any]]:
@@ -154,7 +155,7 @@ def _answer(question: OpenQuestionModel) -> str | None:
 
 
 def story_questions(
-    session: Session, project_id: int, story: UserStoryModel, task_ids: Iterable[str]
+    session: Session, project_id: ProjectId, story: UserStoryModel, task_ids: Iterable[str]
 ) -> list[dict[str, Any]]:
     """Вопросы ``about``/``blocks`` на историю, её критерии и задачи ``task_ids``.
 

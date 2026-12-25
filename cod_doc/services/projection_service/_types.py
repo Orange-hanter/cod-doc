@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class DriftStatus(StrEnum):
     IN_SYNC = "in_sync"  # file == projection_hash == DB content
@@ -130,7 +132,7 @@ class ProjectDriftReport:
     `problem_count`.
     """
 
-    project_id: int
+    project_id: ProjectId
     total_docs: int
     counts: dict[str, int]
     issues: list[ProjectDriftItem]
@@ -155,7 +157,7 @@ class FidelityBackfillItem:
 
 @dataclass(slots=True)
 class FidelityBackfillReport:
-    project_id: int
+    project_id: ProjectId
     scanned: int  # rows with a NULL in either fidelity column
     filled: int
     file_missing: int

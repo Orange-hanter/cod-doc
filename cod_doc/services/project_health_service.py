@@ -15,10 +15,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def build_project_health(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     root_path: Path,
 ) -> dict[str, Any]:
@@ -138,14 +140,14 @@ def doc_drift_badge(health: dict[str, Any], *, href: str | None = None) -> dict[
     }
 
 
-def _count_links(session: Session, project_id: int, *, unresolved_only: bool) -> int:
+def _count_links(session: Session, project_id: ProjectId, *, unresolved_only: bool) -> int:
     stmt = select(func.count(LinkModel.row_id)).where(LinkModel.project_id == project_id)
     if unresolved_only:
         stmt = stmt.where(LinkModel.resolved.is_(False))
     return int(session.execute(stmt).scalar_one())
 
 
-def _doc_drift_routine(session: Session, project_id: int) -> dict[str, Any]:
+def _doc_drift_routine(session: Session, project_id: ProjectId) -> dict[str, Any]:
     routine = next(
         (
             routine

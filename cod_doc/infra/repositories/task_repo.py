@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy import ColumnElement
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class TaskRepository(BaseRepository[Task, TaskModel]):
     model_cls = TaskModel
@@ -76,7 +78,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
             kwargs["completed_at"] = entity.completed_at
         return TaskModel(**kwargs)
 
-    def get_in_project(self, task_id: str, *, project_id: int) -> Task | None:
+    def get_in_project(self, task_id: str, *, project_id: ProjectId) -> Task | None:
         # STO-029/030: task_id уникален в проекте (uq_task_project_task_id), не
         # во всей БД — в hub-БД глобальный поиск отдал бы чужую задачу.
         # Глобального get_by_task_id поэтому нет: забыть скоуп нечем.
@@ -88,7 +90,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
-    def list_for_plan(self, plan_id: int, *, project_id: int) -> list[Task]:
+    def list_for_plan(self, plan_id: int, *, project_id: ProjectId) -> list[Task]:
         require_int_project_id(project_id)
         stmt = (
             select(TaskModel)
@@ -99,7 +101,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
 
     def _filtered(
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         status: TaskStatus | None = None,
         priority: Priority | None = None,
@@ -155,7 +157,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
 
     def list_for_project(
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         status: TaskStatus | None = None,
         priority: Priority | None = None,
@@ -194,7 +196,7 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
 
     def count_for_project(
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         status: TaskStatus | None = None,
         priority: Priority | None = None,

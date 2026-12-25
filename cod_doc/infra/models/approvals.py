@@ -14,6 +14,8 @@ from typing import Any
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
 
 
@@ -42,7 +44,7 @@ class ApprovalModel(SyncUidMixin, Base):
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     approval_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     approval_type: Mapped[str] = mapped_column(String(32), nullable=False)

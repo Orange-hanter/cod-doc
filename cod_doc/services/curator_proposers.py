@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.ai_text import LiteReply
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -148,7 +149,7 @@ def _prompt(where: str, raw: str, reason: str | None, excerpt: str, candidates: 
     )
 
 
-def _code_candidates(session: Session, project_id: int, old_path: str) -> list[str]:
+def _code_candidates(session: Session, project_id: ProjectId, old_path: str) -> list[str]:
     name = PurePosixPath(old_path).name
     if not name:
         return []
@@ -164,7 +165,9 @@ def _code_candidates(session: Session, project_id: int, old_path: str) -> list[s
     return [path for path in rows if path != old_path.lstrip("/")]
 
 
-def _doc_candidates(session: Session, project_id: int, old: str, exclude: str | None) -> list[str]:
+def _doc_candidates(
+    session: Session, project_id: ProjectId, old: str, exclude: str | None
+) -> list[str]:
     stem = PurePosixPath(old.removeprefix("doc:")).stem
     query = re.sub(r"[-_./]+", " ", stem).strip()
     if not query:
@@ -180,7 +183,7 @@ def _doc_candidates(session: Session, project_id: int, old: str, exclude: str | 
     return [key for key in keys if key != exclude]
 
 
-def _render_doc_target(session: Session, project_id: int, old: str, doc_key: str) -> str:
+def _render_doc_target(session: Session, project_id: ProjectId, old: str, doc_key: str) -> str:
     """Новая цель в той же форме, что старая: ``doc:key``, путь ``.md`` или ключ."""
     if old.startswith("doc:"):
         return f"doc:{doc_key}"
@@ -204,7 +207,7 @@ def _unified(before: str, after: str, label: str) -> str:
 
 def propose_link_retargets(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     chooser: Chooser,
     max_proposals: int,
@@ -222,7 +225,7 @@ def propose_link_retargets(
 
 def _propose_doc_links(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     chooser: Chooser,
     max_proposals: int,
     author: str,
@@ -305,7 +308,7 @@ def _propose_doc_links(
 
 def _propose_question_links(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     chooser: Chooser,
     max_proposals: int,
     author: str,
@@ -410,7 +413,7 @@ def _node_prompt(doc_key: str, title: str, doc_type: str, body: str, nodes: list
 
 def propose_node_placements(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     chooser: Chooser,
     max_proposals: int,

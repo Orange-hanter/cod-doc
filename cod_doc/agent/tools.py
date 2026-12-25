@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Re-export for backward compatibility
 __all__ = ["TOOL_DEFINITIONS", "ToolExecutor"]
 
@@ -257,7 +259,7 @@ class ToolExecutor:
         sf, _ = session_factory(self.project.entry.name)
         return sf
 
-    def _project_db_id(self, session: Session) -> int:
+    def _project_db_id(self, session: Session) -> ProjectId:
         """row_id проекта оркестратора — скоуп для чтений по task_id / plan_scope (AFT-023).
 
         Через ``project_service``, а не ``require_project_id`` из

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import PersonaModel
 
 
@@ -341,7 +342,9 @@ def generate_master_from_folder(
     )
 
 
-def resolve_story_roles(session: Session, project_id: int, drafts: Sequence[StoryDraft]) -> None:
+def resolve_story_roles(
+    session: Session, project_id: ProjectId, drafts: Sequence[StoryDraft]
+) -> None:
     """PER-014: имена ролей черновиков → ключи справочника (ключ, название, алиас).
 
     Нерезолвленное имя и правило системы без адресата становятся пометкой
@@ -357,7 +360,7 @@ def resolve_story_roles(session: Session, project_id: int, drafts: Sequence[Stor
 
 
 def _resolve_names(
-    session: Session, project_id: int, names: Sequence[str], marks: list[str]
+    session: Session, project_id: ProjectId, names: Sequence[str], marks: list[str]
 ) -> list[PersonaModel]:
     found: list[PersonaModel] = []
     for name in names:

@@ -25,8 +25,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _resolve(session: Session, project_id: int, names: Sequence[str]) -> list[PersonaModel]:
+
+def _resolve(session: Session, project_id: ProjectId, names: Sequence[str]) -> list[PersonaModel]:
     """Роли по ключу/названию/алиасу без повторов; все неизвестные имена — одной ошибкой."""
     found: list[PersonaModel] = []
     unknown: list[str] = []
@@ -42,7 +44,7 @@ def _resolve(session: Session, project_id: int, names: Sequence[str]) -> list[Pe
     return found
 
 
-def _current(session: Session, project_id: int, story_uid: str | None) -> dict[str, set[str]]:
+def _current(session: Session, project_id: ProjectId, story_uid: str | None) -> dict[str, set[str]]:
     rows = session.execute(
         select(RelationModel.type, PersonaModel.key)
         .join(PersonaModel, PersonaModel.uid == RelationModel.to_uid)
@@ -63,7 +65,7 @@ def _view(p: PersonaModel) -> dict[str, str]:
 
 
 def get_personas(
-    session: Session, *, project_id: int, story_id: str
+    session: Session, *, project_id: ProjectId, story_id: str
 ) -> dict[str, list[dict[str, str]]]:
     """Исполнители и адресаты истории в порядке рёбер: ``{"acted_by": [...], "concerns": [...]}``."""
     model = _require_story(session, story_id, project_id=project_id)
@@ -84,7 +86,7 @@ def get_personas(
 
 
 def personas_by_story(
-    session: Session, *, project_id: int, story_ids: Collection[str] | None = None
+    session: Session, *, project_id: ProjectId, story_ids: Collection[str] | None = None
 ) -> dict[str, dict[str, list[dict[str, str]]]]:
     """``get_personas`` для историй проекта одним запросом: ``{story_id: {...}}``.
 
@@ -123,7 +125,7 @@ class _StoryLike(Protocol):
 
 
 def role_labels(
-    session: Session, *, project_id: int, stories: Sequence[_StoryLike]
+    session: Session, *, project_id: ProjectId, stories: Sequence[_StoryLike]
 ) -> dict[str, StoryRoles]:
     """Роли историй с рёбер: ``{story_id: {"persona", "acted_by", "concerns"}}`` (PER-013).
 
@@ -164,7 +166,7 @@ def check_sets(
 def set_personas(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     acted_by: Sequence[str],
     concerns: Sequence[str],

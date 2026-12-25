@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Потолок скиллов в карточке — тот же бюджет контекста, что у task card.
 _SKILL_CAP = 4
 
@@ -171,7 +173,7 @@ def _curator_skills(*, include_bodies: bool) -> list[dict[str, Any]]:
 
 def _drift_card(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
 ) -> dict[str, Any]:
     """Дрейф проекта в форме MCP-тула ``ctx_drift`` (минус ``project``, плюс ``advisory``).
@@ -210,7 +212,7 @@ def _drift_card(
     }
 
 
-def _link_card(session: Session, project_id: int) -> list[dict[str, Any]]:
+def _link_card(session: Session, project_id: ProjectId) -> list[dict[str, Any]]:
     """Нерезолвящиеся ссылки/якоря — тот же сборщик, что у drift-гейта PR."""
     from cod_doc.services import doc_service, drift_gate_service
 
@@ -230,7 +232,7 @@ def _link_card(session: Session, project_id: int) -> list[dict[str, Any]]:
 
 
 def _master_card(
-    session: Session, project_id: int, master_path: Path, root_path: Path
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
 ) -> list[dict[str, str]]:
     """Реестр гибридных ссылок MASTER.md: находки ``BROKEN`` / ``STALE``.
 
@@ -242,7 +244,7 @@ def _master_card(
     return hash_service.stale_refs(session, project_id, master_path, root_path)
 
 
-def _unplaced_card(session: Session, project_id: int) -> dict[str, Any]:
+def _unplaced_card(session: Session, project_id: ProjectId) -> dict[str, Any]:
     """Сколько документов не разложено по разделам дерева (ADO-116).
 
     Ключи не перечисляем: их бывает сотня после хаотичного импорта, а
@@ -257,14 +259,14 @@ def _unplaced_card(session: Session, project_id: int) -> dict[str, Any]:
     }
 
 
-def _findings_card(session: Session, project_id: int) -> list[dict[str, Any]]:
+def _findings_card(session: Session, project_id: ProjectId) -> list[dict[str, Any]]:
     """Открытые внешние находки (RFC 22): ai_review / zairgrush / routines."""
     from cod_doc.services.finding_service import list_findings
 
     return list_findings(session, project_id, status="open", limit=_FINDINGS_CAP)
 
 
-def _questions_card(session: Session, project_id: int) -> dict[str, Any]:
+def _questions_card(session: Session, project_id: ProjectId) -> dict[str, Any]:
     """Открытые вопросы, требующие внимания: битые ссылки и застоявшиеся.
 
     Битость — по последнему ``question verify``: карточка только читает и сама
@@ -466,7 +468,7 @@ def _unplaced_priority(card: dict[str, Any], slug: str) -> tuple[int, dict[str, 
     }
 
 
-def _pending_proposals(session: Session, project_id: int) -> int:
+def _pending_proposals(session: Session, project_id: ProjectId) -> int:
     """Сколько решений ждёт человек от куратора: approval + открытые вопросы."""
     from sqlalchemy import func, select
 
@@ -503,7 +505,7 @@ def _proposals_priority(count: int, slug: str) -> tuple[int, dict[str, str]] | N
     }
 
 
-def _sync_conflicts(session: Session, project_id: int) -> list[dict[str, object]]:
+def _sync_conflicts(session: Session, project_id: ProjectId) -> list[dict[str, object]]:
     """Открытые конфликты синхронизации проекта (RFC 29 §3.7, CLO-026)."""
     from cod_doc.services.sync_service import conflicts
 
@@ -578,7 +580,7 @@ def _build_priority(
 def next(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     limit: int = 10,

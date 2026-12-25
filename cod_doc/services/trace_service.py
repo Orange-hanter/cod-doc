@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def record(
     session: Session,
@@ -56,7 +58,7 @@ def list_for_task(session: Session, task_row_id: int) -> Sequence[TraceCall]:
 
 def aggregate_by_model_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
 ) -> list[dict[str, Any]]:
     """PCA-925 follow-up UI: per-model totals (calls, tokens, cost USD).
 

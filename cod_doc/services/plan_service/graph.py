@@ -31,6 +31,8 @@ from ._types import ChainEntry, CriticalPathResult, TaskNotFoundInPlanError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # Каждый шаг рекурсии, а не только якорь, остаётся в проекте: ``task_service``
 # кросс-проектных блокеров не создаёт, но ребро из испорченной или слитой
@@ -90,7 +92,7 @@ ORDER BY depth
 """)
 
 
-def forward_chain(session: Session, task_id: str, *, project_id: int) -> list[ChainEntry]:
+def forward_chain(session: Session, task_id: str, *, project_id: ProjectId) -> list[ChainEntry]:
     """Prerequisites of *task_id*: tasks that must complete BEFORE it.
 
     Follows `blocks`-edges transitively. Ordered by depth (depth=1 = direct
@@ -119,7 +121,7 @@ def forward_chain(session: Session, task_id: str, *, project_id: int) -> list[Ch
     ]
 
 
-def reverse_chain(session: Session, task_id: str, *, project_id: int) -> list[ChainEntry]:
+def reverse_chain(session: Session, task_id: str, *, project_id: ProjectId) -> list[ChainEntry]:
     """Dependents of *task_id*: tasks unblocked when it completes.
 
     Follows `blocks`-edges transitively in the reverse direction. Depth=1 =
@@ -148,7 +150,7 @@ def reverse_chain(session: Session, task_id: str, *, project_id: int) -> list[Ch
     ]
 
 
-def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str, Any]:
+def chain_layout(session: Session, plan_id: int, *, project_id: ProjectId) -> dict[str, Any]:
     """Topological-level layout of a plan's task graph (COD-021 follow-up).
 
     Returns ``{"levels", "critical_path", "ready_ids", "edge_count",
@@ -326,7 +328,7 @@ def _longest_depths(prereqs: dict[int, list[int]]) -> dict[int, int]:
     return depths
 
 
-def critical_path(session: Session, plan_id: int, *, project_id: int) -> CriticalPathResult:
+def critical_path(session: Session, plan_id: int, *, project_id: ProjectId) -> CriticalPathResult:
     """Longest sequential `blocks`-chain in the plan.
 
     Computes the maximum prerequisite-chain depth for every task (Kahn's

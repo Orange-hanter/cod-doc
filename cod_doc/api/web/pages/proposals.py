@@ -21,17 +21,18 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Final
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import SCREEN_PROPOSALS, assist_target, assist_ui
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ASSIST_AUTHOR, QuestionStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     approval_service,
     curator_ops,
@@ -89,7 +90,7 @@ def _back(slug: str, *, error: str | None = None, notice: str | None = None) -> 
 def proposals_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
     notice: str | None = None,
     source: str = "all",
@@ -161,7 +162,7 @@ def _queue_row(slug: str, item: dict[str, str], *, assist: bool) -> dict[str, An
 def proposals_queue(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     limit: int = QUEUE_LIMIT,
 ) -> HTMLResponse:
     """Очередь куратора фрагментом; ``next`` дорогой (обход секций), поэтому не в странице."""
@@ -191,7 +192,7 @@ class ProposalOutcome:
 
 def resolve_proposal(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     approval_id: str,
     *,
     decision: str,
@@ -225,7 +226,7 @@ def resolve_proposal(
 def _resolve(
     request: Request,
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     slug: str,
     approval_id: str,
     *,
@@ -256,7 +257,7 @@ def proposal_approve(
     request: Request,
     slug: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _resolve(
@@ -269,7 +270,7 @@ def proposal_deny(
     request: Request,
     slug: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     session, project_id = db

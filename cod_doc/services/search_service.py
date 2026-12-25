@@ -80,6 +80,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 
 _LOG = logging.getLogger(__name__)
@@ -164,7 +165,7 @@ def _execute_guarded(session: Session, sql: str, params: dict[str, Any]) -> None
         raise
 
 
-def _wipe(session: Session, project_id: int) -> None:
+def _wipe(session: Session, project_id: ProjectId) -> None:
     _execute_guarded(
         session,
         "DELETE FROM db_search_idx WHERE project_id = :p",
@@ -177,7 +178,7 @@ def _insert(
     *,
     kind: str,
     ref: str,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     body: str,
 ) -> None:
@@ -282,7 +283,7 @@ def _question_is_indexable(q: OpenQuestionModel) -> bool:
     return q.status == _QUESTION_INDEXED_STATUS
 
 
-def _index_doc(session: Session, project_id: int, d: DocumentModel) -> None:
+def _index_doc(session: Session, project_id: ProjectId, d: DocumentModel) -> None:
     """Insert one FTS row for a document (used by the full rebuild)."""
     title, body = _doc_payload(session, d)
     _insert(session, kind="doc", ref=d.doc_key, project_id=project_id, title=title, body=body)
@@ -293,7 +294,7 @@ def _index_doc(session: Session, project_id: int, d: DocumentModel) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def delete_entity(session: Session, *, kind: str, ref: str, project_id: int) -> None:
+def delete_entity(session: Session, *, kind: str, ref: str, project_id: ProjectId) -> None:
     """Drop the FTS row for one entity. Idempotent — a missing row is fine."""
     _execute_guarded(
         session,
@@ -307,7 +308,7 @@ def upsert_entity(
     *,
     kind: str,
     ref: str,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     body: str,
 ) -> None:
@@ -323,7 +324,7 @@ def upsert_entity(
     _insert(session, kind=kind, ref=ref, project_id=project_id, title=title, body=body)
 
 
-def upsert_doc(session: Session, *, project_id: int, doc_key: str) -> None:
+def upsert_doc(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
     """ADO-030: incremental FTS update for a single document.
 
     Called from the import/update path so freshly imported docs are
@@ -343,7 +344,7 @@ def upsert_doc(session: Session, *, project_id: int, doc_key: str) -> None:
     upsert_entity(session, kind="doc", ref=doc_key, project_id=project_id, title=title, body=body)
 
 
-def delete_doc(session: Session, *, project_id: int, doc_key: str) -> None:
+def delete_doc(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
     """Remove one FTS row for a document (used by the doc delete path)."""
     delete_entity(session, kind="doc", ref=doc_key, project_id=project_id)
 
@@ -375,7 +376,7 @@ def _upsert_best_effort(
     *,
     kind: str,
     ref: str,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     body: str,
 ) -> None:
@@ -385,14 +386,14 @@ def _upsert_best_effort(
         _warn_not_indexed(kind, ref)
 
 
-def _delete_best_effort(session: Session, *, kind: str, ref: str, project_id: int) -> None:
+def _delete_best_effort(session: Session, *, kind: str, ref: str, project_id: ProjectId) -> None:
     try:
         delete_entity(session, kind=kind, ref=ref, project_id=project_id)
     except SearchIndexMissing:
         _warn_not_indexed(kind, ref)
 
 
-def index_doc(session: Session, *, project_id: int, doc_key: str) -> None:
+def index_doc(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
     """ADO-211: refresh the FTS row for one document after a write.
 
     Called by ``doc_service`` mutations and ``import_service.import_markdown``.
@@ -407,7 +408,7 @@ def index_doc(session: Session, *, project_id: int, doc_key: str) -> None:
         _warn_not_indexed("doc", doc_key)
 
 
-def unindex_doc(session: Session, *, project_id: int, doc_key: str) -> None:
+def unindex_doc(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
     """ADO-211: drop a document's FTS row — the old key on ``rename``."""
     _delete_best_effort(session, kind="doc", ref=doc_key, project_id=project_id)
 
@@ -493,7 +494,7 @@ def index_question(session: Session, question: OpenQuestionModel) -> None:
     )
 
 
-def _assist_off(session: Session, project_id: int, level: str | None) -> bool:
+def _assist_off(session: Session, project_id: ProjectId, level: str | None) -> bool:
     # ``level`` — эффективный уровень (строка проекта + потолок узла) от вызывающего:
     # services.assist_service импортирует этот модуль, не наоборот. Без него видна только
     # строка проекта, которую читаем напрямую (потолок узла — shortcut: у вызывающих без cfg).
@@ -532,11 +533,11 @@ def index_assist_session(
     )
 
 
-def unindex_assist_session(session: Session, *, project_id: int, session_id: str) -> None:
+def unindex_assist_session(session: Session, *, project_id: ProjectId, session_id: str) -> None:
     _delete_best_effort(session, kind="assist", ref=session_id, project_id=project_id)
 
 
-def unindex_assist_project(session: Session, project_id: int) -> None:
+def unindex_assist_project(session: Session, project_id: ProjectId) -> None:
     """Убрать из индекса все итоги сессий проекта (уровень ассистента стал ``off``)."""
     _execute_guarded(
         session,
@@ -546,7 +547,7 @@ def unindex_assist_project(session: Session, project_id: int) -> None:
 
 
 def reindex_assist_project(
-    session: Session, project_id: int, *, assist_level: str | None = None
+    session: Session, project_id: ProjectId, *, assist_level: str | None = None
 ) -> None:
     """Вернуть в индекс итоги закрытых сессий проекта (уровень ассистента вышел из ``off``)."""
     for row in session.execute(
@@ -556,7 +557,7 @@ def reindex_assist_project(
 
 
 def reindex_all(
-    session: Session, project_id: int, *, assist_level: str | None = None
+    session: Session, project_id: ProjectId, *, assist_level: str | None = None
 ) -> dict[str, int]:
     """Drop project rows from index, then rebuild from canonical tables.
 
@@ -669,7 +670,7 @@ def reindex_all(
     return counts
 
 
-def ensure_index(session: Session, project_id: int) -> dict[str, Any]:
+def ensure_index(session: Session, project_id: ProjectId) -> dict[str, Any]:
     """RFC 25 §3.2 (CUR-007): lazy reindex for ``ctx_search``.
 
     A brand-new project (or one whose index was wiped) has zero rows in
@@ -724,7 +725,7 @@ def resolve_cross_project_ids(
     project: str,
     projects: Sequence[str],
     config: Config | None = None,
-) -> dict[str, int]:
+) -> dict[str, ProjectId]:
     """CUR-013 / RFC 22 §3.6: слаги соседних проектов → ``project.row_id``.
 
     Кросс-проектный поиск — это ``WHERE project_id IN (...)`` по одному
@@ -749,7 +750,7 @@ def resolve_cross_project_ids(
     base_url = db_url_for_entry(base_entry)
 
     repo = ProjectRepository(session)
-    resolved: dict[str, int] = {}
+    resolved: dict[str, ProjectId] = {}
     for slug in projects:
         if not slug or slug == project or slug in resolved:
             continue
@@ -799,7 +800,7 @@ def _escape_fts(query: str) -> str:
 def search(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     query: str,
     scope: str | None = None,
     limit: int = 20,

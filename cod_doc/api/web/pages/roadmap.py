@@ -11,16 +11,17 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_ROADMAP, assist_target
 from cod_doc.api.web.errors import NotFoundWebError, ValidationWebError
 from cod_doc.api.web.fragments._shared import _is_htmx
 from cod_doc.api.web.roadmap_chart import plans_chart
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.roadmap import FORECAST_WINDOW_WEEKS
 from cod_doc.services import plan_service, queue_service, roadmap_service
 from cod_doc.services.plan_service import PlanNotFoundError
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 
 router = APIRouter()
 
-ProjectDb = Annotated[tuple[Session, int], Depends(get_project_db)]
 
 _WARNINGS = {
     "inflow_exceeds": "За окно создано больше задач, чем закрыто: даты оптимистичны.",
@@ -44,7 +44,7 @@ _WARNINGS = {
 
 def _context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     slug: str,
     *,
     asof: date,

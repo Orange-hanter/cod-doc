@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 _log = logging.getLogger(__name__)
 
 
@@ -60,7 +62,7 @@ _log = logging.getLogger(__name__)
 def run_scope(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     run_id: str,
     wake_reason: str | None = None,
     triggering_task_id: str | None = None,
@@ -108,7 +110,7 @@ def run_scope(
 
 def _open_session_for_project(
     project_path: str | None,
-) -> tuple[sessionmaker[Session] | None, int | None]:
+) -> tuple[sessionmaker[Session] | None, ProjectId | None]:
     """Best-effort session factory for a project on disk.
 
     Returns ``(session_factory, project_db_id)`` or ``(None, None)`` if
@@ -221,7 +223,7 @@ class _RunSink:
 
     run_id: str
     session_factory: sessionmaker[Session] | None
-    project_db_id: int | None
+    project_db_id: ProjectId | None
     steps_path: Path | None
     written: int = 0
     capped_reported: bool = False

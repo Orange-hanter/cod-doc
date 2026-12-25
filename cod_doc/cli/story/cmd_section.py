@@ -21,13 +21,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 _JSON = click.option("--json", "as_json", is_flag=True, help="Machine-readable output")
 _REASON = click.option("--reason", default=None)
 
 
 @contextmanager
-def _section_session(project: str, ctx: click.Context) -> Iterator[tuple[Session, int]]:
+def _section_session(project: str, ctx: click.Context) -> Iterator[tuple[Session, ProjectId]]:
     """Транзакция проекта; отказ сервиса — одно сообщение и код 1, без traceback."""
     from cod_doc.infra.db import transactional
     from cod_doc.services.story_service import SectionNotFoundError

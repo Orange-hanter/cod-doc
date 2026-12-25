@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config, ProjectEntry
+    from cod_doc.domain.ids import ProjectId
 
 __all__ = [
     "KIND_AGENT",
@@ -245,7 +246,7 @@ def upgrade_store(url: str | None = None) -> str | None:
     return init_store(final)
 
 
-def _store_project_id(session: Session, *, create: bool = True) -> int | None:
+def _store_project_id(session: Session, *, create: bool = True) -> ProjectId | None:
     row_id = session.scalar(select(ProjectModel.row_id).where(ProjectModel.slug == STORE_SLUG))
     if row_id is None and create:
         msg = "хранилище доступа не инициализировано: cod-doc access init"

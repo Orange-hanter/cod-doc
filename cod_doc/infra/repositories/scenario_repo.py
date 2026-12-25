@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 
@@ -23,6 +23,9 @@ from cod_doc.infra.models import (
     ScenarioStepModel,
 )
 from cod_doc.infra.repositories.base import BaseRepository
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
@@ -90,7 +93,7 @@ class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
             kwargs["last_updated"] = entity.last_updated
         return ScenarioModel(**kwargs)
 
-    def get_by_scenario_id(self, project_id: int, scenario_id: str) -> Scenario | None:
+    def get_by_scenario_id(self, project_id: ProjectId, scenario_id: str) -> Scenario | None:
         stmt = select(ScenarioModel).where(
             ScenarioModel.project_id == project_id,
             ScenarioModel.scenario_id == scenario_id,
@@ -98,7 +101,7 @@ class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[Scenario]:
+    def list_for_project(self, project_id: ProjectId) -> list[Scenario]:
         stmt = (
             select(ScenarioModel)
             .where(ScenarioModel.project_id == project_id)
@@ -106,7 +109,7 @@ class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def list_for_group(self, project_id: int, group_key: str) -> list[Scenario]:
+    def list_for_group(self, project_id: ProjectId, group_key: str) -> list[Scenario]:
         stmt = (
             select(ScenarioModel)
             .where(
@@ -117,7 +120,7 @@ class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def next_position(self, project_id: int, group_key: str) -> int:
+    def next_position(self, project_id: ProjectId, group_key: str) -> int:
         stmt = select(func.max(ScenarioModel.position)).where(
             ScenarioModel.project_id == project_id,
             ScenarioModel.group_key == group_key,

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Task
+    from cod_doc.domain.ids import ProjectId
 
 
 # ----------------------------------------------------------------- #
@@ -132,7 +133,9 @@ def _parse_acceptance_checklist(acceptance: str | None) -> list[str]:
 # ----------------------------------------------------------------- #
 
 
-def _story_full_payload(session: Session, project_id: int, story_id: str) -> dict[str, Any] | None:
+def _story_full_payload(
+    session: Session, project_id: ProjectId, story_id: str
+) -> dict[str, Any] | None:
     """История проекта с критериями приёмки — для карточки и ``agent_get``.
 
     Одна форма на оба места; резолв идёт через ``story_service.get``, а не
@@ -159,7 +162,7 @@ def _story_full_payload(session: Session, project_id: int, story_id: str) -> dic
 
 def _build_task_card(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task: Task,
 ) -> dict[str, Any]:
     """Assemble the agent_pick payload for an already-checked-out task."""
@@ -258,7 +261,7 @@ def _build_task_card(
 def get(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     what: str,
     ref: str | None = None,
@@ -380,7 +383,7 @@ def get(
 def report(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     kind: str,
     message: str,
@@ -540,7 +543,7 @@ def report(
 def complete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     agent_id: str,
     commit_sha: str | None = None,
@@ -623,7 +626,7 @@ def complete(
 def release(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     agent_id: str,
     reason: str | None = None,
@@ -683,7 +686,7 @@ def release(
 def pick(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     agent_id: str,
     plan_scope: str | None = None,
     local_only: bool = True,

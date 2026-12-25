@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistMessage, AssistSession
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.assist_service import GapCard, TurnResult
     from cod_doc.services.assist_service.policy import Caller
 
@@ -72,7 +73,9 @@ def _open(cfg: Config, project: str) -> tuple[sessionmaker[Session], Engine]:
 
 
 @contextmanager
-def _db(ctx: click.Context, project: str) -> Iterator[tuple[sessionmaker[Session], int, Config]]:
+def _db(
+    ctx: click.Context, project: str
+) -> Iterator[tuple[sessionmaker[Session], ProjectId, Config]]:
     from cod_doc.infra.db import transactional
 
     cfg: Config = ctx.obj["config"]
@@ -88,7 +91,7 @@ def _db(ctx: click.Context, project: str) -> Iterator[tuple[sessionmaker[Session
 @contextmanager
 def _txn(
     ctx: click.Context, project: str, as_json: bool, *, commit: bool = False
-) -> Iterator[tuple[Session, int, Config]]:
+) -> Iterator[tuple[Session, ProjectId, Config]]:
     """Короткая транзакция под ``_errors``: сессия, ``project_id``, конфиг (по умолчанию читающая)."""
     from cod_doc.infra.db import transactional
 
@@ -234,7 +237,7 @@ def _split_args(args: tuple[str, ...], session_id: str | None) -> tuple[str | No
 
 def _cancel_active(
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     session_id: str | None,
@@ -386,7 +389,7 @@ def ask_cancel(
 
 async def _close_session(
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     session_id: str,
@@ -689,7 +692,7 @@ def _remember(state: _ReplState, result: TurnResult) -> None:
 
 def _target_of(
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     state: _ReplState,
@@ -711,7 +714,7 @@ async def _say(
     line: str,
     state: _ReplState,
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     adapter: LLMAdapter,
@@ -741,7 +744,7 @@ async def _command(
     line: str,
     state: _ReplState,
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     adapter: LLMAdapter,
@@ -775,7 +778,7 @@ async def _command(
 
 async def _repl(
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     caller: Caller,
     target: str | None,

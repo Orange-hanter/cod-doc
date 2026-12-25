@@ -46,6 +46,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 from sqlalchemy import select
 
 from cod_doc.infra.models import (
@@ -73,7 +75,7 @@ class RoutineNotFoundError(LookupError):
 @dataclass
 class Routine:
     row_id: int
-    project_id: int
+    project_id: ProjectId
     name: str
     enabled: bool
     trigger: str
@@ -137,7 +139,7 @@ def _run_to_domain(m: RoutineRunModel) -> RoutineRun:
 # --------------------------------------------------------------------------- #
 
 
-def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_approval_stale(session: Session, project_id: ProjectId, **_: Any) -> dict[str, Any]:
     """Find pending approvals past expires_at and mark them expired."""
     now = datetime.now(UTC)
     rows = list(
@@ -169,7 +171,7 @@ def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[s
     return {"expired_count": len(expired_ids), "expired_ids": expired_ids}
 
 
-def _get_project_root(session: Session, project_id: int) -> Path | None:
+def _get_project_root(session: Session, project_id: ProjectId) -> Path | None:
     """Корень рабочей копии проекта (``project_root.resolve``); ``None`` — проекта нет."""
     from cod_doc.infra.models.project import ProjectModel
     from cod_doc.services import project_root
@@ -180,7 +182,7 @@ def _get_project_root(session: Session, project_id: int) -> Path | None:
 
 def _check_curator_sweep(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     max_auto: int | None = None,
     **_: Any,
@@ -220,7 +222,7 @@ def _check_curator_sweep(
     }
 
 
-def _check_stale_refs(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_stale_refs(session: Session, project_id: ProjectId, **_: Any) -> dict[str, Any]:
     """PCA-920: Scan MASTER.md hybrid references; report stale/missing files.
 
     Проверка — :func:`hash_service.stale_refs` (DEBT-009: реестр из БД, если
@@ -240,7 +242,7 @@ def _check_stale_refs(session: Session, project_id: int, **_: Any) -> dict[str, 
 
 def _check_link_integrity(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 500,
     **_: Any,
@@ -285,7 +287,7 @@ def _check_link_integrity(
 
 def _check_doc_drift(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 200,
     **_: Any,
@@ -326,7 +328,7 @@ def _check_doc_drift(
 
 def _check_task_stale(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     threshold_hours: float = 24.0,
     **_: Any,
@@ -344,7 +346,7 @@ def _check_task_stale(
     return {"findings": findings, "findings_count": len(findings)}
 
 
-def _check_alembic_head(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_alembic_head(session: Session, project_id: ProjectId, **_: Any) -> dict[str, Any]:
     """ADO-027 (F1): the working DB must sit on a head revision.
 
     Compares the ``alembic_version`` table against the head(s) of the
@@ -378,7 +380,7 @@ def _check_alembic_head(session: Session, project_id: int, **_: Any) -> dict[str
 
 def _check_doc_unplaced(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 50,
     **_: Any,
@@ -422,7 +424,7 @@ def _check_doc_unplaced(
 
 def _check_doc_node_health(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     **_: Any,
 ) -> dict[str, Any]:
     """Пробелы в наполненности разделов: пусто, тонко, без намерения.
@@ -457,7 +459,7 @@ def _check_doc_node_health(
 
 def _check_graph_health(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     **_: Any,
 ) -> dict[str, Any]:
     """ADO-205: здоровье графа задач — циклы, рёбра, секции планов.
@@ -480,7 +482,7 @@ def _check_graph_health(
 
 def _check_adr_health(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     **_: Any,
 ) -> dict[str, Any]:
     """ADO-232/ARG-003: пробелы реестра ADR — accepted без даты, пустое решение,
@@ -502,7 +504,7 @@ def _check_adr_health(
 
 def _check_story_persona_missing(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     **_: Any,
 ) -> dict[str, Any]:
     """PER-008: истории без исполнителя и правила системы без адресата.
@@ -525,7 +527,7 @@ def _check_story_persona_missing(
 
 def _check_question_links(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 50,
     **_: Any,
@@ -561,7 +563,7 @@ def _check_question_links(
     }
 
 
-def _project_slug(session: Session, project_id: int) -> str:
+def _project_slug(session: Session, project_id: ProjectId) -> str:
     from cod_doc.infra.repositories import ProjectRepository
 
     project = ProjectRepository(session).get(project_id)
@@ -571,14 +573,14 @@ def _project_slug(session: Session, project_id: int) -> str:
 CheckFn = Callable[..., dict[str, Any]]
 
 
-def _check_sync(session: Session, project_id: int, **kwargs: Any) -> dict[str, Any]:
+def _check_sync(session: Session, project_id: ProjectId, **kwargs: Any) -> dict[str, Any]:
     """RFC 29 §3.9 (CLO-040): автосинк — ``pull``, затем ``push`` (``sync_service.routine``)."""
     from cod_doc.services.sync_service.routine import check_sync
 
     return check_sync(session, project_id, **kwargs)
 
 
-def _check_assist_sweep(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_assist_sweep(session: Session, project_id: ProjectId, **_: Any) -> dict[str, Any]:
     """ASI-026: ``assist_service.sessions.sweep`` по срокам ``cfg.assist.retention``.
 
     Уровень доступа ``off`` — проверка ничего не делает и не пишет.
@@ -627,7 +629,7 @@ CHECK_CATALOG: dict[str, CheckFn] = {
 
 def create(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     name: str,
     check_name: str,
@@ -669,7 +671,7 @@ def create(
     return _to_domain(m)
 
 
-def get(session: Session, project_id: int, name: str) -> Routine | None:
+def get(session: Session, project_id: ProjectId, name: str) -> Routine | None:
     m = session.execute(
         select(RoutineModel).where(
             RoutineModel.project_id == project_id,
@@ -681,7 +683,7 @@ def get(session: Session, project_id: int, name: str) -> Routine | None:
 
 def list_routines(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     enabled_only: bool = False,
 ) -> list[Routine]:
@@ -694,7 +696,7 @@ def list_routines(
 
 def update_status(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     enabled: bool,
@@ -713,7 +715,7 @@ def update_status(
     return _to_domain(m)
 
 
-def delete(session: Session, project_id: int, name: str) -> None:
+def delete(session: Session, project_id: ProjectId, name: str) -> None:
     m = session.execute(
         select(RoutineModel).where(
             RoutineModel.project_id == project_id,
@@ -756,7 +758,7 @@ def _release_stale_run(run: RoutineRunModel, *, now: datetime | None = None) -> 
     return True
 
 
-def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
+def run_now(session: Session, project_id: ProjectId, name: str) -> RoutineRun:
     """Manually fire a routine and persist a RoutineRun row.
 
     Concurrency policy 'skip': if there's an existing 'running' run for
@@ -776,7 +778,7 @@ def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
 
 def _run(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     triggered_by: str | None,
@@ -962,7 +964,7 @@ def _as_utc(ts: datetime) -> datetime:
     return ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
 
 
-def tick(session: Session, project_id: int) -> list[str]:
+def tick(session: Session, project_id: ProjectId) -> list[str]:
     """PCA-919: Fire all overdue cron routines for a project.
 
     Called once per daemon cycle.  For each enabled routine with
@@ -1015,7 +1017,7 @@ def tick(session: Session, project_id: int) -> list[str]:
 
 def history(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     limit: int = 20,
@@ -1049,7 +1051,7 @@ def _signature_for_routine(routine_name: str) -> str:
 
 def _update_or_create_finding_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     routine: RoutineModel,
     result: dict[str, Any],
 ) -> str | None:
@@ -1107,7 +1109,7 @@ def _update_or_create_finding_task(
 
 def _create_finding_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     routine: RoutineModel,
     result: dict[str, Any],
 ) -> str | None:

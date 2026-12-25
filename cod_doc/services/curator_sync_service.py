@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import ProjectEntry
     from cod_doc.domain.entities import Document
+    from cod_doc.domain.ids import ProjectId
 
 SYNC_BRANCH = "curator/sync"
 EVENT_KIND = "curator.synced"
@@ -142,7 +143,7 @@ class SyncReport:
 
 def export_sync(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     repo_root: Path,
     clone_dir: Path,
@@ -294,7 +295,7 @@ def _export_changed(
 
 def _delete_removed(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     docs: list[Document],
     clone_dir: Path,
     git: GitRunner,
@@ -345,7 +346,7 @@ def clone_dir_for(slug: str) -> Path:
 
 def sync_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     entry: ProjectEntry,
     author: str = DEFAULT_AUTHOR,

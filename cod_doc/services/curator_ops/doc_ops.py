@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Section
+    from cod_doc.domain.ids import ProjectId
 
 _TOC_TOKEN_CHARS = 16
 _DEFAULT_LEVEL = 2
@@ -50,7 +51,7 @@ def retarget_links(body: str, old: str, new: str) -> str:
     return re.sub(rf"\[\[{target}(?=[\]|#])", lambda _m: f"[[{new}", body)
 
 
-def _section(session: Session, project_id: int, args: Args) -> SectionModel:
+def _section(session: Session, project_id: ProjectId, args: Args) -> SectionModel:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None or doc.row_id is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
@@ -64,7 +65,7 @@ def _section(session: Session, project_id: int, args: Args) -> SectionModel:
     return section
 
 
-def _section_head(session: Session, project_id: int, args: Args) -> str | None:
+def _section_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     section = _section(session, project_id, args)
     return revision_service.head_for_entity(
         session, EntityKind.SECTION, section.row_id, project_id=project_id
@@ -78,7 +79,7 @@ def _retargeted(section: SectionModel, args: Args) -> str:
     return new_body
 
 
-def _link_retarget_preview(session: Session, project_id: int, args: Args) -> str:
+def _link_retarget_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     section = _section(session, project_id, args)
     return doc_service.section_diff(
         section.body,
@@ -89,7 +90,7 @@ def _link_retarget_preview(session: Session, project_id: int, args: Args) -> str
 
 
 def _link_retarget_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     section = _section(session, project_id, args)
     new_body = _retargeted(section, args)
@@ -123,7 +124,7 @@ def _patched_body(section: SectionModel, args: Args) -> str:
     return new_body
 
 
-def _section_patch_preview(session: Session, project_id: int, args: Args) -> str:
+def _section_patch_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     section = _section(session, project_id, args)
     return doc_service.section_diff(
         section.body,
@@ -134,7 +135,7 @@ def _section_patch_preview(session: Session, project_id: int, args: Args) -> str
 
 
 def _section_patch_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     section = _section(session, project_id, args)
     # Проверка «нет изменений» повторяется: на равном теле patch_section молча
@@ -165,14 +166,14 @@ def _section_patch_apply(
 # --------------------------------------------------------------------- #
 
 
-def _document_id(session: Session, project_id: int, args: Args) -> int:
+def _document_id(session: Session, project_id: ProjectId, args: Args) -> int:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None or doc.row_id is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
     return doc.row_id
 
 
-def _doc_set_node_head(session: Session, project_id: int, args: Args) -> str | None:
+def _doc_set_node_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return revision_service.head_for_entity(
         session,
         EntityKind.DOCUMENT,
@@ -181,7 +182,7 @@ def _doc_set_node_head(session: Session, project_id: int, args: Args) -> str | N
     )
 
 
-def _doc_set_node_preview(session: Session, project_id: int, args: Args) -> str:
+def _doc_set_node_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
@@ -196,7 +197,7 @@ def _doc_set_node_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _doc_set_node_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     _document_id(session, project_id, args)
     node = doc_tree_service.assign(
@@ -215,12 +216,12 @@ def _doc_set_node_apply(
 # --------------------------------------------------------------------- #
 
 
-def _sections(session: Session, project_id: int, args: Args) -> tuple[int, list[Section]]:
+def _sections(session: Session, project_id: ProjectId, args: Args) -> tuple[int, list[Section]]:
     document_id = _document_id(session, project_id, args)
     return document_id, doc_service.get_sections(session, document_id, project_id=project_id)
 
 
-def _section_add_head(session: Session, project_id: int, args: Args) -> str | None:
+def _section_add_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     """Токен оглавления, а не ревизия: добавление секции ревизию DOCUMENT не пишет.
 
     Меняется при добавлении, удалении, переименовании якоря и перестановке
@@ -232,7 +233,7 @@ def _section_add_head(session: Session, project_id: int, args: Args) -> str | No
 
 
 def _section_add_plan(
-    session: Session, project_id: int, args: Args
+    session: Session, project_id: ProjectId, args: Args
 ) -> tuple[int, str, str, int, int]:
     """Проверить аргументы; вернуть ``(document_id, anchor, heading, level, position)``."""
     document_id, sections = _sections(session, project_id, args)
@@ -263,7 +264,7 @@ def _section_add_plan(
     return document_id, anchor, heading, level, position
 
 
-def _section_add_preview(session: Session, project_id: int, args: Args) -> str:
+def _section_add_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     # Сам add_section здесь звать нельзя: его SAVEPOINT на pysqlite внешним
     # rollback не откатывается (STO-022).
     _, anchor, heading, level, _ = _section_add_plan(session, project_id, args)
@@ -274,7 +275,7 @@ def _section_add_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _section_add_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     document_id, anchor, heading, level, position = _section_add_plan(session, project_id, args)
     try:

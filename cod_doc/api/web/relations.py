@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service, relation_service
 
 if TYPE_CHECKING:
@@ -160,7 +161,7 @@ def _row(slug: str, view: RelationView) -> dict[str, Any]:
 
 def _bundle_sections(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     slug: str,
     rows: list[dict[str, Any]],
     titles: dict[str, str] | None = None,
@@ -204,7 +205,7 @@ def _bundle_sections(
     return out
 
 
-def relations_panel(session: Session, project_id: int, slug: str, ref: str) -> dict[str, Any]:
+def relations_panel(session: Session, project_id: ProjectId, slug: str, ref: str) -> dict[str, Any]:
     """Контекст панели: группы по `label` и допустимые типы для формы «добавить»."""
     grouped: dict[str, list[dict[str, Any]]] = {}
     for v in relation_service.relations(session, project_id=project_id, ref=ref):

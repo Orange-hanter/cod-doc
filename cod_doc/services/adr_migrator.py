@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 _HEADING_RE = re.compile(r"^###\s+(ADR-\d{3}):\s+(.+?)\s*$", re.MULTILINE)
 _TABLE_CELL_RE = re.compile(
@@ -146,7 +148,7 @@ def parse_adrs_from_markdown(text: str) -> list[dict[str, Any]]:
 def migrate_from_file(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     md_path: Path,
     author: str = "human:migration",
 ) -> dict[str, list[str]]:

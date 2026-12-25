@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 FINDING_SOURCE_REF = "doc_node_health_ai"
 DEFAULT_AUTHOR = "agent:doc_node_intent"
@@ -133,7 +134,7 @@ def build_prompt(sections: list[dict[str, Any]]) -> str:
     return _PROMPT.format(sections="\n\n".join(blocks))
 
 
-def collect_sections(session: Session, project_id: int) -> list[dict[str, Any]]:
+def collect_sections(session: Session, project_id: ProjectId) -> list[dict[str, Any]]:
     """Состав разделов для промпта: назначение плюс что в них лежит.
 
     Модели показывают только наполненный раздел, на который нет
@@ -272,7 +273,7 @@ def _seed_for(issue: HealthIssue) -> FindingSeed:
 def analyze(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     author: str = DEFAULT_AUTHOR,
 ) -> dict[str, int]:

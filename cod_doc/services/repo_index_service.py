@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     import pathspec
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # ----------------------------------------------------------------- #
 # Language detection                                                  #
@@ -186,7 +188,7 @@ def _file_sha1(path: Path) -> str:
 def scan_project(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     repo_path: Path | str,
     max_files: int = 5000,
 ) -> dict[str, int]:
@@ -297,7 +299,7 @@ def scan_project(
 
 def list_files(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     language: str | None = None,
     limit: int = 200,
@@ -313,7 +315,7 @@ def list_files(
 _IN_CHUNK = 500
 
 
-def indexed_paths(session: Session, project_id: int, paths: set[str]) -> set[str]:
+def indexed_paths(session: Session, project_id: ProjectId, paths: set[str]) -> set[str]:
     """Какие из путей есть в индексе репозитория проекта (ADO-142).
 
     Проза упоминает файлы (`server/dataQuality.ts`); ссылкой путь становится,
@@ -334,7 +336,7 @@ def indexed_paths(session: Session, project_id: int, paths: set[str]) -> set[str
 
 def find_symbol(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
 ) -> list[tuple[RepoFileModel, RepoSymbolModel]]:
     """Locate ``name`` across all indexed files."""
@@ -352,7 +354,7 @@ def find_symbol(
 
 def find_importers(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     module: str,
 ) -> list[RepoFileModel]:
     """Which files import ``module``."""

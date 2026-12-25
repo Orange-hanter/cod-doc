@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Черновик ещё пишется, отложенная не делается — проверять нечего.
 _NOT_VERIFIABLE: Final = (UserStoryStatus.DRAFT.value, UserStoryStatus.DEFERRED.value)
 
@@ -161,7 +163,7 @@ class _Scenario:
     text: str
 
 
-def _live_scenarios(session: Session, project_id: int) -> dict[str, _Scenario]:
+def _live_scenarios(session: Session, project_id: ProjectId) -> dict[str, _Scenario]:
     models = session.scalars(
         select(ScenarioModel).where(
             ScenarioModel.project_id == project_id,
@@ -181,7 +183,7 @@ def _live_scenarios(session: Session, project_id: int) -> dict[str, _Scenario]:
     }
 
 
-def _targets(session: Session, project_id: int) -> dict[str, dict[str, set[int]]]:
+def _targets(session: Session, project_id: ProjectId) -> dict[str, dict[str, set[int]]]:
     """``story_id`` → ``scenario_id`` → позиции критериев (пусто — вся история)."""
     out: dict[str, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
     for source, target in relation_service.edges(
@@ -215,7 +217,7 @@ def _result(
 
 
 def _last_results(
-    session: Session, project_id: int, live: dict[str, _Scenario]
+    session: Session, project_id: ProjectId, live: dict[str, _Scenario]
 ) -> dict[str, RunResult]:
     rows = session.execute(
         select(ScenarioRunResultModel, ScenarioRunModel, ScenarioModel.scenario_id)
@@ -233,7 +235,7 @@ def _last_results(
 
 
 def _verifications(
-    session: Session, project_id: int, stories: Iterable[tuple[UserStoryModel, str | None]]
+    session: Session, project_id: ProjectId, stories: Iterable[tuple[UserStoryModel, str | None]]
 ) -> list[StoryVerification]:
     live = _live_scenarios(session, project_id)
     targets = _targets(session, project_id)
@@ -288,7 +290,7 @@ def _check(scenario: _Scenario, criteria: list[int], last: RunResult | None) -> 
 # --- публичное чтение ---------------------------------------------------------
 
 
-def _story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
+def _story(session: Session, project_id: ProjectId, story_id: str) -> UserStoryModel:
     story = session.scalar(
         select(UserStoryModel).where(
             UserStoryModel.project_id == project_id, UserStoryModel.story_id == story_id
@@ -299,14 +301,14 @@ def _story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
     return story
 
 
-def get(session: Session, *, project_id: int, story_id: str) -> StoryVerification:
+def get(session: Session, *, project_id: ProjectId, story_id: str) -> StoryVerification:
     """Сводка по одной истории, в любом состоянии."""
     story = _story(session, project_id, story_id)
     section = session.get(StorySectionModel, story.section_id) if story.section_id else None
     return _verifications(session, project_id, [(story, section.key if section else None)])[0]
 
 
-def _verifiable(session: Session, project_id: int) -> list[StoryVerification]:
+def _verifiable(session: Session, project_id: ProjectId) -> list[StoryVerification]:
     """Сводки по историям в порядке модулей, без модуля последними."""
     rows = session.execute(
         select(UserStoryModel, StorySectionModel.key, StorySectionModel.rank)
@@ -321,19 +323,19 @@ def _verifiable(session: Session, project_id: int) -> list[StoryVerification]:
     return _verifications(session, project_id, stories)
 
 
-def unverified(session: Session, *, project_id: int) -> list[StoryVerification]:
+def unverified(session: Session, *, project_id: ProjectId) -> list[StoryVerification]:
     """Истории, которые ещё не проверены."""
     return [v for v in _verifiable(session, project_id) if not v.verified]
 
 
-def undecided(session: Session, *, project_id: int) -> list[StoryVerification]:
+def undecided(session: Session, *, project_id: ProjectId) -> list[StoryVerification]:
     """Непроверенные и те, что проверены, но ещё не приняты: решение по ним за человеком."""
     return [
         v for v in _verifiable(session, project_id) if not v.verified or v.status not in _ACCEPTED
     ]
 
 
-def scenario(session: Session, *, project_id: int, scenario_id: str) -> ScenarioCheck | None:
+def scenario(session: Session, *, project_id: ProjectId, scenario_id: str) -> ScenarioCheck | None:
     """Подтверждение и последний результат одного сценария; ``None`` — нет или списан."""
     live = _live_scenarios(session, project_id)
     if scenario_id not in live:
@@ -341,7 +343,7 @@ def scenario(session: Session, *, project_id: int, scenario_id: str) -> Scenario
     return _check(live[scenario_id], [], _last_results(session, project_id, live).get(scenario_id))
 
 
-def runs(session: Session, *, project_id: int, story_id: str) -> list[Run]:
+def runs(session: Session, *, project_id: ProjectId, story_id: str) -> list[Run]:
     """Все прогоны истории, новые первыми, с результатами."""
     story = _story(session, project_id, story_id)
     live = _live_scenarios(session, project_id)

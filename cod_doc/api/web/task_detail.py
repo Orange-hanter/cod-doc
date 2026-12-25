@@ -16,6 +16,7 @@ from cod_doc.api.web.prose_links import ProseLinks
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.repo_links import commit_url, file_url, pr_url
 from cod_doc.domain.entities import EntityKind, QuestionLinkKind, Task, TaskStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
 from cod_doc.services import question_service
 from cod_doc.services import revision_service as revisions
@@ -53,7 +54,7 @@ _UNSET: Any = object()
 
 def prose_links(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     *,
     slug: str | None,
     repo_url: str | None,
@@ -68,7 +69,7 @@ def prose_links(
     ).apply
 
 
-def _completion(session: Session, project_db_id: int, task: Task) -> CompletionRecord | None:
+def _completion(session: Session, project_db_id: ProjectId, task: Task) -> CompletionRecord | None:
     if task.status is not TaskStatus.DONE or task.row_id is None:
         return None
     return tasks.completion_record(session, project_id=project_db_id, task_row_id=task.row_id)
@@ -76,7 +77,7 @@ def _completion(session: Session, project_db_id: int, task: Task) -> CompletionR
 
 def task_head_context(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     task: Task,
     *,
     repo_url: str | None = None,
@@ -122,7 +123,7 @@ def task_head_context(
 
 def task_detail_context(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     task: Task,
     *,
     repo_url: str | None = None,

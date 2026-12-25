@@ -11,15 +11,16 @@ GET был бы тем же регрессом, от которого ушёл �
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_DOC_NAVIGATOR, assist_target
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_node_health, doc_node_intent, doc_tree_service, finding_service
 from cod_doc.services.ai_text import AIBackendError
 
@@ -30,7 +31,7 @@ router = APIRouter()
 _AI_REF = doc_node_intent.FINDING_SOURCE_REF
 
 
-def _build_context(session: Session, project_id: int, slug: str) -> dict[str, Any]:
+def _build_context(session: Session, project_id: ProjectId, slug: str) -> dict[str, Any]:
     """Разделы со своими пробелами. Ничего не пишет и не зовёт модель."""
     seeded = doc_node_health.tree_is_seeded(session, project_id)
     if not seeded:
@@ -92,7 +93,7 @@ def _build_context(session: Session, project_id: int, slug: str) -> dict[str, An
 def doc_navigator(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Наполненность разделов по уже сохранённым находкам."""
     proj = get_project(slug)
@@ -107,7 +108,7 @@ def doc_navigator(
 async def doc_navigator_analyze(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """htmx: пересчитать детерминированные пробелы и спросить модель.
 

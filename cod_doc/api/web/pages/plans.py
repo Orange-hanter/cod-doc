@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_PLANS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
@@ -17,6 +17,7 @@ from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.roadmap_chart import Chart, sections_chart
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, rank_of, sort_state
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
 from cod_doc.services import roadmap_service
 from cod_doc.services import task_service as tasks
@@ -95,7 +96,7 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
 
 def _timeline(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     plan_id: int,
     *,
     plan_scope: str,
@@ -129,7 +130,7 @@ def plan_show(
     request: Request,
     slug: str,
     plan_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Plan detail: progress overview + ready batch + Mermaid graph."""
     proj = get_project(slug)
@@ -240,7 +241,7 @@ def plan_freeze(
     request: Request,
     slug: str,
     plan_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """COD-052: snapshot the current projection into an EXECUTION_LOG document."""
     proj = get_project(slug)

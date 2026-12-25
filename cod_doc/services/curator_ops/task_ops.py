@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Task
+    from cod_doc.domain.ids import ProjectId
 
 #: Стандарт заголовка задачи: короткая строка, не абзац.
 MAX_TITLE_CHARS = 80
@@ -38,7 +39,7 @@ _SERVICE_ERRORS = (
 )
 
 
-def _task(session: Session, project_id: int, task_id: object) -> Task:
+def _task(session: Session, project_id: ProjectId, task_id: object) -> Task:
     found = task_service.get(session, str(task_id), project_id=project_id)
     if found is None or found.row_id is None:
         raise CuratorOpError(f"задачи {task_id!r} нет")
@@ -64,11 +65,11 @@ def _opt_text(args: Args, key: str) -> str | None:
 # --------------------------------------------------------------------- #
 
 
-def _no_head(session: Session, project_id: int, args: Args) -> str | None:
+def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     return None
 
 
-def _create_plan(session: Session, project_id: int, args: Args) -> dict[str, Any]:
+def _create_plan(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
     title = args["title"]
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE_CHARS:
         raise CuratorOpError(f"title — непустая строка до {MAX_TITLE_CHARS} символов")
@@ -111,7 +112,7 @@ def _create_plan(session: Session, project_id: int, args: Args) -> dict[str, Any
     }
 
 
-def _task_create_preview(session: Session, project_id: int, args: Args) -> str:
+def _task_create_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     _create_plan(session, project_id, args)
     lines = [
         f"+ task (todo): {args['title']}",
@@ -129,7 +130,7 @@ def _task_create_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _task_create_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     plan = _create_plan(session, project_id, args)
     try:
@@ -151,7 +152,7 @@ def _task_create_apply(
 # --------------------------------------------------------------------- #
 
 
-def _task_head(session: Session, project_id: int, args: Args) -> str | None:
+def _task_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
     found = _task(session, project_id, args["task_id"])
     assert found.row_id is not None
     return revision_service.head_for_entity(
@@ -159,7 +160,9 @@ def _task_head(session: Session, project_id: int, args: Args) -> str | None:
     )
 
 
-def _update_changes(session: Session, project_id: int, args: Args) -> tuple[Task, dict[str, str]]:
+def _update_changes(
+    session: Session, project_id: ProjectId, args: Args
+) -> tuple[Task, dict[str, str]]:
     found = _task(session, project_id, args["task_id"])
     changes: dict[str, str] = {}
     for field in _TEXT_FIELDS:
@@ -175,7 +178,7 @@ def _update_changes(session: Session, project_id: int, args: Args) -> tuple[Task
     return found, changes
 
 
-def _task_update_preview(session: Session, project_id: int, args: Args) -> str:
+def _task_update_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     found, changes = _update_changes(session, project_id, args)
     return "\n".join(
         field_diff(f"{found.task_id}.{f}", getattr(found, f), new) for f, new in changes.items()
@@ -183,7 +186,7 @@ def _task_update_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _task_update_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     found, changes = _update_changes(session, project_id, args)
     assert found.task_id is not None
@@ -217,7 +220,7 @@ def _task_update_apply(
 # --------------------------------------------------------------------- #
 
 
-def _dependency_pair(session: Session, project_id: int, args: Args) -> tuple[Task, Task, str]:
+def _dependency_pair(session: Session, project_id: ProjectId, args: Args) -> tuple[Task, Task, str]:
     note = args["note"]
     if not isinstance(note, str) or not note.strip():
         raise CuratorOpError("note обязателен: ребро несёт мотивацию")
@@ -245,13 +248,13 @@ def _dependency_pair(session: Session, project_id: int, args: Args) -> tuple[Tas
     return task, blocker, note
 
 
-def _dependency_preview(session: Session, project_id: int, args: Args) -> str:
+def _dependency_preview(session: Session, project_id: ProjectId, args: Args) -> str:
     task, blocker, note = _dependency_pair(session, project_id, args)
     return f"+ {task.task_id} blocked_by {blocker.task_id}: {note}\n"
 
 
 def _dependency_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
+    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
 ) -> dict[str, Any]:
     task, blocker, note = _dependency_pair(session, project_id, args)
     assert task.task_id is not None and blocker.task_id is not None

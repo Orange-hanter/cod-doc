@@ -34,6 +34,8 @@ from cod_doc.services.run_id import get_current_run_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class TaskDocConflictError(RuntimeError):
     """Raised when ``base_revision_id`` is stale (optimistic lock failure)."""
@@ -68,7 +70,7 @@ def _to_domain(m: TaskDocumentModel) -> TaskDocument:
 
 def _write_revision(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task_doc: TaskDocumentModel,
     body: str,
     author: str,
@@ -93,7 +95,7 @@ def _write_revision(
     return new_rev_id
 
 
-def _task_in_project(session: Session, task_row_id: int, project_id: int) -> bool:
+def _task_in_project(session: Session, task_row_id: int, project_id: ProjectId) -> bool:
     """Задача ``task_row_id`` принадлежит проекту ``project_id`` (AFT-024).
 
     ``task_row_id`` — row_id на всю hub-БД: без сверки документы задачи
@@ -103,12 +105,14 @@ def _task_in_project(session: Session, task_row_id: int, project_id: int) -> boo
     return task is not None and task.project_id == project_id
 
 
-def _require_task_in_project(session: Session, task_row_id: int, project_id: int) -> None:
+def _require_task_in_project(session: Session, task_row_id: int, project_id: ProjectId) -> None:
     if not _task_in_project(session, task_row_id, project_id):
         raise LookupError(f"task row_id={task_row_id} not found")
 
 
-def get(session: Session, task_row_id: int, key: str, *, project_id: int) -> TaskDocument | None:
+def get(
+    session: Session, task_row_id: int, key: str, *, project_id: ProjectId
+) -> TaskDocument | None:
     """Документ задачи по ключу; задача чужого проекта — None, как несуществующая."""
     if not _task_in_project(session, task_row_id, project_id):
         return None
@@ -121,7 +125,9 @@ def get(session: Session, task_row_id: int, key: str, *, project_id: int) -> Tas
     return _to_domain(m) if m is not None else None
 
 
-def list_for_task(session: Session, task_row_id: int, *, project_id: int) -> list[TaskDocument]:
+def list_for_task(
+    session: Session, task_row_id: int, *, project_id: ProjectId
+) -> list[TaskDocument]:
     """Документы задачи; у задачи чужого проекта — пусто (AFT-024)."""
     if not _task_in_project(session, task_row_id, project_id):
         return []
@@ -136,7 +142,7 @@ def list_for_task(session: Session, task_row_id: int, *, project_id: int) -> lis
 def put(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_row_id: int,
     key: str,
     title: str,
@@ -204,7 +210,7 @@ def revisions(
     key: str,
     limit: int = 20,
     *,
-    project_id: int,
+    project_id: ProjectId,
 ) -> list[dict[str, Any]]:
     """История документа задачи; у задачи чужого проекта — пусто (AFT-024)."""
     if not _task_in_project(session, task_row_id, project_id):
@@ -244,7 +250,7 @@ def revisions(
 def revert(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_row_id: int,
     key: str,
     revision_id: str,

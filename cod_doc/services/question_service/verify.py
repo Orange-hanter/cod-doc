@@ -46,12 +46,14 @@ if TYPE_CHECKING:
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _exists(session: Session, stmt: Select[int]) -> bool:
     return session.execute(stmt.limit(1)).first() is not None
 
 
-def _check_section(session: Session, project_id: int, to_ref: str) -> str | None:
+def _check_section(session: Session, project_id: ProjectId, to_ref: str) -> str | None:
     doc_key, _, anchor = to_ref.partition("#")
     doc_id = session.execute(
         select(DocumentModel.row_id).where(
@@ -71,7 +73,7 @@ def _check_section(session: Session, project_id: int, to_ref: str) -> str | None
 
 
 def _check_entity(
-    session: Session, project_id: int, kind: QuestionLinkKind, to_ref: str
+    session: Session, project_id: ProjectId, kind: QuestionLinkKind, to_ref: str
 ) -> str | None:
     """Return ``broken_reason`` for a DB-entity edge, ``None`` when it resolves."""
     lookups: dict[QuestionLinkKind, Select[int]] = {
@@ -100,7 +102,7 @@ def _check_entity(
 
 
 def check_edge(
-    session: Session, project_id: int, kind: QuestionLinkKind, to_ref: str
+    session: Session, project_id: ProjectId, kind: QuestionLinkKind, to_ref: str
 ) -> tuple[bool | None, str | None]:
     """(resolved, broken_reason) for one edge; ``(None, None)`` for ``url``."""
     if kind is QuestionLinkKind.URL:
@@ -119,7 +121,7 @@ def check_edge(
 def verify_links(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str | None = None,
 ) -> VerifyReport:
     """Re-check the edges of one question, or of every question in the project."""
@@ -162,7 +164,7 @@ def verify_links(
     return report
 
 
-def broken_links(session: Session, *, project_id: int) -> list[LinkCheck]:
+def broken_links(session: Session, *, project_id: ProjectId) -> list[LinkCheck]:
     """Edges the last verify marked broken, on open questions only (curator input)."""
     stmt = (
         select(QuestionLinkModel, OpenQuestionModel.question_id)
@@ -192,7 +194,7 @@ _SYMBOL_CONTEXT = 6
 _WHOLE_FILE_HEAD = 12
 
 
-def code_excerpt(session: Session, project_id: int, to_ref: str) -> dict[str, object] | None:
+def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> dict[str, object] | None:
     """Строки файла, на которые указывает code-ссылка: для показа рядом с вопросом.
 
     ``path#L10-L20`` — этот диапазон (не длиннее ``_EXCERPT_MAX_LINES``),

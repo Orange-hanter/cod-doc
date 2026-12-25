@@ -31,6 +31,8 @@ from cod_doc.services import revision_service as rev
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Предел длины названия полки — колонка ``String(64)``.
 NAME_MAX = 64
 #: Предел длины «входит» / «не входит». Состав полки — пара фраз, которую
@@ -72,7 +74,7 @@ def _clean_scope(field: str, value: str) -> str:
     return clean
 
 
-def list_for_project(session: Session, project_id: int) -> list[ADRTopicModel]:
+def list_for_project(session: Session, project_id: ProjectId) -> list[ADRTopicModel]:
     """Полки проекта в заданном человеком порядке."""
     return list(
         session.execute(
@@ -83,7 +85,7 @@ def list_for_project(session: Session, project_id: int) -> list[ADRTopicModel]:
     )
 
 
-def get(session: Session, project_id: int, name: str) -> ADRTopicModel | None:
+def get(session: Session, project_id: ProjectId, name: str) -> ADRTopicModel | None:
     """Полка по имени. Имя нормализуется так же, как при записи (``_clean_name``):
     « Хранение » из формы или CLI находит «Хранение»."""
     return session.execute(
@@ -93,14 +95,14 @@ def get(session: Session, project_id: int, name: str) -> ADRTopicModel | None:
     ).scalar_one_or_none()
 
 
-def require(session: Session, project_id: int, name: str) -> ADRTopicModel:
+def require(session: Session, project_id: ProjectId, name: str) -> ADRTopicModel:
     topic = get(session, project_id, name)
     if topic is None:
         raise ADRTopicNotFoundError(f"ADR topic {name!r} not found")
     return topic
 
 
-def names_by_id(session: Session, project_id: int) -> dict[int, str]:
+def names_by_id(session: Session, project_id: ProjectId) -> dict[int, str]:
     """Имена полок проекта одним запросом: ``{row_id: name}`` — для списков ADR."""
     return {
         int(row_id): str(name)
@@ -112,7 +114,7 @@ def names_by_id(session: Session, project_id: int) -> dict[int, str]:
     }
 
 
-def name_by_id(session: Session, project_id: int, topic_id: int | None) -> str | None:
+def name_by_id(session: Session, project_id: ProjectId, topic_id: int | None) -> str | None:
     """Имя полки по ``row_id`` в пределах проекта; ``None`` — нет полки или она чужая.
 
     FK у ``adr.topic_id`` нет (миграция 0046), поэтому резолв всегда скоупится
@@ -128,7 +130,7 @@ def name_by_id(session: Session, project_id: int, topic_id: int | None) -> str |
     return name
 
 
-def _positions(session: Session, project_id: int) -> dict[str, int]:
+def _positions(session: Session, project_id: ProjectId) -> dict[str, int]:
     return {t.name: t.position for t in list_for_project(session, project_id)}
 
 
@@ -145,7 +147,7 @@ def _shifted(before: dict[str, int], after: dict[str, int], *, skip: str) -> dic
     }
 
 
-def names(session: Session, project_id: int) -> list[str]:
+def names(session: Session, project_id: ProjectId) -> list[str]:
     """Имена полок в порядке показа — для выпадающих списков."""
     return list(
         session.execute(
@@ -156,7 +158,7 @@ def names(session: Session, project_id: int) -> list[str]:
     )
 
 
-def loose_count(session: Session, project_id: int) -> int:
+def loose_count(session: Session, project_id: ProjectId) -> int:
     """Сколько ADR проекта лежит в «Без темы»."""
     return int(
         session.execute(
@@ -167,7 +169,7 @@ def loose_count(session: Session, project_id: int) -> int:
     )
 
 
-def adr_counts(session: Session, project_id: int) -> dict[int, int]:
+def adr_counts(session: Session, project_id: ProjectId) -> dict[int, int]:
     """Сколько ADR лежит на каждой полке: ``{topic row_id: n}``."""
     return {
         int(topic_id): int(n)
@@ -194,7 +196,7 @@ def topic_to_dict(topic: ADRTopicModel, *, adr_count: int | None = None) -> dict
 
 def _write(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     topic: ADRTopicModel,
     *,
     op: str,
@@ -228,7 +230,7 @@ def _write(
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     includes: str = "",
     excludes: str = "",
@@ -276,7 +278,7 @@ def create(
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     new_name: str | None = None,
     includes: str | None = None,
@@ -323,7 +325,7 @@ def update(
 def move(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     position: int,
     author: str = "human",
@@ -371,7 +373,7 @@ def move(
 def delete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     author: str = "human",
     reason: str | None = None,

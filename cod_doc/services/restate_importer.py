@@ -49,6 +49,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # ADO-179: сама константа переехала в `core.import_limits`, чтобы декоратор
 # опции `--max-files` в CLI мог прочитать её, не импортируя этот модуль (а с
@@ -213,7 +215,7 @@ def import_docs(
     session: Session,
     *,
     repo_root: Path,
-    project_id: int,
+    project_id: ProjectId,
     author: str = "human:cli",
     max_files: int = DEFAULT_MAX_FILES,
     exclude: Sequence[str] | None = None,
@@ -303,7 +305,7 @@ _IMPORT_SECTION_TITLE = "Imported (legacy)"
 _IMPORT_TASK_PREFIX = "LEG"
 
 
-def _ensure_import_plan(session: Session, project_id: int) -> tuple[int, int]:
+def _ensure_import_plan(session: Session, project_id: ProjectId) -> tuple[int, int]:
     """Return (plan_id, section_id) for the synthetic 'imported-legacy' plan.
 
     Created on first call; reused on subsequent imports for the same project.
@@ -327,7 +329,7 @@ def _ensure_import_plan(session: Session, project_id: int) -> tuple[int, int]:
     raise AssertionError("unreachable")
 
 
-def _import_footprint(session: Session, project_id: int) -> tuple[bool, int]:
+def _import_footprint(session: Session, project_id: ProjectId) -> tuple[bool, int]:
     """Что из import-плана проекта уже есть в БД: план? сколько у него секций."""
     repo = PlanRepository(session)
     return (
@@ -336,7 +338,7 @@ def _import_footprint(session: Session, project_id: int) -> tuple[bool, int]:
     )
 
 
-def _ensure_import_plan_once(session: Session, project_id: int) -> tuple[int, int]:
+def _ensure_import_plan_once(session: Session, project_id: ProjectId) -> tuple[int, int]:
     plan_repo = PlanRepository(session)
     plan = plan_repo.get_by_scope(_IMPORT_PLAN_SCOPE, project_id=project_id)
     if plan is not None and plan.row_id is not None:
@@ -375,7 +377,7 @@ def import_legacy_tasks(
     session: Session,
     *,
     yaml_path: Path,
-    project_id: int,
+    project_id: ProjectId,
     author: str = "human:cli",
     progress: Callable[[int, int, str], None] | None = None,
 ) -> TasksSummary:

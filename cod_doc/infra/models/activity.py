@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, _utcnow
 
 
@@ -37,7 +39,7 @@ class ActivityEventModel(Base):
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # UUID7 for time-sortable, globally unique event identity.
     id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)

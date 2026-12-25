@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.entities import EntityKind, TaskStatus
 from cod_doc.infra.hlc import self_replica
 from cod_doc.infra.models import ProjectModel, TaskModel
 from cod_doc.infra.repositories.base import require_int_project_id
@@ -50,7 +50,7 @@ from cod_doc.services.task_status_machine import normalise
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import TaskStatus
+    from cod_doc.domain.ids import ProjectId
 
 
 @dataclass
@@ -66,7 +66,7 @@ class CheckoutResult:
     lease: str | None = None
 
 
-def _load_task(session: Session, task_id: str, *, project_id: int) -> TaskModel:
+def _load_task(session: Session, task_id: str, *, project_id: ProjectId) -> TaskModel:
     # STO-030: task_id уникален в проекте, не во всей БД (миграция 0047) —
     # без скоупа замок в hub-БД ставился бы на одноимённую задачу соседа.
     require_int_project_id(project_id)
@@ -78,7 +78,7 @@ def _load_task(session: Session, task_id: str, *, project_id: int) -> TaskModel:
     return m
 
 
-def _locked_by(session: Session, task_id: str, *, project_id: int) -> str | None:
+def _locked_by(session: Session, task_id: str, *, project_id: ProjectId) -> str | None:
     require_int_project_id(project_id)
     return session.execute(
         select(TaskModel.checked_out_by).where(
@@ -91,7 +91,7 @@ def checkout(
     session: Session,
     task_id: str,
     *,
-    project_id: int,
+    project_id: ProjectId,
     agent: str,
     expected_statuses: list[str | TaskStatus] | None = None,
     offline: bool = False,
@@ -163,7 +163,7 @@ def checkout(
     # Написание на ВХОДЕ по-прежнему любое: `expected` ниже сравнивается
     # через `normalise`, а дефолт `["todo", "pending"]` защищает ещё не
     # мигрированную БД.
-    m.status = "in_progress"
+    m.status = TaskStatus.IN_PROGRESS_NEW
     m.last_updated = now
     session.flush()
     if lease == checkout_lease.OFFLINE and m.uid:
@@ -317,7 +317,7 @@ def release(
     session: Session,
     task_id: str,
     *,
-    project_id: int,
+    project_id: ProjectId,
     agent: str,
     force: bool = False,
 ) -> CheckoutResult:
@@ -376,12 +376,14 @@ def release(
     )
 
 
-def has_active_checkout(session: Session, task_id: str, agent: str, *, project_id: int) -> bool:
+def has_active_checkout(
+    session: Session, task_id: str, agent: str, *, project_id: ProjectId
+) -> bool:
     return _locked_by(session, task_id, project_id=project_id) == agent
 
 
 def warn_if_no_checkout(
-    session: Session, task_id: str, agent: str, *, project_id: int
+    session: Session, task_id: str, agent: str, *, project_id: ProjectId
 ) -> str | None:
     """PCA-921: Return a warning string if ``agent`` does not currently hold
     the lock for ``task_id``, otherwise None.
@@ -413,7 +415,7 @@ def release_stale(
     session: Session,
     *,
     ttl_minutes: int = 30,
-    project_id: int | None = None,
+    project_id: ProjectId | None = None,
 ) -> list[str]:
     """Force-release locks older than ``ttl_minutes``; return released task_ids.
 

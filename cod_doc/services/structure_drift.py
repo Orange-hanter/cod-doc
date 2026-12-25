@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 _PATH_TOKEN_MIN = 3
 _UNIQUE_SCORE = 6
@@ -448,7 +450,7 @@ def _finding(
 
 def persist_link_suggestions(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     suggestions: Sequence[object],
 ) -> int:
     count = 0
@@ -497,7 +499,7 @@ def persist_link_suggestions(
 
 def confirm_obligation_link(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     obligation_ref: str,
     contract_ref: str,
@@ -557,7 +559,7 @@ def confirm_obligation_link(
 
 def reconcile_findings(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     drift: dict[str, object],
     *,
     snapshot_id: int,
@@ -665,7 +667,7 @@ def reconcile_findings(
 
 def apply_waivers(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     findings: Sequence[object],
     *,
     now: datetime | None = None,
@@ -703,7 +705,7 @@ def apply_waivers(
 
 def upsert_waiver(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     finding_fingerprint: str,
     owner: str,

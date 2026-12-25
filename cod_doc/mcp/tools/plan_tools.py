@@ -9,10 +9,11 @@ from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_d
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.plan_service import PlanProgress
 
 
-def _require_plan_id(session: Any, project_id: int, plan_scope: str) -> int:
+def _require_plan_id(session: Any, project_id: ProjectId, plan_scope: str) -> int:
     """``row_id`` плана ``plan_scope`` в проекте ``project_id``; иначе ``ValueError``.
 
     Делегирует ``plan_service.require_plan_in_project``: текст ошибки

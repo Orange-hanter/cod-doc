@@ -7,6 +7,8 @@ from datetime import date  # noqa: TC003 — runtime use by Mapped[date]
 from sqlalchemy import Date, ForeignKey, Index, Integer, PrimaryKeyConstraint, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base
 
 
@@ -19,7 +21,7 @@ class LlmSpendModel(Base):
         Index("ix_llm_spend_day", "project_id", "bucket", "day"),
     )
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE")
     )
     bucket: Mapped[str] = mapped_column(String(16))

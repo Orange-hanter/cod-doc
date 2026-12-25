@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import ProjectEntry
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.curator_proposers import Chooser
     from cod_doc.services.curator_sync_service import SyncReport
     from cod_doc.services.llm_privacy import PrivacyPolicy
@@ -84,7 +85,7 @@ _WHOLE_QUEUE = 1_000_000
 class SyncFn(Protocol):
     """Выгрузка в клон куратора: ``curator_sync_service.export_sync`` без координат."""
 
-    def __call__(self, session: Session, project_id: int) -> SyncReport: ...
+    def __call__(self, session: Session, project_id: ProjectId) -> SyncReport: ...
 
 
 @dataclass(slots=True)
@@ -135,7 +136,7 @@ class SweepReport:
 
 def sweep(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     root_path: Path,
     master_path: Path,
@@ -198,7 +199,7 @@ def sweep(
 
 @dataclass(slots=True, frozen=True)
 class _Coords:
-    project_id: int
+    project_id: ProjectId
     root_path: Path
     master_path: Path
     slug: str
@@ -224,7 +225,7 @@ def _act(
 
 def _propose(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     chooser: Chooser,
     max_proposals: int,
     author: str,
@@ -293,7 +294,7 @@ def _collect_reported(
 
 
 def _changes(
-    session: Session, project_id: int, *, since: datetime, author: str
+    session: Session, project_id: ProjectId, *, since: datetime, author: str
 ) -> list[dict[str, Any]]:
     """Что прогон записал — по видам сущностей (ADO-228, свой агрегат не пишем)."""
     rows = revision_service.summarize(
@@ -308,7 +309,7 @@ def _changes(
 
 def _repair(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     slug: str,
@@ -342,7 +343,7 @@ def _repair(
 
 
 def _place(
-    session: Session, project_id: int, author: str, budget: int, report: SweepReport
+    session: Session, project_id: ProjectId, author: str, budget: int, report: SweepReport
 ) -> None:
     """Уровень 1, вторая группа: раскладка Инбокса — только сработавшие правила."""
     if not doc_tree_service.list_nodes(session, project_id):
@@ -417,7 +418,7 @@ def _unplaced_refs(card: dict[str, Any]) -> list[str]:
 
 def sweep_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     entry: ProjectEntry,
     apply: bool,
@@ -437,7 +438,7 @@ def sweep_project(
     """
     from cod_doc.services import curator_sync_service
 
-    def _to_clone(session: Session, project_id: int) -> SyncReport:
+    def _to_clone(session: Session, project_id: ProjectId) -> SyncReport:
         return curator_sync_service.sync_project(session, project_id, entry=entry, author=author)
 
     policy = build_policy(entry.root, entry.name) if propose else None

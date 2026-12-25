@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _PROJECT = click.option("--project", "-p", required=True, help="Project slug")
 _AUTHOR = click.option("--author", default="cli", show_default=True)
 _JSON = click.option("--json", "as_json", is_flag=True, help="Machine-readable output")
@@ -28,7 +30,7 @@ _KINDS = ["human", "internal", "system", "everyone"]
 
 
 @contextmanager
-def _session(project: str, ctx: click.Context) -> Iterator[tuple[Session, int]]:
+def _session(project: str, ctx: click.Context) -> Iterator[tuple[Session, ProjectId]]:
     """Транзакция проекта; ошибка роли — одно сообщение и код 1, без traceback."""
     from cod_doc.infra.db import db_for_entry, transactional
     from cod_doc.services.persona_errors import PersonaError, PersonaNotFoundError

@@ -68,6 +68,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import JsonValue, RemoteStore
 
 __all__ = [
@@ -219,7 +220,7 @@ def check_pull(meta: RemoteMeta | None, *, project: str, epoch: str, pending: in
 # --- export-pending -----------------------------------------------------------------
 
 
-def _project_row(session: Session, slug: str) -> tuple[int, str]:
+def _project_row(session: Session, slug: str) -> tuple[ProjectId, str]:
     """``row_id`` и ``uid`` колонками: экспорт не читает строку модели целиком."""
     row = session.execute(
         select(ProjectModel.row_id, ProjectModel.uid).where(ProjectModel.slug == slug)
@@ -231,10 +232,10 @@ def _project_row(session: Session, slug: str) -> tuple[int, str]:
     if not uid:
         msg = f"у проекта {slug!r} нет uid — миграция 0049 не накатана"
         raise RemoteConfigError(msg)
-    return int(row_id), str(uid)
+    return row_id, uid
 
 
-def _self_replica(session: Session, project_id: int) -> str | None:
+def _self_replica(session: Session, project_id: ProjectId) -> str | None:
     """Своя реплика без заведения новой: экспорт ничего не пишет."""
     uid = session.scalar(
         select(ReplicaModel.uid).where(

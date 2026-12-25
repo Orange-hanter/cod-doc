@@ -93,6 +93,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.core.reindex import SearchHit
+    from cod_doc.domain.ids import ProjectId
 
 _CHARS_PER_TOKEN = 4  # rough approximation
 _MASTER_EXCERPT_CHARS = 1200
@@ -294,7 +295,7 @@ class _Packet:
 
 
 def _stories_for_target(
-    session: Session, project_id: int, to_kind: str, to_ref: str, budget: _Budget
+    session: Session, project_id: ProjectId, to_kind: str, to_ref: str, budget: _Budget
 ) -> list[dict[str, Any]]:
     """Return up to _MAX_STORIES user stories linked to a target."""
     stmt = (
@@ -340,7 +341,7 @@ def _is_under(path: str, directory: str) -> bool:
 
 
 def _related_documents_for_task(
-    session: Session, project_id: int, task: TaskModel, budget: _Budget
+    session: Session, project_id: ProjectId, task: TaskModel, budget: _Budget
 ) -> list[dict[str, Any]]:
     """Документы, связанные с задачей, для ``related["documents"]`` (RFC 27 F11).
 
@@ -519,7 +520,9 @@ def _plan_progress(session: Session, plan_id: int) -> dict[str, int]:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_document(session: Session, project_id: int, doc_key: str) -> DocumentModel | None:
+def _resolve_document(
+    session: Session, project_id: ProjectId, doc_key: str
+) -> DocumentModel | None:
     stmt = select(DocumentModel).where(
         DocumentModel.project_id == project_id,
         DocumentModel.doc_key == doc_key,
@@ -527,7 +530,7 @@ def _resolve_document(session: Session, project_id: int, doc_key: str) -> Docume
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_task(session: Session, project_id: int, task_id: str) -> TaskModel | None:
+def _resolve_task(session: Session, project_id: ProjectId, task_id: str) -> TaskModel | None:
     stmt = select(TaskModel).where(
         TaskModel.project_id == project_id,
         TaskModel.task_id == task_id,
@@ -535,7 +538,7 @@ def _resolve_task(session: Session, project_id: int, task_id: str) -> TaskModel 
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_plan(session: Session, project_id: int, scope: str) -> PlanModel | None:
+def _resolve_plan(session: Session, project_id: ProjectId, scope: str) -> PlanModel | None:
     stmt = select(PlanModel).where(
         PlanModel.project_id == project_id,
         PlanModel.scope == scope,
@@ -543,7 +546,7 @@ def _resolve_plan(session: Session, project_id: int, scope: str) -> PlanModel | 
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_module(session: Session, project_id: int, module_id: str) -> ModuleModel | None:
+def _resolve_module(session: Session, project_id: ProjectId, module_id: str) -> ModuleModel | None:
     stmt = select(ModuleModel).where(
         ModuleModel.project_id == project_id,
         ModuleModel.module_id == module_id,
@@ -558,7 +561,7 @@ def _resolve_module(session: Session, project_id: int, module_id: str) -> Module
 
 def _build_document_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc: DocumentModel,
     depth: str,
     budget: _Budget,
@@ -616,7 +619,7 @@ def _build_document_context(
 
 def _build_task_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task: TaskModel,
     depth: str,
     budget: _Budget,
@@ -687,7 +690,7 @@ def _build_task_context(
 
 def _build_plan_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     plan: PlanModel,
     depth: str,
     budget: _Budget,
@@ -724,7 +727,7 @@ def _build_plan_context(
 
 def _build_module_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     module: ModuleModel,
     depth: str,
     budget: _Budget,
@@ -772,7 +775,7 @@ def _build_module_context(
 
 
 def _live_scenarios(
-    session: Session, project_id: int, views: Iterable[relation_service.RelationView]
+    session: Session, project_id: ProjectId, views: Iterable[relation_service.RelationView]
 ) -> dict[str, dict[str, Any]]:
     """Карточки сценариев из связей, ``scenario_id`` → поля; ``retired`` пропущены."""
     keys = {v.other.key for v in views if v.other and v.other.kind is RefKind.SCENARIO}
@@ -797,7 +800,7 @@ def _live_scenarios(
 
 
 def _criteria_with_scenarios(
-    session: Session, project_id: int, story: UserStoryModel, budget: _Budget
+    session: Session, project_id: ProjectId, story: UserStoryModel, budget: _Budget
 ) -> list[dict[str, Any]]:
     """Критерии истории и сценарии, что их проверяют.
 
@@ -827,7 +830,7 @@ def _criteria_with_scenarios(
 
 
 def _direct_relations(
-    session: Session, project_id: int, ref: str
+    session: Session, project_id: ProjectId, ref: str
 ) -> list[relation_service.RelationView]:
     """Прямые связи сущности (только чтение графа RFC 39); неизвестный адрес — пусто."""
     try:
@@ -839,7 +842,7 @@ def _direct_relations(
 def _relations_into(
     packet: _Packet,
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     views: Sequence[relation_service.RelationView],
     budget: _Budget,
     *,
@@ -895,7 +898,7 @@ def _start_new_packet(budget: _Budget, summary: dict[str, Any], query: str) -> _
 
 
 def _build_question_context(
-    session: Session, project_id: int, qid: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, qid: str, depth: str, budget: _Budget
 ) -> _Packet:
     q = question_service.get(session, project_id, qid)
     if q is None or q.row_id is None:
@@ -930,7 +933,7 @@ def _build_question_context(
 
 
 def _build_adr_context(
-    session: Session, project_id: int, adr_id: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, adr_id: str, depth: str, budget: _Budget
 ) -> _Packet:
     adr = adr_service.get(session, project_id, adr_id)
     if adr is None:
@@ -958,7 +961,7 @@ def _build_adr_context(
 
 
 def _build_story_context(
-    session: Session, project_id: int, story_id: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, story_id: str, depth: str, budget: _Budget
 ) -> _Packet:
     story = session.execute(
         select(UserStoryModel).where(
@@ -1134,7 +1137,7 @@ def _semantic_hits(query: str) -> list[SearchHit]:
 
 def _assemble(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     target_kind: str,
     target_id: str,
     depth: str,
@@ -1198,7 +1201,7 @@ _QUESTION_TARGET_KINDS = {"document": "document", "task": "task"}
 
 
 def _open_questions(
-    session: Session, project_id: int, target_kind: str, target_id: str
+    session: Session, project_id: ProjectId, target_kind: str, target_id: str
 ) -> list[dict[str, Any]]:
     link_kind = _QUESTION_TARGET_KINDS.get(target_kind)
     return question_service.open_questions_for_context(
@@ -1210,7 +1213,7 @@ def _open_questions(
     )
 
 
-def _master_stale(session: Session, project_id: int) -> bool:
+def _master_stale(session: Session, project_id: ProjectId) -> bool:
     """MASTER проекта в ``stale_export``/``edited_in_place``/``conflict`` (RFC 27 F11).
 
     ``master_excerpt`` читается с диска, а не из БД: при дрейфе выдержка
@@ -1255,7 +1258,7 @@ def _master_stale(session: Session, project_id: int) -> bool:
 
 def context_get(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     target_kind: str,
     target_id: str,
     depth: str = "L1",

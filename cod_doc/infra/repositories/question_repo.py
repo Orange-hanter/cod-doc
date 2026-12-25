@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
@@ -22,6 +22,9 @@ from cod_doc.infra.models import (
     QuestionOptionModel,
 )
 from cod_doc.infra.repositories.base import BaseRepository
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 class OpenQuestionRepository(BaseRepository[OpenQuestion, OpenQuestionModel]):
@@ -71,7 +74,7 @@ class OpenQuestionRepository(BaseRepository[OpenQuestion, OpenQuestionModel]):
             kwargs["last_updated"] = entity.last_updated
         return OpenQuestionModel(**kwargs)
 
-    def get_by_question_id(self, project_id: int, question_id: str) -> OpenQuestion | None:
+    def get_by_question_id(self, project_id: ProjectId, question_id: str) -> OpenQuestion | None:
         stmt = select(OpenQuestionModel).where(
             OpenQuestionModel.project_id == project_id,
             OpenQuestionModel.question_id == question_id,

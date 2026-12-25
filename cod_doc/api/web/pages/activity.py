@@ -13,18 +13,19 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Final
+from typing import Any, Final
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_ACTIVITY, assist_target
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ActorKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import activity_service
 
 router = APIRouter()
@@ -46,7 +47,7 @@ _SCOPE_PATH: Final[dict[str, str]] = {"document": "doc", "doc": "doc", "task": "
 
 
 def _rows(
-    session: Session, project_id: int, kinds: tuple[str, ...], since: datetime
+    session: Session, project_id: ProjectId, kinds: tuple[str, ...], since: datetime
 ) -> list[dict[str, Any]]:
     """Последние события перечисленных видов актора, свежие сверху."""
     items: list[dict[str, Any]] = []
@@ -102,7 +103,7 @@ def _by_day(
 def activity_feed(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     who: str = "people",
 ) -> HTMLResponse:
     """Лента за неделю: люди и агенты строками, рутины — сводкой дня."""

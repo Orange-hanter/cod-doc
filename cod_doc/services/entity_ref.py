@@ -58,6 +58,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Нарратив истории длинный; в заголовок идёт начало.
 _STORY_TITLE_CHARS = 80
 
@@ -89,7 +91,7 @@ class ResolvedRef:
     title: str
 
 
-def _query(kind: RefKind, project_id: int) -> tuple[Any, Any, Any]:
+def _query(kind: RefKind, project_id: ProjectId) -> tuple[Any, Any, Any]:
     """`select(uid, row_id, key, title)` вида, выражение ключа и колонка uid."""
     if kind in _PLAIN:
         model, key, title = _PLAIN[kind]
@@ -128,7 +130,7 @@ def _query(kind: RefKind, project_id: int) -> tuple[Any, Any, Any]:
 
 def _fetch(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: RefKind,
     *,
     keys: set[str] | None = None,
@@ -156,7 +158,7 @@ def _check_entity(kind: RefKind) -> None:
 
 
 def resolve_many(
-    session: Session, project_id: int, refs: Iterable[EntityRef]
+    session: Session, project_id: ProjectId, refs: Iterable[EntityRef]
 ) -> dict[EntityRef, ResolvedRef]:
     """Найденные ссылки → `ResolvedRef`; ненайденных в ответе нет. Один запрос на вид."""
     by_kind: dict[RefKind, set[str]] = defaultdict(set)
@@ -170,13 +172,13 @@ def resolve_many(
     return found
 
 
-def resolve(session: Session, project_id: int, ref: EntityRef) -> ResolvedRef | None:
+def resolve(session: Session, project_id: ProjectId, ref: EntityRef) -> ResolvedRef | None:
     """`None` — сущности нет в проекте; `ValueError` — `code`/`url` (не строки БД)."""
     return resolve_many(session, project_id, [ref]).get(ref)
 
 
 def resolve_row(
-    session: Session, project_id: int, kind: RefKind, row_id: int
+    session: Session, project_id: ProjectId, kind: RefKind, row_id: int
 ) -> ResolvedRef | None:
     """Сущность по ``row_id`` (адрес ревизии); ``None`` — нет в проекте."""
     _check_entity(kind)
@@ -190,7 +192,7 @@ def resolve_row(
 
 
 def describe(
-    session: Session, project_id: int, items: Iterable[tuple[RefKind, str]]
+    session: Session, project_id: ProjectId, items: Iterable[tuple[RefKind, str]]
 ) -> dict[str, ResolvedRef]:
     """`uid` → строка с текущим ключом и заголовком. Удалённых и чужого проекта нет."""
     by_kind: dict[RefKind, set[str]] = defaultdict(set)
@@ -205,7 +207,7 @@ def describe(
 
 
 def display_refs(
-    session: Session, project_id: int, items: Iterable[tuple[RefKind, str]]
+    session: Session, project_id: ProjectId, items: Iterable[tuple[RefKind, str]]
 ) -> dict[str, EntityRef]:
     """`uid` → текущий `kind:key` для вывода. Удалённых и чужого проекта в ответе нет."""
     return {

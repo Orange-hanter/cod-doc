@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import ProjectEntry
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.story_service import StoryRoles
 
 
@@ -82,7 +83,7 @@ def _enter_project(factory: sessionmaker[Session], slug: str) -> None:
         raise request_identity.AccessDeniedError(msg)
 
 
-def require_project_id(session: Any, project: str | None) -> int:
+def require_project_id(session: Any, project: str | None) -> ProjectId:
     """Look up DB project row_id by slug; raise ValueError if missing.
 
     Cycle-4: ``project=None`` falls back to workspace default.

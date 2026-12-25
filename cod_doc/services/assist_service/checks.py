@@ -44,6 +44,8 @@ from .lens_context import revision_owner, touched_anchors
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
     from .lenses import Lens, TargetInfo
 
 __all__ = [
@@ -101,7 +103,7 @@ class Remark:
 
 
 def run_checks(
-    session: Session, project_id: int, lens: Lens, info: TargetInfo
+    session: Session, project_id: ProjectId, lens: Lens, info: TargetInfo
 ) -> tuple[Remark, ...]:
     found = lens.checks(session, project_id, info)
     if len(found) <= CHECK_MAX_REMARKS:
@@ -161,7 +163,7 @@ def _figures(doc_key: str, anchor: str, body: str) -> list[Remark]:
     return out
 
 
-def document_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def document_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     doc = session.scalars(
         select(DocumentModel).where(
             DocumentModel.project_id == project_id, DocumentModel.doc_key == info.ref
@@ -219,7 +221,7 @@ def document_checks(session: Session, project_id: int, info: TargetInfo) -> list
 # --- question ----------------------------------------------------------------------------
 
 
-def question_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def question_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     q = question_service.get(session, project_id, info.ref)
     assert q is not None and q.row_id is not None
     ref = f"question:{q.question_id}"
@@ -285,7 +287,7 @@ _PLAN_CHECKS: Final[tuple[AggRule[PlanFacts], ...]] = (
 _PLAN_SEVERITY: Final[dict[str, Severity]] = {"plan.cycle": "error"}
 
 
-def plan_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def plan_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     """Одно замечание на правило; в ``sources`` — все найденные объекты, не только первые."""
     facts = plan_facts(session, project_id, info.ref)
     out = []
@@ -310,7 +312,7 @@ def _deletes_section(diff: str) -> bool:
     return isinstance(data, dict) and data.get("op") == "delete_section"
 
 
-def _referenced_anchor(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def _referenced_anchor(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     """Ревизия задела якорь, на который ссылаются секции других документов."""
     rev = revision_service.get(session, info.ref, project_id=project_id)
     owner = revision_owner(session, project_id, rev) if rev is not None else None
@@ -349,7 +351,7 @@ def _referenced_anchor(session: Session, project_id: int, info: TargetInfo) -> l
     return out
 
 
-def revision_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def revision_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     return _referenced_anchor(session, project_id, info)
 
 
@@ -358,7 +360,7 @@ def revision_checks(session: Session, project_id: int, info: TargetInfo) -> list
 type _Near = list[tuple[relation_service.RelationView, str | None]]
 
 
-def _adr_neighbours(session: Session, project_id: int, ref: str) -> _Near:
+def _adr_neighbours(session: Session, project_id: ProjectId, ref: str) -> _Near:
     """Соседи по связям ``adr_graph`` со статусом; ``None`` — сосед не найден."""
     try:
         views = relation_service.relations(
@@ -373,7 +375,9 @@ def _adr_neighbours(session: Session, project_id: int, ref: str) -> _Near:
     return out
 
 
-def _depends_on_retired(session: Session, project_id: int, ref: str, near: _Near) -> list[Remark]:
+def _depends_on_retired(
+    session: Session, project_id: ProjectId, ref: str, near: _Near
+) -> list[Remark]:
     """Связь «уточняет/опирается» на отменённый или заменённый ADR без связи на замену."""
     linked = {v.other_ref for v, _ in near}
     out = []
@@ -414,7 +418,7 @@ def _conflicting_neighbours(ref: str, near: _Near) -> list[Remark]:
     ]
 
 
-def adr_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def adr_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     if info.state != "accepted":
         return []
     ref = f"adr:{info.ref}"
@@ -434,7 +438,7 @@ def _lines_lost(diff: str) -> int:
     return sum(int(old or 1) - int(new or 1) for old, new in _HUNK.findall(diff))
 
 
-def _shrunk(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def _shrunk(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     """Последняя правка секции убрала больше ``SECTION_SHRINK_RATIO`` строк тела."""
     found = find_section(session, project_id, info.ref)
     if found is None:
@@ -460,5 +464,5 @@ def _shrunk(session: Session, project_id: int, info: TargetInfo) -> list[Remark]
     ]
 
 
-def section_checks(session: Session, project_id: int, info: TargetInfo) -> list[Remark]:
+def section_checks(session: Session, project_id: ProjectId, info: TargetInfo) -> list[Remark]:
     return _shrunk(session, project_id, info)

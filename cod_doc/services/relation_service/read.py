@@ -56,6 +56,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _K = RefKind
 _OUT: Literal["out"] = "out"
 _IN: Literal["in"] = "in"
@@ -103,7 +105,7 @@ def _types_of(loaded: Loaded, token: str, f: RefKind, t: RefKind) -> tuple[str, 
     return rt.name, rt.inverse, rt.symmetric
 
 
-def _authored(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _authored(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     rows = session.scalars(
         select(RelationModel)
         .where(
@@ -209,7 +211,7 @@ def _adr_edges(session: Session, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     return out
 
 
-def _adr_task(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _adr_task(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     out: list[_Raw] = []
     if me.kind is _K.ADR:
         for task_key, relation in session.execute(
@@ -246,7 +248,7 @@ _LEGACY: tuple[tuple[str, Any, Any, Any, RefKind], ...] = (
 )  # fmt: skip
 
 
-def _legacy(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _legacy(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     out: list[_Raw] = []
     for source, link, fk, owner, owner_kind in _LEGACY:
         note = link.note if hasattr(link, "note") else literal(None)
@@ -288,7 +290,7 @@ def _link_target(link: LinkModel) -> tuple[RefKind, str] | None:
     return None
 
 
-def _prose(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
+def _prose(session: Session, pid: ProjectId, me: ResolvedRef) -> list[_Raw]:
     out: list[_Raw] = []
     base = select(LinkModel).where(LinkModel.project_id == pid)
     if me.kind in {_K.DOCUMENT, _K.SECTION}:
@@ -329,7 +331,7 @@ def _prose(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
     return out
 
 
-def _commits(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
+def _commits(session: Session, pid: ProjectId, me: ResolvedRef) -> list[_Raw]:
     if me.kind is not _K.TASK:
         return []
     return [
@@ -350,7 +352,7 @@ def _commits(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
     ]
 
 
-def _views(session: Session, pid: int, raws: list[_Raw]) -> list[RelationView]:
+def _views(session: Session, pid: ProjectId, raws: list[_Raw]) -> list[RelationView]:
     by_uid = describe(session, pid, {(r.kind, r.uid) for r in raws if r.uid})
     keyed = [
         EntityRef(r.kind, r.key)
@@ -391,7 +393,7 @@ def _views(session: Session, pid: int, raws: list[_Raw]) -> list[RelationView]:
 def edges(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     type_name: str,
     from_kind: RefKind,
     to_kinds: frozenset[RefKind],
@@ -439,7 +441,7 @@ def edges(
 def relations(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     ref: str,
     direction: str = "both",
     types: Sequence[str] | None = None,

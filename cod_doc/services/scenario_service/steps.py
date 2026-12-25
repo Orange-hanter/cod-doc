@@ -24,6 +24,8 @@ from .confirmation import drop_after_edit, text_of
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def list_steps(session: Session, scenario_row_id: int) -> list[ScenarioStep]:
     return ScenarioStepRepository(session).list_for_scenario(scenario_row_id)
@@ -32,7 +34,7 @@ def list_steps(session: Session, scenario_row_id: int) -> list[ScenarioStep]:
 def set_steps(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     steps: list[str],
     author: str,
@@ -137,7 +139,7 @@ def _diff_steps(
 def add_step(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     text: str,
     author: str,

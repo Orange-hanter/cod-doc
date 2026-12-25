@@ -69,6 +69,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
 __all__ = [
@@ -216,7 +217,7 @@ class _Context(Protocol):
     def __call__(
         self,
         s: Session,
-        p: int,
+        p: ProjectId,
         info: TargetInfo,
         target: TargetRef,
         chips: Sequence[Mapping[str, Any]],
@@ -232,12 +233,12 @@ class _Context(Protocol):
 class Lens:
     name: str
     target_kind: AssistTargetKind
-    resolve: Callable[[Session, int, TargetRef], TargetInfo]
+    resolve: Callable[[Session, ProjectId, TargetRef], TargetInfo]
     #: Пакет контекста хода (ASI-017): предмет, чипы сессии, политика приватности, бюджет.
     context: _Context
-    gaps: Callable[[Session, int, TargetInfo], list[Gap]]
+    gaps: Callable[[Session, ProjectId, TargetInfo], list[Gap]]
     #: Детерминированные замечания режима check (ASI-078); у линз без правил — пусто.
-    checks: Callable[[Session, int, TargetInfo], list[Remark]]
+    checks: Callable[[Session, ProjectId, TargetInfo], list[Remark]]
     ops: Mapping[str, tuple[str, ...]]  # ключ — значение AssistMode
     read_tools: tuple[str, ...]
     turn_access: Literal["writer", "question"]
@@ -250,7 +251,7 @@ class Lens:
 # --- question ----------------------------------------------------------------------------
 
 
-def _resolve_question(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_question(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     q = question_service.get(session, project_id, target.ref)
     if q is None or q.row_id is None:
         raise AssistTargetError(target.kind, target.ref)
@@ -273,7 +274,7 @@ def _resolve_question(session: Session, project_id: int, target: TargetRef) -> T
 # --- document ----------------------------------------------------------------------------
 
 
-def _resolve_document(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_document(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     doc = session.scalars(
         select(DocumentModel).where(
             DocumentModel.project_id == project_id, DocumentModel.doc_key == target.ref
@@ -297,7 +298,7 @@ def _resolve_document(session: Session, project_id: int, target: TargetRef) -> T
 # --- section -----------------------------------------------------------------------------
 
 
-def _resolve_section(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_section(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     # ``TargetRef.parse('section:key#a')`` отдаёт якорь отдельно, веб и MCP — в ref
     ref = target.ref if "#" in target.ref else f"{target.ref}#{target.anchor or ''}"
     found = find_section(session, project_id, ref)
@@ -320,7 +321,7 @@ def _resolve_section(session: Session, project_id: int, target: TargetRef) -> Ta
 # --- task --------------------------------------------------------------------------------
 
 
-def _resolve_task(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_task(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     task = task_service.get(session, target.ref, project_id=project_id)
     if task is None or task.row_id is None or task.task_id is None:
         raise AssistTargetError(target.kind, target.ref)
@@ -346,7 +347,7 @@ def _open_task_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
 # --- plan --------------------------------------------------------------------------------
 
 
-def _resolve_plan(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_plan(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     # ref — scope: row_id не совпадает на репликах и не читается человеком (RFC 37 §22)
     plan = plan_service.get_by_scope(session, target.ref, project_id=project_id)
     if plan is None or plan.row_id is None:
@@ -367,7 +368,7 @@ def _resolve_plan(session: Session, project_id: int, target: TargetRef) -> Targe
 # --- story -------------------------------------------------------------------------------
 
 
-def _resolve_story(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_story(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     story = story_service.get(session, target.ref, project_id=project_id)
     if story is None or story.row_id is None:
         raise AssistTargetError(target.kind, target.ref)
@@ -393,7 +394,7 @@ def _resolve_story(session: Session, project_id: int, target: TargetRef) -> Targ
 # --- adr ---------------------------------------------------------------------------------
 
 
-def _resolve_adr(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_adr(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     adr = adr_service.get(session, project_id, target.ref)
     if adr is None:
         raise AssistTargetError(target.kind, target.ref)
@@ -418,7 +419,7 @@ def _proposed_adr_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]
 # --- finding -----------------------------------------------------------------------------
 
 
-def _resolve_finding(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_finding(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     f = finding_service.get_finding(session, project_id, target.ref)
     if f is None:
         raise AssistTargetError(target.kind, target.ref)
@@ -445,7 +446,7 @@ def _open_finding_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]
 # --- curator_item ------------------------------------------------------------------------
 
 
-def _resolve_curator_item(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_curator_item(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     item = curator_items.find_item(session, project_id, target.ref)
     refs = lens_context.mentioned_sources(session, project_id, target.ref)
     return TargetInfo(
@@ -476,7 +477,7 @@ def _item_ops(info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ...]:
 # --- revision ----------------------------------------------------------------------------
 
 
-def _resolve_revision(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_revision(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     if ".." in target.ref:  # сервиса диффа между ревизиями нет (§14.2)
         raise AssistTargetError(target.kind, target.ref, "диапазон ревизий не поддерживается")
     rev = revision_service.get(session, target.ref, project_id=project_id)
@@ -498,7 +499,7 @@ def _resolve_revision(session: Session, project_id: int, target: TargetRef) -> T
 # --- project -----------------------------------------------------------------------------
 
 
-def _resolve_project(session: Session, project_id: int, target: TargetRef) -> TargetInfo:
+def _resolve_project(session: Session, project_id: ProjectId, target: TargetRef) -> TargetInfo:
     if target.ref:
         raise AssistTargetError(target.kind, target.ref, "у предмета project нет ref")
     project = session.get(ProjectModel, project_id)
@@ -518,7 +519,7 @@ def _resolve_project(session: Session, project_id: int, target: TargetRef) -> Ta
 
 def _packet(
     s: Session,
-    p: int,
+    p: ProjectId,
     info: TargetInfo,
     target: TargetRef,
     chips: Sequence[Mapping[str, Any]],
@@ -982,6 +983,8 @@ def ops_for(lens: Lens, info: TargetInfo, ops: tuple[str, ...]) -> tuple[str, ..
     return lens.ops_filter(info, ops) if lens.ops_filter is not None else ops
 
 
-def resolve_target(session: Session, project_id: int, target: TargetRef) -> tuple[Lens, TargetInfo]:
+def resolve_target(
+    session: Session, project_id: ProjectId, target: TargetRef
+) -> tuple[Lens, TargetInfo]:
     lens = lens_for(target)
     return lens, lens.resolve(session, project_id, target)

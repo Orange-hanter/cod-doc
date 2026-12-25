@@ -61,6 +61,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Сколько блокер должен пролежать закрытым, чтобы ребро считалось мёртвым.
 #: Месяц — дольше любого спринта: за это время незапущенная зависимая задача
 #: уже не «ждёт блокер», а просто забыта вместе с ребром.
@@ -244,7 +246,9 @@ def assess_sections(sections: Iterable[SectionRow]) -> list[GraphIssue]:
     return issues
 
 
-def assess(session: Session, project_id: int, *, now: datetime | None = None) -> list[GraphIssue]:
+def assess(
+    session: Session, project_id: ProjectId, *, now: datetime | None = None
+) -> list[GraphIssue]:
     """Прочитать рёбра и секции проекта двумя запросами и посчитать проблемы."""
     from sqlalchemy import select
     from sqlalchemy.orm import aliased
@@ -332,7 +336,7 @@ def _seed_for(issue: GraphIssue) -> FindingSeed:
 def sync(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     project_slug: str,
     now: datetime | None = None,
     author: str = DEFAULT_AUTHOR,

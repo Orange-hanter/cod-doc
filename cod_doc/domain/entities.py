@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class DocumentType(StrEnum):
     """Catalogue of document types cod-doc can store.
@@ -504,7 +506,7 @@ class Project:
     slug: str
     title: str
     root_path: str
-    row_id: int | None = None
+    row_id: ProjectId | None = None
     created: datetime | None = None
     updated: datetime | None = None
     config: dict[str, Any] = field(default_factory=dict)
@@ -512,7 +514,7 @@ class Project:
 
 @dataclass(slots=True)
 class Document:
-    project_id: int
+    project_id: ProjectId
     doc_key: str
     path: str
     type: DocumentType
@@ -550,7 +552,7 @@ class DocNode:
     другого типа.
     """
 
-    project_id: int
+    project_id: ProjectId
     node_key: str
     title: str
     position: int
@@ -580,7 +582,7 @@ class Section:
 
 @dataclass(slots=True)
 class Link:
-    project_id: int
+    project_id: ProjectId
     from_section_id: int
     raw: str
     kind: LinkKind
@@ -596,7 +598,7 @@ class Link:
 
 @dataclass(slots=True)
 class Plan:
-    project_id: int
+    project_id: ProjectId
     scope: str
     row_id: int | None = None
     principle: str | None = None
@@ -628,7 +630,7 @@ class PlanSection:
 
 @dataclass(slots=True)
 class Task:
-    project_id: int
+    project_id: ProjectId
     task_id: str
     plan_id: int
     section_id: int
@@ -658,7 +660,7 @@ class StorySection:
     Поэтому допустимы только ``[a-z0-9-]`` — см. ``validate_section_key``.
     """
 
-    project_id: int
+    project_id: ProjectId
     key: str
     title: str
     position: int
@@ -675,7 +677,7 @@ class StorySection:
 
 @dataclass(slots=True)
 class UserStory:
-    project_id: int
+    project_id: ProjectId
     story_id: str
     narrative: str
     status: UserStoryStatus
@@ -719,7 +721,7 @@ class Scenario:
     modules are registered.
     """
 
-    project_id: int
+    project_id: ProjectId
     scenario_id: str
     title: str
     kind: ScenarioKind
@@ -776,7 +778,7 @@ class OpenQuestion:
     в документ смешала бы нерешённое с описанием системы.
     """
 
-    project_id: int
+    project_id: ProjectId
     question_id: str
     title: str
     question: str
@@ -823,7 +825,7 @@ class QuestionLink:
 
 @dataclass(slots=True)
 class Module:
-    project_id: int
+    project_id: ProjectId
     module_id: str
     name: str
     status: ModuleStatus
@@ -835,7 +837,7 @@ class Module:
 @dataclass(slots=True)
 class Revision:
     revision_id: str
-    project_id: int
+    project_id: ProjectId
     entity_kind: EntityKind
     entity_id: int
     author: str
@@ -944,7 +946,7 @@ class AssistAccessLevel(StrEnum):
 
 @dataclass(slots=True)
 class AssistPolicy:
-    project_id: int
+    project_id: ProjectId
     access_level: AssistAccessLevel
     changed_by: str
     changed_at: datetime | None
@@ -958,7 +960,7 @@ class AssistPolicy:
 @dataclass(slots=True)
 class AssistSession:
     row_id: int
-    project_id: int
+    project_id: ProjectId
     session_id: str
     target_kind: AssistTargetKind
     target_ref: str

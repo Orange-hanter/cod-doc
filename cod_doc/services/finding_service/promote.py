@@ -12,6 +12,8 @@ from cod_doc.services.finding_service.queries import get_finding
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 FINDING_STATUS_PROMOTED = "promoted"
 
@@ -30,7 +32,7 @@ def _severity_to_priority(severity: str) -> Priority:
 def promote_finding(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_id: int,
     on_finding: str,
     plan_id: int,
@@ -151,7 +153,7 @@ def promote_finding(
 def promote_finding_by_ref(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
     plan_scope: str,
     section_letter: str,

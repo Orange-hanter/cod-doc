@@ -21,13 +21,15 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 console = Console()
 
 _KINDS = {"story": "история", "plan": "RFC", "task": "поддержка"}
 
 
 @contextmanager
-def _open(ctx: click.Context, project: str) -> Iterator[tuple[Session, int]]:
+def _open(ctx: click.Context, project: str) -> Iterator[tuple[Session, ProjectId]]:
     from cod_doc.cli._common import require_project_id_click
     from cod_doc.infra.db import db_for_entry, transactional
 

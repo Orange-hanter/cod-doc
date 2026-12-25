@@ -14,6 +14,8 @@ from cod_doc.infra.repositories.base import BaseRepository, require_int_project_
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class PlanRepository(BaseRepository[Plan, PlanModel]):
     model_cls = PlanModel
@@ -51,7 +53,7 @@ class PlanRepository(BaseRepository[Plan, PlanModel]):
             kwargs["last_updated"] = entity.last_updated
         return PlanModel(**kwargs)
 
-    def get_by_scope(self, scope: str, *, project_id: int) -> Plan | None:
+    def get_by_scope(self, scope: str, *, project_id: ProjectId) -> Plan | None:
         # STO-023: scope уникален в проекте (0047), без project_id hub-БД с
         # одинаковым scope в двух проектах дала бы MultipleResultsFound.
         require_int_project_id(project_id)
@@ -60,7 +62,7 @@ class PlanRepository(BaseRepository[Plan, PlanModel]):
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
-    def section_count_in_scopes(self, scopes: Sequence[str], project_id: int) -> int:
+    def section_count_in_scopes(self, scopes: Sequence[str], project_id: ProjectId) -> int:
         """Сколько секций у планов проекта с одним из ``scopes`` — для «отпечатка» гонки."""
         return int(
             self.session.execute(

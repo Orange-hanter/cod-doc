@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 
 from cod_doc.domain.entities import Link, LinkKind
 from cod_doc.infra.models import LinkModel, SectionModel
 from cod_doc.infra.repositories.base import BaseRepository
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 class LinkRepository(BaseRepository[Link, LinkModel]):
@@ -56,7 +59,7 @@ class LinkRepository(BaseRepository[Link, LinkModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def list_for_doc_key(self, project_id: int, doc_key: str) -> list[Link]:
+    def list_for_doc_key(self, project_id: ProjectId, doc_key: str) -> list[Link]:
         stmt = select(LinkModel).where(
             LinkModel.project_id == project_id,
             LinkModel.to_doc_key == doc_key,
@@ -69,7 +72,7 @@ class LinkRepository(BaseRepository[Link, LinkModel]):
             self.session.delete(model)
         self.session.flush()
 
-    def incoming_counts(self, project_id: int) -> dict[str, int]:
+    def incoming_counts(self, project_id: ProjectId) -> dict[str, int]:
         """``doc_key → сколько документов на него ссылается``.
 
         Один агрегат на весь список. Документ без входящих ссылок — сигнал, что
@@ -86,7 +89,7 @@ class LinkRepository(BaseRepository[Link, LinkModel]):
         )
         return {row[0]: int(row[1]) for row in self.session.execute(stmt) if row[0]}
 
-    def outgoing_counts(self, project_id: int) -> dict[int, int]:
+    def outgoing_counts(self, project_id: ProjectId) -> dict[int, int]:
         """``document_id → сколько ссылок уходит из его секций``.
 
         Источник ссылки — секция, а не документ, поэтому счёт идёт через join

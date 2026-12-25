@@ -8,23 +8,24 @@ ASI-061: плюс суточный учёт ``llm_spend`` по корзинам 
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_COSTS, assist_target
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import llm_spend, trace_service
 from cod_doc.services.assist_service import policy
 
 router = APIRouter()
 
 
-def _spend(session: Session, project_id: int) -> dict[str, Any] | None:
+def _spend(session: Session, project_id: ProjectId) -> dict[str, Any] | None:
     """Блок «Суточный расход»; ``None`` — схема без ``llm_spend`` (блок скрыт)."""
     cfg = get_config()
     today = llm_spend.utc_day()
@@ -52,7 +53,7 @@ def _spend(session: Session, project_id: int) -> dict[str, Any] | None:
 def costs_dashboard(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     proj = get_project(slug)
     session, project_db_id = db

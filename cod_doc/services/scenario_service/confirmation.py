@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Scenario
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import ScenarioModel
 
 
@@ -79,7 +80,7 @@ def drop_after_edit(model: ScenarioModel, text: str) -> bool:
 def confirm(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     author: str,
     reason: str | None = None,

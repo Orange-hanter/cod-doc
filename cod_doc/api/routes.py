@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from cod_doc.agent.orchestrator import Orchestrator
 from cod_doc.api import legacy_tasks
@@ -25,6 +26,7 @@ from cod_doc.api.schemas import ConfigUpdate, ProjectCreate, TaskCreate
 from cod_doc.config import SECRET_FIELDS, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory
 from cod_doc.services import project_health_service, project_stats, task_service
 from cod_doc.services.project_lookup import find_project_id
@@ -154,7 +156,7 @@ def _id_list(value: object) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
 
 
-def _legacy_session(name: str) -> tuple[Any, int]:
+def _legacy_session(name: str) -> tuple[Session, ProjectId]:
     """(session, project_id) для DB-backed legacy-эндпоинтов или HTTP-ошибка."""
     resolution = resolve_engine(name)
     if resolution.schema_error is not None:

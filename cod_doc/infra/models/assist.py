@@ -24,6 +24,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, _utcnow
 
 _OPEN_TARGET = "status = 'open' AND target_kind <> 'project'"
@@ -37,7 +39,7 @@ def _counter() -> Mapped[int]:
 class AssistPolicyModel(Base):
     __tablename__ = "assist_policy"
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), primary_key=True
     )
     access_level: Mapped[str] = mapped_column(
@@ -70,7 +72,7 @@ class AssistSessionModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     session_id: Mapped[str] = mapped_column(String(16), nullable=False)

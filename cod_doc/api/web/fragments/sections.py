@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.errors import (
     ConflictWebError,
     NotFoundWebError,
@@ -18,6 +18,7 @@ from cod_doc.api.web.errors import (
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service as docs
 from cod_doc.services import revision_service as revisions
 from cod_doc.services.doc_service import SectionNotFoundError
@@ -72,7 +73,7 @@ def _render_section_edit(
 
 
 def _resolve_section(
-    session: Session, project_db_id: int, doc_key: str, anchor: str
+    session: Session, project_db_id: ProjectId, doc_key: str, anchor: str
 ) -> tuple[Any, Any]:
     """Find (doc, section) for the given (project, doc_key, anchor) or raise NotFound."""
     doc = docs.get(session, project_db_id, doc_key)
@@ -93,7 +94,7 @@ def section_edit_form(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -119,7 +120,7 @@ def section_view_fragment(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Cancel button on the edit form swaps back to this view fragment."""
     proj = get_project(slug)
@@ -142,7 +143,7 @@ def section_patch(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     body: str = Form(...),
     expected_parent_revision_id: str = Form(""),
 ) -> Response:

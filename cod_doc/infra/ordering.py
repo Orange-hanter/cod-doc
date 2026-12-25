@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import InstrumentedAttribute, UOWTransaction
     from sqlalchemy.sql.elements import ColumnElement
 
+    from cod_doc.domain.ids import ProjectId
+
 
 #: Родитель порядка у каждой таблицы с ``RankMixin`` (RFC 29 §3.2).
 PARENTS: dict[str, tuple[str, ...]] = {
@@ -104,7 +106,7 @@ def rank_between(left: str | None, right: str | None) -> str:
         raise
 
 
-def queue_last(session: Session, project_id: int) -> str | None:
+def queue_last(session: Session, project_id: ProjectId) -> str | None:
     """Последний ранг очереди проекта (COR-033) — общий для планов, историй и задач поддержки.
 
     Считаются и строки не в очереди: вернувшись, они не делят ранг с новыми.

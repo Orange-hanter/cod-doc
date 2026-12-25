@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
+
+from cod_doc.api.deps import ProjectDb
+from cod_doc.domain.ids import ProjectId
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -17,7 +20,7 @@ if TYPE_CHECKING:
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_STORIES_LIST, assist_target
 from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
@@ -378,7 +381,7 @@ def _persona_groups(
 def stories_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     group_by: str = "section",
     group_order: str = "count",
     actors_only: bool = False,
@@ -691,7 +694,7 @@ def stories_list(
 def stories_generate(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     intent: str = Form(""),
 ) -> Response:
     """Run the AI generator over MASTER.md, return a draft-preview fragment."""
@@ -729,7 +732,7 @@ def stories_generate(
     return _drafts_fragment(request, proj.entry.name, catalog, drafts, notice)
 
 
-def _persona_catalog(session: Session, project_id: int) -> list[tuple[str, str, str]]:
+def _persona_catalog(session: Session, project_id: ProjectId) -> list[tuple[str, str, str]]:
     """Справочник ролей ``(key, title, kind)`` по названию — для промпта и выбора в форме."""
     personas = persona_lookup.all_for_project(session, project_id)
     return sorted(((p.key, p.title, p.kind) for p in personas), key=lambda p: p[1].casefold())
@@ -758,7 +761,7 @@ def _drafts_fragment(
 async def stories_save(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Persist the selected story drafts."""
     proj = get_project(slug)
@@ -836,7 +839,7 @@ def story_show(
     request: Request,
     slug: str,
     story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     proj = get_project(slug)
     session, project_db_id = db
@@ -934,7 +937,7 @@ def story_show(
 def stories_coverage_analyze(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Run AI coverage analysis over the project's doc inventory.
 
@@ -1018,7 +1021,7 @@ def stories_section_analyze(
     request: Request,
     slug: str,
     section_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Run AI summary for a single section and persist it.
 
@@ -1093,7 +1096,7 @@ def story_update_status(
     request: Request,
     slug: str,
     story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     new_status: str = Form(...),
     reason: str = Form(""),
 ) -> Response:

@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _ID_RE = re.compile(r"^AS-(\d+)$")
 _ID_WIDTH = 3
 _ATTEMPTS = 2  # вставка и один повтор после гонки номера
@@ -66,7 +68,7 @@ def to_policy(m: AssistPolicyModel) -> AssistPolicy:
 
 def upsert_policy(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     values: dict[str, Any],
     changed_by: str,
@@ -98,7 +100,7 @@ def upsert_policy(
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def request_cancel_active(session: Session, project_id: int) -> None:
+def request_cancel_active(session: Session, project_id: ProjectId) -> None:
     """``cancel_requested`` всем активным ходам сессий проекта."""
     session.execute(
         update(AssistTurnModel)
@@ -183,7 +185,9 @@ def to_message(m: AssistMessageModel) -> AssistMessage:
     )
 
 
-def session_by_id(session: Session, project_id: int, session_id: str) -> AssistSessionModel | None:
+def session_by_id(
+    session: Session, project_id: ProjectId, session_id: str
+) -> AssistSessionModel | None:
     return session.scalars(
         select(AssistSessionModel).where(
             AssistSessionModel.project_id == project_id,
@@ -193,7 +197,7 @@ def session_by_id(session: Session, project_id: int, session_id: str) -> AssistS
 
 
 def open_session_for(
-    session: Session, project_id: int, kind: str, ref: str
+    session: Session, project_id: ProjectId, kind: str, ref: str
 ) -> AssistSessionModel | None:
     return session.scalars(
         select(AssistSessionModel)
@@ -208,7 +212,7 @@ def open_session_for(
 
 
 def own_project_session(
-    session: Session, project_id: int, author: str, now: datetime
+    session: Session, project_id: ProjectId, author: str, now: datetime
 ) -> AssistSessionModel | None:
     return session.scalars(
         select(AssistSessionModel)
@@ -223,7 +227,7 @@ def own_project_session(
     ).first()
 
 
-def _next_session_id(session: Session, project_id: int) -> str:
+def _next_session_id(session: Session, project_id: ProjectId) -> str:
     highest = 0
     for value in session.scalars(
         select(AssistSessionModel.session_id).where(AssistSessionModel.project_id == project_id)
@@ -245,7 +249,7 @@ def _insert[M: AssistSessionModel | AssistTurnModel](session: Session, model: M)
 
 def create_session(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     kind: str,
     ref: str,
@@ -289,7 +293,7 @@ def create_session(
 
 def get_or_create_open_session(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     kind: str,
     ref: str,
@@ -466,7 +470,7 @@ def messages(
     return list(session.scalars(stmt.order_by(AssistMessageModel.seq)))
 
 
-def project_slug(session: Session, project_id: int) -> str:
+def project_slug(session: Session, project_id: ProjectId) -> str:
     return session.scalars(select(ProjectModel.slug).where(ProjectModel.row_id == project_id)).one()
 
 

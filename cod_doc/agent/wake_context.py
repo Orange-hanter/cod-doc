@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 PAYLOAD_BUDGET_BYTES = 4096
 """Hard limit on the JSON-encoded ``WakeContext.payload``.
 
@@ -195,7 +197,7 @@ def build_wake_context(
     *,
     reason: WakeReason,
     task_id: str | None = None,
-    project_id: int | None = None,
+    project_id: ProjectId | None = None,
     triggering_doc_ref: str | None = None,
     triggering_revision_id: str | None = None,
     skills_to_preload: list[str] | None = None,

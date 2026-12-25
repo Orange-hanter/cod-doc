@@ -43,8 +43,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _require_section(session: Session, project_id: int, key: str) -> StorySectionModel:
+
+def _require_section(session: Session, project_id: ProjectId, key: str) -> StorySectionModel:
     model = session.scalars(
         select(StorySectionModel).where(
             StorySectionModel.project_id == project_id, StorySectionModel.key == key
@@ -66,7 +68,7 @@ def _clean(value: str | None) -> str | None:
     return (value or "").strip() or None
 
 
-def _spec_doc(session: Session, project_id: int, doc_key: str | None) -> DocumentModel | None:
+def _spec_doc(session: Session, project_id: ProjectId, doc_key: str | None) -> DocumentModel | None:
     if (key := _clean(doc_key)) is None:
         return None
     doc = session.scalars(
@@ -91,7 +93,7 @@ def _journal(fields: dict[str, object]) -> dict[str, object]:
 def create_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     key: str,
     title: str,
     position: int | None = None,
@@ -171,15 +173,15 @@ def create_section(
     return section
 
 
-def list_sections(session: Session, project_id: int) -> list[StorySection]:
+def list_sections(session: Session, project_id: ProjectId) -> list[StorySection]:
     return StorySectionRepository(session).list_for_project(project_id)
 
 
-def get_section(session: Session, project_id: int, key: str) -> StorySection | None:
+def get_section(session: Session, project_id: ProjectId, key: str) -> StorySection | None:
     return StorySectionRepository(session).get_by_key(project_id, key)
 
 
-def sections_by_id(session: Session, project_id: int) -> dict[int, StorySection]:
+def sections_by_id(session: Session, project_id: ProjectId) -> dict[int, StorySection]:
     """``row_id → секция`` для проекта.
 
     ADO-159. Этот резолв разъехался по пяти местам — дважды в
@@ -195,7 +197,9 @@ def sections_by_id(session: Session, project_id: int) -> dict[int, StorySection]
     }
 
 
-def get_section_by_id(session: Session, row_id: int, *, project_id: int) -> StorySection | None:
+def get_section_by_id(
+    session: Session, row_id: int, *, project_id: ProjectId
+) -> StorySection | None:
     """Одна секция по ``row_id`` — одной строкой, без чтения всего проекта.
 
     ADO-159. ``story show`` показывает секцию ровно одной истории, а до этого
@@ -217,7 +221,7 @@ def get_section_by_id(session: Session, row_id: int, *, project_id: int) -> Stor
     return section
 
 
-def section_keys(session: Session, project_id: int) -> dict[int, str]:
+def section_keys(session: Session, project_id: ProjectId) -> dict[int, str]:
     """``row_id → ключ секции``: то, что нужно всем поверхностям.
 
     Ключ, а не ``row_id``, — единственная форма секции, пригодная для
@@ -230,7 +234,7 @@ def section_keys(session: Session, project_id: int) -> dict[int, str]:
 def assign_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     key: str | None,
     author: str,
@@ -335,7 +339,7 @@ def _move_stream_tasks(
 def update_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     key: str,
     title: str | EllipsisType = ...,
     responsibility: str | EllipsisType | None = ...,
@@ -394,7 +398,7 @@ def update_section(
 def merge_sections(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     source_key: str,
     target_key: str,
     author: str,
@@ -451,7 +455,7 @@ def merge_sections(
 def delete_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     key: str,
     author: str,
     reason: str | None = None,

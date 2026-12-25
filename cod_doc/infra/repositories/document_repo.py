@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 
@@ -17,6 +17,9 @@ from cod_doc.domain.entities import (
 from cod_doc.infra import ordering
 from cod_doc.infra.models import DocNodeModel, DocumentModel, SectionModel
 from cod_doc.infra.repositories.base import BaseRepository
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 class DocumentRepository(BaseRepository[Document, DocumentModel]):
@@ -77,7 +80,7 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
             kwargs["last_reviewed"] = entity.last_reviewed
         return DocumentModel(**kwargs)
 
-    def get_by_key(self, project_id: int, doc_key: str) -> Document | None:
+    def get_by_key(self, project_id: ProjectId, doc_key: str) -> Document | None:
         stmt = select(DocumentModel).where(
             DocumentModel.project_id == project_id,
             DocumentModel.doc_key == doc_key,
@@ -85,7 +88,7 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
-    def get_by_path(self, project_id: int, path: str) -> Document | None:
+    def get_by_path(self, project_id: ProjectId, path: str) -> Document | None:
         """Найти документ по пути проекции (`path`), а не по `doc_key`.
 
         ADO-109: overview знает про MASTER только имя файла на диске
@@ -99,7 +102,7 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
         model = self.session.execute(stmt).scalars().first()
         return self._to_domain(model) if model else None
 
-    def list_for_project(self, project_id: int) -> list[Document]:
+    def list_for_project(self, project_id: ProjectId) -> list[Document]:
         stmt = (
             select(DocumentModel)
             .where(DocumentModel.project_id == project_id)
@@ -185,7 +188,7 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
             kwargs["row_id"] = entity.row_id
         return DocNodeModel(**kwargs)
 
-    def get_by_key(self, project_id: int, node_key: str) -> DocNode | None:
+    def get_by_key(self, project_id: ProjectId, node_key: str) -> DocNode | None:
         stmt = select(DocNodeModel).where(
             DocNodeModel.project_id == project_id,
             DocNodeModel.node_key == node_key,
@@ -193,7 +196,7 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[DocNode]:
+    def list_for_project(self, project_id: ProjectId) -> list[DocNode]:
         """Разделы в порядке показа — по рангу (CLO-004, ``ordering.order_by``)."""
         stmt = (
             select(DocNodeModel)
@@ -202,7 +205,7 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def inbox(self, project_id: int) -> DocNode | None:
+    def inbox(self, project_id: ProjectId) -> DocNode | None:
         stmt = select(DocNodeModel).where(
             DocNodeModel.project_id == project_id,
             DocNodeModel.is_inbox.is_(True),
@@ -210,7 +213,7 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
         m = self.session.execute(stmt).scalars().first()
         return self._to_domain(m) if m else None
 
-    def next_position(self, project_id: int) -> int:
+    def next_position(self, project_id: ProjectId) -> int:
         """Следующая позиция в конце списка — агрегатом, а не выгрузкой строк.
 
         Гонка та же, что у ``StorySectionRepository.next_position`` и с тем же
@@ -221,7 +224,7 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
         current = self.session.execute(stmt).scalar()
         return 0 if current is None else int(current) + 1
 
-    def counts_by_node(self, project_id: int) -> dict[int | None, int]:
+    def counts_by_node(self, project_id: ProjectId) -> dict[int | None, int]:
         """``node_id → число документов``; ключ ``None`` — не разложенные.
 
         Один агрегат на весь экран: считать документы по разделу отдельным

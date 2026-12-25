@@ -30,6 +30,7 @@ from cod_doc.services.human_decision import require_human
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.story_verification_service import Run
 
 
@@ -37,7 +38,7 @@ class ScenarioRunError(ValueError):
     """Прогон или отметку нельзя записать."""
 
 
-def _story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
+def _story(session: Session, project_id: ProjectId, story_id: str) -> UserStoryModel:
     story = session.scalar(
         select(UserStoryModel).where(
             UserStoryModel.project_id == project_id, UserStoryModel.story_id == story_id
@@ -70,18 +71,18 @@ def _require_open(session: Session, story: UserStoryModel, author: str) -> Scena
     return run
 
 
-def _view(session: Session, project_id: int, story_id: str, run: ScenarioRunModel) -> Run:
+def _view(session: Session, project_id: ProjectId, story_id: str, run: ScenarioRunModel) -> Run:
     runs = story_verification_service.runs(session, project_id=project_id, story_id=story_id)
     return next(r for r in runs if r.uid == run.uid)
 
 
-def current(session: Session, *, project_id: int, story_id: str, author: str) -> Run | None:
+def current(session: Session, *, project_id: ProjectId, story_id: str, author: str) -> Run | None:
     """Открытый прогон этого человека по истории — с него продолжается проверка."""
     run = _open_run(session, _story(session, project_id, story_id), author)
     return None if run is None else _view(session, project_id, story_id, run)
 
 
-def open_stories(session: Session, *, project_id: int, author: str) -> set[str]:
+def open_stories(session: Session, *, project_id: ProjectId, author: str) -> set[str]:
     """Истории, проверку которых этот человек начал и не закончил."""
     return set(
         session.scalars(
@@ -96,7 +97,7 @@ def open_stories(session: Session, *, project_id: int, author: str) -> set[str]:
     )
 
 
-def last_version(session: Session, *, project_id: int) -> str:
+def last_version(session: Session, *, project_id: ProjectId) -> str:
     """Версия приложения из последнего прогона проекта; прогонов нет — пустая строка."""
     return (
         session.scalar(
@@ -110,7 +111,7 @@ def last_version(session: Session, *, project_id: int) -> str:
 
 
 def start(
-    session: Session, *, project_id: int, story_id: str, author: str, app_version: str
+    session: Session, *, project_id: ProjectId, story_id: str, author: str, app_version: str
 ) -> Run:
     """Начать прогон; открытый прогон этого человека на той же версии продолжается."""
     require_human(author, "проверить историю")
@@ -150,7 +151,7 @@ def start(
 def record(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     scenario_id: str,
     verdict: ScenarioRunVerdict,
@@ -213,7 +214,7 @@ def record(
     return _view(session, project_id, story_id, run)
 
 
-def finish(session: Session, *, project_id: int, story_id: str, author: str) -> Run:
+def finish(session: Session, *, project_id: ProjectId, story_id: str, author: str) -> Run:
     """Закончить свой открытый прогон. Сценарии без отметки остаются непроверенными."""
     require_human(author, "закончить прогон")
     story = _story(session, project_id, story_id)

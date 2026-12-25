@@ -66,6 +66,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 DEFAULT_QUALIFIERS: Mapping[str, str] = {
     "РФ": "market:ru",
     "в РФ": "market:ru",
@@ -419,7 +421,7 @@ def plan(
     return Draft(doc, plans, summary)
 
 
-def draft(session: Session, project_id: int, config: NormalizeConfig | None = None) -> Draft:
+def draft(session: Session, project_id: ProjectId, config: NormalizeConfig | None = None) -> Draft:
     """Черновик по историям и справочнику проекта; БД не меняется.
 
     Текст роли — с рёбер (``role_labels``): старого текста нет с PER-015.
@@ -508,7 +510,7 @@ def _targets(rows: object) -> tuple[dict[str, _Target], list[dict[str, str]]]:
 
 
 def _ensure_catalog(
-    session: Session, project_id: int, entries: Sequence[CatalogEntry], author: str
+    session: Session, project_id: ProjectId, entries: Sequence[CatalogEntry], author: str
 ) -> tuple[int, int]:
     """Создать недостающие роли, у существующих выровнять title/kind/aliases; (создано, изменено)."""
     created = updated = 0
@@ -545,7 +547,7 @@ def _ensure_catalog(
 
 
 def _apply_story(
-    session: Session, project_id: int, sid: str, t: _Target, author: str
+    session: Session, project_id: ProjectId, sid: str, t: _Target, author: str
 ) -> tuple[bool, bool, bool]:
     """Записать одну историю; (нарратив, роли, теги) — что изменилось. Ошибка называет историю."""
     try:
@@ -571,7 +573,7 @@ def _apply_story(
 
 
 def _write(
-    session: Session, project_id: int, data: Mapping[str, object], author: str
+    session: Session, project_id: ProjectId, data: Mapping[str, object], author: str
 ) -> dict[str, object]:
     cfg = load_config(data)
     targets, unresolved = _targets(data.get("rows"))
@@ -607,7 +609,7 @@ def _write(
 
 def apply(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     map_doc: str | Mapping[str, object],
     author: str,
     dry_run: bool = False,

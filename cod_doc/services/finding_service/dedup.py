@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Table
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _TABLE = "finding"
 #: Колонки, которые меняет конфликтная ветка upsert'а.
 _ON_CONFLICT = frozenset({"last_seen_at", "times_seen"})
@@ -55,7 +57,7 @@ class IngestResult:
 def ingest_findings(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     source_run_id: str,
     seeds: list[FindingSeed],
     run_id: str | None = None,
@@ -157,7 +159,7 @@ def ingest_findings(
 def _record_upsert(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_id: int,
     last_seen_before: object,
     author: str,

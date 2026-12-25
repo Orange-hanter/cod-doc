@@ -24,6 +24,8 @@ from ._vocab import load
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _NAME = re.compile(r"[a-z][a-z0-9_]{1,47}")
 _AUTHOR_MAX = 128
 
@@ -31,7 +33,7 @@ _AUTHOR_MAX = 128
 def relation_types(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_kind: str | None = None,
     to_kind: str | None = None,
 ) -> list[RelationTypeInfo]:
@@ -141,7 +143,7 @@ def _builtin_collisions(new: RelationType) -> list[str]:
 
 
 def define_type(
-    session: Session, *, project_id: int, spec: RelationTypeSpec, author: str
+    session: Session, *, project_id: ProjectId, spec: RelationTypeSpec, author: str
 ) -> RelationType:
     """Завести проектный тип. Повтор того же определения — no-op.
 
@@ -192,7 +194,7 @@ def define_type(
     return new
 
 
-def deprecate_type(session: Session, *, project_id: int, name: str, author: str) -> bool:
+def deprecate_type(session: Session, *, project_id: ProjectId, name: str, author: str) -> bool:
     """Запретить новые рёбра типа; старые остаются. `False` — уже устарел."""
     if name in {t.name for t in BUILTIN_TYPES}:
         raise RelationError([f"{name!r} — встроенный тип, его нельзя объявить устаревшим"])

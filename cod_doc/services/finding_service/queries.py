@@ -13,6 +13,8 @@ from cod_doc.services import activity_service, search_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Словарь статусов — RFC 22 §3.2. ``dismissed`` и ``promoted`` терминальны:
 #: это решения человека, и автоматика их не отменяет.
 FINDING_STATUS_OPEN = "open"
@@ -55,7 +57,7 @@ def finding_to_dict(f: FindingModel) -> dict[str, Any]:
     }
 
 
-def _get_model(session: Session, project_id: int, finding_uid: str) -> FindingModel | None:
+def _get_model(session: Session, project_id: ProjectId, finding_uid: str) -> FindingModel | None:
     f = session.execute(
         select(FindingModel).where(FindingModel.finding_uid == finding_uid)
     ).scalar_one_or_none()
@@ -66,7 +68,7 @@ def _get_model(session: Session, project_id: int, finding_uid: str) -> FindingMo
 
 def list_findings(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
     source: str | None = None,
@@ -92,7 +94,7 @@ def list_findings(
 
 def get_finding(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
 ) -> dict[str, Any] | None:
     """Return one finding by its stable ``finding_uid``, or None."""
@@ -103,7 +105,7 @@ def get_finding(
 def dismiss_finding(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
     author: str = "mcp",
     reason: str | None = None,
@@ -142,7 +144,7 @@ def dismiss_finding(
 def reconcile_partition(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     source: str,
     source_ref: str,
     seen_fingerprints: set[str],

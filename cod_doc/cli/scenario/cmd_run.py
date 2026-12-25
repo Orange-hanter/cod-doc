@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.story_verification_service import Run
 
 _AUTHOR = click.option("--author", required=True, help="human:<name> — only a person records")
@@ -27,7 +28,7 @@ _PROJECT = click.option("--project", "-p", required=True, help="Project slug")
 
 
 @contextmanager
-def _in_project(ctx: click.Context, project: str) -> Iterator[tuple[Session, int]]:
+def _in_project(ctx: click.Context, project: str) -> Iterator[tuple[Session, ProjectId]]:
     """Транзакция в проекте; ожидаемый отказ сервиса — красная строка и код 1."""
     from cod_doc.infra.db import transactional
     from cod_doc.services.human_decision import HumanDecisionError

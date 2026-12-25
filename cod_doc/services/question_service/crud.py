@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Порядок выдачи: сначала открытые, внутри — по срочности.
 _STATUS_ORDER = {s: i for i, s in enumerate(QuestionStatus)}
 _PRIORITY_ORDER = {p: i for i, p in enumerate(Priority)}
@@ -76,7 +78,7 @@ def _record(
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     question: str,
     author: str,
@@ -149,7 +151,7 @@ def create(
     return fresh
 
 
-def get(session: Session, project_id: int, question_id: str) -> OpenQuestion | None:
+def get(session: Session, project_id: ProjectId, question_id: str) -> OpenQuestion | None:
     """Вопрос проекта; закреплённый провизорный ``Q-~xxxx`` — по алиасу (CLO-030)."""
     repo = OpenQuestionRepository(session)
     found = repo.get_by_question_id(project_id, question_id)
@@ -162,7 +164,7 @@ def get(session: Session, project_id: int, question_id: str) -> OpenQuestion | N
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: QuestionStatus | None = None,
     owner: str | None = None,
@@ -202,7 +204,7 @@ def list_for_project(
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     author: str,
     title: str | None = None,
@@ -255,7 +257,7 @@ def _mark_chosen(model: OpenQuestionModel, position: int | None) -> None:
 def resolve(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     author: str,
     resolution: str | None = None,
@@ -323,7 +325,7 @@ def resolve(
 def drop(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     author: str,
     resolution: str,
@@ -357,7 +359,7 @@ def drop(
 def reopen(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     author: str,
     reason: str | None = None,
@@ -397,7 +399,7 @@ def reopen(
 def delete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     author: str,
     reason: str | None = None,

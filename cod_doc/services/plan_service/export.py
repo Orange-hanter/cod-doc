@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Task
+    from cod_doc.domain.ids import ProjectId
 
     from ._types import PlanProgress
 
@@ -90,7 +91,7 @@ def _render_dependency_graph(
     return "\n".join(lines) + "\n"
 
 
-def export(session: Session, plan_id: int, *, project_id: int) -> dict[str, str]:
+def export(session: Session, plan_id: int, *, project_id: ProjectId) -> dict[str, str]:
     """Render markdown projections for the plan.
 
     Returns a dict with keys: `progress_overview`, `next_batch`,
@@ -121,7 +122,7 @@ def freeze_projection(
     session: Session,
     plan_id: int,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
     reason: str | None = None,
 ) -> Any:

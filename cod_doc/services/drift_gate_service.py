@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Document
+    from cod_doc.domain.ids import ProjectId
 
 # Маркер идемпотентности: единственный якорь, по которому cod-doc узнаёт
 # собственный комментарий среди чужих. Меняешь формат — теряешь все ранее
@@ -147,7 +148,7 @@ class GateReport:
 
 def _select_docs(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     changed_files: Sequence[str] | None,
 ) -> list[Document]:
     """Документы проекта, суженные до ``changed_files`` (если задан)."""
@@ -304,7 +305,7 @@ def collect(
     session: Session,
     *,
     project: str,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     changed_files: Sequence[str] | None = None,
 ) -> GateReport:

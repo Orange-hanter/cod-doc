@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_REVISIONS, assist_target
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind, Revision
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import activity_service, entity_ref_service
 from cod_doc.services import revision_service as revisions
 from cod_doc.services.curator_ops import CuratorOpError
@@ -219,7 +220,7 @@ def _diff_view(diff: str, *, full: bool) -> dict[str, Any]:
     }
 
 
-def _annotations(session: Session, project_id: int, rev: Revision) -> list[dict[str, Any]]:
+def _annotations(session: Session, project_id: ProjectId, rev: Revision) -> list[dict[str, Any]]:
     """События ``revision.annotated`` этой ревизии: пишутся в области её сущности."""
     try:
         scope_kind, scope_id = annotation_scope(session, project_id, rev.entity_kind, rev.entity_id)
@@ -246,7 +247,7 @@ def revision_show(
     request: Request,
     slug: str,
     revision_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     full: bool = False,
 ) -> HTMLResponse:
     """Одна ревизия: полный дифф, пояснения, соседние ревизии сущности."""

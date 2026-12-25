@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models.structure import CodeStructureSnapshotModel
 
 console = Console()
@@ -41,7 +42,7 @@ def _session(project_name: str, cfg: Config) -> sessionmaker[Session]:
 
 def _pinned(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     head_sha: str | None,
     snapshot_fingerprint: str | None,

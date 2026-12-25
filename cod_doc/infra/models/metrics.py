@@ -14,6 +14,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base
 
 
@@ -31,7 +33,7 @@ class TaskMetricsModel(Base):
         nullable=False,
         unique=True,
     )
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer,
         ForeignKey("project.row_id", ondelete="CASCADE"),
         nullable=False,

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 console = Console()
 log = get_logger("cli.revision")
@@ -36,7 +37,7 @@ def _make_session(project_name: str, cfg: Config) -> sessionmaker[Session]:
     return factory
 
 
-def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: int) -> int:
+def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: ProjectId) -> int:
     """Resolve a user-supplied ref string to an entity row_id.
 
     Ref conventions by kind:

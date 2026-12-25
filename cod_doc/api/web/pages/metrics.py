@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_METRICS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import metrics_service
@@ -21,7 +19,7 @@ router = APIRouter()
 def metrics_dashboard(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     days: int = 30,
 ) -> HTMLResponse:
     """Per-project completion stats: sparkline + percentiles by task type."""

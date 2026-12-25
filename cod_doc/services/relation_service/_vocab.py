@@ -21,6 +21,8 @@ from ._types import RelationError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Тип с бэкендом не в `relation` пишется своим сервисом; диспетчер — REL-017.
 BACKEND_TOOLS = {
     "dependency": "task_add_dependency",
@@ -50,7 +52,7 @@ def to_domain(model: RelationTypeModel) -> RelationType:
     )
 
 
-def load(session: Session, project_id: int) -> Loaded:
+def load(session: Session, project_id: ProjectId) -> Loaded:
     rows = session.scalars(
         select(RelationTypeModel)
         .where(RelationTypeModel.project_id == project_id)

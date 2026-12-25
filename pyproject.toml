@@ -203,6 +203,10 @@ runtime-evaluated-decorators = [
 "cod_doc/api/webhooks.py" = ["TC001", "TC002", "TC003"]
 "cod_doc/api/deps.py" = ["TC001", "TC002", "TC003"]
 "cod_doc/api/web/*.py" = ["TC001", "TC002", "TC003"]
+# FastMCP строит схемы тулов из аннотаций в рантайме — их типы нужны вне TYPE_CHECKING.
+"cod_doc/mcp/tools/*.py" = ["TC001", "TC002", "TC003"]
+# SQLAlchemy читает `Mapped[...]` в рантайме: доменные типы колонок импортируются по-настоящему.
+"cod_doc/infra/models/*.py" = ["TC001"]
 # cod_doc contains intentional Russian text, complex docstrings, and UI labels.
 # RUF001/002/003 are false positives on Cyrillic text.
 # E501 violations are primarily unavoidable long docstrings/signatures.

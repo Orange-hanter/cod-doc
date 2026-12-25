@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = [
     "SUPPORTED_KINDS",
     "curator_item_key",
@@ -49,7 +51,7 @@ def curator_item_key(item: Mapping[str, Any]) -> str | None:
 
 
 def queue(
-    session: Session, project_id: int, *, skip_links: bool, limit: int = QUEUE_LIMIT
+    session: Session, project_id: ProjectId, *, skip_links: bool, limit: int = QUEUE_LIMIT
 ) -> list[dict[str, str]]:
     """Очередь ``curator_service.next`` (по умолчанию вся); корень — ``project_root``."""
     slug, root = paths_for(session, project_id)
@@ -60,14 +62,14 @@ def queue(
     return list(card["priority"])
 
 
-def paths_for(session: Session, project_id: int) -> tuple[str, Path]:
+def paths_for(session: Session, project_id: ProjectId) -> tuple[str, Path]:
     """``(слаг, корень рабочей копии)``; ``MASTER.md`` лежит в корне."""
     project = session.get(ProjectModel, project_id)
     assert project is not None
     return project.slug, project_root.resolve(project)
 
 
-def find_item(session: Session, project_id: int, key: str) -> dict[str, str]:
+def find_item(session: Session, project_id: ProjectId, key: str) -> dict[str, str]:
     """Пункт текущей очереди по ключу; нет — ``AssistTargetError``.
 
     Обход секций корпуса (``skip_links=False``) нужен только пункту ``link``.

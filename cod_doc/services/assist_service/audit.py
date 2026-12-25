@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
 
 __all__ = [
@@ -71,7 +72,7 @@ def as_assistant() -> AbstractContextManager[None]:
 
 def emit(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     *,
     scope: EventScope,

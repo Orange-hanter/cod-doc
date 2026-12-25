@@ -33,6 +33,8 @@ from cod_doc.services.finding_service import FindingSeed
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 FINDING_SOURCE = "routine"
 FINDING_SOURCE_REF = "story_persona_missing"
 CLOSE_AFTER_MISSES = 1
@@ -55,7 +57,7 @@ class PersonaIssue:
     scope_kind: str = "story"
 
 
-def catalog_exists(session: Session, project_id: int) -> bool:
+def catalog_exists(session: Session, project_id: ProjectId) -> bool:
     """Заведён ли справочник ролей. Без него любой вердикт бессмыслен."""
     return (
         session.execute(
@@ -65,7 +67,7 @@ def catalog_exists(session: Session, project_id: int) -> bool:
     )
 
 
-def assess(session: Session, project_id: int, *, project_slug: str) -> list[PersonaIssue]:
+def assess(session: Session, project_id: ProjectId, *, project_slug: str) -> list[PersonaIssue]:
     actors: dict[str, list[PersonaModel]] = {}
     addressed: set[str] = set()
     for type_name, from_uid, persona in session.execute(
@@ -149,7 +151,7 @@ def _seed_for(issue: PersonaIssue) -> FindingSeed:
 def sync(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     project_slug: str,
     author: str = DEFAULT_AUTHOR,
 ) -> dict[str, int | bool]:

@@ -16,11 +16,10 @@ from __future__ import annotations
 from typing import Annotated, Final
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import SCREEN_ASSIST_SETTINGS, assist_target, assist_ui_invalidate
@@ -64,7 +63,7 @@ def _back(slug: str, key: str, text: str) -> RedirectResponse:
 def assist_settings(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str = "",
     notice: str = "",
 ) -> HTMLResponse:
@@ -105,7 +104,7 @@ def assist_settings(
 def assist_settings_save(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     access_level: Annotated[str, Form()] = "",
     tokens_per_turn: Annotated[str, Form()] = "",
     tokens_per_day: Annotated[str, Form()] = "",

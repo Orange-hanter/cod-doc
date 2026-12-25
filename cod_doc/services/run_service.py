@@ -18,6 +18,8 @@ from cod_doc.infra.models import AgentRunModel
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _to_dict(r: AgentRunModel) -> dict[str, Any]:
     duration_s: float | None = None
@@ -41,7 +43,9 @@ def _to_dict(r: AgentRunModel) -> dict[str, Any]:
     }
 
 
-def list_recent(session: Session, project_id: int, *, limit: int = 50) -> list[dict[str, Any]]:
+def list_recent(
+    session: Session, project_id: ProjectId, *, limit: int = 50
+) -> list[dict[str, Any]]:
     """Most recent agent runs for a project, newest first."""
     rows = (
         session.execute(
@@ -97,7 +101,7 @@ def get_step(project_path: str, run_id: str, index: int) -> dict[str, Any] | Non
     return None
 
 
-def get_one(session: Session, project_id: int, run_id: str) -> dict[str, Any] | None:
+def get_one(session: Session, project_id: ProjectId, run_id: str) -> dict[str, Any] | None:
     """Fetch a single run by id, scoped to the project (returns None if absent)."""
     r = session.execute(
         select(AgentRunModel).where(

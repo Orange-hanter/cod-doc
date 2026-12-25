@@ -17,8 +17,10 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _write[T](project: str, fn: Callable[[Session, int], T]) -> T:
+
+def _write[T](project: str, fn: Callable[[Session, ProjectId], T]) -> T:
     """Транзакция записи; ошибка роли — ValueError с сообщением сервиса."""
     from cod_doc.infra.db import transactional
     from cod_doc.services.persona_errors import PersonaNotFoundError

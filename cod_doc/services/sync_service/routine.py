@@ -36,6 +36,8 @@ from cod_doc.infra.remote.errors import RemoteUnavailableError, SyncError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = ["DEFAULT_AUTHOR", "check_sync"]
 
 DEFAULT_AUTHOR: Final = "routine:sync"
@@ -47,7 +49,7 @@ def _finding(kind: str, message: str, **details: object) -> dict[str, Any]:
 
 def check_sync(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     remote: str = "origin",
     author: str = DEFAULT_AUTHOR,

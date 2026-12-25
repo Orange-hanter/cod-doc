@@ -19,8 +19,10 @@ if TYPE_CHECKING:
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def tab_counts(session: Session, project_id: int) -> dict[str, int]:
+
+def tab_counts(session: Session, project_id: ProjectId) -> dict[str, int]:
     """``{ключ вкладки: число}``: открытые вопросы, все ADR, полки, ждущие предложения.
 
     У графа числа нет: это вид того же реестра, а не отдельный набор.

@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 Args = dict[str, Any]
 HeadKind = Literal["revision", "token", "none"]
 
@@ -100,9 +102,9 @@ class ApplyContext:
 
 @dataclass(frozen=True, slots=True)
 class CuratorOp:
-    head: Callable[[Session, int, Args], str | None]
-    apply: Callable[[Session, int, Args, str, ApplyContext], dict[str, Any]]
-    preview: Callable[[Session, int, Args], str]
+    head: Callable[[Session, ProjectId, Args], str | None]
+    apply: Callable[[Session, ProjectId, Args, str, ApplyContext], dict[str, Any]]
+    preview: Callable[[Session, ProjectId, Args], str]
     head_kind: HeadKind
     params: Params
     #: Ключи args, задающие предмет правки; их нельзя менять при правке предложения (ASI-038).

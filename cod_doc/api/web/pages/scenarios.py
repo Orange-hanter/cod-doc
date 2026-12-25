@@ -19,19 +19,20 @@ table, and the producer keys its scenarios on `obligationRef`, not on
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_SCENARIO_SHOW, SCREEN_SCENARIOS_LIST, assist_target
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, sort_state
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import projection_service, scenario_service
 
 if TYPE_CHECKING:
@@ -141,7 +142,7 @@ def _link_href(slug: str, to_kind: str, to_ref: str) -> str:
 
 def _drift_by_group(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     root: Path,
     group_keys: list[str],
 ) -> tuple[dict[str, str], dict[str, Any]]:
@@ -298,7 +299,7 @@ def scenario_show(
     request: Request,
     slug: str,
     scenario_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """One scenario: preconditions, ordered steps, expected result, links."""
     proj = get_project(slug)

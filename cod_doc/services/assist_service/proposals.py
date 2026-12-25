@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import AssistSettings
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import AssistSessionModel, AssistTurnModel
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
@@ -119,7 +120,7 @@ def _named_refs(args: Mapping[str, Any]) -> list[str]:
 
 
 def _closed_arg(
-    session: Session, project_id: int, args: Mapping[str, Any], policy: PrivacyPolicy
+    session: Session, project_id: ProjectId, args: Mapping[str, Any], policy: PrivacyPolicy
 ) -> str | None:
     """Первый объект аргументов, закрытый от LLM тем же гейтом, что предмет хода."""
     for ref in _named_refs(args):
@@ -167,7 +168,7 @@ def pending_ids(session: Session, row: AssistSessionModel) -> list[str]:
 
 def _one(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     draft: ProposalDraft,
     *,
     row: AssistSessionModel,
@@ -246,7 +247,7 @@ def _one(
 
 def propose(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     row: AssistSessionModel,
     turn: AssistTurnModel,

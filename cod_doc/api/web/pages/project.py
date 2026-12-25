@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_PROJECT_SHOW, assist_target
 from cod_doc.api.web.errors import set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown, strip_frontmatter
@@ -271,7 +270,7 @@ def _walk_doc_files(root: Path) -> list[tuple[str, str]]:
 def import_master_scan(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     intent: str = Form(""),
 ) -> Response:
     """Scan the repo, run AI, return a preview of MASTER.md + coverage tasks."""
@@ -333,7 +332,7 @@ def import_master_scan(
 async def import_master_save(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Write MASTER.md and create selected coverage tasks under a plan section."""
     proj = get_project(slug)

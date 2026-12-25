@@ -81,6 +81,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = [
     "DEFAULT_TTL_MINUTES",
     "RepairAction",
@@ -243,7 +245,7 @@ class _Context:
     снят» о том, что снято первым.
     """
 
-    project_id: int
+    project_id: ProjectId
     root_path: Path
     master_path: Path
     master_rel: str
@@ -287,7 +289,7 @@ def _registry_paths(session: Session, ctx: _Context) -> set[str]:
     }
 
 
-def _stale_locks(session: Session, project_id: int, ttl_minutes: int) -> list[str]:
+def _stale_locks(session: Session, project_id: ProjectId, ttl_minutes: int) -> list[str]:
     """``task_id`` замков этого проекта старше TTL — поимённо, для плана.
 
     Тот же предикат, что у ``checkout_service.release_stale`` с
@@ -451,7 +453,7 @@ def _reported_only(card: dict[str, Any]) -> dict[str, int]:
 
 def _make_context(
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     slug: str,
@@ -506,7 +508,7 @@ def _diagnose_with_context(session: Session, ctx: _Context) -> RepairPlan:
 def diagnose(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     slug: str,
@@ -646,7 +648,7 @@ def _emit_summary(session: Session, ctx: _Context, result: RepairResult) -> None
 def apply(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     slug: str,
@@ -714,7 +716,7 @@ def apply(
 # --------------------------------------------------------------------- #
 
 
-def backfill_project_links(session: Session, project_id: int) -> tuple[int, int, int]:
+def backfill_project_links(session: Session, project_id: ProjectId) -> tuple[int, int, int]:
     """Пересобрать derived-таблицу ``link`` по всем секциям проекта.
 
     Возвращает ``(секций, ссылок, документов)``. Логика переехала сюда из

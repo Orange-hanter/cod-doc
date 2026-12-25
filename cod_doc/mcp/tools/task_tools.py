@@ -7,16 +7,19 @@ from typing import TYPE_CHECKING, Any
 
 from cod_doc.domain.entities import actor_kind_for_author
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
+from cod_doc.services.task_service import TaskSummary
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 logger = logging.getLogger(__name__)
 
 
 def _link_addressed_questions(
-    session: Session, project_id: int, task_id: str, question_ids: list[str], author: str
+    session: Session, project_id: ProjectId, task_id: str, question_ids: list[str], author: str
 ) -> list[str]:
     """OQM-005: ``addressed_by`` из вопросов на только что созданную задачу."""
     from cod_doc.domain.entities import QuestionLinkKind, QuestionRelation
@@ -315,7 +318,7 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(f"Task '{task_id}' not found.") from None
 
     @mcp.tool(name="task_summary")
-    def task_summary(project: str) -> dict[str, Any]:
+    def task_summary(project: str) -> TaskSummary:
         """Aggregate task counts for a project — by status and priority.
 
         Cheap O(1) call (two GROUP BY queries) — safe for large projects
@@ -359,7 +362,7 @@ def register(mcp: FastMCP) -> None:
         sf, entry = session_factory(project)
         with transactional(sf) as session:
             try:
-                pid: int | None = require_project_id(session, project)
+                pid: ProjectId | None = require_project_id(session, project)
             except ProjectNotFoundError:
                 # Проекта нет в БД — ниже остаётся YAML-фолбэк и miss-hint.
                 pid = None

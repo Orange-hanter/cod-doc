@@ -9,8 +9,10 @@ from cod_doc.mcp.tools._db import require_project_id, session_factory
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
+    from cod_doc.domain.ids import ProjectId
 
-def _resolve_section_id(session: Any, project_id: int, doc_key: str, anchor: str) -> int:
+
+def _resolve_section_id(session: Any, project_id: ProjectId, doc_key: str, anchor: str) -> int:
     from sqlalchemy import select
 
     from cod_doc.infra.models import DocumentModel, SectionModel
