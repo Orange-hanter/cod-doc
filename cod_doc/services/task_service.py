@@ -42,7 +42,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -100,6 +100,10 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 
+#: Что записал ``add_dependency``.
+type DependencyOp = Literal["add_dependency", "update_dependency_note", "adopt_dependency"]
+
+
 class DependencyNotFoundError(LookupError):
     """Raised by `remove_dependency()` when the requested edge does not exist."""
 
@@ -126,7 +130,7 @@ class DependencyChange:
     """
 
     task: Task
-    op: str | None
+    op: DependencyOp | None
 
 
 class SectionNotFoundError(LookupError):
@@ -1628,6 +1632,11 @@ def cross_plan_dependency_warnings(
     return out
 
 
+class TaskMoveErrorPayload(TypedDict):
+    task_id: str
+    message: str
+
+
 @dataclass(slots=True)
 class MovePlanResult:
     """Итог батча `move_tasks_to_plan` (ADO-243): одна форма для MCP и CLI."""
@@ -1637,7 +1646,7 @@ class MovePlanResult:
     section_title: str
     moved: list[Task] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
-    errors: list[dict[str, str]] = field(default_factory=list)
+    errors: list[TaskMoveErrorPayload] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -2298,7 +2307,7 @@ def _upsert_edge(
     kind: str,
     note: str,
     adopt: bool,
-) -> str | None:
+) -> DependencyOp | None:
     """Применить таблицу upsert из RFC 26 §3.2 и вернуть op (None — ничего)."""
     edge = session.execute(
         select(DependencyModel).where(
@@ -2425,6 +2434,11 @@ def add_dependency(
     return DependencyChange(task=t, op=op)
 
 
+class DependencyWarningPayload(TypedDict):
+    code: Literal["blocker_closed", "task_in_progress", "cross_plan", "transitive"]
+    message: str
+
+
 def dependency_warnings(
     session: Session,
     *,
@@ -2432,7 +2446,7 @@ def dependency_warnings(
     task_id: str,
     blocker_task_id: str,
     kind: str = "blocks",
-) -> list[dict[str, str]]:
+) -> list[DependencyWarningPayload]:
     """Предупреждения о ребре ``task_id → blocker_task_id``; только чтение.
 
     Отдельная read-функция, а не поле результата `add_dependency`: иначе
@@ -2444,7 +2458,7 @@ def dependency_warnings(
     """
     model = _require_task(session, task_id, project_id=project_id)
     blocker_model = _require_task(session, blocker_task_id, project_id=project_id)
-    warnings: list[dict[str, str]] = []
+    warnings: list[DependencyWarningPayload] = []
     if canonical_task_status(blocker_model.status) in {TaskStatus.DONE, TaskStatus.CANCELLED}:
         warnings.append(
             {

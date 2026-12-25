@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -36,22 +36,22 @@ class PlanRepository(BaseRepository[Plan, PlanModel]):
         )
 
     def _to_model(self, entity: Plan) -> PlanModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "scope": entity.scope,
-            "principle": entity.principle,
-            "module_id": entity.module_id,
-            "parent_doc_id": entity.parent_doc_id,
-            "completed_log_id": entity.completed_log_id,
-            "id_prefix": entity.id_prefix,
-        }
+        model = PlanModel(
+            project_id=entity.project_id,
+            scope=entity.scope,
+            principle=entity.principle,
+            module_id=entity.module_id,
+            parent_doc_id=entity.parent_doc_id,
+            completed_log_id=entity.completed_log_id,
+            id_prefix=entity.id_prefix,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
-        return PlanModel(**kwargs)
+            model.last_updated = entity.last_updated
+        return model
 
     def get_by_scope(self, scope: str, *, project_id: ProjectId) -> Plan | None:
         # STO-023: scope уникален в проекте (0047), без project_id hub-БД с
@@ -90,19 +90,19 @@ class PlanSectionRepository(BaseRepository[PlanSection, PlanSectionModel]):
         )
 
     def _to_model(self, entity: PlanSection) -> PlanSectionModel:
-        kwargs: dict[str, Any] = {
-            "plan_id": entity.plan_id,
-            "letter": entity.letter,
-            "title": entity.title,
-            "slug": entity.slug,
-            "position": entity.position,
-            "rank": entity.rank,
-            "doc_id": entity.doc_id,
-            "module_id": entity.module_id,
-        }
+        model = PlanSectionModel(
+            plan_id=entity.plan_id,
+            letter=entity.letter,
+            title=entity.title,
+            slug=entity.slug,
+            position=entity.position,
+            rank=entity.rank,
+            doc_id=entity.doc_id,
+            module_id=entity.module_id,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return PlanSectionModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_plan(self, plan_id: int) -> list[PlanSection]:
         stmt = (

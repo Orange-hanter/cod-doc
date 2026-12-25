@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -23,6 +23,22 @@ from cod_doc.services import roadmap_service
 from cod_doc.services import task_service as tasks
 
 router = APIRouter()
+
+
+class PlanRow(TypedDict):
+    plan_id: int
+    rank: int
+    scope: str
+    principle: str | None
+    total: int
+    done: int
+    in_progress: int
+    cancelled: int
+    remaining: int
+    status: plans.DerivedStatus
+    percent: int
+    last_updated: datetime | None
+
 
 PLAN_READY_LIMIT = 7
 
@@ -54,7 +70,7 @@ PLAN_SORT = SortSpec(
 def plans_list(request: Request, slug: str) -> HTMLResponse:
     """List all plans of the project with current progress."""
     proj = get_project(slug)
-    rows: list[dict[str, Any]] = []
+    rows: list[PlanRow] = []
     db_available = False
     with try_open_project_db(slug) as (session, project_db_id):
         if session is not None and project_db_id is not None:
@@ -73,7 +89,7 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
                         "in_progress": progress.in_progress,
                         "cancelled": progress.cancelled,
                         "remaining": progress.remaining,
-                        "status": progress.status.value,
+                        "status": progress.status,
                         "percent": progress.pct_closed,
                         "last_updated": plan.last_updated,
                     }
@@ -102,7 +118,7 @@ def _timeline(
     plan_scope: str,
     sections: list[tuple[str, str]],
     slug: str,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """ADO-137: Гант плана — секции × время, факт и прогноз (RFC 36 §3.5).
 
     Факт — ``created → completed_at``, в работе — до сегодня; открытым задачам
@@ -150,15 +166,15 @@ def plan_show(
     # Group tasks by section so the template can render one collapsible
     # block per section without re-querying. list_for_plan is already
     # ordered by (section_id, task_id) so iteration preserves layout.
-    tasks_by_section: dict[int, list[dict[str, Any]]] = {}
+    tasks_by_section: dict[int, list[dict[str, str]]] = {}
     for t in tasks.list_for_plan(session, plan_id, project_id=project_db_id):
         tasks_by_section.setdefault(t.section_id, []).append(
             {
                 "task_id": t.task_id,
                 "title": t.title,
-                "type": t.type.value,
-                "status": t.status.value,
-                "priority": t.priority.value,
+                "type": str(t.type),
+                "status": str(t.status),
+                "priority": str(t.priority),
             }
         )
 

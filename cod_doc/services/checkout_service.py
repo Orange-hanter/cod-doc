@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
@@ -48,9 +48,28 @@ from cod_doc.services.task_errors import TaskNotFoundError
 from cod_doc.services.task_status_machine import normalise
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
+
+class CheckoutPayload(TypedDict):
+    task_id: str
+    checked_out_by: str | None
+    checked_out_at: str | None
+    expected_status_at_checkout: str | None
+    new_status: str  # значение колонки task.status
+    idempotent: bool
+    lease: str | None
+
+
+class ReleasePayload(TypedDict):
+    task_id: str
+    checked_out_by: str | None
+    new_status: str
+    idempotent: bool
 
 
 @dataclass
@@ -93,7 +112,7 @@ def checkout(
     *,
     project_id: ProjectId,
     agent: str,
-    expected_statuses: list[str | TaskStatus] | None = None,
+    expected_statuses: Sequence[str | TaskStatus] | None = None,
     offline: bool = False,
 ) -> CheckoutResult:
     """Atomically lock a task and transition it to in_progress.

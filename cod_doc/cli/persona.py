@@ -10,18 +10,23 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 
 from cod_doc.cli._common import require_project_id_click
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.serializers import (
+        PersonaCountPayload,
+        PersonaDeletedPayload,
+        PersonaPayload,
+    )
 
 _PROJECT = click.option("--project", "-p", required=True, help="Project slug")
 _AUTHOR = click.option("--author", default="cli", show_default=True)
@@ -46,14 +51,16 @@ def _session(project: str, ctx: click.Context) -> Iterator[tuple[Session, Projec
         raise click.ClickException(str(exc)) from None
 
 
-def _emit(payload: Any) -> None:  # noqa: ANN401 — любая JSON-сериализуемая структура
+def _emit(
+    payload: PersonaPayload | Sequence[PersonaCountPayload] | PersonaDeletedPayload,
+) -> None:
     """``--json`` идёт через click.echo: rich перенёс бы и разметил значения (ADO-176)."""
     click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
-def _line(p: dict[str, Any]) -> str:
+def _line(p: PersonaPayload, stories: int | None = None) -> str:
     aliases = f" [{', '.join(p['aliases'])}]" if p["aliases"] else ""
-    count = f" — {p['story_count']} stories" if "story_count" in p else ""
+    count = "" if stories is None else f" — {stories} stories"
     return f"{p['key']}  {p['title']} ({p['kind']}){aliases}{count}"
 
 
@@ -62,13 +69,13 @@ def persona() -> None:
     """Справочник ролей: исполнители и адресаты историй."""
 
 
-def _list(ctx: click.Context, project: str) -> list[dict[str, Any]]:
+def _list(ctx: click.Context, project: str) -> list[PersonaCountPayload]:
     from cod_doc.services import persona_service
     from cod_doc.services.serializers import persona_to_dict
 
     with _session(project, ctx) as (session, pid):
         return [
-            persona_to_dict(r.persona, r.story_count)
+            {**persona_to_dict(r.persona), "story_count": r.story_count}
             for r in persona_service.list_for_project(session, pid)
         ]
 
@@ -84,7 +91,7 @@ def persona_list(ctx: click.Context, project: str, as_json: bool) -> None:
         _emit(rows)
         return
     for row in rows:
-        click.echo(_line(row))
+        click.echo(_line(row, row["story_count"]))
 
 
 @persona.command("show")
@@ -100,7 +107,7 @@ def persona_show(ctx: click.Context, key: str, project: str, as_json: bool) -> N
     if as_json:
         _emit(row)
         return
-    click.echo(_line(row))
+    click.echo(_line(row, row["story_count"]))
     if row["description"]:
         click.echo(row["description"])
 

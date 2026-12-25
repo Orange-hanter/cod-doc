@@ -9,7 +9,8 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from enum import Enum
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.prose_links import ProseLinks
@@ -48,8 +49,38 @@ def task_changed_header(task_id: str) -> dict[str, str]:
     return {"HX-Trigger": json.dumps({TASK_CHANGED_EVENT: {"task_id": task_id}})}
 
 
-# «Итог не передан» — отличие от «закрытия нет» (None) для task_head_context.
-_UNSET: Any = object()
+class _Unset(Enum):
+    """«Итог не передан» — отличие от «закрытия нет» (None) для task_head_context."""
+
+    UNSET = 0
+
+
+class CommitLinks(TypedDict):
+    commit_url: str | None
+    pr: int | None
+    pr_url: str | None
+
+
+class TaskHead(TypedDict):
+    task_id: str
+    title: str
+    type: str
+    status: str
+    priority: str
+    completed_commit: str | None
+    blocked_reason: str | None
+    open_blockers: list[str]
+
+
+class TaskPlanRef(TypedDict):
+    plan_id: int
+    scope: str
+
+
+class TaskHeadContext(TypedDict):
+    links: CommitLinks
+    task: TaskHead
+    plan: TaskPlanRef | None
 
 
 def prose_links(
@@ -81,8 +112,8 @@ def task_head_context(
     task: Task,
     *,
     repo_url: str | None = None,
-    completion: CompletionRecord | None = _UNSET,
-) -> dict[str, Any]:
+    completion: CompletionRecord | _Unset | None = _Unset.UNSET,
+) -> TaskHeadContext:
     """Поля шапки: hero (статус, приоритет, тип, план, коммит, PR) и действия.
 
     ADO-148: чип коммита — ссылка на хостинг, когда у проекта задан
@@ -90,7 +121,7 @@ def task_head_context(
     `completion` уже прочитан вызывающим (тело карточки) — второй раз не читаем.
     """
     plan = plans.get_for_project(session, task.plan_id, project_id=project_db_id)
-    if completion is _UNSET:
+    if isinstance(completion, _Unset):
         completion = _completion(session, project_db_id, task)
     pr = completion.pr if completion else None
     return {
@@ -102,9 +133,9 @@ def task_head_context(
         "task": {
             "task_id": task.task_id,
             "title": task.title,
-            "type": task.type.value,
-            "status": task.status.value,
-            "priority": task.priority.value,
+            "type": str(task.type),
+            "status": str(task.status),
+            "priority": str(task.priority),
             "completed_commit": task.completed_commit,
             "blocked_reason": task.blocked_reason,
             "open_blockers": (
@@ -129,7 +160,7 @@ def task_detail_context(
     repo_url: str | None = None,
     slug: str | None = None,
     project_root: Path | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Всё тело карточки: шапка, поля, итог закрытия, файлы, цепочки, трасса, ревизии.
 
     ADO-142: в описании, acceptance и итоге ключи сущностей, `#N`, пути к
@@ -187,14 +218,8 @@ def task_detail_context(
         "linked_questions": question_service.linked_questions(
             session, project_db_id, target_kind=QuestionLinkKind.TASK, target_ref=task.task_id
         ),
-        "forward": [
-            {"task_id": e.task_id, "title": e.title, "status": e.status.value, "depth": e.depth}
-            for e in forward
-        ],
-        "reverse": [
-            {"task_id": e.task_id, "title": e.title, "status": e.status.value, "depth": e.depth}
-            for e in reverse
-        ],
+        "forward": [e.to_payload() for e in forward],
+        "reverse": [e.to_payload() for e in reverse],
         "history": [
             {
                 "revision_id": r.revision_id,

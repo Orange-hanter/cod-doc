@@ -129,20 +129,7 @@ def _render_chain(
     as_json: bool,
 ) -> None:
     if as_json:
-        click.echo(
-            _json.dumps(
-                [
-                    {
-                        "task_id": e.task_id,
-                        "title": e.title,
-                        "status": e.status.value,
-                        "depth": e.depth,
-                    }
-                    for e in chain
-                ],
-                indent=2,
-            )
-        )
+        click.echo(_json.dumps([e.to_payload() for e in chain], indent=2))
         return
 
     console.rule(f"[bold]{label} chain — {task_id}[/bold]")

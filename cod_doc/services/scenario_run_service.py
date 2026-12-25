@@ -190,7 +190,7 @@ def record(
     if row is None:
         row = ScenarioRunResultModel(run_id=run.row_id, scenario_row_id=scenario.row_id)
         session.add(row)
-    row.verdict = verdict.value
+    row.verdict = verdict
     row.seen = saw
     row.checked_text = scenario_service.current_text(session, scenario)
     row.recorded_at = datetime.now(UTC)

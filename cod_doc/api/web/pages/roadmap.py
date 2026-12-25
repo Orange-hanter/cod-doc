@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -50,7 +50,7 @@ def _context(
     asof: date,
     history: bool,
     backlog: bool,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     plan_ids = {p.scope: p.row_id for p in plan_service.list_for_project(session, project_id)}
     queue = {
         "work_queue": queue_service.items(session, project_id=project_id),

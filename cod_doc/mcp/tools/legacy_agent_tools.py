@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from ._legacy import load_config, open_project, resolve_project_name
 
@@ -77,6 +77,13 @@ def _build_wake_for_run(
         )
 
 
+class ConfigStatusPayload(TypedDict):
+    is_configured: bool
+    project_count: int
+    api_host: str
+    api_port: int
+
+
 def register(mcp: FastMCP) -> None:
     """Register agent + config tools."""
 
@@ -89,7 +96,7 @@ def register(mcp: FastMCP) -> None:
         wake_reason: str | None = None,
         triggering_doc_ref: str | None = None,
         since_revision_id: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, object]]:
         """Run the COD-DOC agent once.
 
         Accepts ``project`` (canonical) or ``project_name`` (legacy alias).
@@ -120,7 +127,7 @@ def register(mcp: FastMCP) -> None:
         name = resolve_project_name(project, project_name, "run_agent_once")
         proj = open_project(name)
         orch = Orchestrator(proj, cfg)
-        events: list[dict[str, Any]] = []
+        events: list[dict[str, object]] = []
 
         wake = _build_wake_for_run(
             proj,
@@ -170,7 +177,7 @@ def register(mcp: FastMCP) -> None:
         return {"cleared": name}
 
     @mcp.tool()
-    def check_config() -> dict[str, Any]:
+    def check_config() -> ConfigStatusPayload:
         """Check COD-DOC configuration status."""
         cfg = load_config()
         return {

@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from cod_doc.domain.entities import Priority, TaskStatus, TaskType
+from cod_doc.domain.entities import AffectedFileKind, Priority, TaskStatus, TaskType
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
@@ -191,6 +191,8 @@ class AffectedFileModel(SyncUidMixin, Base):
         Integer, ForeignKey("task.row_id", ondelete="CASCADE"), nullable=False
     )
     path: Mapped[str] = mapped_column(Text, nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="source")
+    kind: Mapped[AffectedFileKind] = mapped_column(
+        StrEnumType(AffectedFileKind, 16), nullable=False, default=AffectedFileKind.SOURCE
+    )
 
     task: Mapped[TaskModel] = relationship(back_populates="affected_files")

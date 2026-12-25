@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -22,6 +21,7 @@ from cod_doc.api.web.task_detail import prose_links, task_changed_header
 from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.core.project import Project
+from cod_doc.domain.entities import Task
 from cod_doc.domain.ids import ProjectId
 from cod_doc.services import ai_text, trace_service
 from cod_doc.services import task_service as tasks
@@ -35,7 +35,7 @@ router = APIRouter()
 logger = logging.getLogger("cod_doc.api")
 
 
-_TASK_FIELDS: dict[str, tuple[str, str, Callable[..., Any]]] = {
+_TASK_FIELDS: dict[str, tuple[str, str, Callable[..., Task]]] = {
     "description": ("description", "Description", tasks.update_description),
     "acceptance": ("acceptance", "Acceptance criteria", tasks.update_acceptance),
 }
@@ -47,7 +47,7 @@ def _render_task_field_view(
     project: Project,
     session: Session,
     project_db_id: ProjectId,
-    task: Any,
+    task: Task,
     field: str,
 ) -> HTMLResponse:
     attr, label, _svc = _TASK_FIELDS[field]
@@ -78,7 +78,7 @@ def _render_task_field_edit(
     request: Request,
     *,
     project_name: str,
-    task: Any,
+    task: Task,
     field: str,
     raw_override: str | None = None,
     intent: str = "",

@@ -24,9 +24,18 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import (
+    ScenarioKind,
+    ScenarioLinkKind,
+    ScenarioProvenance,
+    ScenarioRelation,
+    ScenarioRunVerdict,
+    ScenarioStatus,
+)
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class ScenarioModel(RankMixin, SyncUidMixin, Base):
@@ -44,7 +53,7 @@ class ScenarioModel(RankMixin, SyncUidMixin, Base):
     )
     scenario_id: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[ScenarioKind] = mapped_column(StrEnumType(ScenarioKind, 16), nullable=False)
     group_key: Mapped[str] = mapped_column(String(64), nullable=False)
 
     document_id: Mapped[int | None] = mapped_column(
@@ -60,8 +69,12 @@ class ScenarioModel(RankMixin, SyncUidMixin, Base):
     )
     subject_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
-    provenance: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    status: Mapped[ScenarioStatus] = mapped_column(
+        StrEnumType(ScenarioStatus, 16), nullable=False, default=ScenarioStatus.DRAFT
+    )
+    provenance: Mapped[ScenarioProvenance] = mapped_column(
+        StrEnumType(ScenarioProvenance, 16), nullable=False, default=ScenarioProvenance.MANUAL
+    )
 
     preconditions: Mapped[str] = mapped_column(Text, nullable=False)
     expected: Mapped[str] = mapped_column(Text, nullable=False)
@@ -127,9 +140,13 @@ class ScenarioLinkModel(SyncUidMixin, Base):
     scenario_row_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("scenario.row_id", ondelete="CASCADE"), nullable=False
     )
-    to_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_kind: Mapped[ScenarioLinkKind] = mapped_column(
+        StrEnumType(ScenarioLinkKind, 16), nullable=False
+    )
     to_ref: Mapped[str] = mapped_column(String(255), nullable=False)
-    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+    relation: Mapped[ScenarioRelation] = mapped_column(
+        StrEnumType(ScenarioRelation, 32), nullable=False
+    )
 
     scenario: Mapped[ScenarioModel] = relationship(back_populates="links")
 
@@ -172,7 +189,9 @@ class ScenarioRunResultModel(SyncUidMixin, Base):
     scenario_row_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("scenario.row_id", ondelete="CASCADE"), nullable=False
     )
-    verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    verdict: Mapped[ScenarioRunVerdict] = mapped_column(
+        StrEnumType(ScenarioRunVerdict, 16), nullable=False
+    )
     seen: Mapped[str | None] = mapped_column(Text, nullable=True)
     checked_text: Mapped[str] = mapped_column(Text, nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

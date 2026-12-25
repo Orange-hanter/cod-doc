@@ -4,10 +4,91 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 if TYPE_CHECKING:
-    from cod_doc.domain.entities import Task, TaskStatus
+    from cod_doc.domain.entities import Priority, Task, TaskStatus, TaskType
+
+
+class SectionProgressPayload(TypedDict):
+    letter: str
+    title: str
+    total: int
+    done: int
+    cancelled: int
+    remaining: int
+    status: DerivedStatus
+
+
+class PlanProgressPayload(TypedDict):
+    scope: str
+    total: int
+    done: int
+    in_progress: int
+    cancelled: int
+    remaining: int
+    status: DerivedStatus
+    sections: NotRequired[list[SectionProgressPayload]]
+
+
+class PlanSummaryPayload(TypedDict):
+    scope: str
+    principle: str | None
+    status: DerivedStatus
+    total: int
+    done: int
+    in_progress: int
+    cancelled: int
+    remaining: int
+
+
+class ChainEntryPayload(TypedDict):
+    task_id: str
+    title: str
+    status: TaskStatus
+    depth: int
+
+
+class PlanAuditPayload(TypedDict):
+    issues_total: int
+    cycles: list[list[str]]
+    done_with_unfinished_blocks: list[str]
+    critical_path_length: int
+
+
+class TaskNode(TypedDict):
+    """Узел ``chain_layout``; status/priority/type — str у чужого значения колонки."""
+
+    row_id: int
+    task_id: str
+    title: str
+    status: TaskStatus | str
+    priority: Priority | str
+    type: TaskType | str
+    section_id: int
+    has_acceptance: bool
+    blocked_reason: str
+
+
+class ChainNode(TaskNode):
+    is_critical: bool
+    is_ready: bool
+    prereq_ids: list[str]
+    dep_ids: list[str]
+
+
+class ChainLevel(TypedDict):
+    level: int
+    tasks: list[ChainNode]
+
+
+class ChainLayout(TypedDict):
+    levels: list[ChainLevel]
+    critical_path: list[str]
+    ready_ids: set[str]
+    edge_count: int
+    task_count: int
+    max_level: int
 
 
 class PlanNotFoundError(LookupError):
@@ -115,6 +196,32 @@ class PlanProgress:
     status: DerivedStatus
     sections: list[SectionProgress] = field(default_factory=list)
 
+    def to_payload(self, *, with_sections: bool) -> PlanProgressPayload:
+        """Строка плана: одна форма у MCP ``plan_progress`` и CLI."""
+        out: PlanProgressPayload = {
+            "scope": self.scope,
+            "total": self.total,
+            "done": self.done,
+            "in_progress": self.in_progress,
+            "cancelled": self.cancelled,
+            "remaining": self.remaining,
+            "status": self.status,
+        }
+        if with_sections:
+            out["sections"] = [
+                {
+                    "letter": s.letter,
+                    "title": s.title,
+                    "total": s.total,
+                    "done": s.done,
+                    "cancelled": s.cancelled,
+                    "remaining": s.remaining,
+                    "status": s.status,
+                }
+                for s in self.sections
+            ]
+        return out
+
     @property
     def remaining(self) -> int:
         """Сколько задач ещё требуют работы (ADO-078).
@@ -161,6 +268,14 @@ class PlanAuditReport:
     def issues_total(self) -> int:
         return len(self.cycles) + len(self.done_with_unfinished_blocks)
 
+    def to_payload(self) -> PlanAuditPayload:
+        return {
+            "issues_total": self.issues_total,
+            "cycles": self.cycles,
+            "done_with_unfinished_blocks": self.done_with_unfinished_blocks,
+            "critical_path_length": self.critical_path_length,
+        }
+
 
 @dataclass(slots=True)
 class ChainEntry:
@@ -170,6 +285,14 @@ class ChainEntry:
     title: str
     status: TaskStatus
     depth: int  # 0 = directly adjacent, increasing away from start
+
+    def to_payload(self) -> ChainEntryPayload:
+        return {
+            "task_id": self.task_id,
+            "title": self.title,
+            "status": self.status,
+            "depth": self.depth,
+        }
 
 
 @dataclass(slots=True)

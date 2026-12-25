@@ -7,9 +7,15 @@ standard/full, как у story_*; ``persona_list``/``persona_get`` пускаю�
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from cod_doc.domain.entities import PersonaKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.serializers import (
+    PersonaCountPayload,
+    PersonaDeletedPayload,
+    PersonaPayload,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -33,7 +39,7 @@ def _write[T](project: str, fn: Callable[[Session, ProjectId], T]) -> T:
         raise ValueError(str(exc)) from None
 
 
-def _rows(project: str) -> list[dict[str, Any]]:
+def _rows(project: str) -> list[PersonaCountPayload]:
     from cod_doc.infra.db import transactional
     from cod_doc.services import persona_service
     from cod_doc.services.serializers import persona_to_dict
@@ -41,19 +47,19 @@ def _rows(project: str) -> list[dict[str, Any]]:
     sf, _ = session_factory(project)
     with transactional(sf) as session:
         rows = persona_service.list_for_project(session, require_project_id(session, project))
-        return [persona_to_dict(r.persona, r.story_count) for r in rows]
+        return [{**persona_to_dict(r.persona), "story_count": r.story_count} for r in rows]
 
 
 def register(mcp: FastMCP) -> None:
     """Register persona_* tools on the given FastMCP instance."""
 
     @mcp.tool(name="persona_list")
-    def persona_list(project: str) -> list[dict[str, Any]]:
+    def persona_list(project: str) -> list[PersonaCountPayload]:
         """List the project's roles by title with story_count (stories with any edge to the role)."""
         return _rows(project)
 
     @mcp.tool(name="persona_get")
-    def persona_get(project: str, key: str) -> dict[str, Any] | None:
+    def persona_get(project: str, key: str) -> PersonaCountPayload | None:
         """Get a role by key with its story_count. Returns null if not found."""
         return next((r for r in _rows(project) if r["key"] == key), None)
 
@@ -62,11 +68,11 @@ def register(mcp: FastMCP) -> None:
         project: str,
         key: str,
         title: str,
-        kind: str = "human",
+        kind: PersonaKind = PersonaKind.HUMAN,
         aliases: list[str] | None = None,
         description: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> PersonaPayload:
         """Create a role. key: [a-z0-9-], 1–64 chars. kind: human|internal|system|everyone
         (one everyone per project). Title and aliases must not clash with other roles."""
         from cod_doc.services import persona_service
@@ -93,11 +99,11 @@ def register(mcp: FastMCP) -> None:
         project: str,
         key: str,
         title: str | None = None,
-        kind: str | None = None,
+        kind: PersonaKind | None = None,
         aliases: list[str] | None = None,
         description: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> PersonaPayload:
         """Change the given fields of a role; aliases replaces the list, description="" clears it."""
         from cod_doc.services import persona_service
         from cod_doc.services.serializers import persona_to_dict
@@ -119,7 +125,7 @@ def register(mcp: FastMCP) -> None:
         )
 
     @mcp.tool(name="persona_merge")
-    def persona_merge(project: str, src: str, dst: str, author: str = "mcp") -> dict[str, Any]:
+    def persona_merge(project: str, src: str, dst: str, author: str = "mcp") -> PersonaPayload:
         """Merge role src into dst: src's story edges move to dst, src's title and aliases
         become dst's aliases, src is deleted."""
         from cod_doc.services import persona_service
@@ -133,7 +139,7 @@ def register(mcp: FastMCP) -> None:
         )
 
     @mcp.tool(name="persona_delete")
-    def persona_delete(project: str, key: str, author: str = "mcp") -> dict[str, Any]:
+    def persona_delete(project: str, key: str, author: str = "mcp") -> PersonaDeletedPayload:
         """Delete a role without edges; a role still used by stories is merged instead."""
         from cod_doc.services import persona_service
 

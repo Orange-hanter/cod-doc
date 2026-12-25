@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -51,9 +50,9 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
     # «Открыть целиком» / «View raw» строятся по нему; None — ссылок нет,
     # вместо 404 показываем честное «не импортирован».
     master_doc_key: str | None = None
-    ready_tasks: list[dict[str, Any]] = []
-    plan_rows: list[dict[str, Any]] = []
-    recent_revs: list[dict[str, Any]] = []
+    ready_tasks: list[dict[str, object]] = []
+    plan_rows: list[dict[str, object]] = []
+    recent_revs: list[dict[str, object]] = []
     db_available = False
     drift_health = {
         "level": "muted",
@@ -99,7 +98,7 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
                         "in_progress": progress.in_progress,
                         "cancelled": progress.cancelled,
                         "remaining": progress.remaining,
-                        "status": progress.status.value,
+                        "status": str(progress.status),
                         "percent": progress.pct_closed,
                     }
                 )
@@ -112,9 +111,9 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
                     {
                         "task_id": t.task_id,
                         "title": t.title,
-                        "type": t.type.value,
-                        "status": t.status.value,
-                        "priority": t.priority.value,
+                        "type": str(t.type),
+                        "status": str(t.status),
+                        "priority": str(t.priority),
                         "plan_id": t.plan_id,
                         "section_id": t.section_id,
                     }
@@ -154,7 +153,7 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
             )
 
     if db_available and any((db_total, db_done, db_in_progress)):
-        kpi: dict[str, Any] = {
+        kpi: dict[str, object] = {
             **proj.run_state(),
             "total": db_total,
             "done": db_done,

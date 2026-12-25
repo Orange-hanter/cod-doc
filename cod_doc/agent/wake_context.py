@@ -236,11 +236,13 @@ def build_wake_context(
             raise ValueError(f"reason={reason.value} requires project_id for heartbeat lookup")
         from cod_doc.services import heartbeat_service
 
-        payload = heartbeat_service.heartbeat_context(
-            session,
-            project_id=project_id,
-            task_id=task_id,
-            since_revision_id=triggering_revision_id,
+        payload = dict(
+            heartbeat_service.heartbeat_context(
+                session,
+                project_id=project_id,
+                task_id=task_id,
+                since_revision_id=triggering_revision_id,
+            )
         )
         payload = _trim_payload_to_budget(payload)
     elif reason is WakeReason.DOC_DRIFT:

@@ -10,7 +10,6 @@ import io
 import json
 import logging
 from datetime import UTC, date, datetime
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -30,7 +29,7 @@ from cod_doc.services.context_service import context_get
 from cod_doc.services.finding_service import ingest_findings
 from cod_doc.services.ingest_service import INGEST_ADAPTERS, lookup_adapter
 from cod_doc.services.search_service import SearchIndexMissing, search
-from cod_doc.services.serializers import roadmap_to_dict
+from cod_doc.services.serializers import RoadmapPayload, roadmap_to_dict
 
 logger = logging.getLogger("cod_doc.api")
 
@@ -180,7 +179,7 @@ def get_roadmap(
     plan_scope: str | None = None,
     seed: int = 0,
     asof: date | None = None,
-) -> dict[str, Any]:
+) -> RoadmapPayload:
     """Порядок работ и прогноз (RFC 36, ROAD-006) — та же форма, что у MCP ``roadmap_get``.
 
     Даты — прогноз по пропускной способности, не сроки. Цикл в графе — 409.

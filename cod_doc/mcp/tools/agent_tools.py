@@ -20,10 +20,28 @@ standard/full — see ``cod_doc/mcp/profiles.py::AGENT_TOOLS``.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class SkillMenuPayload(TypedDict):
+    name: str
+    description: str
+
+
+class CapabilitiesPayload(TypedDict):
+    server_version: str
+    profile: str
+    role: Literal["coder", "doc-curator"]
+    forbidden: list[str]
+    skills: list[SkillMenuPayload]
+    task_status_canonical: list[str]
+    task_status_legacy_aliases: dict[str, str]
+    default_project: str | None
+    orchestrator_skill: str
+    next_action_hint: str
 
 
 def register(mcp: FastMCP) -> None:
@@ -34,7 +52,7 @@ def register(mcp: FastMCP) -> None:
     # ----------------------------------------------------------------- #
 
     @mcp.tool(name="agent_capabilities")
-    def agent_capabilities() -> dict[str, Any]:
+    def agent_capabilities() -> CapabilitiesPayload:
         """Single-call L0 bootstrap for an AI agent (AGT-002).
 
         Returns the minimum self-describing snapshot the agent needs to
@@ -106,9 +124,9 @@ def register(mcp: FastMCP) -> None:
         # with the curator card: skill_service.one_liner.
         from cod_doc.services.skill_service import one_liner
 
-        skills = [
+        skills: list[SkillMenuPayload] = [
             {
-                "name": r.get("name"),
+                "name": str(r.get("name")),
                 "description": one_liner(r.get("description")),
             }
             for r in iter_skill_records()
@@ -119,7 +137,7 @@ def register(mcp: FastMCP) -> None:
         if profile in ("minimal", "standard", "full"):
             # RFC 27 F5: these surfaces serve the coding agent, whose
             # protocol (checkout → complete) CLAUDE.md and task-flow require.
-            role = "coder"
+            role: Literal["coder", "doc-curator"] = "coder"
             forbidden: list[str] = []
             slug = "<slug>" if default is None else f"'{default}'"
             hint = (
@@ -179,7 +197,7 @@ def register(mcp: FastMCP) -> None:
         agent_id: str,
         plan_scope: str | None = None,
         local_only: bool = True,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Atomically acquire the next ready task with full context (AGT-003).
 
         Composes ``ready_batch_for_project`` (deps filter) + lock filter +
@@ -234,12 +252,14 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            return agent_service.pick(
-                session,
-                project_id=project_id,
-                agent_id=agent_id,
-                plan_scope=plan_scope,
-                local_only=local_only,
+            return dict(
+                agent_service.pick(
+                    session,
+                    project_id=project_id,
+                    agent_id=agent_id,
+                    plan_scope=plan_scope,
+                    local_only=local_only,
+                )
             )
 
     @mcp.tool(name="agent_get")
@@ -248,7 +268,7 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         what: str,
         ref: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Opt-in deep fetch when ``agent_pick``'s card didn't include something (AGT-004).
 
         ``what`` values:
@@ -267,12 +287,14 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            return agent_service.get(
-                session,
-                project_id=project_id,
-                task_id=task_id,
-                what=what,
-                ref=ref,
+            return dict(
+                agent_service.get(
+                    session,
+                    project_id=project_id,
+                    task_id=task_id,
+                    what=what,
+                    ref=ref,
+                )
             )
 
     @mcp.tool(name="agent_report")
@@ -282,8 +304,8 @@ def register(mcp: FastMCP) -> None:
         kind: str,
         message: str,
         agent_id: str = "agent",
-        payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        payload: dict[str, object] | None = None,
+    ) -> dict[str, object]:
         """Unified dispatcher for non-done outcomes (AGT-005).
 
         ``kind`` values:
@@ -302,14 +324,16 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            return agent_service.report(
-                session,
-                project_id=project_id,
-                task_id=task_id,
-                kind=kind,
-                message=message,
-                payload=payload,
-                agent_id=agent_id,
+            return dict(
+                agent_service.report(
+                    session,
+                    project_id=project_id,
+                    task_id=task_id,
+                    kind=kind,
+                    message=message,
+                    payload=payload,
+                    agent_id=agent_id,
+                )
             )
 
     @mcp.tool(name="agent_complete")
@@ -320,7 +344,7 @@ def register(mcp: FastMCP) -> None:
         commit_sha: str | None = None,
         summary: str | None = None,
         pr: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Guarded done + release lock in one transaction (AGT-006).
 
         ``summary`` — closing summary shown on the task card; ``pr`` — the
@@ -338,14 +362,16 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            return agent_service.complete(
-                session,
-                project_id=project_id,
-                task_id=task_id,
-                agent_id=agent_id,
-                commit_sha=commit_sha,
-                summary=summary,
-                pr=pr,
+            return dict(
+                agent_service.complete(
+                    session,
+                    project_id=project_id,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    commit_sha=commit_sha,
+                    summary=summary,
+                    pr=pr,
+                )
             )
 
     @mcp.tool(name="agent_release")
@@ -354,7 +380,7 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         agent_id: str,
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Release checkout lock without transitioning to done (AGT-007)."""
         from cod_doc.infra.db import transactional
         from cod_doc.mcp.tools._db import require_project_id, session_factory
@@ -363,12 +389,14 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
-            return agent_service.release(
-                session,
-                project_id=project_id,
-                task_id=task_id,
-                agent_id=agent_id,
-                reason=reason,
+            return dict(
+                agent_service.release(
+                    session,
+                    project_id=project_id,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    reason=reason,
+                )
             )
 
 

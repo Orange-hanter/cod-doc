@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json as _json
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.services.serializers import TaskPayload
+    from cod_doc.services.task_service import DependencyOp
 
 console = Console()
 log = get_logger("cli.task")
@@ -178,7 +180,7 @@ def task_list(
     except ValueError as exc:
         raise click.BadParameter(str(exc)) from None
 
-    rows: list[dict[str, Any]] = []
+    rows: list[TaskPayload] = []
     try:
         with transactional(sf) as session:
             project_id = _require_project_id(session, project)
@@ -1126,7 +1128,7 @@ def task_remove_dep(
 # ──────────────────────────────────────────────────────────────────────────────
 
 #: Зелёная строка по op из `task_service.add_dependency` (None — ничего не записано).
-_ADD_DEP_MESSAGES: dict[str | None, str] = {
+_ADD_DEP_MESSAGES: dict[DependencyOp | None, str] = {
     "add_dependency": "ребро добавлено",
     "update_dependency_note": "note обновлён",
     "adopt_dependency": "записана ревизия-легализация, данные не менялись",

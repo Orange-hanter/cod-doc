@@ -342,7 +342,7 @@ def update_status(
     if (old_status, new_status) == (UserStoryStatus.IN_REVIEW, UserStoryStatus.ACCEPTED):
         require_scenarios_pass(session, project_id, story_id)
 
-    model.status = new_status.value
+    model.status = new_status
     model.last_updated = datetime.now(UTC)
     entered = queue_service.enter(session, model)
     session.flush()

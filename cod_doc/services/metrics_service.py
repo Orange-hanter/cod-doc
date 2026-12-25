@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
@@ -204,6 +204,41 @@ def record_on_complete(session: Session, task: TaskModel) -> TaskMetricsModel:
     return row
 
 
+class RebuildPayload(TypedDict):
+    tasks: int
+    created: int
+    updated: int
+    with_in_progress: int
+    without_events: int
+    dry_run: bool
+
+
+class Percentiles(TypedDict):
+    p50: float | None
+    p90: float | None
+
+
+class DurationStats(Percentiles):
+    mean: float | None
+
+
+class TypeStats(Percentiles):
+    n: int
+
+
+class MetricsSummary(TypedDict):
+    completed: int
+    since: str | None
+    duration_hours: DurationStats
+    by_type: dict[str, TypeStats]
+
+
+class SparkBucket(TypedDict):
+    date: str
+    count: int
+    p50_hours: float | None
+
+
 @dataclass(frozen=True, slots=True)
 class RebuildReport:
     """Итог :func:`rebuild`: что пересчитано и почему часть строк пуста."""
@@ -213,6 +248,16 @@ class RebuildReport:
     updated: int  # строк, у которых изменились значения
     with_in_progress: int  # строк с непустым in_progress_hours после пересчёта
     without_events: int  # задач без единого события-перехода (старше журнала)
+
+    def to_payload(self, *, dry_run: bool) -> RebuildPayload:
+        return {
+            "tasks": self.tasks,
+            "created": self.created,
+            "updated": self.updated,
+            "with_in_progress": self.with_in_progress,
+            "without_events": self.without_events,
+            "dry_run": dry_run,
+        }
 
 
 def rebuild(
@@ -326,7 +371,7 @@ def summary(
     project_id: ProjectId,
     *,
     since: datetime | None = None,
-) -> dict[str, Any]:
+) -> MetricsSummary:
     """Aggregate stats: count + p50/p90 duration by type."""
     rows = list_for_project(session, project_id, since=since, limit=10_000)
     if not rows:
@@ -342,7 +387,7 @@ def summary(
     for r in rows:
         by_type.setdefault(r.type, []).append(r.duration_hours)
 
-    out: dict[str, Any] = {
+    out: MetricsSummary = {
         "completed": len(rows),
         "since": since.isoformat() if since else None,
         "duration_hours": {
@@ -367,7 +412,7 @@ def sparkline_buckets(
     project_id: ProjectId,
     *,
     days: int = 30,
-) -> list[dict[str, Any]]:
+) -> list[SparkBucket]:
     """Group completions into per-day buckets for the last ``days`` days.
 
     Returns list of ``{date: 'YYYY-MM-DD', count: N, p50_hours: float | None}``,
@@ -386,7 +431,7 @@ def sparkline_buckets(
         key = r.completed_at.date().isoformat()
         buckets.setdefault(key, []).append(r.duration_hours)
 
-    out: list[dict[str, Any]] = []
+    out: list[SparkBucket] = []
     for i in range(days):
         d = (start + timedelta(days=i)).date().isoformat()
         vals = buckets.get(d, [])

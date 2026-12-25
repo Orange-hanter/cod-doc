@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -61,37 +61,37 @@ class ScenarioRepository(BaseRepository[Scenario, ScenarioModel]):
         )
 
     def _to_model(self, entity: Scenario) -> ScenarioModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "scenario_id": entity.scenario_id,
-            "title": entity.title,
-            "kind": entity.kind.value,
-            "group_key": entity.group_key,
-            "document_id": entity.document_id,
-            "doc_key": entity.doc_key,
-            "section_anchor": entity.section_anchor,
-            "doc_content_hash": entity.doc_content_hash,
-            "module_id": entity.module_id,
-            "subject_ref": entity.subject_ref,
-            "status": entity.status.value,
-            "provenance": entity.provenance.value,
-            "preconditions": entity.preconditions,
-            "expected": entity.expected,
-            "notes": entity.notes,
-            "confirmed_by": entity.confirmed_by,
-            "confirmed_at": entity.confirmed_at,
-            "confirmed_text": entity.confirmed_text,
-            "position": entity.position,
-            "rank": entity.rank,
-            "author": entity.author,
-        }
+        model = ScenarioModel(
+            project_id=entity.project_id,
+            scenario_id=entity.scenario_id,
+            title=entity.title,
+            kind=entity.kind,
+            group_key=entity.group_key,
+            document_id=entity.document_id,
+            doc_key=entity.doc_key,
+            section_anchor=entity.section_anchor,
+            doc_content_hash=entity.doc_content_hash,
+            module_id=entity.module_id,
+            subject_ref=entity.subject_ref,
+            status=entity.status,
+            provenance=entity.provenance,
+            preconditions=entity.preconditions,
+            expected=entity.expected,
+            notes=entity.notes,
+            confirmed_by=entity.confirmed_by,
+            confirmed_at=entity.confirmed_at,
+            confirmed_text=entity.confirmed_text,
+            position=entity.position,
+            rank=entity.rank,
+            author=entity.author,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
-        return ScenarioModel(**kwargs)
+            model.last_updated = entity.last_updated
+        return model
 
     def get_by_scenario_id(self, project_id: ProjectId, scenario_id: str) -> Scenario | None:
         stmt = select(ScenarioModel).where(
@@ -142,15 +142,15 @@ class ScenarioStepRepository(BaseRepository[ScenarioStep, ScenarioStepModel]):
         )
 
     def _to_model(self, entity: ScenarioStep) -> ScenarioStepModel:
-        kwargs: dict[str, Any] = {
-            "scenario_row_id": entity.scenario_row_id,
-            "position": entity.position,
-            "rank": entity.rank,
-            "text": entity.text,
-        }
+        model = ScenarioStepModel(
+            scenario_row_id=entity.scenario_row_id,
+            position=entity.position,
+            rank=entity.rank,
+            text=entity.text,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return ScenarioStepModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_scenario(self, scenario_row_id: int) -> list[ScenarioStep]:
         stmt = (
@@ -174,15 +174,15 @@ class ScenarioLinkRepository(BaseRepository[ScenarioLink, ScenarioLinkModel]):
         )
 
     def _to_model(self, entity: ScenarioLink) -> ScenarioLinkModel:
-        kwargs: dict[str, Any] = {
-            "scenario_row_id": entity.scenario_row_id,
-            "to_kind": entity.to_kind.value,
-            "to_ref": entity.to_ref,
-            "relation": entity.relation.value,
-        }
+        model = ScenarioLinkModel(
+            scenario_row_id=entity.scenario_row_id,
+            to_kind=entity.to_kind,
+            to_ref=entity.to_ref,
+            relation=entity.relation,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return ScenarioLinkModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_scenario(self, scenario_row_id: int) -> list[ScenarioLink]:
         stmt = (

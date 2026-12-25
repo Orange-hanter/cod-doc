@@ -19,9 +19,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import (
+    PersonaKind,
+    Priority,
+    StoryLinkKind,
+    StoryRelation,
+    UserStoryStatus,
+)
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 if TYPE_CHECKING:
     from .documents import DocumentModel
@@ -67,7 +75,7 @@ class PersonaModel(SyncUidMixin, Base):
     )
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # PersonaKind
+    kind: Mapped[PersonaKind] = mapped_column(StrEnumType(PersonaKind, 16), nullable=False)
     aliases: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'")
     )
@@ -93,8 +101,10 @@ class UserStoryModel(SyncUidMixin, Base):
     )
     story_id: Mapped[str] = mapped_column(String(32), nullable=False)
     narrative: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
-    priority: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[UserStoryStatus] = mapped_column(
+        StrEnumType(UserStoryStatus, 16), nullable=False
+    )
+    priority: Mapped[Priority] = mapped_column(StrEnumType(Priority, 16), nullable=False)
     # SET NULL, а не CASCADE: удаление секции обязано осиротить историю, но не
     # удалить её вместе с критериями и связями.
     section_id: Mapped[int | None] = mapped_column(
@@ -146,8 +156,8 @@ class StoryLinkModel(SyncUidMixin, Base):
     story_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("user_story.row_id", ondelete="CASCADE"), nullable=False
     )
-    to_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_kind: Mapped[StoryLinkKind] = mapped_column(StrEnumType(StoryLinkKind, 16), nullable=False)
     to_ref: Mapped[str] = mapped_column(String(255), nullable=False)
-    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+    relation: Mapped[StoryRelation] = mapped_column(StrEnumType(StoryRelation, 32), nullable=False)
 
     story: Mapped[UserStoryModel] = relationship(back_populates="links")

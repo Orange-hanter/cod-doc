@@ -201,7 +201,7 @@ def create(
         project_id=project_id,
         key=key,
         title=clean_title,
-        kind=persona_kind.value,
+        kind=persona_kind,
         aliases=clean_aliases,
         description=(description or "").strip() or None,
     )
@@ -246,7 +246,7 @@ def update(
         name: value
         for name, value in (
             ("title", new_title),
-            ("kind", new_kind.value),
+            ("kind", new_kind),
             ("aliases", new_aliases),
             ("description", new_description),
         )

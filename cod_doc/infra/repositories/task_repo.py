@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, or_, select
 
@@ -53,30 +53,30 @@ class TaskRepository(BaseRepository[Task, TaskModel]):
         )
 
     def _to_model(self, entity: Task) -> TaskModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "task_id": entity.task_id,
-            "plan_id": entity.plan_id,
-            "section_id": entity.section_id,
-            "title": entity.title,
-            "status": entity.status.value,
-            "type": entity.type.value,
-            "priority": entity.priority.value,
-            "description": entity.description,
-            "acceptance": entity.acceptance,
-            "completed_commit": entity.completed_commit,
-            "blocked_reason": entity.blocked_reason,
-            "estimate_person_hours": entity.estimate_person_hours,
-        }
+        model = TaskModel(
+            project_id=entity.project_id,
+            task_id=entity.task_id,
+            plan_id=entity.plan_id,
+            section_id=entity.section_id,
+            title=entity.title,
+            status=entity.status,
+            type=entity.type,
+            priority=entity.priority,
+            description=entity.description,
+            acceptance=entity.acceptance,
+            completed_commit=entity.completed_commit,
+            blocked_reason=entity.blocked_reason,
+            estimate_person_hours=entity.estimate_person_hours,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
+            model.last_updated = entity.last_updated
         if entity.completed_at is not None:
-            kwargs["completed_at"] = entity.completed_at
-        return TaskModel(**kwargs)
+            model.completed_at = entity.completed_at
+        return model
 
     def get_in_project(self, task_id: str, *, project_id: ProjectId) -> Task | None:
         # STO-029/030: task_id уникален в проекте (uq_task_project_task_id), не

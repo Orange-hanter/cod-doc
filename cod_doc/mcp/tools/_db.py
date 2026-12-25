@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import ProjectEntry
     from cod_doc.domain.ids import ProjectId
-    from cod_doc.services.story_service import StoryRoles
+    from cod_doc.services.serializers import StoryPayload, StoryRoles
 
 
 def _resolve(project: str | None) -> str:
@@ -108,7 +108,7 @@ def doc_to_dict(d: Any) -> dict[str, Any]:
     }
 
 
-def story_to_dict(s: Any, roles: StoryRoles, section_key: str | None = None) -> dict[str, Any]:
+def story_to_dict(s: Any, roles: StoryRoles, section_key: str | None = None) -> StoryPayload:
     """ADO-143: ``section`` отдаём ключом секции, а не её row_id — наружу
     полезен слаг, по которому можно позвать ``story_set_section``.
 
@@ -120,7 +120,7 @@ def story_to_dict(s: Any, roles: StoryRoles, section_key: str | None = None) -> 
         "acted_by": roles["acted_by"],
         "concerns": roles["concerns"],
         "narrative": s.narrative,
-        "status": s.status.value,
-        "priority": s.priority.value,
+        "status": s.status,
+        "priority": s.priority,
         "section": section_key,
     }

@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from cod_doc.domain.entities import StoryLinkKind, StoryRelation
+from cod_doc.domain.entities import (
+    Priority,
+    StoryLinkKind,
+    StoryRelation,
+    UserStoryStatus,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory, story_to_dict
+from cod_doc.services.persona_normalize import ApplySummaryPayload, DraftSummaryPayload
+from cod_doc.services.serializers import (
+    StoryDetailPayload,
+    StoryPayload,
+    StorySectionCountPayload,
+    StorySectionMergePayload,
+    StorySectionPayload,
+)
+from cod_doc.services.story_service import SetPersonasPayload, StoryCoveragePayload
 
 # Рантайм-импорт: FastMCP строит JSON-схему тула из аннотаций, enum'ы дают
 # в ней `enum` со значениями (RFC 39, фаза 0). В TYPE_CHECKING схема бы сломалась.
@@ -14,11 +28,62 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 
+class StoryCriterionPayload(TypedDict):
+    story_id: str
+    position: int
+    criterion: str
+    met: bool
+
+
+class RemovedCriterionPayload(StoryCriterionPayload):
+    removed: bool
+
+
+class SupersededCriterionPayload(StoryCriterionPayload):
+    superseded_by: str | None
+
+
+class StoryLinkedPayload(TypedDict):
+    story_id: str
+    to_kind: StoryLinkKind
+    to_ref: str
+    relation: StoryRelation
+
+
+class SectionDeletedPayload(TypedDict):
+    deleted: StorySectionPayload
+
+
+class SectionBriefPayload(TypedDict):
+    key: str
+    title: str
+    position: int
+
+
+class SectionAssignmentPayload(TypedDict):
+    story_id: str
+    section: SectionBriefPayload | None
+
+
+class StoryTagsPayload(TypedDict):
+    story_id: str
+    tags: list[str]
+
+
+class RoleMapDraftPayload(TypedDict):
+    yaml: str
+    summary: DraftSummaryPayload
+
+
+class RoleMapApplyPayload(ApplySummaryPayload):
+    dry_run: bool
+
+
 def register(mcp: FastMCP) -> None:
     """Register story.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="story_list")
-    def story_list(project: str, persona: str | None = None) -> list[dict[str, Any]]:
+    def story_list(project: str, persona: str | None = None) -> list[StoryPayload]:
         """List user stories for a project with roles (acted_by/concerns: [{key, title, kind}]).
         persona: key, title or alias from persona_list — only stories where that role acts
         or is the addressee; unknown name is an error with suggestions."""
@@ -39,7 +104,7 @@ def register(mcp: FastMCP) -> None:
         ]
 
     @mcp.tool(name="story_get")
-    def story_get(project: str, story_id: str) -> dict[str, Any] | None:
+    def story_get(project: str, story_id: str) -> StoryDetailPayload | None:
         """Get a story with its acceptance criteria, links, tags and roles
         (acted_by/concerns: [{key, title, kind}]). Returns null if not found."""
         from cod_doc.infra.db import transactional
@@ -59,38 +124,39 @@ def register(mcp: FastMCP) -> None:
             if s.section_id is not None:
                 section_key = story_service.section_keys(session, project_id).get(s.section_id)
 
-        result = story_to_dict(s, roles[s.story_id], section_key)
-        result["tags"] = tags
-        result["acceptance"] = [
-            {
-                "position": a.position,
-                "criterion": a.criterion,
-                "met": a.met,
-                "superseded_by": a.superseded_by,
-            }
-            for a in acceptance
-        ]
-        result["links"] = [
-            {"to_kind": lk.to_kind.value, "to_ref": lk.to_ref, "relation": lk.relation.value}
-            for lk in links
-        ]
-        return result
+        return {
+            **story_to_dict(s, roles[s.story_id], section_key),
+            "tags": tags,
+            "acceptance": [
+                {
+                    "position": a.position,
+                    "criterion": a.criterion,
+                    "met": a.met,
+                    "superseded_by": a.superseded_by,
+                }
+                for a in acceptance
+            ],
+            "links": [
+                {"to_kind": lk.to_kind, "to_ref": lk.to_ref, "relation": lk.relation}
+                for lk in links
+            ],
+        }
 
     @mcp.tool(name="story_create")
     def story_create(
         project: str,
         story_id: str,
         narrative: str,
-        priority: str,
+        priority: Priority,
         acted_by: list[str] | None = None,
         concerns: list[str] | None = None,
-        status: str = "draft",
+        status: UserStoryStatus = UserStoryStatus.DRAFT,
         acceptance: list[str] | None = None,
         section: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a user story. story_id format: US-NNN (e.g. US-001).
         priority: critical|high|medium|low. status: draft|ready|deferred
         (other states are reached with story_update_status).
@@ -103,7 +169,6 @@ def register(mcp: FastMCP) -> None:
             acted_by is required; an empty catalog is an error — create roles with
             persona_create first.
         """
-        from cod_doc.domain.entities import Priority, UserStoryStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
         from cod_doc.services.story_service import SectionNotFoundError, StoryAlreadyExistsError
@@ -134,7 +199,7 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(f"Story '{story_id}' already exists.") from None
         except SectionNotFoundError:
             raise ValueError(f"Section '{section}' not found in {project}.") from None
-        out = story_to_dict(s, roles[s.story_id], section)
+        out: dict[str, object] = dict(story_to_dict(s, roles[s.story_id], section))
         if dry_run:
             out["dry_run"] = True
         return out
@@ -143,10 +208,10 @@ def register(mcp: FastMCP) -> None:
     def story_update_status(
         project: str,
         story_id: str,
-        new_status: str,
+        new_status: UserStoryStatus,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> StoryPayload:
         """Move a story along its path. Transitions (anything else is an error):
         draft → ready, deferred
         ready → in_progress, draft, deferred
@@ -160,7 +225,6 @@ def register(mcp: FastMCP) -> None:
         reason is required for in_review → in_progress, accepted → in_progress and
         delivered → accepted. Task checkout moves ready → in_progress by itself.
         """
-        from cod_doc.domain.entities import UserStoryStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
         from cod_doc.services.story_service import StoryNotFoundError
@@ -204,7 +268,7 @@ def register(mcp: FastMCP) -> None:
         story_id: str,
         criterion: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> StoryCriterionPayload:
         """Append an acceptance criterion to a story. Returns the new criterion with its position."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import story_service
@@ -237,7 +301,7 @@ def register(mcp: FastMCP) -> None:
         to_ref: str,
         relation: StoryRelation,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> StoryLinkedPayload:
         """Link a story to a task, document, or module.
         to_kind: task | document | module.
         relation: implemented_by | specified_in | owned_by.
@@ -265,13 +329,13 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(str(exc)) from exc
         return {
             "story_id": story_id,
-            "to_kind": lk.to_kind.value,
+            "to_kind": lk.to_kind,
             "to_ref": lk.to_ref,
-            "relation": lk.relation.value,
+            "relation": lk.relation,
         }
 
     @mcp.tool(name="story_coverage")
-    def story_coverage(project: str, story_id: str) -> dict[str, Any]:
+    def story_coverage(project: str, story_id: str) -> StoryCoveragePayload:
         """Return derived coverage status for a story (task progress + acceptance met).
         status: ready | in_progress | ready_for_review (all tasks closed, all criteria
         met) are derived while the stored state is ready or in_progress; draft |
@@ -289,17 +353,7 @@ def register(mcp: FastMCP) -> None:
                 )
         except StoryNotFoundError:
             raise ValueError(f"Story '{story_id}' not found.") from None
-        return {
-            "story_id": cov.story_id,
-            "status": cov.status.value,
-            "tasks_total": cov.tasks_total,
-            "tasks_done": cov.tasks_done,
-            "tasks_in_progress": cov.tasks_in_progress,
-            "tasks_cancelled": cov.tasks_cancelled,
-            "acceptance_total": cov.acceptance_total,
-            "acceptance_met": cov.acceptance_met,
-            "acceptance_superseded": cov.acceptance_superseded,
-        }
+        return cov.to_payload()
 
     @mcp.tool(name="story_set_criterion_met")
     def story_set_criterion_met(
@@ -308,7 +362,7 @@ def register(mcp: FastMCP) -> None:
         position: int,
         met: bool = True,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> StoryCriterionPayload:
         """Mark an acceptance criterion met (or unmet) by its position.
 
         Coverage reports `ready_for_review` once every criterion is met and every
@@ -350,7 +404,7 @@ def register(mcp: FastMCP) -> None:
         criterion: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> StoryCriterionPayload:
         """Reword an acceptance criterion in place, addressed by its position.
 
         Position and `met` are kept: rewording does not revoke acceptance; if the
@@ -392,7 +446,7 @@ def register(mcp: FastMCP) -> None:
         position: int,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> RemovedCriterionPayload:
         """Remove an acceptance criterion by its position; returns it as it was.
 
         Other criteria keep their positions (a position is an address that
@@ -435,7 +489,7 @@ def register(mcp: FastMCP) -> None:
         superseded_by: str | None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> SupersededCriterionPayload:
         """Mark an acceptance criterion superseded, or put it back in force.
 
         superseded_by: `<story_id>#<position>` (the replacing criterion) or
@@ -473,7 +527,7 @@ def register(mcp: FastMCP) -> None:
         }
 
     @mcp.tool(name="story_section_list")
-    def story_section_list(project: str) -> list[dict[str, Any]]:
+    def story_section_list(project: str) -> list[StorySectionCountPayload]:
         """List story sections (product modules): title, boundaries (responsibility,
         out_of_scope, spec_doc_key) and how many stories each holds."""
         from cod_doc.infra.db import transactional
@@ -503,7 +557,7 @@ def register(mcp: FastMCP) -> None:
         responsibility: str | None = None,
         out_of_scope: str | None = None,
         spec_doc_key: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> StorySectionPayload:
         """Create a story section (product module).
 
         key: slug of lowercase letters, digits and dashes (e.g. 'module-1').
@@ -551,7 +605,7 @@ def register(mcp: FastMCP) -> None:
         spec_doc_key: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> StorySectionPayload:
         """Update a story section (product module): title and boundaries. key is immutable.
 
         Omitted field = unchanged; empty string = clear (title can't be cleared).
@@ -595,7 +649,7 @@ def register(mcp: FastMCP) -> None:
         target_key: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> StorySectionMergePayload:
         """Merge one story section (product module) into another: every story of source
         moves to target, then source is deleted.
 
@@ -630,7 +684,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="story_section_delete")
     def story_section_delete(
         project: str, key: str, author: str = "mcp", reason: str | None = None
-    ) -> dict[str, Any]:
+    ) -> SectionDeletedPayload:
         """Delete an empty story section (product module).
 
         A module that still holds stories, or tasks in its section of the
@@ -662,7 +716,7 @@ def register(mcp: FastMCP) -> None:
         story_id: str,
         key: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> SectionAssignmentPayload:
         """Assign a story to a section (product module). Pass key=null to detach it.
 
         The story's tasks in the `stream` plan move to the new module's section;
@@ -682,7 +736,7 @@ def register(mcp: FastMCP) -> None:
                     key=key,
                     author=author,
                 )
-                result = (
+                result: SectionBriefPayload | None = (
                     {"key": sec.key, "title": sec.title, "position": sec.position}
                     if sec is not None
                     else None
@@ -699,7 +753,7 @@ def register(mcp: FastMCP) -> None:
         story_id: str,
         tags: list[str],
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> StoryTagsPayload:
         """Replace a story's tags (RFC 42 §3.3): market and legal form, e.g. market:ru,
         legal:ip-npd-usn. Tags are stripped and lowercased; 1–64 chars of [a-z0-9:_.-].
         tags=[] clears them. Same set again writes nothing."""
@@ -731,7 +785,7 @@ def register(mcp: FastMCP) -> None:
         acted_by: list[str],
         concerns: list[str] | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> SetPersonasPayload:
         """Replace a story's roles (RFC 42 §3.2): acted_by — who acts (at least one),
         concerns — in whose interest. Names are keys, titles or aliases from persona_list;
         unknown name is an error with suggestions. A role can't be in both sets; a
@@ -757,7 +811,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="story_persona_normalize")
     def story_persona_normalize(
         project: str, mode: str = "draft", config_yaml: str | None = None
-    ) -> dict[str, Any]:
+    ) -> RoleMapDraftPayload:
         """Draft the role map (RFC 42 §4.1): one row per distinct actor set (titles from
         acted_by edges; the legacy persona text is gone since PER-015) with
         proposed acted_by/concerns/tags, system-rule rewrites and unresolved rows. Read-only.
@@ -783,7 +837,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="story_persona_apply")
     def story_persona_apply(
         project: str, map_yaml: str, dry_run: bool = False, author: str = "mcp"
-    ) -> dict[str, Any]:
+    ) -> RoleMapApplyPayload:
         """Write a reviewed role map (RFC 42 §4.1) from story_persona_normalize: catalog
         (personas: create missing, align title/kind/aliases — aliases replace the list,
         description kept), system-rule narrative rewrites, acted_by/concerns edges and tags

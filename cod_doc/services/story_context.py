@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, TypedDict
 
 from sqlalchemy import select
 
@@ -41,8 +41,49 @@ _TARGET_ORDER: Final = (RefKind.STORY, RefKind.CRITERION, RefKind.TASK)
 _QUESTION_TYPES: Final = ("blocks", "about")
 
 
-def _rank(priority: str | None) -> int:
-    return _PRIORITY_ORDER.get(priority or "", len(_PRIORITY_ORDER))
+class TaskCard(TypedDict):
+    """Карточка задачи в пакете; у задачи, которой нет в БД, всё кроме id — ``None``."""
+
+    title: str | None
+    task_id: str
+    status: str | None
+    type: str | None
+    priority: str | None
+
+
+class StoryTaskEntry(TypedDict):
+    ref: str
+    title: str | None
+    why: str
+    resolved: bool
+    task_id: str
+    status: str | None
+    type: str | None
+    priority: str | None
+
+
+class QuestionEntry(TypedDict):
+    ref: str
+    title: str
+    why: str
+    resolved: bool
+    question_id: str
+    status: str
+    priority: str
+    resolution: str | None
+    resolved_by_adr: str | None
+
+
+class OpenQuestionHint(TypedDict):
+    question_id: str
+    title: str
+    status: str
+    priority: str
+    relation: str
+
+
+def _rank(priority: object) -> int:
+    return _PRIORITY_ORDER.get(str(priority or ""), len(_PRIORITY_ORDER))
 
 
 def _own_targets(story: UserStoryModel) -> set[tuple[RefKind, str]]:
@@ -79,9 +120,9 @@ def _fixing_tasks(session: Session, project_id: ProjectId, story: UserStoryModel
 
 def task_cards(
     session: Session, project_id: ProjectId, task_ids: Iterable[str]
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, TaskCard]:
     """Карточки задач по ``task_id``; у задачи, которой нет в БД, поля — ``None``."""
-    cards: dict[str, dict[str, Any]] = {
+    cards: dict[str, TaskCard] = {
         task_id: {
             "title": None,
             "task_id": task_id,
@@ -101,8 +142,9 @@ def task_cards(
         ).where(TaskModel.project_id == project_id, TaskModel.task_id.in_(cards))
     )
     for task_id, title, status, type_, priority in rows:
-        cards[task_id] |= {
+        cards[task_id] = {
             "title": title,
+            "task_id": task_id,
             "status": normalise(status),
             "type": type_,
             "priority": priority,
@@ -110,12 +152,12 @@ def task_cards(
     return cards
 
 
-def task_order(card: Mapping[str, Any]) -> tuple[bool, bool, int, str]:
+def task_order(card: Mapping[str, object]) -> tuple[bool, bool, int, str]:
     """Ключ порядка задач пакета: открытые, приоритет, ``task_id``; отсутствующие — в конце."""
     status = card["status"]
     missing = status is None
-    closed = not missing and is_terminal(status)
-    return missing, closed, _rank(card["priority"]), card["task_id"]
+    closed = not missing and is_terminal(str(status))
+    return missing, closed, _rank(card["priority"]), str(card["task_id"])
 
 
 def story_tasks(
@@ -123,7 +165,7 @@ def story_tasks(
     project_id: ProjectId,
     story: UserStoryModel,
     views: Iterable[relation_service.RelationView],
-) -> list[dict[str, Any]]:
+) -> list[StoryTaskEntry]:
     """Задачи истории: открытые первыми, затем приоритет и ``task_id``.
 
     ``views`` — уже прочитанные связи истории. Ссылка на задачу, которой нет в БД,
@@ -136,15 +178,19 @@ def story_tasks(
         if v.type == "implemented_by" and v.other and v.other.kind is RefKind.TASK
     }
     cards = task_cards(session, project_id, why)
+    ordered = sorted(cards.values(), key=task_order)
     return [
         {
-            "ref": f"task:{task_id}",
+            "ref": f"task:{card['task_id']}",
             "title": card["title"],
-            "why": why[task_id],
+            "why": why[card["task_id"]],
             "resolved": card["status"] is not None,
-            **{k: v for k, v in card.items() if k != "title"},
+            "task_id": card["task_id"],
+            "status": card["status"],
+            "type": card["type"],
+            "priority": card["priority"],
         }
-        for task_id, card in sorted(cards.items(), key=lambda item: task_order(item[1]))
+        for card in ordered
     ]
 
 
@@ -156,7 +202,7 @@ def _answer(question: OpenQuestionModel) -> str | None:
 
 def story_questions(
     session: Session, project_id: ProjectId, story: UserStoryModel, task_ids: Iterable[str]
-) -> list[dict[str, Any]]:
+) -> list[QuestionEntry]:
     """Вопросы ``about``/``blocks`` на историю, её критерии и задачи ``task_ids``.
 
     Открытые — все; решённые — только те, что стоят на самой истории или критерии:
@@ -189,7 +235,7 @@ def story_questions(
             OpenQuestionModel.project_id == project_id, OpenQuestionModel.question_id.in_(found)
         )
     )
-    out: list[dict[str, Any]] = []
+    out: list[QuestionEntry] = []
     for row in rows:
         _, _, target_ref, relation, direct = min(found[row.question_id])
         is_open = row.status == QuestionStatus.OPEN.value
@@ -221,9 +267,9 @@ def story_questions(
     return out
 
 
-def open_question_hints(questions: Iterable[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+def open_question_hints(questions: Iterable[QuestionEntry], limit: int) -> list[OpenQuestionHint]:
     """Открытые вопросы пакета в форме ``hints.open_questions``."""
-    hints = [
+    hints: list[OpenQuestionHint] = [
         {
             "question_id": q["question_id"],
             "title": q["title"],

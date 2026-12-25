@@ -12,7 +12,7 @@ Legacy `/api/*` остаётся замороженным для новых фи
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy.exc import IntegrityError
 
@@ -68,7 +68,25 @@ def status_to_legacy(status: TaskStatus) -> str:
     return _STATUS_TO_LEGACY.get(str(status), str(status))
 
 
-def to_legacy_dict(task: Task) -> dict[str, Any]:
+class LegacyTaskPayload(TypedDict):
+    """Ключи `core/project.py::Task.to_dict`."""
+
+    id: str
+    title: str
+    description: str
+    priority: int
+    status: str
+    created: str | None
+    updated: str | None
+    result: str | None
+    context_refs: list[str]
+    blocked_by: list[str]
+    affects_files: list[str]
+    acceptance: str | None
+    story_id: str | None
+
+
+def to_legacy_dict(task: Task) -> LegacyTaskPayload:
     """Ключи `core/project.py::Task.to_dict` — HTTP-контракт не меняется."""
     return {
         "id": task.task_id,
