@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping  # FastMCP читает аннотацию в рантайме
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services.revision_service import RevisionPayload, RevisionSummaryPayload
@@ -14,15 +14,8 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.ids import ProjectId
 
-_KIND_MAP = {
-    "document": "document",
-    "section": "section",
-    "task": "task",
-    "plan": "plan",
-    "story": "story",
-    "link": "link",
-    "module": "module",
-}
+#: Виды, чью историю адресует пара kind + ref; прочие ``EntityKind`` — служебные.
+RevisionKind = Literal["document", "section", "task", "plan", "story", "link", "module"]
 
 
 def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: ProjectId) -> int:
@@ -99,12 +92,12 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="revision_list")
     def revision_list(
         project: str,
-        kind: str | None = None,
+        kind: RevisionKind | None = None,
         ref: str | None = None,
         limit: int = 20,
         since: str | None = None,
         author: str | None = None,
-        entity_kind: str | None = None,
+        entity_kind: RevisionKind | None = None,
     ) -> list[Mapping[str, object]]:
         """List revisions: entity history (kind+ref) or project feed (neither).
 
@@ -136,8 +129,6 @@ def register(mcp: FastMCP) -> None:
                     "Feed filters (since/author/entity_kind) cannot be combined "
                     "with kind+ref entity mode."
                 )
-            if kind not in _KIND_MAP:
-                raise ValueError(f"Invalid kind '{kind}'. Choose from: {', '.join(_KIND_MAP)}")
             with transactional(sf) as session:
                 project_id = require_project_id(session, project)
                 entity_id = _resolve_entity_id(session, kind, ref, project_id)
@@ -146,10 +137,6 @@ def register(mcp: FastMCP) -> None:
                 )
             return [revision_service.history_to_dict(r) for r in revisions]
 
-        if entity_kind is not None and entity_kind not in _KIND_MAP:
-            raise ValueError(
-                f"Invalid entity_kind '{entity_kind}'. Choose from: {', '.join(_KIND_MAP)}"
-            )
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
             revisions = revision_service.list_for_project(

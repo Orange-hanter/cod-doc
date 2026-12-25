@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from cod_doc.infra.db import transactional
 from cod_doc.infra.sync_capture import SyncCaptureError
@@ -135,7 +135,9 @@ def register(mcp: FastMCP) -> None:
         return _to_dict(result)
 
     @mcp.tool(name="sync_conflicts")
-    def sync_conflicts(project: str, status: str = "open") -> list[dict[str, object]]:
+    def sync_conflicts(
+        project: str, status: Literal["open", "resolved", "all"] = "open"
+    ) -> list[dict[str, object]]:
         """RFC 29 §3.7: конфликты слияния проекта — в БД «наше», «их» лежит здесь.
 
         Args:

@@ -15,8 +15,9 @@ Activity events (ADO-040): каждая запись идёт через ``relat
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
+from cod_doc.domain.relations import RefKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services.relation_service import (
     EdgePayload,
@@ -118,7 +119,7 @@ def register(mcp: FastMCP) -> None:
     def relations(
         project: str,
         ref: str,
-        direction: str = "both",
+        direction: Literal["out", "in", "both"] = "both",
         types: list[str] | None = None,
         include_derived: bool = True,
     ) -> list[RelationViewPayload]:
@@ -148,7 +149,7 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="relation_types")
     def relation_types(
-        project: str, from_kind: str | None = None, to_kind: str | None = None
+        project: str, from_kind: RefKind | None = None, to_kind: RefKind | None = None
     ) -> list[RelationTypePayload]:
         """Словарь отношений: встроенные и проектные типы с числом рёбер.
 
