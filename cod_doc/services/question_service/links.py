@@ -210,7 +210,8 @@ def linked_questions(
     Обратная навигация «задача/документ → вопросы». Рёбра — и прежней таблицы
     ``open_question_link``, и графа (``relate``, REL-019). Запись —
     ``question_id``, ``title``, ``status``, ``priority`` и ``relation``;
-    открытые первыми, вопрос с несколькими рёбрами к цели — один раз.
+    открытые первыми, вопрос с несколькими рёбрами к цели — один раз, с самым
+    сильным отношением (``blocks`` раньше ``about``).
     """
     conds = [
         (QuestionLinkModel.to_kind == target_kind.value) & (QuestionLinkModel.to_ref == target_ref)
@@ -225,11 +226,9 @@ def linked_questions(
         .join(QuestionLinkModel, QuestionLinkModel.question_row_id == OpenQuestionModel.row_id)
         .where(OpenQuestionModel.project_id == project_id, or_(*conds))
     )
+    pairs = [*legacy.tuples(), *_graph_questions(session, project_id, target_kind, target_ref)]
     relation_of: dict[str, str] = {}
-    for question_id, relation in [
-        *legacy.tuples(),
-        *_graph_questions(session, project_id, target_kind, target_ref),
-    ]:
+    for question_id, relation in sorted(pairs, key=lambda pair: _relation_rank(pair[1])):
         relation_of.setdefault(question_id, relation)
     stmt = (
         select(OpenQuestionModel)
@@ -244,6 +243,21 @@ def linked_questions(
     out = [_hint_entry(m, relation_of[m.question_id]) for m in session.scalars(stmt)]
     out.sort(key=lambda e: e["status"] != QuestionStatus.OPEN.value)
     return out
+
+
+#: Сильное отношение раньше слабого; отношения проектных типов — в конце.
+_RELATION_ORDER = (
+    QuestionRelation.BLOCKS.value,
+    QuestionRelation.ABOUT.value,
+    QuestionRelation.ADDRESSED_BY.value,
+    QuestionRelation.RESOLVED_BY.value,
+    QuestionRelation.SEE_ALSO.value,
+)
+
+
+def _relation_rank(relation: str) -> int:
+    known = relation in _RELATION_ORDER
+    return _RELATION_ORDER.index(relation) if known else len(_RELATION_ORDER)
 
 
 def _graph_questions(

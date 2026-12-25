@@ -256,13 +256,14 @@ def test_graph_edges_reach_context_hints(factory, tmp_path: Path) -> None:  # ty
 
 
 def test_question_linked_both_ways_is_listed_once(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """Из нескольких рёбер остаётся сильнейшее: блокировка не прячется за ``about``."""
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         a = _q(session, pid, "A")
         _link(session, pid, a, QuestionLinkKind.TASK, "PAY-001")
         _relate(session, pid, a, "about", "task:PAY-001")
         _relate(session, pid, a, "blocks", "task:PAY-001")
-        assert _hints(session, pid, "task", "PAY-001") == [(a, "about")]
+        assert _hints(session, pid, "task", "PAY-001") == [(a, "blocks")]
 
 
 def test_symmetric_graph_edge_reads_as_see_also(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
