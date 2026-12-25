@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
@@ -41,7 +40,7 @@ def search_page(
     proj = get_project(slug)
     session, project_id = db
 
-    result: dict[str, Any] | None = None
+    result: search_service.SearchResult | None = None
     error_message = index_error
     if q.strip():
         try:

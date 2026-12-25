@@ -8,12 +8,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, TypedDict
 
 import yaml
 
 if TYPE_CHECKING:
     from cod_doc.config import ProjectEntry
+    from cod_doc.domain.json_types import JsonObject
 
 
 def _now() -> str:
@@ -28,6 +29,50 @@ class TaskStatus(StrEnum):
     BLOCKED = "blocked"
 
 
+class TaskRecord(TypedDict):
+    """Запись legacy-``tasks.yaml``; в старых файлах части ключей нет."""
+
+    id: str
+    title: str
+    description: str
+    priority: int
+    status: str
+    created: str
+    updated: str
+    result: str | None
+    context_refs: list[str]
+    blocked_by: list[str]
+    affects_files: list[str]
+    acceptance: str | None
+    story_id: str | None
+
+
+class AgentMessage(TypedDict):
+    role: str
+    content: str
+
+
+class ProjectState(TypedDict, total=False):
+    """``.cod-doc/state.yaml``."""
+
+    status: str
+    last_run: str | None
+    agent_context: list[AgentMessage]
+
+
+class RunState(TypedDict):
+    status: str
+    last_run: str | None
+
+
+class ProjectStats(RunState):
+    total: int
+    pending: int
+    in_progress: int
+    done: int
+    failed: int
+
+
 class Task:
     def __init__(
         self,
@@ -35,7 +80,7 @@ class Task:
         description: str = "",
         priority: int = 5,
         task_id: str | None = None,
-        status: TaskStatus = TaskStatus.PENDING,
+        status: TaskStatus | str = TaskStatus.PENDING,
         created: str | None = None,
         updated: str | None = None,
         result: str | None = None,
@@ -59,7 +104,7 @@ class Task:
         self.acceptance: str | None = acceptance
         self.story_id: str | None = story_id
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> TaskRecord:
         return {
             "id": self.id,
             "title": self.title,
@@ -77,7 +122,7 @@ class Task:
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> Task:
+    def from_dict(cls, d: TaskRecord) -> Task:
         blocked_by: list[str] = d.get("blocked_by", [])
         # C2: if no explicit blocked_by, extract IDs from description text
         if not blocked_by:
@@ -93,11 +138,11 @@ class Task:
                 if m:
                     raw = m.group(1)
                     # Match known ID formats: 8-char hex, COD-NNN, T-NNN, US-NNN, A1..Z9
-                    blocked_by = re.findall(
+                    found = re.findall(
                         r"`([0-9a-f]{8})`|([A-Z]+-\d+)|([A-Za-z]\d+(?=[^\w]|$))", raw
                     )
                     # Flatten non-empty groups
-                    blocked_by = [g for tup in blocked_by for g in tup if g]
+                    blocked_by = [g for tup in found for g in tup if g]
                     break
 
         return cls(
@@ -202,13 +247,13 @@ class Project:
         self._save_tasks(tasks)
         return task
 
-    def update_task(self, task_id: str, **kwargs: Any) -> Task | None:
+    def update_task(self, task_id: str, **kwargs: str | int | list[str] | None) -> Task | None:
         tasks = self._load_tasks()
         for t in tasks:
             if t.id == task_id:
                 for k, v in kwargs.items():
                     if k == "status":
-                        t.status = TaskStatus(v)
+                        t.status = TaskStatus(str(v))
                     else:
                         setattr(t, k, v)
                 t.updated = _now()
@@ -231,16 +276,16 @@ class Project:
 
     # ── State ─────────────────────────────────────────────────────────────────
 
-    def _read_state(self) -> dict[str, Any]:
+    def _read_state(self) -> ProjectState:
         if not self._state_file.exists():
             return {}
         return yaml.safe_load(self._state_file.read_text(encoding="utf-8")) or {}
 
-    def _write_state(self, state: dict[str, Any]) -> None:
+    def _write_state(self, state: ProjectState) -> None:
         self._state_file.write_text(yaml.dump(state, allow_unicode=True), encoding="utf-8")
 
     @property
-    def state(self) -> dict[str, Any]:
+    def state(self) -> ProjectState:
         return self._read_state()
 
     def set_status(self, status: str) -> None:
@@ -256,7 +301,7 @@ class Project:
         s["agent_context"] = ctx[-50:]
         self._write_state(s)
 
-    def get_context_messages(self) -> list[dict[str, Any]]:
+    def get_context_messages(self) -> list[AgentMessage]:
         messages = self._read_state().get("agent_context", [])
         return list(messages)
 
@@ -272,7 +317,7 @@ class Project:
             return self.entry.master_path.read_text(encoding="utf-8")
         return None
 
-    def extract_next_actions(self) -> dict[str, Any]:
+    def extract_next_actions(self) -> JsonObject:
         import json
         import re
 
@@ -282,14 +327,14 @@ class Project:
             try:
                 parsed = json.loads(m.group(1))
                 if isinstance(parsed, dict):
-                    return cast("dict[str, Any]", parsed)
+                    return parsed
             except json.JSONDecodeError:
                 pass
         return {}
 
     # ── Stats ─────────────────────────────────────────────────────────────────
 
-    def stats(self) -> dict[str, Any]:
+    def stats(self) -> ProjectStats:
         tasks = self._load_tasks()
         return {
             "total": len(tasks),
@@ -300,7 +345,7 @@ class Project:
             **self.run_state(),
         }
 
-    def run_state(self) -> dict[str, Any]:
+    def run_state(self) -> RunState:
         """Поля прогона из `state.yaml` — та часть `stats()`, что не трогает `tasks.yaml`.
 
         `stats()` разбирает legacy-`tasks.yaml` целиком (в этом репозитории —
@@ -319,7 +364,7 @@ class Project:
         entries: list[ProjectEntry],
         *,
         max_workers: int = 8,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ProjectStats]:
         """Read `stats()` for every entry in parallel via a thread pool.
 
         File I/O releases the GIL, so threads give a meaningful speed-up over

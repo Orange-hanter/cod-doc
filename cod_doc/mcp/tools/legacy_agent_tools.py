@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cod_doc.core.project import AgentMessage
+
 from ._legacy import load_config, open_project, resolve_project_name
 
 if TYPE_CHECKING:
@@ -146,7 +148,7 @@ def register(mcp: FastMCP) -> None:
     def get_agent_context(
         project: str | None = None,
         project_name: str | None = None,
-    ) -> list[dict[str, str]]:
+    ) -> list[AgentMessage]:
         """Return the agent's conversation history (last 50 messages) for a project.
 
         Accepts ``project`` (canonical) or ``project_name`` (legacy alias).

@@ -45,9 +45,11 @@ def _enveloped(fn: Callable[..., Any]) -> Callable[..., Any]:
     def fail(exc: Exception) -> dict[str, Any]:
         code = getattr(exc, "code", "assist_llm_unavailable")
         hint, related = _HINTS.get(code, (None, []))
-        return _envelope_error(
-            code, str(exc), hint=hint, related_tools=related, retry_safe=code in _RETRY_SAFE
-        )
+        return {
+            **_envelope_error(
+                code, str(exc), hint=hint, related_tools=related, retry_safe=code in _RETRY_SAFE
+            )
+        }
 
     if inspect.iscoroutinefunction(fn):
 

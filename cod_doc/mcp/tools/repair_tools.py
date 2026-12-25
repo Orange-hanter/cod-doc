@@ -17,14 +17,23 @@ Activity events (ADO-040): сводное ``project.repaired`` эмитит са
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
+from cod_doc.core.hash_calc import HashFinding
 from cod_doc.infra.db import transactional
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services import hash_service, repair_service
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class MasterHashPayload(TypedDict):
+    target: str
+    stale: list[HashFinding]
+    updated: int
+    warnings: list[str]
+    dry_run: bool
 
 
 def register(mcp: FastMCP) -> None:
@@ -93,7 +102,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         author: str = "mcp",
         dry_run: bool = True,
-    ) -> dict[str, Any]:
+    ) -> MasterHashPayload:
         """DEBT-009: пересчитать реестр хэшей ``MASTER.md`` (зеркало ``cod-doc hash update``).
 
         Если ``MASTER.md`` — документ проекта, пересчёт пишет в БД (секции —

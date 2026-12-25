@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from sqlalchemy import select
 
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.entities import Document, Section
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import YamlValue
 
 logger = logging.getLogger("cod_doc.import_service")
 
@@ -89,7 +90,7 @@ class CoercedField:
     applied: str  # value actually written to the DB
     reason: CoercionReason  # "alias" — known foreign spelling; "unknown" — fallback
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> CoercedPayload:
         return {
             "field": self.field,
             "raw": self.raw,
@@ -101,6 +102,23 @@ class CoercedField:
         """One line fit for a CLI / log — `type: 'kickoff-brief' → 'module-spec'`."""
         note = "unknown value" if self.reason == "unknown" else "foreign spelling"
         return f"{self.field}: {self.raw!r} → {self.applied!r} ({note})"
+
+
+class CoercedPayload(TypedDict):
+    field: str
+    raw: str
+    applied: str
+    reason: str
+
+
+class ImportPayload(TypedDict):
+    doc_key: str
+    document_id: int | None
+    created: bool
+    warnings: list[CoercedPayload]
+    orphan_sections: list[str]
+    deleted_sections: list[str]
+    reordered: bool
 
 
 @dataclass(slots=True)
@@ -126,7 +144,7 @@ class ImportReport:
     # True when replace mode had to move sections to match the file's order.
     reordered: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> ImportPayload:
         return {
             "doc_key": self.document.doc_key,
             "document_id": self.document.row_id,
@@ -161,7 +179,7 @@ _TYPE_FALLBACK_KEYS: tuple[str, ...] = ("diataxis", "quadrant")
 
 
 def _diataxis_type(
-    fm: Mapping[str, Any], *, fallback: DocumentType, sink: list[CoercedField]
+    fm: Mapping[str, YamlValue], *, fallback: DocumentType, sink: list[CoercedField]
 ) -> DocumentType:
     """Derive the document type from `diataxis`/`quadrant` when `type:` is absent.
 

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.core.hash_calc import HashFinding
     from cod_doc.domain.ids import ProjectId
 
 #: Потолок скиллов в карточке — тот же бюджет контекста, что у task card.
@@ -233,7 +234,7 @@ def _link_card(session: Session, project_id: ProjectId) -> list[dict[str, Any]]:
 
 def _master_card(
     session: Session, project_id: ProjectId, master_path: Path, root_path: Path
-) -> list[dict[str, str]]:
+) -> list[HashFinding]:
     """Реестр гибридных ссылок MASTER.md: находки ``BROKEN`` / ``STALE``.
 
     DEBT-009: реестр читается из БД, если ``MASTER.md`` — документ проекта:

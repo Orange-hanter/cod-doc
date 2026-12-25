@@ -23,7 +23,7 @@ rollback её сбрасывает — так же, как это делает `
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from cod_doc.services import projection_service, validation
 from cod_doc.services.finding_service import fingerprint_drift_gate
@@ -77,6 +77,30 @@ def marker(project: str) -> str:
     return f"<!-- {MARKER_NAMESPACE}:{project} -->"
 
 
+class EngineFinding(TypedDict):
+    """Находка в форме движка ai-review."""
+
+    title: str
+    severity: str
+    file: str
+    line: None
+    body: str
+    model: str
+    prescan: bool
+    confidence: float
+    fp: str
+    rule: str
+    code: str
+    anchor: str | None
+    doc_key: str
+
+
+class GateComment(TypedDict):
+    action: str
+    comment_id: int | None
+    url: str | None
+
+
 @dataclass(slots=True, frozen=True)
 class GateFinding:
     """Одна находка гейта в форме, близкой к ``slimFinding`` движка."""
@@ -91,7 +115,7 @@ class GateFinding:
     fp: str
     anchor: str | None = None
 
-    def as_engine_dict(self) -> dict[str, Any]:
+    def as_engine_dict(self) -> EngineFinding:
         """Находка в форме движка ai-review (`prescan`, `model`, `fp`)."""
         return {
             "title": self.title,
@@ -108,6 +132,21 @@ class GateFinding:
             "anchor": self.anchor,
             "doc_key": self.doc_key,
         }
+
+
+class GatePayload(TypedDict):
+    """``GateReport`` в форме движка ai-review."""
+
+    model: str
+    prescan: bool
+    project: str
+    changed_files: list[str] | None
+    scanned_docs: int
+    drift_counts: dict[str, int]
+    counts_by_rule: dict[str, int]
+    finding_count: int
+    findings: list[EngineFinding]
+    comment: NotRequired[GateComment]
 
 
 @dataclass(slots=True)
@@ -131,7 +170,7 @@ class GateReport:
             counts[finding.rule] = counts.get(finding.rule, 0) + 1
         return counts
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> GatePayload:
         """Payload в форме движка: находки плюс сводка прогона."""
         return {
             "model": MODEL,

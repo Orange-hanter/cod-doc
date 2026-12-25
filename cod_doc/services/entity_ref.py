@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import String, cast, select
 
@@ -56,25 +56,62 @@ from cod_doc.infra.models import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from sqlalchemy.orm import Session
+    from sqlalchemy import Select, SQLColumnExpression
+    from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from cod_doc.domain.ids import ProjectId
 
 # Нарратив истории длинный; в заголовок идёт начало.
 _STORY_TITLE_CHARS = 80
 
+
+class _PlainKind(NamedTuple):
+    uid: SQLColumnExpression[str | None]
+    row_id: SQLColumnExpression[int]
+    project_id: SQLColumnExpression[ProjectId]
+    key: SQLColumnExpression[str]
+    title: SQLColumnExpression[str]
+
+
+class _KindQuery(NamedTuple):
+    stmt: Select[str | None, int, str, str]
+    key: SQLColumnExpression[str]
+    uid: SQLColumnExpression[str | None]
+
+
+def _plain(
+    model: type[
+        TaskModel
+        | UserStoryModel
+        | ADRModel
+        | OpenQuestionModel
+        | ScenarioModel
+        | PlanModel
+        | FindingModel
+        | ModuleModel
+        | DocumentModel
+        | PersonaModel
+    ],
+    key: InstrumentedAttribute[str],
+    title: InstrumentedAttribute[str],
+) -> _PlainKind:
+    return _PlainKind(model.uid, model.row_id, model.project_id, key, title)
+
+
 # Виды с собственным project_id: модель, ключ, заголовок.
-_PLAIN: dict[RefKind, tuple[Any, Any, Any]] = {
-    RefKind.TASK: (TaskModel, TaskModel.task_id, TaskModel.title),
-    RefKind.STORY: (UserStoryModel, UserStoryModel.story_id, UserStoryModel.narrative),
-    RefKind.ADR: (ADRModel, ADRModel.adr_id, ADRModel.title),
-    RefKind.QUESTION: (OpenQuestionModel, OpenQuestionModel.question_id, OpenQuestionModel.title),
-    RefKind.SCENARIO: (ScenarioModel, ScenarioModel.scenario_id, ScenarioModel.title),
-    RefKind.PLAN: (PlanModel, PlanModel.scope, PlanModel.scope),
-    RefKind.FINDING: (FindingModel, FindingModel.finding_uid, FindingModel.title),
-    RefKind.MODULE: (ModuleModel, ModuleModel.module_id, ModuleModel.name),
-    RefKind.DOCUMENT: (DocumentModel, DocumentModel.doc_key, DocumentModel.title),
-    RefKind.PERSONA: (PersonaModel, PersonaModel.key, PersonaModel.title),
+_PLAIN: dict[RefKind, _PlainKind] = {
+    RefKind.TASK: _plain(TaskModel, TaskModel.task_id, TaskModel.title),
+    RefKind.STORY: _plain(UserStoryModel, UserStoryModel.story_id, UserStoryModel.narrative),
+    RefKind.ADR: _plain(ADRModel, ADRModel.adr_id, ADRModel.title),
+    RefKind.QUESTION: _plain(
+        OpenQuestionModel, OpenQuestionModel.question_id, OpenQuestionModel.title
+    ),
+    RefKind.SCENARIO: _plain(ScenarioModel, ScenarioModel.scenario_id, ScenarioModel.title),
+    RefKind.PLAN: _plain(PlanModel, PlanModel.scope, PlanModel.scope),
+    RefKind.FINDING: _plain(FindingModel, FindingModel.finding_uid, FindingModel.title),
+    RefKind.MODULE: _plain(ModuleModel, ModuleModel.module_id, ModuleModel.name),
+    RefKind.DOCUMENT: _plain(DocumentModel, DocumentModel.doc_key, DocumentModel.title),
+    RefKind.PERSONA: _plain(PersonaModel, PersonaModel.key, PersonaModel.title),
 }
 
 
@@ -91,12 +128,14 @@ class ResolvedRef:
     title: str
 
 
-def _query(kind: RefKind, project_id: ProjectId) -> tuple[Any, Any, Any]:
+def _query(kind: RefKind, project_id: ProjectId) -> _KindQuery:
     """`select(uid, row_id, key, title)` вида, выражение ключа и колонка uid."""
     if kind in _PLAIN:
-        model, key, title = _PLAIN[kind]
-        stmt = select(model.uid, model.row_id, key, title).where(model.project_id == project_id)
-        return stmt, key, model.uid
+        plain = _PLAIN[kind]
+        stmt = select(plain.uid, plain.row_id, plain.key, plain.title).where(
+            plain.project_id == project_id
+        )
+        return _KindQuery(stmt, plain.key, plain.uid)
     # У секции, критерия и секции плана своего project_id нет — он у родителя.
     if kind is RefKind.SECTION:
         key = DocumentModel.doc_key + "#" + SectionModel.anchor
@@ -105,7 +144,7 @@ def _query(kind: RefKind, project_id: ProjectId) -> tuple[Any, Any, Any]:
             .join(DocumentModel, DocumentModel.row_id == SectionModel.document_id)
             .where(DocumentModel.project_id == project_id)
         )
-        return stmt, key, SectionModel.uid
+        return _KindQuery(stmt, key, SectionModel.uid)
     if kind is RefKind.CRITERION:
         key = UserStoryModel.story_id + "#" + cast(StoryAcceptanceModel.position, String)
         stmt = (
@@ -118,14 +157,14 @@ def _query(kind: RefKind, project_id: ProjectId) -> tuple[Any, Any, Any]:
             .join(UserStoryModel, UserStoryModel.row_id == StoryAcceptanceModel.story_id)
             .where(UserStoryModel.project_id == project_id)
         )
-        return stmt, key, StoryAcceptanceModel.uid
+        return _KindQuery(stmt, key, StoryAcceptanceModel.uid)
     key = PlanModel.scope + "#" + PlanSectionModel.letter
     stmt = (
         select(PlanSectionModel.uid, PlanSectionModel.row_id, key, PlanSectionModel.title)
         .join(PlanModel, PlanModel.row_id == PlanSectionModel.plan_id)
         .where(PlanModel.project_id == project_id)
     )
-    return stmt, key, PlanSectionModel.uid
+    return _KindQuery(stmt, key, PlanSectionModel.uid)
 
 
 def _fetch(

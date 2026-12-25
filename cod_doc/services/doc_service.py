@@ -30,7 +30,7 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, final
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -320,7 +320,7 @@ def get_sections(session: Session, document_id: int, *, project_id: ProjectId) -
 
 def read_sections(
     session: Session, document_id: int, anchors: Sequence[str], *, project_id: ProjectId
-) -> list[dict[str, Any]]:
+) -> list[SectionRead | SectionMiss]:
     """Тела секций документа по якорям — AFT-009 (RFC 27 F10).
 
     Контракт: результат в порядке запроса, повторы якорей схлопнуты (первое
@@ -364,7 +364,7 @@ def read_sections(
     )
 
     available: list[str] | None = None
-    result: list[dict[str, Any]] = []
+    result: list[SectionRead | SectionMiss] = []
     for anchor in requested:
         row = by_anchor.get(anchor)
         if row is not None:
@@ -1038,6 +1038,30 @@ _SENSITIVITY_RANK: dict[str, int] = {
 }
 
 
+FieldChange = TypedDict("FieldChange", {"from": str | None, "to": str | None})
+
+
+@final
+class SectionRead(TypedDict):
+    anchor: str
+    heading: str
+    level: int
+    body: str
+    content_hash: str
+    head_revision_id: str | None
+
+
+@final
+class SectionMiss(TypedDict):
+    """Структурный miss по PCA-938."""
+
+    anchor: str
+    found: bool
+    hint: str
+    available_anchors: list[str]
+    related_tools: list[str]
+
+
 class MetadataUpdate(NamedTuple):
     """Result of :func:`update_metadata`: the refreshed document and what moved.
 
@@ -1046,7 +1070,7 @@ class MetadataUpdate(NamedTuple):
     """
 
     document: Document
-    changes: dict[str, dict[str, str | None]]
+    changes: dict[str, FieldChange]
     #: Предупреждения для поверхности (CLO-046: «история остаётся на remote»).
     warnings: tuple[str, ...] = ()
 
@@ -1121,7 +1145,7 @@ def update_metadata(
     if preamble is not None:
         wanted["preamble"] = preamble
 
-    changes: dict[str, dict[str, str | None]] = {
+    changes: dict[str, FieldChange] = {
         field: {"from": getattr(doc, field), "to": value}
         for field, value in wanted.items()
         if getattr(doc, field) != value
@@ -1181,7 +1205,7 @@ REMOTE_HISTORY_WARNING = (
 
 
 def _withdraw_warnings(
-    session: Session, doc: DocumentModel, changes: dict[str, dict[str, str | None]]
+    session: Session, doc: DocumentModel, changes: dict[str, FieldChange]
 ) -> tuple[str, ...]:
     """Предупреждение, если правка отзывает уже уехавший документ (решение 20 реестра)."""
     change = changes.get("sensitivity")

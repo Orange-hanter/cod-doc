@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from cod_doc.services.serializers import task_to_dict as task_to_dict  # re-export (ADO-041)
 
@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import ProjectEntry
+    from cod_doc.domain.entities import Document, UserStory
     from cod_doc.domain.ids import ProjectId
     from cod_doc.services.story_service import StoryRoles
 
@@ -83,7 +84,7 @@ def _enter_project(factory: sessionmaker[Session], slug: str) -> None:
         raise request_identity.AccessDeniedError(msg)
 
 
-def require_project_id(session: Any, project: str | None) -> ProjectId:
+def require_project_id(session: Session, project: str | None) -> ProjectId:
     """Look up DB project row_id by slug; raise ValueError if missing.
 
     Cycle-4: ``project=None`` falls back to workspace default.
@@ -93,7 +94,36 @@ def require_project_id(session: Any, project: str | None) -> ProjectId:
     return _require(session, _resolve(project))
 
 
-def doc_to_dict(d: Any) -> dict[str, Any]:
+class SectionHead(TypedDict):
+    anchor: str
+    heading: str
+    level: int
+    position: int
+    content_hash: str
+    head_revision_id: str | None
+
+
+class DocPayload(TypedDict):
+    """Метаданные документа в ответах MCP."""
+
+    doc_key: str
+    title: str
+    type: str
+    status: str
+    sensitivity: str
+    source_of_truth: bool
+    owner: str | None
+    path: str
+    projection_hash: str | None
+    last_updated: str | None
+    #: Дописывают отдельные тулы поверх метаданных.
+    sections: NotRequired[list[SectionHead]]
+    dry_run: NotRequired[bool]
+    idempotent_replay: NotRequired[bool]
+    recommended_skills: NotRequired[list[str]]
+
+
+def doc_to_dict(d: Document) -> DocPayload:
     return {
         "doc_key": d.doc_key,
         "title": d.title,
@@ -108,7 +138,9 @@ def doc_to_dict(d: Any) -> dict[str, Any]:
     }
 
 
-def story_to_dict(s: Any, roles: StoryRoles, section_key: str | None = None) -> dict[str, Any]:
+def story_to_dict(
+    s: UserStory, roles: StoryRoles, section_key: str | None = None
+) -> dict[str, Any]:
     """ADO-143: ``section`` отдаём ключом секции, а не её row_id — наружу
     полезен слаг, по которому можно позвать ``story_set_section``.
 

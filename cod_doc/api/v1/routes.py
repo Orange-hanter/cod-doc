@@ -128,7 +128,7 @@ def get_context(
     db: ProjectDb,
     target_kind: ContextTargetKind,
     target_id: str,
-    depth: ContextDepth = "L1",
+    depth: ContextDepth = ContextDepth.L1,
     token_budget: int = Query(
         default=_TOKEN_BUDGET_DEFAULT, ge=_TOKEN_BUDGET_MIN, le=_TOKEN_BUDGET_MAX
     ),
@@ -148,7 +148,7 @@ def get_context(
     except ValueError as exc:
         # target_kind/depth провалидированы pydantic — ValueError здесь = target не найден
         raise HTTPException(404, str(exc)) from exc
-    return ContextResponse(**result)
+    return ContextResponse.model_validate(result)
 
 
 @router.get("/projects/{slug}/search")
@@ -166,7 +166,7 @@ def search_v1(
         result = search(session, project_id=project_id, query=q, scope=scope, limit=limit)
     except SearchIndexMissing as exc:
         raise HTTPException(503, str(exc)) from exc
-    return SearchResponse(**result)
+    return SearchResponse.model_validate(result)
 
 
 @router.get("/projects/{slug}/roadmap")

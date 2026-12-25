@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -26,6 +26,9 @@ from cod_doc.api.web.navigation import hit_url, project_tabs
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import search_service
+
+if TYPE_CHECKING:
+    from markupsafe import Markup
 
 router = APIRouter()
 
@@ -45,23 +48,36 @@ _KIND_LABEL: Final[dict[str, str]] = {
 }
 
 
+class PaletteItem(TypedDict):
+    href: str
+    title: str
+    ref: str
+    snippet: str | Markup
+    kind: NotRequired[str]
+
+
+class PaletteGroup(TypedDict):
+    label: str
+    items: list[PaletteItem]
+
+
 def _matches(needle: str, *haystacks: str) -> bool:
     return not needle or any(needle in h.casefold() for h in haystacks)
 
 
-def _project_groups(q: str) -> list[dict[str, Any]]:
+def _project_groups(q: str) -> list[PaletteGroup]:
     needle = q.strip().casefold()
     names = [e.name for e in get_config().list_projects() if _matches(needle, e.name)]
-    items = [
+    items: list[PaletteItem] = [
         {"href": f"/p/{name}", "title": name, "ref": "", "snippet": ""}
         for name in names[:PALETTE_PROJECT_LIMIT]
     ]
     return [{"label": "Projects", "items": items}] if items else []
 
 
-def _tab_group(slug: str, q: str) -> dict[str, Any] | None:
+def _tab_group(slug: str, q: str) -> PaletteGroup | None:
     needle = q.strip().casefold()
-    items = [
+    items: list[PaletteItem] = [
         {"href": href, "title": label, "ref": "", "snippet": ""}
         for key, label, href in project_tabs(slug)
         if _matches(needle, label, key)
@@ -73,7 +89,7 @@ def _tab_group(slug: str, q: str) -> dict[str, Any] | None:
     return {"label": "Go to", "items": items} if items else None
 
 
-def search_groups(slug: str, q: str) -> tuple[list[dict[str, Any]], str | None]:
+def search_groups(slug: str, q: str) -> tuple[list[PaletteGroup], str | None]:
     """Хиты FTS по видам и сообщение об ошибке индекса (или ``None``)."""
     if not q.strip():
         return [], None
@@ -86,14 +102,14 @@ def search_groups(slug: str, q: str) -> tuple[list[dict[str, Any]], str | None]:
             )
         except search_service.SearchIndexMissing as exc:
             return [], str(exc)
-    groups = []
+    groups: list[PaletteGroup] = []
     for kind in _KIND_ORDER:
         hits = result["by_kind"].get(kind) or []
         # Хит без страницы (`hit_url` → None) палитре не нужен: её пункт —
         # переход. Сейчас такие виды отсекает `_KIND_ORDER`, но защита не
         # должна держаться только на этом списке — иначе в разметку уедет
         # `href="None"`.
-        items = [
+        items: list[PaletteItem] = [
             {
                 "href": href,
                 "title": h["title"],
@@ -114,7 +130,7 @@ def palette(request: Request, q: str = "", project: str = "") -> HTMLResponse:
     """Фрагмент результатов палитры для ``q`` в контексте ``project``."""
     slug = project.strip()
     entry = get_config().get_project(slug) if slug else None
-    groups: list[dict[str, Any]] = []
+    groups: list[PaletteGroup] = []
     index_error: str | None = None
     if entry is None:
         slug = ""

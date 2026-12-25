@@ -14,7 +14,7 @@ from __future__ import annotations
 import fnmatch
 import json as _json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import click
 from rich.console import Console
@@ -30,7 +30,8 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.entities import Document
     from cod_doc.domain.ids import ProjectId
-    from cod_doc.services.drift_gate_service import GateReport
+    from cod_doc.services.drift_gate_service import GatePayload, GateReport
+    from cod_doc.services.projection_service import DriftIssuePayload
 
 console = Console()
 log = get_logger("cli.ctx")
@@ -94,7 +95,46 @@ def _doc_matches_paths(doc: Document, patterns: list[str]) -> bool:
     return False
 
 
-def _doc_to_compact(doc: Document) -> dict[str, Any]:
+class CompactDoc(TypedDict):
+    doc_key: str
+    path: str
+    title: str
+    type: str
+    status: str
+    projection_hash: str | None
+    last_updated: str | None
+    body: NotRequired[str]
+
+
+class LinkAtRisk(TypedDict):
+    raw: str
+    kind: str
+    broken_reason: str | None
+    source_doc_key: str
+    source_section_anchor: str
+
+
+class CommentOutcome(TypedDict):
+    """Судьба PR-комментария: при dry-run — ``body``, иначе адрес комментария."""
+
+    action: str
+    body: NotRequired[str]
+    comment_id: NotRequired[int | None]
+    url: NotRequired[str | None]
+
+
+class CtxDriftPayload(TypedDict):
+    project: str
+    total_docs: int
+    problem_count: int
+    counts: dict[str, int]
+    issues: list[DriftIssuePayload]
+    changed_files: NotRequired[list[str]]
+    gate: NotRequired[GatePayload]
+    comment: NotRequired[CommentOutcome]
+
+
+def _doc_to_compact(doc: Document) -> CompactDoc:
     """Минимальный стабильный словарь документа (компактнее ``doc_to_dict``)."""
     return {
         "doc_key": doc.doc_key,
@@ -120,7 +160,7 @@ def _estimate_tokens(body: str | None) -> int:
 
 def _collect_links_at_risk(
     session: Session, project_id: ProjectId, docs: list[Document]
-) -> list[dict[str, Any]]:
+) -> list[LinkAtRisk]:
     """Сломанные ссылки из переданных документов.
 
     Работает внутри ``commit=False``-сессии: ``resolve_section`` обновляет
@@ -129,7 +169,7 @@ def _collect_links_at_risk(
     """
     from cod_doc.services import doc_service, link_service
 
-    at_risk: list[dict[str, Any]] = []
+    at_risk: list[LinkAtRisk] = []
     for doc in docs:
         if doc.row_id is None:
             continue
@@ -204,7 +244,7 @@ def ctx_docs(
 
             # Применяем бюджет: идём в порядке doc_key, пока сумма токенов
             # не превысит заданный лимит.
-            selected: list[Any] = []
+            selected: list[Document] = []
             bodies: dict[str, str] = {}
             token_estimate = 0
             for doc in sorted(filtered, key=lambda d: d.doc_key):
@@ -347,7 +387,7 @@ def ctx_drift(
     finally:
         engine.dispose()
 
-    comment_info: dict[str, Any] | None = None
+    comment_info: CommentOutcome | None = None
     if gate is not None and post_comment and pr is not None:
         body = drift_gate_service.render_comment(gate, pr=pr)
         if dry_run:
@@ -369,7 +409,7 @@ def ctx_drift(
                 "url": ref.url,
             }
 
-    payload: dict[str, Any] = {
+    payload: CtxDriftPayload = {
         "project": project,
         "total_docs": report.total_docs,
         "problem_count": report.problem_count,
@@ -413,7 +453,7 @@ def ctx_drift(
         _render_gate(gate, comment_info)
 
 
-def _render_gate(gate: GateReport, comment_info: dict[str, Any] | None) -> None:
+def _render_gate(gate: GateReport, comment_info: CommentOutcome | None) -> None:
     """Человекочитаемая часть drift-гейта: находки + судьба комментария."""
     console.print(f"Находок гейта: [cyan]{gate.finding_count}[/cyan] ({gate.counts_by_rule})")
     if gate.findings:

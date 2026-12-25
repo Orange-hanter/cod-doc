@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json as _json
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import click
 from rich.table import Table
@@ -14,6 +14,31 @@ from ._group import doc
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.domain.json_types import YamlValue
+
+
+class SectionRow(TypedDict):
+    anchor: str
+    heading: str
+    level: int
+    position: int
+
+
+class DocShowPayload(TypedDict):
+    doc_key: str
+    title: str
+    type: str
+    status: str
+    sensitivity: str
+    source_of_truth: bool
+    owner: str | None
+    path: str
+    preamble: str | None
+    frontmatter: dict[str, YamlValue]
+    projection_hash: str | None
+    created: str | None
+    last_updated: str | None
+    sections: NotRequired[list[SectionRow]]
 
 
 @doc.command("show")
@@ -41,7 +66,7 @@ def doc_show(ctx: click.Context, doc_key: str, project: str, sections: bool, as_
             sec_list = doc_service.get_sections(session, d.row_id, project_id=project_id)
 
     if as_json:
-        data: dict[str, Any] = {
+        data: DocShowPayload = {
             "doc_key": d.doc_key,
             "title": d.title,
             "type": d.type.value,

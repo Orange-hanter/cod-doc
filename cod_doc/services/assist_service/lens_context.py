@@ -302,9 +302,11 @@ def gated_context_get(
     ``sources`` в ответе — предмет и вложенный документ: его могут закрыть позже, и
     повтор реплики обязан это перепроверить (ASI-089).
     """
-    data = context_service.context_get(
-        session, project_id, kind, key, depth=depth, token_budget=token_budget
-    )
+    data: dict[str, Any] = {
+        **context_service.context_get(
+            session, project_id, kind, key, depth=depth, token_budget=token_budget
+        )
+    }
     if kind == "module" and "spec_sections" in data["core"]:
         spec = session.scalar(
             select(DocumentModel.doc_key)

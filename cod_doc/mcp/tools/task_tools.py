@@ -383,7 +383,7 @@ def register(mcp: FastMCP) -> None:
             proj = Project(entry)
             for yaml_task in proj._load_tasks():
                 if yaml_task.id == task_id:
-                    return yaml_task.to_dict()
+                    return {**yaml_task.to_dict()}
 
         return {
             "task_id": None,

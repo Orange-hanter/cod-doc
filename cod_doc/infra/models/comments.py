@@ -19,7 +19,10 @@ from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import CommentStatus
+
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class DocCommentModel(SyncUidMixin, Base):
@@ -41,7 +44,9 @@ class DocCommentModel(SyncUidMixin, Base):
     quote: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     author: Mapped[str] = mapped_column(String(128), nullable=False, default="human:web")
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    status: Mapped[CommentStatus] = mapped_column(
+        StrEnumType(CommentStatus, 16), nullable=False, default=CommentStatus.OPEN
+    )
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
