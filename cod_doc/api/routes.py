@@ -144,7 +144,14 @@ def read_project_health(name: str) -> dict[str, Any]:
 # на task_service — Revision + activity event + статус-машина. Проект без
 # инициализированной state.db получает 409.
 
-_SUPPORTED_PATCH_FIELDS = frozenset({"status", "result"})
+_SUPPORTED_PATCH_FIELDS = frozenset({"status", "result", "reason", "blocked_by", "waiting_for"})
+
+
+def _id_list(value: object) -> list[str]:
+    """``blocked_by`` из тела: список id или один id строкой."""
+    if isinstance(value, str):
+        return [value]
+    return [str(v) for v in value] if isinstance(value, list) else []
 
 
 def _legacy_session(name: str) -> tuple[Any, int]:
@@ -254,7 +261,10 @@ def update_task(name: str, task_id: str, body: dict[str, Any]) -> dict[str, Any]
                         task_id=task_id,
                         new_status=TaskStatus(new_status),
                         author=legacy_tasks.AUTHOR,
+                        reason=body.get("reason"),
                         strict=True,
+                        blocked_by=_id_list(body.get("blocked_by")),
+                        waiting_for=body.get("waiting_for"),
                     )
             except ValueError as exc:
                 # StatusTransitionError / TaskAlreadyDoneError / TaskBlockedError

@@ -256,6 +256,16 @@
 }
 .task-complete-form { margin: 0; }
 
+/* WRK-004: чего ждёт заблокированная задача. */
+.task-block-form { display: grid; margin: 0; }
+.task-block-form .task-complete-fields { margin: 0; }
+@media (min-width: 641px) {
+  .task-block-form .task-complete-fields { grid-template-columns: repeat(2, minmax(0, 18rem)); }
+}
+.task-block-title, .task-block-error { margin: 0; }
+.task-block-error { color: var(--danger); }
+.task-block-actions { display: flex; gap: var(--space-2); }
+
 /* Секции прозы: заголовок-ярлык кита, тело — doc-body. */
 .t-section {
   border: 1px solid var(--border);

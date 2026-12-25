@@ -93,7 +93,7 @@ from cod_doc.services.task_errors import TaskNotFoundError as TaskNotFoundError
 from cod_doc.services.task_locality import foreign_paths_warning
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -750,6 +750,84 @@ def create(
     return task
 
 
+def open_blockers(session: Session, task_row_id: int) -> list[str]:
+    """Незакрытые задачи, которые держат эту: рёбра ``blocks`` на открытый блокер.
+
+    ADO-078: закрыто — это `done` И `cancelled`. Отменённая задача уже никогда не
+    станет `done`, и сравнение только с `done` держало бы зависимых вечно.
+    """
+    from cod_doc.services.task_status_machine import is_terminal
+
+    rows = session.execute(
+        select(TaskModel.task_id, TaskModel.status)
+        .join(DependencyModel, DependencyModel.to_task_id == TaskModel.row_id)
+        .where(DependencyModel.from_task_id == task_row_id, DependencyModel.kind == "blocks")
+        .order_by(DependencyModel.row_id)
+    )
+    return [task_id for task_id, status in rows if not is_terminal(status)]
+
+
+def _record_block(
+    session: Session,
+    model: TaskModel,
+    *,
+    blocked_by: Sequence[str],
+    waiting_for: str | None,
+    reason: str | None,
+    author: str,
+) -> None:
+    """Записать, чего ждёт задача, или отказать, если это неизвестно (WRK-004).
+
+    Блокирующая задача становится ребром ``dependency``, внешняя причина —
+    ``blocked_reason``. Уже записанная причина (``set_blocker``, открытый блокер)
+    годится без новых полей.
+    """
+    from cod_doc.services.task_status_machine import BlockReasonRequiredError
+
+    def refuse(why: str) -> BlockReasonRequiredError:
+        return BlockReasonRequiredError(
+            from_status=model.status, to_status=TaskStatus.BLOCKED.value, reason=why
+        )
+
+    who, why = (waiting_for or "").strip(), (reason or "").strip()
+    if not blocked_by and not who:
+        if model.blocked_reason or open_blockers(session, model.row_id):
+            return
+        raise refuse(
+            "укажите, чего ждёт задача: другую задачу (blocked_by) "
+            "или человека либо событие (waiting_for), и пояснение (reason)"
+        )
+    if not why:
+        raise refuse("напишите пояснение (reason): что должно произойти, чтобы продолжить")
+
+    for blocker_id in blocked_by:
+        try:
+            blocker = _require_task(session, blocker_id, project_id=model.project_id)
+            if canonical_task_status(blocker.status) in {TaskStatus.DONE, TaskStatus.CANCELLED}:
+                raise refuse(f"задача {blocker_id} уже закрыта ({blocker.status})")
+            add_dependency(
+                session,
+                project_id=model.project_id,
+                task_id=model.task_id,
+                blocker_task_id=blocker_id,
+                note=why,
+                author=author,
+            )
+        except TaskNotFoundError:
+            raise refuse(f"блокирующая задача {blocker_id} не найдена") from None
+        except DependencyCycleError as exc:
+            cycle = " → ".join([*exc.path, exc.path[0]])
+            raise refuse(f"задачи ждали бы друг друга: {cycle}") from None
+    if who:
+        set_blocker(
+            session,
+            project_id=model.project_id,
+            task_id=model.task_id,
+            reason=f"Ждём: {who} — {why}",
+            author=author,
+        )
+
+
 def update_status(
     session: Session,
     *,
@@ -762,8 +840,18 @@ def update_status(
     via_checkout: bool = False,
     strict: bool = True,
     force: bool = False,
+    blocked_by: Sequence[str] = (),
+    waiting_for: str | None = None,
 ) -> Task:
     """Set task.status directly; no dep-gate.
+
+    WRK-004: в ``blocked`` задача уходит только с причиной — ``blocked_by`` (id
+    задач, которых ждём) или ``waiting_for`` (кого или что ждём вовне), оба с
+    пояснением в ``reason``. Причина, записанная раньше, тоже годится; без неё —
+    ``BlockReasonRequiredError``, и ``strict=False`` это не смягчает. На задаче,
+    которая уже ``blocked``, эти поля дописывают причину. Возврат в ``todo`` или
+    ``in_progress`` снимает внешнюю причину: с ней задача не вернулась бы в
+    ``ready_tasks``.
 
     For the guarded `→done` transition that validates blocking deps, use
     `complete()` instead.
@@ -800,7 +888,11 @@ def update_status(
     # Сравнение по бакету, а не по строке: `todo → pending` — не переход, а
     # смена написания, и до ADO-156 она проходила как настоящая смена статуса
     # (ревизия, событие, перевод задачи обратно в легаси).
-    if canonical_task_status(old_status) == target_status:
+    same = canonical_task_status(old_status) == target_status
+    to_blocked = target_status == TaskStatus.BLOCKED
+    if (blocked_by or waiting_for) and not to_blocked:
+        raise ValueError("blocked_by и waiting_for указываются только при переводе в blocked")
+    if same and not (blocked_by or waiting_for):
         t = TaskRepository(session).get(model.row_id)
         assert t is not None
         return t
@@ -825,6 +917,24 @@ def update_status(
             # Warn-mode: proceed but record the protocol violation as an
             # audit hint. The actual activity-event emission is wired up
             # by PCA-912; for now we just keep the path silent + permissive.
+        if to_blocked:
+            _record_block(
+                session,
+                model,
+                blocked_by=blocked_by,
+                waiting_for=waiting_for,
+                reason=reason,
+                author=author,
+            )
+            if same:
+                t = TaskRepository(session).get(model.row_id)
+                assert t is not None
+                return t
+        elif canonical_task_status(old_status) == TaskStatus.BLOCKED and target_status in {
+            TaskStatus.TODO,
+            TaskStatus.IN_PROGRESS_NEW,
+        }:
+            clear_blocker(session, project_id=project_id, task_id=task_id, author=author)
 
     # ADO-156, точка схождения всех поверхностей: CLI, веб-форма, легаси-REST,
     # MCP и авточекаут-нога `complete()` пишут статус только отсюда, поэтому
@@ -1659,7 +1769,7 @@ def complete(
     Raises `TaskBlockedError` if any `blocks`-type dep is not yet done.
     Raises `StatusTransitionError` on a status the machine forbids → done.
     """
-    from cod_doc.services.task_status_machine import is_terminal, validate_transition
+    from cod_doc.services.task_status_machine import validate_transition
 
     # Сначала поиск задачи: для несуществующей — TaskNotFoundError, как и
     # раньше, а не ошибка номера PR (на неё вызывающие не рассчитаны).
@@ -1671,18 +1781,7 @@ def complete(
         raise TaskAlreadyDoneError(task_id)
 
     # Check blocking deps (DATA_MODEL §7.2).
-    blocking: list[str] = []
-    dep_stmt = select(DependencyModel).where(
-        DependencyModel.from_task_id == model.row_id,
-        DependencyModel.kind == "blocks",
-    )
-    for dep in session.execute(dep_stmt).scalars():
-        dep_task = session.get(TaskModel, dep.to_task_id)
-        # ADO-078: закрыто — это `done` И `cancelled`. Отменённая задача уже
-        # никогда не станет `done`, поэтому сравнение только с `done` держало
-        # зависимых вечно: закрыть их было нельзя в принципе.
-        if dep_task is not None and not is_terminal(dep_task.status):
-            blocking.append(dep_task.task_id)
+    blocking = open_blockers(session, model.row_id)
     if blocking:
         raise TaskBlockedError(f"{task_id} blocked by: {', '.join(blocking)}")
 

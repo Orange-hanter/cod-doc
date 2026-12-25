@@ -125,6 +125,8 @@ def test_move_keeps_row_id_task_id_status_and_history(engine_with_schema) -> Non
             project_id=sole_project_id(session),
             task_id="ADO-001",
             new_status=TaskStatus.BLOCKED,
+            waiting_for="infra",
+            reason="ключ",
             author="human:test",
         )
         before = len(rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p))

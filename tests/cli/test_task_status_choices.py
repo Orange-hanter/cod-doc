@@ -110,9 +110,29 @@ def test_canonical_buckets_are_all_reachable() -> None:
 def test_status_accepts_a_bucket_that_was_unreachable(tmp_path: Path) -> None:
     """`blocked` раньше отвергался самим Choice."""
     project = _seed(tmp_path, {"STT-001": TaskStatus.PENDING})
-    result = CliRunner().invoke(main, ["task", "status", "STT-001", "blocked", "-p", project])
+    result = CliRunner().invoke(
+        main,
+        [
+            *("task", "status", "STT-001", "blocked", "-p", project),
+            *("--waiting-for", "Данил", "--reason", "пришлёт ключ"),
+        ],
+    )
     assert result.exit_code == 0, result.output
     assert "blocked" in result.output
+
+
+def test_blocked_without_a_cause_is_refused_with_the_command_to_use(tmp_path: Path) -> None:
+    """WRK-004: отказ называет флаги, а не поля сервиса."""
+    project = _seed(tmp_path, {"STT-001": TaskStatus.PENDING, "STT-002": TaskStatus.PENDING})
+    status = ["task", "status", "STT-001", "blocked", "-p", project]
+
+    refused = CliRunner().invoke(main, status)
+    assert refused.exit_code == 1
+    assert "--blocked-by" in refused.output
+    assert "--waiting-for" in refused.output
+
+    done = CliRunner().invoke(main, [*status, "--blocked-by", "STT-002", "--reason", "нужен API"])
+    assert done.exit_code == 0, done.output
 
 
 def test_checkout_rule_is_not_bypassed_by_the_wider_choice(tmp_path: Path) -> None:

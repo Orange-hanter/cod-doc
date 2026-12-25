@@ -5904,7 +5904,9 @@ _cod-doc() {
   _arguments -s -S \
     '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
     '(--author)--author=:author' \
-    '(--reason)--reason=:reason' \
+    '(--reason)--reason=[Why; for '\''blocked'\'' — what must happen]:reason' \
+    '*--blocked-by=[Blocking task; repeatable]:task-id' \
+    '(--waiting-for)--waiting-for=[Person or event the blocked task waits for]:waiting-for' \
     '(- *)--help[Show this message and exit.]' \
     '1:task-id:_cod_doc_tasks' \
     '2:status:(backlog todo in_progress in_review blocked cancelled pending in-progress done)' && ret=0

@@ -144,7 +144,12 @@ def test_gaps(s: Session, pid: int) -> None:
     assert _rules(s, pid, "TSK-001") == []  # вопрос открыт
     assert _rules(s, pid, "TSK-002") == []
     task_service.update_status(
-        s, project_id=pid, task_id="TSK-002", new_status=TaskStatus.BLOCKED, author=AUTHOR
+        s,
+        project_id=pid,
+        task_id="TSK-002",
+        new_status=TaskStatus.BLOCKED,
+        author=AUTHOR,
+        force=True,
     )
     assert _rules(s, pid, "TSK-002") == ["task.blocked_without_reason"]
     question_service.drop(s, project_id=pid, question_id="Q-001", author=AUTHOR, resolution="—")

@@ -379,15 +379,16 @@ def task_closed(status: str) -> bool:
 class _TaskFacts:
     task: Task
     questions: list[dict[str, object]]
+    open_blockers: list[str]
 
 
 def _task_facts(session: Session, project_id: int, task_id: str) -> _TaskFacts:
     task = task_service.get(session, task_id, project_id=project_id)
-    assert task is not None
+    assert task is not None and task.row_id is not None
     questions = question_service.linked_questions(
         session, project_id, target_kind=QuestionLinkKind.TASK, target_ref=task_id
     )
-    return _TaskFacts(task, questions)
+    return _TaskFacts(task, questions, task_service.open_blockers(session, task.row_id))
 
 
 _TASK_RULES: Final[tuple[_Rule[_TaskFacts], ...]] = (
@@ -419,7 +420,9 @@ _TASK_RULES: Final[tuple[_Rule[_TaskFacts], ...]] = (
         "warn",
         "Задача заблокирована, причина не указана.",
         lambda f: _when(
-            canonical_task_status(f.task.status) == "blocked" and not f.task.blocked_reason
+            canonical_task_status(f.task.status) == "blocked"
+            and not f.task.blocked_reason
+            and not f.open_blockers
         ),
     ),
 )

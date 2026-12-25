@@ -107,6 +107,7 @@ def _seed(session: Session) -> int:
                 task_id=task_id,
                 new_status=status,
                 author="t",
+                force=True,
             )
     return proj.row_id
 

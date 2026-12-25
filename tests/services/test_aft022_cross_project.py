@@ -134,6 +134,8 @@ def test_update_status_and_mcp_status_tool_stay_in_the_project(
             session,
             task_id=_TID,
             new_status=TaskStatus.BLOCKED,
+            waiting_for="infra",
+            reason="ключ",
             author="human:test",
             project_id=b.project,
         )

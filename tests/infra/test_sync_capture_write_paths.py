@@ -403,7 +403,9 @@ case("task_service.update_acceptance")(_task_field("update_acceptance", new_acce
 case("task_service.update_priority")(_task_field("update_priority", new_priority=Priority.HIGH))
 case("task_service.set_estimate")(_task_field("set_estimate", person_hours=6.0))
 case("task_service.update_status")(
-    _task_field("update_status", new_status=TaskStatus.BLOCKED, reason="waiting")
+    _task_field(
+        "update_status", new_status=TaskStatus.BLOCKED, reason="waiting", waiting_for="infra"
+    )
 )
 case("task_service.complete")(_task_field("complete", commit_sha="abc1234"))
 case("task_service.set_blocker")(_task_field("set_blocker", reason="waiting on infra"))

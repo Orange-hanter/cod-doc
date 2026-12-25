@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import asdict, dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -27,6 +28,7 @@ from cod_doc.services.revision_service import RevisionConflictError
 from cod_doc.services.sync_service.errors import SyncError
 from cod_doc.services.task_service import TaskAlreadyDoneError, TaskBlockedError
 from cod_doc.services.task_status_machine import (
+    BlockReasonRequiredError,
     StatusTransitionError,
     normalise,
     validate_transition,
@@ -85,13 +87,49 @@ def _generic_save_error(exc: Exception, *, task_id: str) -> tuple[str, str]:
     return ("error", _GENERIC_SAVE_ERROR)
 
 
+@dataclass(frozen=True, slots=True)
+class BlockForm:
+    """Причина блокировки из формы карточки (WRK-004): кого ждём и что должно произойти."""
+
+    blocked_by: str = ""
+    waiting_for: str = ""
+    reason: str = ""
+
+    @property
+    def filled(self) -> bool:
+        return any(v.strip() for v in (self.blocked_by, self.waiting_for, self.reason))
+
+    def explain(self, refusal: str) -> str:
+        """Отказ словами формы: имён полей сервиса человек на экране не видит."""
+        if not self.task_ids and not self.waiting_for.strip():
+            return "Укажите задачу или человека (событие), которых ждёт эта задача."
+        if not self.reason.strip():
+            return "Напишите, что должно произойти, чтобы продолжить."
+        return refusal[:1].upper() + refusal[1:]
+
+    @property
+    def task_ids(self) -> list[str]:
+        return [ref for ref in re.split(r"[\s,;]+", self.blocked_by) if ref]
+
+
+def _block_form(
+    blocked_by: str = Form(""), waiting_for: str = Form(""), reason: str = Form("")
+) -> BlockForm:
+    return BlockForm(blocked_by, waiting_for, reason)
+
+
 def _set_status(
-    session: Session, project_db_id: int, existing: Task, new_status: TaskStatus
+    session: Session,
+    project_db_id: int,
+    existing: Task,
+    new_status: TaskStatus,
+    block: BlockForm,
 ) -> Task:
     """Сменить статус по таблице переходов — те же правила, что у ``task status`` (WRK-011).
 
     ``todo → in_progress`` идёт через checkout (ADO-039), переход в ``done`` — через
-    ``complete()``: только он проверяет блокеры и ставит дату закрытия.
+    ``complete()``: только он проверяет блокеры и ставит дату закрытия. ``blocked``
+    принимает причину из формы карточки.
     """
     task_id = existing.task_id
     current, target = normalise(existing.status.value), normalise(new_status.value)
@@ -112,6 +150,17 @@ def _set_status(
         checked = tasks.get(session, task_id, project_id=project_db_id)
         assert checked is not None
         return checked
+    if target == "blocked":
+        return tasks.update_status(
+            session,
+            project_id=project_db_id,
+            task_id=task_id,
+            new_status=new_status,
+            author="human:web",
+            reason=block.reason.strip() or None,
+            blocked_by=block.task_ids,
+            waiting_for=block.waiting_for.strip() or None,
+        )
     return tasks.update_status(
         session,
         project_id=project_db_id,
@@ -128,6 +177,7 @@ def task_status_update(
     slug: str,
     task_id: str,
     db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    block: Annotated[BlockForm, Depends(_block_form)],
     status: str = Form(...),
     view: str = Form(""),
 ) -> Response:
@@ -145,9 +195,21 @@ def task_status_update(
         raise NotFoundWebError(f"Задача не найдена: {task_id}")
 
     inline_alert: tuple[str, str] | None = None
+    ask_block: dict[str, str] | None = None
     try:
-        updated = _set_status(session, project_db_id, existing, new_status)
+        updated = _set_status(session, project_db_id, existing, new_status, block)
         session.commit()
+    except BlockReasonRequiredError as exc:
+        # Не ошибка ввода, а недостающий вопрос: карточка раскрывает форму причины.
+        session.rollback()
+        updated = existing
+        if _is_htmx(request) and view == _VIEW_DETAIL:
+            ask_block = {
+                **asdict(block),
+                "error": block.explain(exc.reason) if block.filled else "",
+            }
+        else:
+            inline_alert = ("error", block.explain(exc.reason))
     except TaskBlockedError as exc:
         session.rollback()
         updated = existing
@@ -179,6 +241,7 @@ def task_status_update(
             project_name=proj.entry.name,
             task=updated,
             inline_alert=inline_alert,
+            ask_block=ask_block,
             repo_url=Config.project_repo_url(proj.entry.name),
         )
     if _is_htmx(request):

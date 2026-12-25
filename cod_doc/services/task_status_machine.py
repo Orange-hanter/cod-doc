@@ -18,6 +18,12 @@ Canonical buckets
 Transitions are defined in :data:`ALLOWED_TRANSITIONS`. Calls into the
 state machine pass the *raw* status string (legacy or new); :func:`normalise`
 maps it to the canonical bucket so callers don't need to care.
+
+Что держит задачу в ожидании (US-012, WRK-004): ``blocked`` без причины не
+принимается — нужна открытая блокирующая задача или внешняя причина с тем, кого
+ждём (:class:`BlockReasonRequiredError`). У ``in_review`` отдельного поля нет:
+запрос одобрения переводит в него сам, и вопрос к человеку записан в approval, а
+при ручном переводе (PR ждёт ревью) — в ``reason`` ревизии.
 """
 
 from __future__ import annotations
@@ -37,6 +43,10 @@ class StatusTransitionError(ValueError):
         self.from_status = from_status
         self.to_status = to_status
         self.reason = reason
+
+
+class BlockReasonRequiredError(StatusTransitionError):
+    """Перевод в ``blocked`` без причины: непонятно, чего ждёт задача (WRK-004)."""
 
 
 # --------------------------------------------------------------------------- #

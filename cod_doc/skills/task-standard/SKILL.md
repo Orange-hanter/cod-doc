@@ -102,8 +102,14 @@ backlog ─→ todo ─→ in_progress ─→ in_review ─→ done
 - `in_progress` — взята в работу. Должны быть коммиты ≤ 24h.
   **Переход `todo → in_progress` идёт ТОЛЬКО через `task_checkout`**
   (proposal 06, PCA-200) — `task_update_status` его отклонит.
-- `in_review` — код / док готов, ждёт review. AC не помечен ✓ до review.
-- `blocked` — **ВСЕГДА** заполняй `blocked_reason`. Без причины — невозможно разблокировать.
+- `in_review` — код / док готов, ждёт решения человека. AC не помечен ✓ до review.
+  Запрос одобрения (`approval_request`) переводит связанные задачи сам, и вопрос
+  записан в approval. При ручном переводе напиши в `reason`, какого решения ждёшь
+  (например, «ревью PR #12»): отдельного поля для этого нет.
+- `blocked` — без причины не принимается (WRK-004). `task_update_status` требует
+  `blocked_by` (id задач) или `waiting_for` (кого или что ждём) и `reason` — что
+  должно произойти. Причина, записанная раньше (`task_set_blocker`, открытый
+  блокер), годится. Возврат в `todo` / `in_progress` снимает `blocked_reason`.
 - `done` — выполнено, AC checklist все ✓, drift-check (см. skill `module-audit`) пройден для модуля при необходимости.
 - `cancelled` — отменено. Зачем — комментарий через `task_log_progress`.
 
