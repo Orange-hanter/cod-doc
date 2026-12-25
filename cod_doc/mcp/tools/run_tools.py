@@ -18,10 +18,14 @@ Helper `list_runs_for_project` сохранён: его зовёт web-слой 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
+from cod_doc.domain.entities import (  # FastMCP читает поля TypedDict в рантайме
+    AgentRunStatus,
+    EntityKind,
+)
 from cod_doc.infra.models import AgentRunModel, RevisionModel
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 
@@ -30,6 +34,44 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
+
+class AgentRunPayload(TypedDict):
+    run_id: str
+    project_id: int
+    started_at: str | None
+    finished_at: str | None
+    wake_reason: str | None
+    triggering_task_id: str | None
+    triggering_doc_ref: str | None
+    llm_calls: int
+    llm_tokens_in: int
+    llm_tokens_out: int
+    status: AgentRunStatus | str
+    summary: str | None
+
+
+class AgentRunPagePayload(TypedDict):
+    items: list[AgentRunPayload]
+    total: int
+    limit: int
+    offset: int
+
+
+class RunRevisionPayload(TypedDict):
+    revision_id: str
+    entity_kind: EntityKind | str
+    entity_id: int
+    author: str
+    at: str | None
+
+
+class RunMutations(TypedDict):
+    revisions: list[RunRevisionPayload]
+
+
+class AgentRunDetailPayload(AgentRunPayload):
+    mutations: RunMutations
 
 
 # --------------------------------------------------------------------------- #
@@ -44,7 +86,7 @@ def list_runs_for_project(
     status: str | None = None,
     limit: int = 50,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> AgentRunPagePayload:
     """Newest-first runs of a project, optionally filtered by status."""
     base = select(AgentRunModel).where(AgentRunModel.project_id == project_id)
     count = (
@@ -69,7 +111,7 @@ def list_runs_for_project(
     }
 
 
-def get_run_with_mutations(session: Session, run_id: str) -> dict[str, Any] | None:
+def get_run_with_mutations(session: Session, run_id: str) -> AgentRunDetailPayload | None:
     """Single run + revisions stamped with the same run_id.
 
     ADR-012: `revisions` пуст для всего, что сделано не встроенным
@@ -90,7 +132,7 @@ def get_run_with_mutations(session: Session, run_id: str) -> dict[str, Any] | No
         ).scalars()
     )
 
-    return {
+    detail: AgentRunDetailPayload = {
         **_run_to_dict(run),
         "mutations": {
             "revisions": [
@@ -105,9 +147,10 @@ def get_run_with_mutations(session: Session, run_id: str) -> dict[str, Any] | No
             ],
         },
     }
+    return detail
 
 
-def _run_to_dict(run: AgentRunModel) -> dict[str, Any]:
+def _run_to_dict(run: AgentRunModel) -> AgentRunPayload:
     return {
         "run_id": run.run_id,
         "project_id": run.project_id,
@@ -137,7 +180,7 @@ def register(mcp: FastMCP) -> None:
     """
 
     @mcp.tool(name="run_get")
-    def run_get(project: str, run_id: str) -> dict[str, Any] | None:
+    def run_get(project: str, run_id: str) -> AgentRunDetailPayload | None:
         """Get one built-in-orchestrator run with its linked revisions.
 
         Returns ``None`` when the run_id is unknown for this project.

@@ -31,8 +31,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, TypedDict
 from uuid import uuid4
 
 from cod_doc.services import (
@@ -43,6 +43,8 @@ from cod_doc.services import (
     repair_service,
     revision_service,
 )
+from cod_doc.services.curator_sync_service import SyncPayload  # noqa: TC001 — читает FastMCP
+from cod_doc.services.repair_service import RepairResultPayload  # noqa: TC001
 from cod_doc.services.run_context import run_scope
 
 if TYPE_CHECKING:
@@ -53,6 +55,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import ProjectEntry
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.curator_payloads import CuratorQueue, DocCard
     from cod_doc.services.curator_proposers import Chooser
     from cod_doc.services.curator_sync_service import SyncReport
     from cod_doc.services.llm_privacy import PrivacyPolicy
@@ -88,33 +91,84 @@ class SyncFn(Protocol):
     def __call__(self, session: Session, project_id: ProjectId) -> SyncReport: ...
 
 
+class ProposalPayload(TypedDict):
+    """Предложение прогона (``curator_proposers``)."""
+
+    kind: str
+    ref: str
+    op: str
+    outcome: str
+    approval_id: str | None
+
+
+class ReportedItem(TypedDict):
+    kind: str
+    ref: str
+    reason: str
+
+
+class EntityChanges(TypedDict):
+    entity_kind: str
+    n: int
+
+
+class SweepCounts(TypedDict):
+    """``agent_run.summary`` прогона."""
+
+    applied: int
+    placed: int
+    synced: int
+    proposed: int
+    llm_calls: int
+    tokens_in: int
+    tokens_out: int
+    reported: int
+    capped: int
+    changes: list[EntityChanges]
+
+
+class SweepPayload(TypedDict):
+    applied: bool
+    repair: RepairResultPayload | None
+    placed: list[str]
+    sync: SyncPayload | None
+    reported: list[ReportedItem]
+    capped: list[str]
+    run_id: str | None
+    changes: list[EntityChanges]
+    proposed: list[ProposalPayload]
+    llm_calls: int
+    tokens_in: int
+    tokens_out: int
+    applied_count: int
+
+
 @dataclass(slots=True)
 class SweepReport:
     """Что прогон сделал сам, что отдал в клон и что оставил человеку."""
 
     applied: bool
-    repair: dict[str, Any] | None = None
+    repair: RepairResultPayload | None = None
     placed: list[str] = field(default_factory=list)
-    sync: dict[str, Any] | None = None
-    reported: list[dict[str, str]] = field(default_factory=list)
+    sync: SyncPayload | None = None
+    reported: list[ReportedItem] = field(default_factory=list)
     capped: list[str] = field(default_factory=list)
     #: ACU-007: строка `agent_run` прогона с записью; у сухого — None.
     run_id: str | None = None
     #: Ревизии прогона по видам сущностей (`revision_summary`, ADO-228).
-    changes: list[dict[str, Any]] = field(default_factory=list)
+    changes: list[EntityChanges] = field(default_factory=list)
     #: ACU-012: предложения doc_patch этого прогона (created / duplicate / suppressed).
-    proposed: list[dict[str, Any]] = field(default_factory=list)
+    proposed: list[ProposalPayload] = field(default_factory=list)
     llm_calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> SweepCounts:
         """Счётчики для ``agent_run.summary``: сколько сделано, отдано, оставлено."""
         return {
             "applied": self.applied_count,
             "placed": len(self.placed),
-            "synced": len((self.sync or {}).get("exported", []))
-            + len((self.sync or {}).get("deleted", [])),
+            "synced": len(self.sync["exported"]) + len(self.sync["deleted"]) if self.sync else 0,
             "proposed": sum(1 for p in self.proposed if p["outcome"] == "created"),
             "llm_calls": self.llm_calls,
             "tokens_in": self.tokens_in,
@@ -127,11 +181,25 @@ class SweepReport:
     @property
     def applied_count(self) -> int:
         """Сколько записей уровня 1 реально сделано."""
-        repaired = int(self.repair["applied"]) if self.repair and self.applied else 0
+        repaired = self.repair["applied"] if self.repair and self.applied else 0
         return repaired + (len(self.placed) if self.applied else 0)
 
-    def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "applied_count": self.applied_count}
+    def to_dict(self) -> SweepPayload:
+        return {
+            "applied": self.applied,
+            "repair": self.repair,
+            "placed": list(self.placed),
+            "sync": self.sync,
+            "reported": list(self.reported),
+            "capped": list(self.capped),
+            "run_id": self.run_id,
+            "changes": list(self.changes),
+            "proposed": list(self.proposed),
+            "llm_calls": self.llm_calls,
+            "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out,
+            "applied_count": self.applied_count,
+        }
 
 
 def sweep(
@@ -165,7 +233,7 @@ def sweep(
         limit=_WHOLE_QUEUE,
         project_slug=slug,
     )
-    card: dict[str, Any] = payload["card"]
+    card = payload["card"]
     report = SweepReport(applied=apply)
     coords = _Coords(project_id, root_path, master_path, slug, author, max_auto, sync)
 
@@ -197,6 +265,15 @@ def sweep(
     return report
 
 
+class _RepairCoords(TypedDict):
+    project_id: ProjectId
+    root_path: Path
+    master_path: Path
+    slug: str
+    author: str
+    skip_kinds: frozenset[str]
+
+
 @dataclass(slots=True, frozen=True)
 class _Coords:
     project_id: ProjectId
@@ -208,9 +285,7 @@ class _Coords:
     sync: SyncFn | None
 
 
-def _act(
-    session: Session, card: dict[str, Any], c: _Coords, report: SweepReport
-) -> tuple[set[str], bool]:
+def _act(session: Session, card: DocCard, c: _Coords, report: SweepReport) -> tuple[set[str], bool]:
     """Уровень 1 и выгрузка в клон; вернуть (что ушло в клон, переписан ли реестр)."""
     budget = _repair(
         session, c.project_id, c.root_path, c.master_path, c.slug, c.author, c.max_auto, report
@@ -277,8 +352,8 @@ def _propose(
 
 
 def _collect_reported(
-    payload: dict[str, Any],
-    card: dict[str, Any],
+    payload: CuratorQueue,
+    card: DocCard,
     report: SweepReport,
     synced_docs: set[str],
     *,
@@ -287,15 +362,15 @@ def _collect_reported(
 ) -> None:
     handled = _handled_refs(card, report, synced_docs, synced_master) | (proposed or set())
     report.reported = [
-        {"kind": str(item["kind"]), "ref": str(item["ref"]), "reason": str(item["reason"])}
+        {"kind": item["kind"], "ref": item["ref"], "reason": item["reason"]}
         for item in payload["priority"]
-        if (str(item["kind"]), str(item["ref"])) not in handled
+        if (item["kind"], item["ref"]) not in handled
     ]
 
 
 def _changes(
     session: Session, project_id: ProjectId, *, since: datetime, author: str
-) -> list[dict[str, Any]]:
+) -> list[EntityChanges]:
     """Что прогон записал — по видам сущностей (ADO-228, свой агрегат не пишем)."""
     rows = revision_service.summarize(
         session, project_id, since=since, group_by=["author", "entity_kind"]
@@ -318,7 +393,7 @@ def _repair(
     report: SweepReport,
 ) -> int:
     """Уровень 1, первая группа: импорт и ссылки через исполнитель фазы D."""
-    coords: dict[str, Any] = {
+    coords: _RepairCoords = {
         "project_id": project_id,
         "root_path": root_path,
         "master_path": master_path,
@@ -367,14 +442,14 @@ def _place(
         )
 
 
-def _needs_sync(card: dict[str, Any]) -> bool:
+def _needs_sync(card: DocCard) -> bool:
     drift = any(i["status"] in _SYNC_DRIFT for i in card["drift"]["issues"])
     master = any(e["status"] in _SYNC_MASTER for e in card["master"])
     return drift or master
 
 
 def _handled_refs(
-    card: dict[str, Any],
+    card: DocCard,
     report: SweepReport,
     synced_docs: set[str],
     synced_master: bool,
@@ -385,7 +460,7 @@ def _handled_refs(
         return handled
     imported = {
         str(action["ref"])
-        for action in (report.repair or {}).get("actions", [])
+        for action in (report.repair["actions"] if report.repair else [])
         if action["kind"] == repair_service.KIND_DOC_IMPORT and action["applied"]
     }
     for issue in card["drift"]["issues"]:
@@ -412,7 +487,7 @@ def _covered_unplaced(report: SweepReport) -> int:
     return len(report.placed) + proposed
 
 
-def _unplaced_refs(card: dict[str, Any]) -> list[str]:
+def _unplaced_refs(card: DocCard) -> list[str]:
     return [f"{int(card['unplaced']['count'])} docs"]
 
 

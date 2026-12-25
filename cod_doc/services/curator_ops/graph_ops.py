@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.json_types import JsonValue  # noqa: TC001 — pydantic читает в рантайме
 from cod_doc.infra.models import OpenQuestionModel
 from cod_doc.infra.models.scenarios import ScenarioModel
 from cod_doc.services import (
@@ -18,26 +19,64 @@ from cod_doc.services import (
 )
 from cod_doc.services.relation_service.edges import _prepare
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
+from ._base import ApplyContext, CuratorOp, CuratorOpError, Op, Params
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.activity_service import RevisionAnnotatedPayload
+    from cod_doc.services.finding_service import FindingPayload
 
 
-def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+class _NoSubject(TypedDict):
+    """Головы у операции нет — ``head`` не читает ни одного аргумента."""
+
+
+class RelateArgs(TypedDict):
+    from_ref: JsonValue
+    type: JsonValue
+    to_ref: JsonValue
+    note: NotRequired[JsonValue]
+
+
+class FindingSubject(TypedDict):
+    finding_uid: JsonValue
+
+
+class FindingDismissArgs(FindingSubject):
+    reason: JsonValue
+
+
+class RevisionAnnotateArgs(TypedDict):
+    revision_id: JsonValue
+    summary: JsonValue
+    questions: NotRequired[JsonValue]
+
+
+class AnnotationResult(TypedDict):
+    revision_id: str
+    event_id: str
+
+
+class _Annotation(NamedTuple):
+    payload: RevisionAnnotatedPayload
+    scope_kind: str
+    scope_id: str
+
+
+def _no_head(session: Session, project_id: ProjectId, args: _NoSubject) -> str | None:
     return None
 
 
-def _note(args: Args) -> str | None:
+def _note(args: RelateArgs) -> str | None:
     note = args.get("note")
     if note is not None and not isinstance(note, str):
         raise CuratorOpError("note — строка")
     return note
 
 
-def _check(session: Session, project_id: ProjectId, args: Args) -> None:
+def _check(session: Session, project_id: ProjectId, args: RelateArgs) -> None:
     try:
         # shortcut: публичной проверки без записи нет, _prepare ничего не пишет;
         # заменить, когда relation_service её выставит.
@@ -53,7 +92,7 @@ def _check(session: Session, project_id: ProjectId, args: Args) -> None:
         raise CuratorOpError(str(exc)) from None
 
 
-def _relate_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _relate_preview(session: Session, project_id: ProjectId, args: RelateArgs) -> str:
     _check(session, project_id, args)
     note = _note(args)
     return f"+ {args['from_ref']} —{args['type']}→ {args['to_ref']}\n" + (
@@ -62,8 +101,8 @@ def _relate_preview(session: Session, project_id: ProjectId, args: Args) -> str:
 
 
 def _relate_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: RelateArgs, author: str, ctx: ApplyContext
+) -> relation_service.EdgePayload:
     _check(session, project_id, args)
     try:
         edge = relation_service.relate(
@@ -85,18 +124,20 @@ def _relate_apply(
 # --------------------------------------------------------------------- #
 
 
-def _finding(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
+def _finding(session: Session, project_id: ProjectId, args: FindingSubject) -> FindingPayload:
     found = finding_service.get_finding(session, project_id, str(args["finding_uid"]))
     if found is None:
         raise CuratorOpError(f"находки {args['finding_uid']!r} нет")
     return found
 
 
-def _finding_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _finding_head(session: Session, project_id: ProjectId, args: FindingSubject) -> str | None:
     return f"finding:{_finding(session, project_id, args)['status']}"
 
 
-def _dismissal(session: Session, project_id: ProjectId, args: Args) -> tuple[str, str]:
+def _dismissal(
+    session: Session, project_id: ProjectId, args: FindingDismissArgs
+) -> tuple[str, str]:
     reason = args["reason"]
     if not isinstance(reason, str) or not reason.strip():
         raise CuratorOpError("reason обязателен: решение должно быть объяснимо в журнале")
@@ -106,14 +147,18 @@ def _dismissal(session: Session, project_id: ProjectId, args: Args) -> tuple[str
     return str(found["finding_uid"]), reason.strip()
 
 
-def _finding_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _finding_preview(session: Session, project_id: ProjectId, args: FindingDismissArgs) -> str:
     uid, reason = _dismissal(session, project_id, args)
     return f"- finding {uid}: open\n+ finding {uid}: dismissed ({reason})\n"
 
 
 def _finding_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session,
+    project_id: ProjectId,
+    args: FindingDismissArgs,
+    author: str,
+    ctx: ApplyContext,
+) -> FindingPayload:
     uid, reason = _dismissal(session, project_id, args)
     try:
         return finding_service.dismiss_finding(
@@ -166,9 +211,7 @@ def annotation_scope(
     raise CuratorOpError(f"сущность ревизии ({kind.value} #{row_id}) не найдена или без ключа")
 
 
-def _annotation(
-    session: Session, project_id: ProjectId, args: Args
-) -> tuple[dict[str, Any], str, str]:
+def _annotation(session: Session, project_id: ProjectId, args: RevisionAnnotateArgs) -> _Annotation:
     summary, questions = args["summary"], args.get("questions", [])
     if not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_SUMMARY_CHARS:
         raise CuratorOpError(f"summary — непустая строка до {MAX_SUMMARY_CHARS} символов")
@@ -184,11 +227,15 @@ def _annotation(
     scope_kind, scope_id = annotation_scope(
         session, project_id, revision.entity_kind, revision.entity_id
     )
-    payload = {"revision_id": revision.revision_id, "summary": summary, "questions": questions}
-    return payload, scope_kind, scope_id
+    payload: RevisionAnnotatedPayload = {
+        "revision_id": revision.revision_id,
+        "summary": summary,
+        "questions": [str(q) for q in questions],
+    }
+    return _Annotation(payload, scope_kind, scope_id)
 
 
-def _annotate_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _annotate_preview(session: Session, project_id: ProjectId, args: RevisionAnnotateArgs) -> str:
     payload, _, _ = _annotation(session, project_id, args)
     return "\n".join(
         [
@@ -199,8 +246,12 @@ def _annotate_preview(session: Session, project_id: ProjectId, args: Args) -> st
 
 
 def _annotate_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session,
+    project_id: ProjectId,
+    args: RevisionAnnotateArgs,
+    author: str,
+    ctx: ApplyContext,
+) -> AnnotationResult:
     payload, scope_kind, scope_id = _annotation(session, project_id, args)
     event = activity_service.emit_for_write(
         session,
@@ -217,10 +268,12 @@ def _annotate_apply(
 
 # Повтор того же ребра relate возвращает без записи и события — голова не нужна.
 OPS: dict[str, CuratorOp] = {
-    "relate": CuratorOp(
-        head=_no_head,
-        apply=_relate_apply,
-        preview=_relate_preview,
+    "relate": Op(
+        head_args=_NoSubject,
+        args=RelateArgs,
+        head_fn=_no_head,
+        apply_fn=_relate_apply,
+        preview_fn=_relate_preview,
         head_kind="none",
         params=Params(
             {
@@ -231,19 +284,23 @@ OPS: dict[str, CuratorOp] = {
             {"note": "пояснение к связи"},
         ),
     ),
-    "finding_dismiss": CuratorOp(
-        head=_finding_head,
-        apply=_finding_apply,
-        preview=_finding_preview,
+    "finding_dismiss": Op(
+        head_args=FindingSubject,
+        args=FindingDismissArgs,
+        head_fn=_finding_head,
+        apply_fn=_finding_apply,
+        preview_fn=_finding_preview,
         head_kind="token",
         params=Params({"finding_uid": "uid находки", "reason": "почему отклонить"}, {}),
         subject_keys=("finding_uid",),
     ),
     # Ревизия неизменяема, головы нет; повтор гасится отпечатком (pending -> duplicate).
-    "revision_annotate": CuratorOp(
-        head=_no_head,
-        apply=_annotate_apply,
-        preview=_annotate_preview,
+    "revision_annotate": Op(
+        head_args=_NoSubject,
+        args=RevisionAnnotateArgs,
+        head_fn=_no_head,
+        apply_fn=_annotate_apply,
+        preview_fn=_annotate_preview,
         head_kind="none",
         params=Params(
             {"revision_id": "id ревизии", "summary": "что и зачем изменено"},

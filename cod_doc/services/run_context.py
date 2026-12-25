@@ -37,9 +37,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from cod_doc.domain.entities import actor_kind_for_author
+from cod_doc.domain.entities import AgentRunStatus, actor_kind_for_author
 from cod_doc.infra.models import AgentRunModel
 
 # SVC-003: contextvar живёт в листовом `run_id`, чтобы write-сервисы читали его,
@@ -83,7 +83,7 @@ def run_scope(
         wake_reason=wake_reason,
         triggering_task_id=triggering_task_id,
         triggering_doc_ref=triggering_doc_ref,
-        status="running",
+        status=AgentRunStatus.RUNNING,
     )
     session.add(run_model)
     session.flush()
@@ -91,12 +91,12 @@ def run_scope(
     try:
         yield run_model
     except Exception:
-        run_model.status = "failed"
+        run_model.status = AgentRunStatus.FAILED
         run_model.finished_at = datetime.now(UTC)
         session.flush()
         raise
     else:
-        run_model.status = "done"
+        run_model.status = AgentRunStatus.DONE
         run_model.finished_at = datetime.now(UTC)
         session.flush()
     finally:
@@ -291,7 +291,7 @@ def record_step(kind: str, data: object) -> None:
     if sink.session_factory is None or sink.project_db_id is None:
         return
 
-    payload: dict[str, Any] = {"step": index, "full": full}
+    payload: dict[str, object] = {"step": index, "full": full}
     if isinstance(data, dict):
         for key, value in data.items():
             cut, truncated, orig = _truncate(value)
@@ -363,7 +363,7 @@ def start_orchestrator_run(
                         wake_reason=wake_reason,
                         triggering_task_id=triggering_task_id,
                         triggering_doc_ref=triggering_doc_ref,
-                        status="running",
+                        status=AgentRunStatus.RUNNING,
                     )
                 )
         except Exception:  # degraded path (covered by test_degraded_paths)
@@ -416,7 +416,7 @@ def finalize_orchestrator_run(
                     select(AgentRunModel).where(AgentRunModel.run_id == run_id)
                 ).scalar_one_or_none()
                 if run is not None:
-                    run.status = status
+                    run.status = AgentRunStatus(status)
                     run.finished_at = datetime.now(UTC)
                     if summary is not None:
                         run.summary = summary

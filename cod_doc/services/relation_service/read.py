@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import literal, or_, select
 
@@ -54,7 +54,7 @@ from ._vocab import Loaded, load
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from sqlalchemy.orm import Session
+    from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from cod_doc.domain.ids import ProjectId
 
@@ -235,7 +235,11 @@ def _adr_task(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded)
 
 
 #: (имя источника, модель ребра, колонка владельца, модель владельца, вид владельца).
-_LEGACY: tuple[tuple[str, Any, Any, Any, RefKind], ...] = (
+_LegacyLink = type[StoryLinkModel] | type[ScenarioLinkModel] | type[QuestionLinkModel]
+_LegacyOwner = type[UserStoryModel] | type[ScenarioModel] | type[OpenQuestionModel]
+_LEGACY: tuple[
+    tuple[str, _LegacyLink, InstrumentedAttribute[int], _LegacyOwner, RefKind], ...
+] = (
     ("story_link", StoryLinkModel, StoryLinkModel.story_id, UserStoryModel, _K.STORY),
     (
         "scenario_link", ScenarioLinkModel, ScenarioLinkModel.scenario_row_id, ScenarioModel,
@@ -431,10 +435,10 @@ def edges(
             .where(owner.project_id == project_id, link.to_kind.in_(kinds))
         ).all()
         owners = describe(session, project_id, {(from_kind, r.uid) for r in found})
-        for r in found:
-            kind = RefKind(r.to_kind)
-            if _types_of(loaded, r.relation, from_kind, kind)[0] == type_name:
-                pairs[EntityRef(from_kind, owners[r.uid].key), EntityRef(kind, r.to_ref)] = None
+        for row in found:
+            kind = RefKind(row.to_kind)
+            if _types_of(loaded, row.relation, from_kind, kind)[0] == type_name:
+                pairs[EntityRef(from_kind, owners[row.uid].key), EntityRef(kind, row.to_ref)] = None
     return list(pairs)
 
 

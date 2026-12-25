@@ -9,19 +9,39 @@ from __future__ import annotations
 
 import json
 from datetime import UTC
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import desc, select
 
 from cod_doc.infra.models import AgentRunModel
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.entities import AgentRunStatus
     from cod_doc.domain.ids import ProjectId
 
 
-def _to_dict(r: AgentRunModel) -> dict[str, Any]:
+class RunPayload(TypedDict):
+    """Прогон для веб-консоли: даты — ``datetime``, их форматирует шаблон."""
+
+    run_id: str
+    status: AgentRunStatus | str
+    wake_reason: str | None
+    triggering_task_id: str | None
+    triggering_doc_ref: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    duration_s: float | None
+    summary: str | None
+    llm_calls: int
+    llm_tokens_in: int
+    llm_tokens_out: int
+
+
+def _to_dict(r: AgentRunModel) -> RunPayload:
     duration_s: float | None = None
     if r.finished_at and r.started_at:
         a = r.started_at if r.started_at.tzinfo else r.started_at.replace(tzinfo=UTC)
@@ -43,9 +63,7 @@ def _to_dict(r: AgentRunModel) -> dict[str, Any]:
     }
 
 
-def list_recent(
-    session: Session, project_id: ProjectId, *, limit: int = 50
-) -> list[dict[str, Any]]:
+def list_recent(session: Session, project_id: ProjectId, *, limit: int = 50) -> list[RunPayload]:
     """Most recent agent runs for a project, newest first."""
     rows = (
         session.execute(
@@ -60,7 +78,7 @@ def list_recent(
     return [_to_dict(r) for r in rows]
 
 
-def get_step(project_path: str, run_id: str, index: int) -> dict[str, Any] | None:
+def get_step(project_path: str, run_id: str, index: int) -> dict[str, object] | None:
     """Полное тело одного шага прогона из sidecar-файла.
 
     ADO-115. В `activity_event` тело обрезано до 2000 символов — этого
@@ -101,7 +119,7 @@ def get_step(project_path: str, run_id: str, index: int) -> dict[str, Any] | Non
     return None
 
 
-def get_one(session: Session, project_id: ProjectId, run_id: str) -> dict[str, Any] | None:
+def get_one(session: Session, project_id: ProjectId, run_id: str) -> RunPayload | None:
     """Fetch a single run by id, scoped to the project (returns None if absent)."""
     r = session.execute(
         select(AgentRunModel).where(

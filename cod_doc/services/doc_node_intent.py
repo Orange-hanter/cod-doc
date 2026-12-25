@@ -367,7 +367,10 @@ def analyze(
         "unanswered": len(asked - answered),
         "created": ingested.created,
         "updated": ingested.updated,
-        **reconciled,
+        "resolved": reconciled["resolved"],
+        "reopened": reconciled["reopened"],
+        "missed": reconciled["missed"],
+        "skipped": reconciled["skipped"],
     }
 
 

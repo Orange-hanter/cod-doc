@@ -29,7 +29,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.ids import ProjectId
     from cod_doc.services.ai_text import LiteReply
+    from cod_doc.services.curator_sweep_service import ProposalPayload, ReportedItem
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
     Chooser = Callable[[str], LiteReply]
@@ -75,8 +76,8 @@ class ProposerStats:
     llm_calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
-    proposed: list[dict[str, Any]] = field(default_factory=list)
-    reported: list[dict[str, str]] = field(default_factory=list)
+    proposed: list[ProposalPayload] = field(default_factory=list)
+    reported: list[ReportedItem] = field(default_factory=list)
     #: Пункты очереди ``(kind, ref)``, по которым есть предложение.
     handled: set[tuple[str, str]] = field(default_factory=set)
 
@@ -121,7 +122,7 @@ def _choose(
     stats.tokens_out += reply.tokens_out
     found = re.search(r"\{.*\}", reply.text, re.DOTALL)
     try:
-        answer: Any = json.loads(found.group(0)) if found else None
+        answer: object = json.loads(found.group(0)) if found else None
     except json.JSONDecodeError:
         answer = None
     if not isinstance(answer, dict):
@@ -300,9 +301,7 @@ def _propose_doc_links(
             ),
             requested_by=author,
         )
-        stats.proposed.append(
-            {"kind": "link", "ref": ref, "op": "link_retarget", **_outcome(result)}
-        )
+        stats.proposed.append(_proposal(result, kind="link", ref=ref, op="link_retarget"))
         stats.handled.add(("link", ref))
 
 
@@ -372,18 +371,18 @@ def _propose_question_links(
             requested_by=author,
         )
         stats.proposed.append(
-            {
-                "kind": "question_link",
-                "ref": ref,
-                "op": "question_link_retarget",
-                **_outcome(result),
-            }
+            _proposal(result, kind="question_link", ref=ref, op="question_link_retarget")
         )
         stats.handled.add(("question_link", ref))
 
 
-def _outcome(result: approval_service.DocPatchRequest) -> dict[str, Any]:
+def _proposal(
+    result: approval_service.DocPatchRequest, *, kind: str, ref: str, op: str
+) -> ProposalPayload:
     return {
+        "kind": kind,
+        "ref": ref,
+        "op": op,
         "outcome": result.outcome,
         "approval_id": result.approval.approval_id if result.approval else None,
     }
@@ -478,5 +477,5 @@ def propose_node_placements(
             requested_by=author,
         )
         stats.proposed.append(
-            {"kind": "unplaced", "ref": doc.doc_key, "op": "doc_set_node", **_outcome(result)}
+            _proposal(result, kind="unplaced", ref=doc.doc_key, op="doc_set_node")
         )

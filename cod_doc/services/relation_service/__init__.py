@@ -17,16 +17,29 @@ from ._types import (
 )
 from .edges import relate, unrelate
 from .read import edges, relations
-from .serialize import edge_to_dict, report_to_dict, type_info_to_dict, view_to_dict
+from .serialize import (
+    EdgePayload,
+    RelationTypePayload,
+    RelationVerifyPayload,
+    RelationViewPayload,
+    edge_to_dict,
+    report_to_dict,
+    type_info_to_dict,
+    view_to_dict,
+)
 from .types import define_type, deprecate_type, relation_types
 from .verify import verify
 
 __all__ = [
+    "EdgePayload",
     "RelationEdge",
     "RelationError",
     "RelationTypeInfo",
+    "RelationTypePayload",
     "RelationTypeSpec",
+    "RelationVerifyPayload",
     "RelationView",
+    "RelationViewPayload",
     "VerifyReport",
     "define_type",
     "deprecate_type",

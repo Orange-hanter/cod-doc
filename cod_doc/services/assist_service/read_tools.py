@@ -630,7 +630,7 @@ def _code_excerpt(ctx: ReadContext, a: Mapping[str, Any]) -> _Draft:
     except ValueError:
         raise _Refused("llm-ignore") from None
     _gate_path(ctx, real.as_posix())
-    ex: dict[str, Any] | None = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
+    ex = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
     if ex is None:
         raise LookupError(ref)
     _gate_path(ctx, ex["path"])

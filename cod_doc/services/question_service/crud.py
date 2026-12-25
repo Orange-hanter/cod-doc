@@ -174,17 +174,17 @@ def list_for_project(
     """Questions of the project; open first, then by priority and id."""
     stmt = select(OpenQuestionModel).where(OpenQuestionModel.project_id == project_id)
     if status is not None:
-        stmt = stmt.where(OpenQuestionModel.status == status.value)
+        stmt = stmt.where(OpenQuestionModel.status == status)
     if owner is not None:
         stmt = stmt.where(OpenQuestionModel.owner == owner)
     if priority is not None:
-        stmt = stmt.where(OpenQuestionModel.priority == priority.value)
+        stmt = stmt.where(OpenQuestionModel.priority == priority)
     if linked_to is not None:
         kind, ref = linked_to
         stmt = stmt.where(
             OpenQuestionModel.row_id.in_(
                 select(QuestionLinkModel.question_row_id).where(
-                    QuestionLinkModel.to_kind == kind.value,
+                    QuestionLinkModel.to_kind == kind,
                     QuestionLinkModel.to_ref == ref,
                 )
             )
@@ -226,8 +226,8 @@ def update(
         changed["question"] = model.question = question
     if context is not None and (context or None) != model.context:
         changed["context"] = model.context = context or None
-    if priority is not None and priority.value != model.priority:
-        changed["priority"] = model.priority = priority.value
+    if priority is not None and priority != model.priority:
+        changed["priority"] = model.priority = priority
     if owner is not None and (owner or None) != model.owner:
         changed["owner"] = model.owner = owner or None
 
@@ -278,7 +278,7 @@ def resolve(
     его handle); остальных отклоняет ``request_identity.check_question_answer``.
     """
     model = _require_question(session, project_id, question_id)
-    if model.status != QuestionStatus.OPEN.value:
+    if model.status != QuestionStatus.OPEN:
         raise QuestionStateError(f"{question_id} is {model.status}; reopen it first")
     if not (resolution and resolution.strip()) and by_adr is None and chosen_option is None:
         raise QuestionStateError("resolve needs a resolution text, an ADR or a chosen option")
@@ -288,22 +288,22 @@ def resolve(
 
     _mark_chosen(model, chosen_option)
     now = datetime.now(UTC)
-    model.status = QuestionStatus.RESOLVED.value
+    model.status = QuestionStatus.RESOLVED
     model.resolution = resolution or None
     model.resolved_by_adr = by_adr
     model.resolved_at = now
     model.last_updated = now
     if by_adr is not None and not any(
-        link.to_kind == QuestionLinkKind.ADR.value
+        link.to_kind == QuestionLinkKind.ADR
         and link.to_ref == by_adr
-        and link.relation == QuestionRelation.RESOLVED_BY.value
+        and link.relation == QuestionRelation.RESOLVED_BY
         for link in model.links
     ):
         model.links.append(
             QuestionLinkModel(
-                to_kind=QuestionLinkKind.ADR.value,
+                to_kind=QuestionLinkKind.ADR,
                 to_ref=by_adr,
-                relation=QuestionRelation.RESOLVED_BY.value,
+                relation=QuestionRelation.RESOLVED_BY,
             )
         )
 
@@ -334,11 +334,11 @@ def drop(
     """Close a question without an answer; ``resolution`` says why it was dropped."""
     validate_text("resolution", resolution)
     model = _require_question(session, project_id, question_id)
-    if model.status != QuestionStatus.OPEN.value:
+    if model.status != QuestionStatus.OPEN:
         raise QuestionStateError(f"{question_id} is {model.status}; reopen it first")
 
     now = datetime.now(UTC)
-    model.status = QuestionStatus.DROPPED.value
+    model.status = QuestionStatus.DROPPED
     model.resolution = resolution
     model.resolved_at = now
     model.last_updated = now
@@ -372,11 +372,11 @@ def reopen(
     discussion trail.
     """
     model = _require_question(session, project_id, question_id)
-    if model.status == QuestionStatus.OPEN.value:
+    if model.status == QuestionStatus.OPEN:
         raise QuestionStateError(f"{question_id} is already open")
 
     old = model.status
-    model.status = QuestionStatus.OPEN.value
+    model.status = QuestionStatus.OPEN
     model.resolution = None
     model.resolved_by_adr = None
     model.resolved_at = None

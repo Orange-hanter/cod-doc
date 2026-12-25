@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.question_service import QuestionHintPayload
 
 __all__ = [
     "ADR_ALTERNATIVES",
@@ -380,7 +381,7 @@ def task_closed(status: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class _TaskFacts:
     task: Task
-    questions: list[dict[str, object]]
+    questions: list[QuestionHintPayload]
     open_blockers: list[str]
 
 

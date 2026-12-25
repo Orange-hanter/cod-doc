@@ -24,9 +24,16 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import (
+    Priority,
+    QuestionLinkKind,
+    QuestionRelation,
+    QuestionStatus,
+)
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class OpenQuestionModel(SyncUidMixin, Base):
@@ -48,8 +55,12 @@ class OpenQuestionModel(SyncUidMixin, Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
-    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
+    status: Mapped[QuestionStatus] = mapped_column(
+        StrEnumType(QuestionStatus, 16), nullable=False, default=QuestionStatus.OPEN
+    )
+    priority: Mapped[Priority] = mapped_column(
+        StrEnumType(Priority, 16), nullable=False, default=Priority.MEDIUM
+    )
     owner: Mapped[str | None] = mapped_column(String(64), nullable=True)
     resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
     resolved_by_adr: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -112,9 +123,13 @@ class QuestionLinkModel(SyncUidMixin, Base):
     question_row_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("open_question.row_id", ondelete="CASCADE"), nullable=False
     )
-    to_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_kind: Mapped[QuestionLinkKind] = mapped_column(
+        StrEnumType(QuestionLinkKind, 16), nullable=False
+    )
     to_ref: Mapped[str] = mapped_column(String(512), nullable=False)
-    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+    relation: Mapped[QuestionRelation] = mapped_column(
+        StrEnumType(QuestionRelation, 32), nullable=False
+    )
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     resolved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     broken_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

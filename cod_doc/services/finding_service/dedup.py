@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -39,8 +39,13 @@ class FindingSeed:
     path: str | None = None
     line: int | None = None
     confidence: float | None = None
-    payload: dict[str, Any] | None = None
-    raw: dict[str, Any] | None = None
+    payload: dict[str, object] | None = None
+    raw: dict[str, object] | None = None
+
+
+class IngestCounts(TypedDict):
+    created: int
+    updated: int
 
 
 class IngestResult:
@@ -50,7 +55,7 @@ class IngestResult:
         self.created = 0
         self.updated = 0
 
-    def as_dict(self) -> dict[str, int]:
+    def as_dict(self) -> IngestCounts:
         return {"created": self.created, "updated": self.updated}
 
 

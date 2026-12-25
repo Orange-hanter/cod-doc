@@ -30,9 +30,9 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, TypedDict
 
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 from ulid import ULID
 
 from cod_doc.domain.entities import EntityKind, Revision
@@ -43,6 +43,7 @@ from cod_doc.services.run_id import get_current_run_id
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from sqlalchemy import SQLColumnExpression
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from cod_doc.domain.ids import ProjectId
@@ -407,6 +408,87 @@ def list_for_project(
 
 REVISION_SUMMARY_GROUP_BY: tuple[str, ...] = ("day", "entity_kind", "author")
 
+
+class RevisionHistoryPayload(TypedDict):
+    """Строка истории одной сущности."""
+
+    revision_id: str
+    author: str
+    at: str | None
+    reason: str | None
+    parent_revision_id: str | None
+    diff: str
+
+
+class RevisionFeedPayload(TypedDict):
+    """Строка ленты проекта; ``diff`` — через ``revision_get``."""
+
+    revision_id: str
+    entity_kind: str
+    entity_id: int
+    author: str
+    at: str | None
+    reason: str | None
+
+
+class RevisionPayload(TypedDict):
+    revision_id: str
+    entity_kind: str
+    entity_id: int
+    author: str
+    at: str | None
+    reason: str | None
+    parent_revision_id: str | None
+    commit_sha: str | None
+    diff: str
+
+
+class _RevisionDimensions(TypedDict, total=False):
+    day: str
+    entity_kind: str
+    author: str
+
+
+class RevisionSummaryPayload(_RevisionDimensions):
+    n: int
+
+
+def history_to_dict(r: Revision) -> RevisionHistoryPayload:
+    return {
+        "revision_id": r.revision_id,
+        "author": r.author,
+        "at": r.at.isoformat() if r.at else None,
+        "reason": r.reason,
+        "parent_revision_id": r.parent_revision_id,
+        "diff": r.diff,
+    }
+
+
+def feed_to_dict(r: Revision) -> RevisionFeedPayload:
+    return {
+        "revision_id": r.revision_id,
+        "entity_kind": r.entity_kind.value,
+        "entity_id": r.entity_id,
+        "author": r.author,
+        "at": r.at.isoformat() if r.at else None,
+        "reason": r.reason,
+    }
+
+
+def revision_to_dict(r: Revision) -> RevisionPayload:
+    return {
+        "revision_id": r.revision_id,
+        "entity_kind": r.entity_kind.value,
+        "entity_id": r.entity_id,
+        "author": r.author,
+        "at": r.at.isoformat() if r.at else None,
+        "reason": r.reason,
+        "parent_revision_id": r.parent_revision_id,
+        "commit_sha": r.commit_sha,
+        "diff": r.diff,
+    }
+
+
 _SIMPLE_GROUP_COLUMNS: dict[str, InstrumentedAttribute[str]] = {
     "entity_kind": RevisionModel.entity_kind,
     "author": RevisionModel.author,
@@ -420,7 +502,7 @@ def summarize(
     since: datetime,
     until: datetime | None = None,
     group_by: Sequence[str],
-) -> list[dict[str, Any]]:
+) -> list[RevisionSummaryPayload]:
     """Aggregate revisions with a single GROUP BY query (RFC 27 F9, N7).
 
     Находка N7 аудита agent-fit (AFT-008): «ревизии за сегодня по видам
@@ -438,10 +520,10 @@ def summarize(
         allowed = ", ".join(REVISION_SUMMARY_GROUP_BY)
         raise ValueError(f"invalid group_by {list(group_by)!r}; допустимые ключи: {allowed}")
 
-    columns: list[Any] = []
+    columns: list[SQLColumnExpression[str]] = []
     for key in group_by:
         if key == "day":
-            columns.append(func.date(RevisionModel.at).label("day"))
+            columns.append(func.date(RevisionModel.at, type_=String).label("day"))
         else:
             columns.append(_SIMPLE_GROUP_COLUMNS[key])
 
@@ -454,14 +536,18 @@ def summarize(
         stmt = stmt.where(RevisionModel.at <= until)
     stmt = stmt.group_by(*columns).order_by(*columns)
 
-    result: list[dict[str, Any]] = []
+    result: list[RevisionSummaryPayload] = []
     for row in session.execute(stmt).mappings():
-        item: dict[str, Any] = {}
+        # Порядок ключей ответа — порядок ``group_by``.
+        item: _RevisionDimensions = {}
         for key in group_by:
-            value = row[key]
-            item[key] = str(value) if key == "day" else value
-        item["n"] = int(row["n"])
-        result.append(item)
+            if key == "day":
+                item["day"] = str(row[key])
+            elif key == "entity_kind":
+                item["entity_kind"] = str(row[key])
+            else:
+                item["author"] = str(row[key])
+        result.append({**item, "n": int(row["n"])})
     return result
 
 

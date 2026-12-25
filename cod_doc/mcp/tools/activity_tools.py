@@ -14,9 +14,10 @@ ADR-012 (ADO-044): тул ``activity_for_run`` удалён — `run_id` пус�
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.activity_service import ActivityPagePayload, ActivitySummaryPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -37,7 +38,7 @@ def register(mcp: FastMCP) -> None:
         until: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> dict[str, Any]:
+    ) -> ActivityPagePayload:
         """List activity events, newest first.
 
         scope_kind: 'task' | 'doc' | 'task_doc' | 'story' | 'project' | 'approval' | 'run'
@@ -80,7 +81,7 @@ def register(mcp: FastMCP) -> None:
         since: str,
         until: str | None = None,
         group_by: list[str] | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ActivitySummaryPayload]:
         """Aggregate activity events with a single GROUP BY query (RFC 27 F9).
 
         Заменяет прямой SQL «события за N дней по дням и actor_kind»:

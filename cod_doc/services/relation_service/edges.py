@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -253,7 +253,7 @@ def record(
     Источник без ревизий (criterion, finding) или уже удалённый (`source=None`)
     даёт только событие.
     """
-    payload: dict[str, Any] = {
+    payload: dict[str, object] = {
         "type": type_name,
         "from": {"uid": from_uid, "ref": str(from_ref)},
         "to": {"uid": to_uid, "ref": str(to_ref)},

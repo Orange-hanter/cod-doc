@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from sqlalchemy import select
 
@@ -17,6 +17,7 @@ from cod_doc.domain.entities import (
     ScenarioProvenance,
     ScenarioStatus,
 )
+from cod_doc.domain.json_types import JsonValue  # noqa: TC001 — pydantic читает в рантайме
 from cod_doc.infra.models import SectionModel
 from cod_doc.services import (
     doc_service,
@@ -26,7 +27,14 @@ from cod_doc.services import (
     validation,
 )
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
+from ._base import (
+    ApplyContext,
+    CuratorOp,
+    CuratorOpError,
+    Op,
+    Params,
+    enum_arg,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,7 +50,70 @@ _SERVICE_ERRORS = (
 )
 
 
-def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+class _NoSubject(TypedDict):
+    """Головы у операции нет — ``head`` не читает ни одного аргумента."""
+
+
+class StorySubject(TypedDict):
+    story_id: JsonValue
+
+
+class CriterionArgs(StorySubject):
+    criterion: JsonValue
+
+
+class ScenarioCreateArgs(TypedDict):
+    title: JsonValue
+    kind: JsonValue
+    preconditions: JsonValue
+    steps: JsonValue
+    expected: JsonValue
+    group_key: NotRequired[JsonValue]
+    doc_key: NotRequired[JsonValue]
+    section_anchor: NotRequired[JsonValue]
+    notes: NotRequired[JsonValue]
+
+
+class CriterionResult(TypedDict):
+    story_id: str
+    position: int
+
+
+class ScenarioIdResult(TypedDict):
+    scenario_id: str | None
+
+
+class _Criterion(NamedTuple):
+    story: UserStory
+    text: str
+    position: int
+
+
+class _ScenarioFields(TypedDict):
+    """Именованные аргументы ``scenario_service.create``."""
+
+    title: str
+    kind: ScenarioKind
+    preconditions: str
+    expected: str
+    steps: list[str]
+    group_key: str | None
+    doc_key: str | None
+    section_anchor: str | None
+    notes: str | None
+
+
+def _required_text(value: object, key: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CuratorOpError(f"{key} — непустая строка")
+    return value
+
+
+def _opt_str(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def _no_head(session: Session, project_id: ProjectId, args: _NoSubject) -> str | None:
     return None
 
 
@@ -51,14 +122,14 @@ def _no_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
 # --------------------------------------------------------------------- #
 
 
-def _story(session: Session, project_id: ProjectId, args: Args) -> UserStory:
+def _story(session: Session, project_id: ProjectId, args: StorySubject) -> UserStory:
     story = story_service.get(session, str(args["story_id"]), project_id=project_id)
     if story is None or story.row_id is None:
         raise CuratorOpError(f"истории {args['story_id']!r} нет")
     return story
 
 
-def _story_head(session: Session, project_id: ProjectId, args: Args) -> str | None:
+def _story_head(session: Session, project_id: ProjectId, args: StorySubject) -> str | None:
     story = _story(session, project_id, args)
     assert story.row_id is not None
     return revision_service.head_for_entity(
@@ -66,23 +137,24 @@ def _story_head(session: Session, project_id: ProjectId, args: Args) -> str | No
     )
 
 
-def _criterion(session: Session, project_id: ProjectId, args: Args) -> tuple[UserStory, str, int]:
+def _criterion(session: Session, project_id: ProjectId, args: CriterionArgs) -> _Criterion:
     story = _story(session, project_id, args)
     text = args["criterion"]
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CRITERION_CHARS:
         raise CuratorOpError(f"criterion — непустая строка до {MAX_CRITERION_CHARS} символов")
     assert story.row_id is not None
-    return story, text, story_service.next_position(session, story.row_id, project_id=project_id)
+    position = story_service.next_position(session, story.row_id, project_id=project_id)
+    return _Criterion(story, text, position)
 
 
-def _criterion_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _criterion_preview(session: Session, project_id: ProjectId, args: CriterionArgs) -> str:
     story, text, position = _criterion(session, project_id, args)
     return f"+ {story.story_id}: критерий #{position}: {text}\n"
 
 
 def _criterion_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: CriterionArgs, author: str, ctx: ApplyContext
+) -> CriterionResult:
     story, text, _ = _criterion(session, project_id, args)
     assert story.story_id is not None
     try:
@@ -104,22 +176,26 @@ def _criterion_apply(
 # --------------------------------------------------------------------- #
 
 
-def _scenario_plan(session: Session, project_id: ProjectId, args: Args) -> dict[str, Any]:
-    for key in ("title", "preconditions", "expected"):
-        if not isinstance(args[key], str) or not args[key].strip():
-            raise CuratorOpError(f"{key} — непустая строка")
+def _scenario_plan(
+    session: Session, project_id: ProjectId, args: ScenarioCreateArgs
+) -> _ScenarioFields:
+    title = _required_text(args["title"], "title")
+    preconditions = _required_text(args["preconditions"], "preconditions")
+    expected = _required_text(args["expected"], "expected")
     steps = args["steps"]
-    if not isinstance(steps, list) or not all(isinstance(s, str) for s in steps):
+    texts = [s for s in steps if isinstance(s, str)] if isinstance(steps, list) else None
+    if not isinstance(steps, list) or texts is None or len(texts) != len(steps):
         raise CuratorOpError("steps — список строк")
-    doc_key, anchor = args.get("doc_key"), args.get("section_anchor")
-    group_key = args.get("group_key") or (str(doc_key).rsplit("/", 1)[-1] if doc_key else None)
+    doc_key, anchor = _opt_str(args.get("doc_key")), _opt_str(args.get("section_anchor"))
+    given_group = _opt_str(args.get("group_key"))
+    group_key = given_group or (doc_key.rsplit("/", 1)[-1] if doc_key else None)
     if group_key is None:
         raise CuratorOpError("нужен group_key или doc_key")
     try:
-        kind = ScenarioKind(args["kind"])
+        kind = enum_arg(ScenarioKind, args["kind"])
         validation.validate_scenario_group_key(group_key)
         validation.validate_scenario_body(
-            preconditions=args["preconditions"], expected=args["expected"], steps=steps
+            preconditions=preconditions, expected=expected, steps=texts
         )
     except ValueError as exc:
         raise CuratorOpError(str(exc)) from None
@@ -139,19 +215,19 @@ def _scenario_plan(session: Session, project_id: ProjectId, args: Args) -> dict[
     elif anchor is not None:
         raise CuratorOpError("section_anchor задаётся вместе с doc_key")
     return {
-        "title": args["title"],
+        "title": title,
         "kind": kind,
-        "preconditions": args["preconditions"],
-        "expected": args["expected"],
-        "steps": steps,
-        "group_key": args.get("group_key"),
+        "preconditions": preconditions,
+        "expected": expected,
+        "steps": texts,
+        "group_key": given_group,
         "doc_key": doc_key,
         "section_anchor": anchor,
-        "notes": args.get("notes"),
+        "notes": _opt_str(args.get("notes")),
     }
 
 
-def _scenario_preview(session: Session, project_id: ProjectId, args: Args) -> str:
+def _scenario_preview(session: Session, project_id: ProjectId, args: ScenarioCreateArgs) -> str:
     plan = _scenario_plan(session, project_id, args)
     lines = [
         f"+ сценарий (draft, agent): {plan['title']}",
@@ -169,8 +245,12 @@ def _scenario_preview(session: Session, project_id: ProjectId, args: Args) -> st
 
 
 def _scenario_apply(
-    session: Session, project_id: ProjectId, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session,
+    project_id: ProjectId,
+    args: ScenarioCreateArgs,
+    author: str,
+    ctx: ApplyContext,
+) -> ScenarioIdResult:
     plan = _scenario_plan(session, project_id, args)
     try:
         created = scenario_service.create(
@@ -188,18 +268,22 @@ def _scenario_apply(
 
 
 OPS: dict[str, CuratorOp] = {
-    "story_add_criterion": CuratorOp(
-        head=_story_head,
-        apply=_criterion_apply,
-        preview=_criterion_preview,
+    "story_add_criterion": Op(
+        head_args=StorySubject,
+        args=CriterionArgs,
+        head_fn=_story_head,
+        apply_fn=_criterion_apply,
+        preview_fn=_criterion_preview,
         head_kind="revision",
         params=Params({"story_id": "id истории", "criterion": "текст критерия приёмки"}, {}),
         subject_keys=("story_id",),
     ),
-    "scenario_create": CuratorOp(
-        head=_no_head,
-        apply=_scenario_apply,
-        preview=_scenario_preview,
+    "scenario_create": Op(
+        head_args=_NoSubject,
+        args=ScenarioCreateArgs,
+        head_fn=_no_head,
+        apply_fn=_scenario_apply,
+        preview_fn=_scenario_preview,
         head_kind="none",
         params=Params(
             {

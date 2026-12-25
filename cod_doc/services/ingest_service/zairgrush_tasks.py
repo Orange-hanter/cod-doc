@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 from typing import TextIO
 
+from cod_doc.domain.entities import FindingSeverity
 from cod_doc.services.ingest_service.models import RawFinding
 
 
@@ -75,9 +76,13 @@ class ZairgrushTasksAdapter:
         )
 
     @staticmethod
-    def _status_to_severity(status: str) -> str:
-        mapping = {"blocked": "major", "done": "info", "todo": "minor"}
-        return mapping.get(status, "info")
+    def _status_to_severity(status: str) -> FindingSeverity:
+        mapping = {
+            "blocked": FindingSeverity.MAJOR,
+            "done": FindingSeverity.INFO,
+            "todo": FindingSeverity.MINOR,
+        }
+        return mapping.get(status, FindingSeverity.INFO)
 
     @staticmethod
     def _as_text(value: object) -> str:

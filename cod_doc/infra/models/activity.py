@@ -8,7 +8,6 @@ correlating separate tables.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003
-from typing import Any
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -58,7 +57,7 @@ class ActivityEventModel(Base):
     # Human-readable scope identifier (task_id, doc_key, story_id, …).
     scope_id: Mapped[str | None] = mapped_column(String(255))
     # Structured payload typed per kind (JSON).
-    payload: Mapped[dict[str, Any]] = mapped_column(
+    payload: Mapped[dict[str, object]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
     # Human-readable one-liner for UI timelines.

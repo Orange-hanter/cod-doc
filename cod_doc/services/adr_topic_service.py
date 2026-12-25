@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from sqlalchemy import func, select
 
@@ -182,8 +182,16 @@ def adr_counts(session: Session, project_id: ProjectId) -> dict[int, int]:
     }
 
 
-def topic_to_dict(topic: ADRTopicModel, *, adr_count: int | None = None) -> dict[str, object]:
-    out: dict[str, object] = {
+class AdrTopicPayload(TypedDict):
+    name: str
+    includes: str
+    excludes: str
+    position: int
+    adr_count: NotRequired[int]
+
+
+def topic_to_dict(topic: ADRTopicModel, *, adr_count: int | None = None) -> AdrTopicPayload:
+    out: AdrTopicPayload = {
         "name": topic.name,
         "includes": topic.includes,
         "excludes": topic.excludes,

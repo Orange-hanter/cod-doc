@@ -87,6 +87,7 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import RefValue, RemoteStore
+    from cod_doc.services.repair_service import RepairResultPayload
     from cod_doc.services.sync_service.changeset import Op
 
 __all__ = ["PullResult", "fetch", "pull"]
@@ -116,7 +117,7 @@ class PullResult:
     rebased: str | None = None
     #: CLO-053: отложенная фазой D ``update`` починка выполнена этим pull; её
     #: записи уедут следующим push. ``None`` — откладывать было нечего.
-    repaired: dict[str, object] | None = None
+    repaired: RepairResultPayload | None = None
 
 
 @dataclass(frozen=True, slots=True)

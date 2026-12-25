@@ -135,8 +135,9 @@ def message_view(
 
 def _adr_draft(slug: str, a: approval_service.Approval) -> dict[str, Any]:
     """Ожидающее ``adr_create`` → карточка «Черновик ассистента»: тело ADR markdown'ом."""
-    args = a.payload.get("args") or {}
-    extra = a.payload.get("extra") or {}
+    raw_args, raw_extra = a.payload.get("args"), a.payload.get("extra")
+    args = raw_args if isinstance(raw_args, dict) else {}
+    extra = raw_extra if isinstance(raw_extra, dict) else {}
     body = "\n\n".join(
         f"### {label}\n\n{args[k]}" for k, label in _ADR_FIELDS if isinstance(args.get(k), str)
     )

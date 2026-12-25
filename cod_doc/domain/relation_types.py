@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TypedDict, Unpack
 
 from cod_doc.domain.relations import ENTITY_KINDS, RefKind
 
@@ -67,6 +68,14 @@ class VocabularyConflictError(ValueError):
     """Два типа одной специфичности претендуют на одну тройку `(токен, from, to)`."""
 
 
+class _Flags(TypedDict, total=False):
+    symmetric: bool
+    acyclic: bool
+    allow_forward: bool
+    backend: str
+    aliases: frozenset[str]
+
+
 def _t(
     name: str,
     inverse: str,
@@ -74,7 +83,7 @@ def _t(
     to_kinds: frozenset[RefKind] | set[RefKind],
     consumers: set[str],
     description: str,
-    **flags: object,
+    **flags: Unpack[_Flags],
 ) -> RelationType:
     return RelationType(
         name=name,
@@ -83,7 +92,7 @@ def _t(
         to_kinds=frozenset(to_kinds),
         consumers=frozenset(consumers) | {_READER},
         description=description,
-        **flags,  # type: ignore[arg-type]
+        **flags,
     )
 
 

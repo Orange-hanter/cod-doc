@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -273,6 +273,105 @@ class ADRStatus(StrEnum):
     SUPERSEDED = "superseded"
     DEPRECATED = "deprecated"
     REJECTED = "rejected"
+
+
+class ADRRelationKind(StrEnum):
+    """Связи ADR→ADR (``adr_relation.kind``)."""
+
+    AMENDS = "amends"
+    DEPENDS_ON = "depends_on"
+
+
+class ADRTaskRelation(StrEnum):
+    """Роль задачи по отношению к ADR (``adr_task.relation``)."""
+
+    IMPLEMENTS = "implements"
+    INVALIDATES = "invalidates"
+    DISCOVERS = "discovers"
+    RELATES = "relates"
+
+
+class ApprovalType(StrEnum):
+    """Что решает человек (proposal 12; ``doc_patch`` — ACU-008)."""
+
+    PLAN_REVIEW = "plan_review"
+    RISKY_ACTION = "risky_action"
+    FM_ESCALATION = "fm_escalation"
+    BUDGET = "budget"
+    MANUAL = "manual"
+    DOC_PATCH = "doc_patch"
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class ApprovalDecision(StrEnum):
+    APPROVE = "approve"
+    DENY = "deny"
+
+
+class FindingStatus(StrEnum):
+    """RFC 22 §3.2; ``dismissed`` и ``promoted`` терминальны."""
+
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+    PROMOTED = "promoted"
+
+
+class FindingSeverity(StrEnum):
+    """Серьёзность, которую ставят производители cod-doc.
+
+    Колонка ``finding.severity`` остаётся строкой: внешние экспорты и старые
+    строки несут и другие написания.
+    """
+
+    CRITICAL = "critical"
+    MAJOR = "major"
+    MINOR = "minor"
+    INFO = "info"
+
+
+class RoutineTrigger(StrEnum):
+    CRON = "cron"
+    MANUAL = "manual"
+    EVENT = "event"
+
+
+class OnFinding(StrEnum):
+    CREATE_TASK = "create_task"
+    UPDATE_EXISTING_TASK = "update_existing_task"
+    COMMENT_ONLY = "comment_only"
+
+
+class RoutineConcurrency(StrEnum):
+    SKIP = "skip"
+    QUEUE = "queue"
+    PARALLEL = "parallel"
+
+
+class RoutineCatchUp(StrEnum):
+    SKIP = "skip"
+    RUN_LATEST = "run_latest"
+    RUN_ALL = "run_all"
+
+
+class RoutineRunStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class AgentRunStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
 
 
 class ScenarioKind(StrEnum):
@@ -850,6 +949,12 @@ class Revision:
     run_id: str | None = None
 
 
+class ToolCallTrace(TypedDict):
+    """Вызванный инструмент в строке трассы."""
+
+    name: str
+
+
 @dataclass(slots=True)
 class TraceCall:
     """One LLM round-trip — chat completion or embedding call (COD-063)."""
@@ -860,7 +965,7 @@ class TraceCall:
     input_tokens: int = 0
     output_tokens: int = 0
     duration_ms: int = 0
-    tool_calls: list[dict[str, Any]] | None = None
+    tool_calls: list[ToolCallTrace] | None = None
     error: str | None = None
     ts: datetime | None = None
     row_id: int | None = None

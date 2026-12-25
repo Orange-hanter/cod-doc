@@ -92,7 +92,7 @@ from cod_doc.services.project_lookup import find_project_id
 from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Coroutine
+    from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 
     from cod_doc.config import Config
     from cod_doc.domain.entities import AssistSession
@@ -175,6 +175,12 @@ _CARD_STATE: Final = {
 }
 
 
+def _sub_dict(payload: Mapping[str, object], key: str) -> dict[str, object]:
+    """Вложенный объект payload'а approval; не объект — пусто."""
+    raw = payload.get(key)
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def _editable(op: str, args: dict[str, Any]) -> list[tuple[str, str]]:
     """Редактируемые поля предложения: только заданные в нём строки."""
     return [(k, args[k]) for k in _EDITABLE_ARGS.get(op, ()) if isinstance(args.get(k), str)]
@@ -183,9 +189,9 @@ def _editable(op: str, args: dict[str, Any]) -> list[tuple[str, str]]:
 def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
     """Approval ``doc_patch`` ассистента → контекст ``_frag/assist_proposal.html``."""
     p = a.payload
-    extra = p.get("extra") or {}
+    extra = _sub_dict(p, "extra")
     op = str(p.get("op", ""))
-    args = p.get("applied_args") or p.get("args") or {}
+    args = _sub_dict(p, "applied_args") or _sub_dict(p, "args")
     cop = curator_ops.CURATOR_OPS.get(op)
     subject = " · ".join(str(args[k]) for k in (cop.subject_keys if cop else ()) if k in args)
     sid = str(extra.get("session_id", ""))
@@ -202,9 +208,9 @@ def _proposal_card(slug: str, a: approval_service.Approval) -> dict[str, Any]:
         "dropped": extra.get("dropped_blocks") or (),
         "resolved_by": a.resolved_by,
         "comment": a.decision_comment,
-        "editable": bool(_editable(op, p.get("args") or {})),
+        "editable": bool(_editable(op, _sub_dict(p, "args"))),
         # ASI-063: section_patch закроет учтённые комментарии при применении
-        "closes": len(args.get("comment_ids") or ()),
+        "closes": len(ids) if isinstance(ids := args.get("comment_ids"), list) else 0,
     }
 
 
@@ -929,7 +935,7 @@ def _own_proposal(
         a is None
         or a.approval_type != approval_service.DOC_PATCH
         or a.requested_by != ASSIST_AUTHOR
-        or (a.payload.get("extra") or {}).get("session_id") != sid
+        or _sub_dict(a.payload, "extra").get("session_id") != sid
     ):
         raise HTTPException(404, f"Предложение не найдено: {approval_id}")
     return a
@@ -963,7 +969,7 @@ def _decide(
             a = _own_proposal(session, pid, sid, approval_id)
             edited_args: dict[str, Any] | None = None
             if edited is not None:
-                args = dict(a.payload.get("args") or {})
+                args = _sub_dict(a.payload, "args")
                 fields = _editable(str(a.payload.get("op", "")), args)
                 edited_args = args | {k: edited[k] for k, _ in fields if k in edited}
             outcome = resolve_proposal(
@@ -1031,7 +1037,7 @@ def assist_proposal_edit_form(
 ) -> Response:
     session, pid = db
     a = _own_proposal(session, pid, sid, approval_id)
-    fields = _editable(str(a.payload.get("op", "")), dict(a.payload.get("args") or {}))
+    fields = _editable(str(a.payload.get("op", "")), _sub_dict(a.payload, "args"))
     if not fields:
         raise HTTPException(404, "у операции нет редактируемых полей")
     if a.status != approval_service.PENDING:

@@ -36,8 +36,8 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 from sqlalchemy import select
 
@@ -125,6 +125,18 @@ def gh_pull_requests(*, head: str, base: str, title: str, body: str, cwd: Path) 
     return gh_service.ensure_draft_pr(head=head, base=base, title=title, body=body, cwd=cwd).url
 
 
+class SyncPayload(TypedDict):
+    branch: str
+    base: str
+    rebuilt: bool
+    exported: list[str]
+    deleted: list[str]
+    skipped: list[dict[str, str]]
+    hashes_updated: int
+    commit_sha: str | None
+    pr_url: str | None
+
+
 @dataclass(slots=True)
 class SyncReport:
     branch: str
@@ -137,8 +149,18 @@ class SyncReport:
     commit_sha: str | None = None
     pr_url: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_dict(self) -> SyncPayload:
+        return {
+            "branch": self.branch,
+            "base": self.base,
+            "rebuilt": self.rebuilt,
+            "exported": list(self.exported),
+            "deleted": list(self.deleted),
+            "skipped": list(self.skipped),
+            "hashes_updated": self.hashes_updated,
+            "commit_sha": self.commit_sha,
+            "pr_url": self.pr_url,
+        }
 
 
 def export_sync(
@@ -302,7 +324,7 @@ def _delete_removed(
     report: SyncReport,
 ) -> None:
     live = {doc.path for doc in docs}
-    payloads: ScalarResult[dict[str, Any]] = session.execute(
+    payloads: ScalarResult[dict[str, object]] = session.execute(
         select(ActivityEventModel.payload).where(
             ActivityEventModel.project_id == project_id,
             ActivityEventModel.kind == "doc.deleted",
