@@ -995,25 +995,26 @@ async def docs_import_apply(
         # content_sha256_head against the whole file.
         source_sha = imports._file_sha256(fpath)
         try:
-            report = import_or_update_markdown(
-                session,
-                project_id=project_db_id,
-                doc_key=doc_key,
-                raw_markdown=raw,
-                fallback_title=fallback_title,
-                author="human:web",
-                reason="bulk import",
-                source_sha256=source_sha,
-                # ADO-058: real path, otherwise .txt/.rst get "<doc_key>.md"
-                # and show as drift-missing.
-                path=rel_path,
-            )
-            imported += 1
-            warnings.extend({"path": rel_path, **w.to_dict()} for w in report.warnings)
-        except (ValueError, Exception) as exc:
-            session.rollback()
+            # WRK-008: savepoint на файл — отказ одного не отменяет уже импортированные.
+            with session.begin_nested():
+                report = import_or_update_markdown(
+                    session,
+                    project_id=project_db_id,
+                    doc_key=doc_key,
+                    raw_markdown=raw,
+                    fallback_title=fallback_title,
+                    author="human:web",
+                    reason="bulk import",
+                    source_sha256=source_sha,
+                    # ADO-058: real path, otherwise .txt/.rst get "<doc_key>.md"
+                    # and show as drift-missing.
+                    path=rel_path,
+                )
+        except Exception as exc:
             errors.append(f"{rel_path}: {exc}")
             continue
+        imported += 1
+        warnings.extend({"path": rel_path, **w.to_dict()} for w in report.warnings)
 
     try:
         session.commit()
