@@ -357,12 +357,6 @@ ALLOWED_LEGACY_WRITES: dict[tuple[str, str], str] = {
         "То же: оркестратор ходит в `core/project.py::Project.update_task`, "
         "то есть в YAML, а не в БД. См. запись про `core/project.py`."
     ),
-    ("services/approval_service.py", "request"): (
-        "Это `approval.status`, а не статус задачи: свой словарь из пяти "
-        "значений ('pending' | 'approved' | 'denied' | 'cancelled' | "
-        "'expired', `approval_service.VALID_STATUSES`), где `pending` "
-        "каноническое и алиаса не имеет. Совпало только слово."
-    ),
 }
 
 
