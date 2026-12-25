@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
 
 # Рантайм-импорт: pydantic разворачивает ``AssistPayload`` в ответах тулов.
 from cod_doc.domain.json_types import JsonObject, JsonValue
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject, YamlValue
 
 
 class DocumentType(StrEnum):
@@ -537,6 +538,51 @@ class EntityKind(StrEnum):
     QUESTION = "question"
 
 
+class ContextTargetKind(StrEnum):
+    """Вид цели пакета ``context_get``."""
+
+    DOCUMENT = "document"
+    TASK = "task"
+    PLAN = "plan"
+    MODULE = "module"
+    QUESTION = "question"
+    ADR = "adr"
+    STORY = "story"
+
+
+class ContextDepth(StrEnum):
+    L0 = "L0"
+    L1 = "L1"
+    L2 = "L2"
+    L3 = "L3"
+
+
+class SearchScope(StrEnum):
+    """Виды записей полнотекстового индекса."""
+
+    TASK = "task"
+    DOC = "doc"
+    STORY = "story"
+    ADR = "adr"
+    FINDING = "finding"
+    QUESTION = "question"
+    ASSIST = "assist"
+
+
+class CommentStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    APPLIED = "applied"
+
+
+class SuggestionState(StrEnum):
+    """Предложение куратора, ссылки или связи структуры: ждёт решения человека."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
 class ActorKind(StrEnum):
     """ADR-012: канонический словарь ``activity_event.actor_kind``.
 
@@ -611,7 +657,7 @@ class Project:
     row_id: ProjectId | None = None
     created: datetime | None = None
     updated: datetime | None = None
-    config: dict[str, Any] = field(default_factory=dict)
+    config: JsonObject = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -627,7 +673,7 @@ class Document:
     sensitivity: Sensitivity = Sensitivity.INTERNAL
     owner: str | None = None
     preamble: str = ""
-    frontmatter: dict[str, Any] = field(default_factory=dict)
+    frontmatter: dict[str, YamlValue] = field(default_factory=dict)
     # ADO-010/ADO-036: verbatim YAML frontmatter исходного файла (без ---),
     # был ли в теле `# H1`, и sha256 принятого файла — фиделность проекций.
     # NULL для DB-authored документов.

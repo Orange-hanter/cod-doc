@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -45,11 +45,13 @@ from cod_doc.services import doc_tree_service as doc_tree
 from cod_doc.services import import_service as imports
 from cod_doc.services import link_service, question_service
 from cod_doc.services import revision_service as revisions
-from cod_doc.services.import_service import import_or_update_markdown, scan_folder
+from cod_doc.services.import_service import CoercedPayload, import_or_update_markdown, scan_folder
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
+    from cod_doc.domain.entities import Section
     from cod_doc.services.import_service import CoercedField
 
 router = APIRouter()
@@ -93,17 +95,109 @@ async def doc_accept(
     return RedirectResponse(url=f"/p/{proj.entry.name}/docs/{doc_key}", status_code=303)
 
 
+class FileWarning(CoercedPayload):
+    path: str
+
+
+class DocRow(TypedDict):
+    doc_key: str
+    title: str
+    type: str
+    status: str
+    owner: str
+    last_updated: datetime | None
+    node: str | None
+    path: str
+    links_in: int
+    links_out: int
+    drift: bool
+
+
+class RailItem(TypedDict):
+    key: str
+    title: str
+    count: int
+    intent: str | None
+    is_inbox: bool
+    under_filled: bool
+
+
+class SourceDoc(TypedDict):
+    doc_key: str
+    title: str
+    type: str
+    preselected: bool
+
+
+class CommentView(TypedDict):
+    row_id: int
+    section_id: int | None
+    anchor: str | None
+    quote: str
+    body: str
+    author: str
+    status: str
+    created: datetime
+
+
+class SectionView(TypedDict):
+    anchor: str
+    heading: str
+    level: int
+    row_id: int | None
+    body: str
+    html: str
+    head_rev: str | None
+    #: Дописывает ``_doc_comments``; в шторке их нет.
+    comments: NotRequired[list[CommentView]]
+    open_comments: NotRequired[int]
+
+
+class SuggestionHit(TypedDict):
+    row_id: int
+    to_doc_key: str
+    score: float
+
+
+class SectionSuggestions(TypedDict):
+    section_id: int
+    section_heading: str
+    suggestions: list[SuggestionHit]
+
+
+class OutgoingLink(TypedDict):
+    to_doc_key: str | None
+    raw: str
+    from_section: str
+    resolved: bool
+    broken_reason: str | None
+
+
+class SectionRef(TypedDict):
+    heading: str
+    anchor: str
+
+
+class IncomingGroup(TypedDict):
+    doc_key: str
+    title: str
+    sections: list[SectionRef]
+
+
+#: Измерения строки, по которым группирует рельс.
+type RailDimension = Literal["node", "path", "type", "status"]
+
 #: Чем рельс группирует корпус. ``node`` — разделы дерева (ADO-116), остальные
 #: три — производные измерения самого документа. Одна ручка вместо прежней
 #: пары «tree | flat»: отсутствие выбранной группы и есть плоский список.
-_GROUP_MODES = ("node", "path", "type", "status")
+_GROUP_MODES: tuple[RailDimension, ...] = ("node", "path", "type", "status")
 
 #: Ключ рельса для документов, у которых измерения нет вовсе (нет каталога,
 #: нет раздела). Не пересекается с ключом раздела: те — `[a-z0-9-]`.
 _UNGROUPED = "_none"
 
 
-def _rail_items(documents: list[dict[str, Any]], group: str) -> list[dict[str, Any]]:
+def _rail_items(documents: list[DocRow], group: RailDimension) -> list[RailItem]:
     """Пункты рельса для производных измерений (path / type / status).
 
     Разделы дерева собираются отдельно — у них есть хранимые название, порядок
@@ -166,7 +260,7 @@ def _docs_screen_context(
     group: str,
     with_drift: bool,
     with_crumbs: bool,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Данные экрана документации. Общие для страницы и для htmx-фрагмента.
 
     ``with_drift`` — единственное различие между двумя вызовами, и оно стоит
@@ -178,11 +272,11 @@ def _docs_screen_context(
     её не рендерит и не должен платить за обход дерева.
     """
     proj = get_project(slug)
-    group_by = group.strip() if group.strip() in _GROUP_MODES else "node"
+    group_by: RailDimension = next((m for m in _GROUP_MODES if m == group.strip()), "node")
     selected = node.strip()
 
-    documents: list[dict[str, Any]] = []
-    nodes: list[dict[str, Any]] = []
+    documents: list[DocRow] = []
+    nodes: list[RailItem] = []
     crumb_nodes: list[dict[str, str]] = []
     stats: dict[str, int | None] = {"total": 0, "unplaced": 0, "drift": None}
     tree_seeded = False
@@ -265,8 +359,12 @@ def _docs_screen_context(
     if group_by == "node":
         visible = {d["node"] for d in filtered}
         rail = [
-            dict(
-                n,
+            RailItem(
+                key=n["key"],
+                title=n["title"],
+                intent=n["intent"],
+                is_inbox=n["is_inbox"],
+                under_filled=n["under_filled"],
                 count=(
                     sum(1 for d in filtered if d["node"] is None)
                     if n["is_inbox"]
@@ -401,7 +499,7 @@ def docs_drift_marks(
     return templates.TemplateResponse(request, "_frag/docs_table.html", context)
 
 
-def _count_in(documents: list[dict[str, Any]], field: str, key: str) -> int:
+def _count_in(documents: list[DocRow], field: RailDimension, key: str) -> int:
     return sum(1 for d in documents if d[field] == key)
 
 
@@ -411,8 +509,8 @@ def _crumb_dicts(nodes: Sequence[DocNode]) -> list[dict[str, str]]:
 
 
 def _select_rail_bucket(
-    documents: list[dict[str, Any]], group: str, selected: str, inbox_key: str | None
-) -> list[dict[str, Any]]:
+    documents: list[DocRow], group: RailDimension, selected: str, inbox_key: str | None
+) -> list[DocRow]:
     """Документы выбранного пункта рельса.
 
     Инбокс адресуется своим ``node_key``, как любой другой раздел, но его
@@ -429,7 +527,7 @@ def _select_rail_bucket(
     return [d for d in documents if d[group] == selected]
 
 
-def _selected_title(rail: list[dict[str, Any]], selected: str) -> str:
+def _selected_title(rail: list[RailItem], selected: str) -> str:
     for item in rail:
         if item["key"] == selected:
             return str(item["title"])
@@ -605,7 +703,7 @@ def doc_generate_form(
 ) -> HTMLResponse:
     proj = get_project(slug)
     session, project_db_id = db
-    sources: list[dict[str, Any]] = []
+    sources: list[SourceDoc] = []
     for d in docs.list_for_project(session, project_db_id):
         sources.append(
             {
@@ -740,7 +838,7 @@ async def doc_generate_save(
             author="human:web",
             sensitivity=Sensitivity.INTERNAL,
             preamble=preamble,
-            frontmatter={"generated_from": list(sources)},
+            frontmatter={"generated_from": [str(s) for s in sources]},
             reason="web:ai-generate",
         )
         assert doc.row_id is not None  # docs.create always assigns a row_id
@@ -975,7 +1073,7 @@ async def docs_import_apply(
 
     imported = 0
     errors: list[str] = []
-    warnings: list[dict[str, str]] = []
+    warnings: list[FileWarning] = []
 
     root = proj.entry.root
     files = imports.ProjectFiles(session, project_db_id, root)
@@ -1015,7 +1113,16 @@ async def docs_import_apply(
             errors.append(f"{rel_path}: {exc}")
             continue
         imported += 1
-        warnings.extend({"path": rel_path, **w.to_dict()} for w in report.warnings)
+        warnings.extend(
+            {
+                "path": rel_path,
+                "field": w.field,
+                "raw": w.raw,
+                "applied": w.applied,
+                "reason": w.reason,
+            }
+            for w in report.warnings
+        )
 
     try:
         session.commit()
@@ -1169,8 +1276,8 @@ def _doc_node_chain(
 class _DocComments:
     """Комментарии документа для страницы: облачка по якорям и общая зона."""
 
-    by_anchor: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    doc_level: list[dict[str, Any]] = field(default_factory=list)
+    by_anchor: dict[str, list[CommentView]] = field(default_factory=dict)
+    doc_level: list[CommentView] = field(default_factory=list)
     open_count: int = 0
     total: int = 0
 
@@ -1179,17 +1286,17 @@ def _doc_comments(
     session: Session,
     project_db_id: ProjectId,
     doc_id: int,
-    sections_html: list[dict[str, Any]],
+    sections_html: list[SectionView],
 ) -> _DocComments:
     """Комментарии документа; счётчики по секциям дописываются в `sections_html`."""
     from cod_doc.services import comment_service as _comments
 
     comments_rows = _comments.list_for_document(session, doc_id, project_id=project_db_id)
-    comments_by_anchor: dict[str, list[dict[str, Any]]] = {}
-    doc_level_comments: list[dict[str, Any]] = []
+    comments_by_anchor: dict[str, list[CommentView]] = {}
+    doc_level_comments: list[CommentView] = []
     open_count = 0
     for c in comments_rows:
-        c_view = {
+        c_view: CommentView = {
             "row_id": c.row_id,
             "section_id": c.section_id,
             "anchor": c.anchor,
@@ -1223,10 +1330,10 @@ def _doc_suggestions(
     session: Session,
     project_db_id: ProjectId,
     doc_id: int,
-    sections_db: list[Any],
-) -> list[dict[str, Any]]:
+    sections_db: list[Section],
+) -> list[SectionSuggestions]:
     """PCA-422 follow-up: pending semantic-similarity hits, grouped by section."""
-    suggestions_by_section: list[dict[str, Any]] = []
+    suggestions_by_section: list[SectionSuggestions] = []
     try:
         from cod_doc.services.link_service import semantic as _semantic
 
@@ -1237,7 +1344,7 @@ def _doc_suggestions(
             document_id=doc_id,
         )
         # Group by from_section
-        grouped: dict[int, list[dict[str, Any]]] = {}
+        grouped: dict[int, list[SuggestionHit]] = {}
         for r in rows:
             grouped.setdefault(r["from_section_id"], []).append(
                 {
@@ -1296,7 +1403,7 @@ def doc_show(
     is_raw = bool(raw) and not peek
     raw_body: str | None = None
     preamble_html: str | None = None
-    sections_html: list[dict[str, Any]] = []
+    sections_html: list[SectionView] = []
 
     if is_raw:
         raw_body = (
@@ -1330,7 +1437,7 @@ def doc_show(
     # touchdowns happen inside link_service so the web layer stays decoupled.
     from cod_doc.services import link_service as links
 
-    outgoing: list[dict[str, Any]] = []
+    outgoing: list[OutgoingLink] = []
     for s in sections_db:
         if s.row_id is None:
             continue
@@ -1349,7 +1456,7 @@ def doc_show(
                 }
             )
 
-    incoming_groups: dict[str, dict[str, Any]] = {}
+    incoming_groups: dict[str, IncomingGroup] = {}
     for il in links.list_incoming_for_doc(session, project_db_id, doc.doc_key):
         bucket = incoming_groups.setdefault(
             il.source_doc_key,

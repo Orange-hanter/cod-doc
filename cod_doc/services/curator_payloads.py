@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping  # noqa: TC003 — FastMCP читает поля TypedDict в рантайме
 from typing import NotRequired, TypedDict
 
+# FastMCP читает поля TypedDict в рантайме, отсюда импорты вне TYPE_CHECKING.
+from cod_doc.core.hash_calc import HashFinding  # noqa: TC001
 from cod_doc.domain.entities import Priority  # noqa: TC001
 from cod_doc.services.finding_service import FindingPayload  # noqa: TC001
+from cod_doc.services.projection_service import DriftIssuePayload  # noqa: TC001
 from cod_doc.services.question_service import AnsweredQuestionPayload  # noqa: TC001
 
 
@@ -19,8 +21,7 @@ class DriftCard(TypedDict):
     total_docs: int
     problem_count: int
     counts: dict[str, int]
-    #: Строки ``DriftReport.as_payload`` — форму задаёт ``projection_service``.
-    issues: list[Mapping[str, object]]
+    issues: list[DriftIssuePayload]
     advisory: AdvisoryDocs
     #: Дописывают поверхности: сервис слага не знает.
     project: NotRequired[str]
@@ -65,7 +66,7 @@ class QuestionsCard(TypedDict):
 class DocCard(TypedDict):
     drift: DriftCard
     links: list[LinkRow]
-    master: list[dict[str, str]]
+    master: list[HashFinding]
     findings: list[FindingPayload]
     unplaced: UnplacedCard
     questions: QuestionsCard

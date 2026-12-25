@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import re
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from enum import StrEnum
 
+    from cod_doc.domain.json_types import YamlValue
     from cod_doc.infra.models import DocumentModel
 
 # Reserved keys never projected into frontmatter from `frontmatter_json`.
@@ -24,11 +25,8 @@ _RESERVED_KEYS = ("projection_hash", "doc_key", "revision")
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-# What YAML round-trips through `frontmatter_json` can hold.
-type YamlValue = "str | int | float | bool | date | list[YamlValue] | dict[str, YamlValue] | None"
 
-
-def _frontmatter_dict(model: DocumentModel) -> dict[str, Any]:
+def _frontmatter_dict(model: DocumentModel) -> dict[str, YamlValue]:
     """Produce a deterministic frontmatter dict from the DB record.
 
     Key order follows the imported source (`frontmatter_json` preserves it);
@@ -38,7 +36,7 @@ def _frontmatter_dict(model: DocumentModel) -> dict[str, Any]:
     projected when the source carried it: otherwise the H1 in the body is the
     document's title (ADO-010).
     """
-    computed: dict[str, Any] = {
+    computed: dict[str, YamlValue] = {
         "type": model.type,
         "status": model.status,
         "source_of_truth": bool(model.source_of_truth),
@@ -86,7 +84,7 @@ def _yaml_scalar(value: YamlValue) -> YamlValue:
     return value
 
 
-def _render_frontmatter(fm: dict[str, Any]) -> str:
+def _render_frontmatter(fm: dict[str, YamlValue]) -> str:
     # ADO-070: без cast — при установленных types-PyYAML (dev-extra) yaml.dump()
     # уже типизирован как str, и cast становится redundant-cast'ом, на котором
     # падает mypy в CI. Локально стабов может не быть — тогда тип шире, но
@@ -180,7 +178,7 @@ def _leading_shape(text: str) -> tuple[str | None, bool]:
     return parsed.frontmatter_raw, parsed.title_h1 is not None
 
 
-def _parse_frontmatter(content: str) -> dict[str, Any]:
+def _parse_frontmatter(content: str) -> dict[str, YamlValue]:
     """Extract YAML frontmatter from a markdown file."""
     if not content.startswith("---"):
         return {}
@@ -197,19 +195,19 @@ def _parse_frontmatter(content: str) -> dict[str, Any]:
     return {str(k): v for k, v in loaded.items()}
 
 
-def _apply_frontmatter_to_model(model: DocumentModel, fm: dict[str, Any]) -> None:
+def _apply_frontmatter_to_model(model: DocumentModel, fm: dict[str, YamlValue]) -> None:
     """Apply recognised frontmatter fields to the ORM model (in-place)."""
     if "type" in fm:
         with contextlib.suppress(ValueError):
-            model.type = DocumentType(fm["type"]).value
+            model.type = DocumentType(str(fm["type"])).value
     if "status" in fm:
         with contextlib.suppress(ValueError):
-            model.status = DocumentStatus(fm["status"]).value
+            model.status = DocumentStatus(str(fm["status"])).value
     if "owner" in fm:
         model.owner = str(fm["owner"]) if fm["owner"] else None
     if "sensitivity" in fm:
         with contextlib.suppress(ValueError):
-            model.sensitivity = Sensitivity(fm["sensitivity"]).value
+            model.sensitivity = Sensitivity(str(fm["sensitivity"])).value
     if "source_of_truth" in fm and isinstance(fm["source_of_truth"], bool):
         model.source_of_truth = fm["source_of_truth"]
 

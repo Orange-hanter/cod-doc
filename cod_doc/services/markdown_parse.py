@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
 
 import yaml
+
+from cod_doc.domain.json_types import YamlValue  # noqa: TC001 — поле dataclass
 
 _FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 _H1_LINE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
@@ -34,7 +35,7 @@ class ParsedSection:
 
 @dataclass(slots=True)
 class ParsedMarkdown:
-    frontmatter: dict[str, Any] = field(default_factory=dict)
+    frontmatter: dict[str, YamlValue] = field(default_factory=dict)
     # ADO-010: the YAML block exactly as written, without the `---` fences and
     # without a trailing newline. `frontmatter` is the parsed form; this is what
     # export re-emits so key order / flow style / unquoted dates survive.

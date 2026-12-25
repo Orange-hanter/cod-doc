@@ -56,6 +56,8 @@ from cod_doc.services import activity_service, doc_service, link_service
 from . import crud, links
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
@@ -156,7 +158,7 @@ def _task_ids(text: str) -> list[str]:
     return seen
 
 
-def _blocked_tasks(frontmatter: dict[str, object], preamble: str) -> list[str]:
+def _blocked_tasks(frontmatter: Mapping[str, object], preamble: str) -> list[str]:
     raw = frontmatter.get("blocking")
     found = _task_ids(" ".join(map(str, raw)) if isinstance(raw, list) else str(raw or ""))
     for line in preamble.splitlines():
@@ -242,7 +244,7 @@ def _plan_single(
     doc: DocumentModel,
     sections: list[tuple[str, str, str]],
     linker: _Linker,
-    frontmatter: dict[str, object],
+    frontmatter: Mapping[str, object],
 ) -> PlannedQuestion:
     blocks = [b for _a, heading, body in sections for b in _split_nested(heading, body)]
     question: str | None = None

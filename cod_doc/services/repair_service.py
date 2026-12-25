@@ -81,6 +81,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.core.hash_calc import HashFinding
     from cod_doc.domain.ids import ProjectId
     from cod_doc.services.curator_payloads import DocCard
 
@@ -352,7 +353,7 @@ def _stale_locks(session: Session, project_id: ProjectId, ttl_minutes: int) -> l
     return [str(task_id) for task_id in rows]
 
 
-def _stale_hash_detail(entries: Sequence[dict[str, str]]) -> str:
+def _stale_hash_detail(entries: Sequence[HashFinding]) -> str:
     """Diff реестра без записи на диск — ровно то, что вернул ``check_stale_refs``."""
     if not entries:
         return "файл реестра правился на диске — пересчитать записи"

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from sqlalchemy import select
 
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.entities import Document, Section
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import YamlValue
 
 logger = logging.getLogger("cod_doc.import_service")
 
@@ -89,7 +90,7 @@ class CoercedField:
     applied: str  # value actually written to the DB
     reason: CoercionReason  # "alias" — known foreign spelling; "unknown" — fallback
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> CoercedPayload:
         return {
             "field": self.field,
             "raw": self.raw,
@@ -101,6 +102,23 @@ class CoercedField:
         """One line fit for a CLI / log — `type: 'kickoff-brief' → 'module-spec'`."""
         note = "unknown value" if self.reason == "unknown" else "foreign spelling"
         return f"{self.field}: {self.raw!r} → {self.applied!r} ({note})"
+
+
+class CoercedPayload(TypedDict):
+    field: str
+    raw: str
+    applied: str
+    reason: str
+
+
+class ImportPayload(TypedDict):
+    doc_key: str
+    document_id: int | None
+    created: bool
+    warnings: list[CoercedPayload]
+    orphan_sections: list[str]
+    deleted_sections: list[str]
+    reordered: bool
 
 
 @dataclass(slots=True)
@@ -126,7 +144,7 @@ class ImportReport:
     # True when replace mode had to move sections to match the file's order.
     reordered: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> ImportPayload:
         return {
             "doc_key": self.document.doc_key,
             "document_id": self.document.row_id,
@@ -161,7 +179,7 @@ _TYPE_FALLBACK_KEYS: tuple[str, ...] = ("diataxis", "quadrant")
 
 
 def _diataxis_type(
-    fm: Mapping[str, Any], *, fallback: DocumentType, sink: list[CoercedField]
+    fm: Mapping[str, YamlValue], *, fallback: DocumentType, sink: list[CoercedField]
 ) -> DocumentType:
     """Derive the document type from `diataxis`/`quadrant` when `type:` is absent.
 
@@ -214,14 +232,18 @@ def _coerce_enum[ENUM: StrEnum](
     return default
 
 
-def _jsonable_frontmatter(value: Any) -> Any:
+def _jsonable_frontmatter(frontmatter: Mapping[str, YamlValue]) -> dict[str, YamlValue]:
     """Convert YAML-loaded frontmatter values into JSON-storable values."""
+    return {str(k): _jsonable(v) for k, v in frontmatter.items()}
+
+
+def _jsonable(value: YamlValue) -> YamlValue:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, dict):
-        return {str(k): _jsonable_frontmatter(v) for k, v in value.items()}
+        return _jsonable_frontmatter(value)
     if isinstance(value, list):
-        return [_jsonable_frontmatter(v) for v in value]
+        return [_jsonable(v) for v in value]
     return value
 
 
@@ -244,8 +266,8 @@ def _set_projection_shape(session: Session, document_id: int, parsed: ParsedMark
 
 
 def _frontmatter_with_effective_defaults(
-    frontmatter: dict[str, Any], *, sensitivity: Sensitivity
-) -> dict[str, Any]:
+    frontmatter: Mapping[str, YamlValue], *, sensitivity: Sensitivity
+) -> dict[str, YamlValue]:
     """Store DB-effective defaults required by metadata audit."""
     stored = dict(frontmatter)
     stored.setdefault("sensitivity", sensitivity.value)
@@ -308,6 +330,7 @@ def import_markdown(
         sink=warnings,
     )
     owner = fm.get("owner") or author
+    fm_source = fm.get("source_of_truth")
     stored_frontmatter = _frontmatter_with_effective_defaults(fm, sensitivity=sensitivity)
 
     doc = docs.create(
@@ -321,9 +344,7 @@ def import_markdown(
         author=author,
         owner=str(owner),
         path=path,
-        source_of_truth=(
-            fm.get("source_of_truth") if isinstance(fm.get("source_of_truth"), bool) else None
-        ),
+        source_of_truth=fm_source if isinstance(fm_source, bool) else None,
         sensitivity=sensitivity,
         preamble=parsed.preamble or "",
         frontmatter=stored_frontmatter,

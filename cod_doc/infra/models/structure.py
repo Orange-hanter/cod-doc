@@ -18,9 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import SuggestionState
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class CodeStructureSnapshotModel(Base):
@@ -313,7 +315,9 @@ class StructureLinkSuggestionModel(Base):
     score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     confidence: Mapped[str] = mapped_column(String(32), nullable=False, default="heuristic")
     reasons_json: Mapped[list[object]] = mapped_column(JSON, nullable=False)
-    state: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    state: Mapped[SuggestionState] = mapped_column(
+        StrEnumType(SuggestionState, 16), nullable=False, default=SuggestionState.PENDING
+    )
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

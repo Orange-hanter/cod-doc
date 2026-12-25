@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +40,30 @@ ORPHAN_SECTION_COUNT_KEY = "orphan_sections"
 SHORT_HASH_LEN = 12
 
 
+class DriftPayload(TypedDict):
+    """``DriftReport`` в JSON — без ``doc_key``/``path``."""
+
+    status: str
+    projection_hash: str | None
+    db_content_hash: str | None
+    file_hash: str | None
+    metadata_mismatch: list[str]
+    orphan_sections: list[str]
+
+
+class DriftIssuePayload(TypedDict):
+    """Строка ``issues`` проектного отчёта о дрейфе."""
+
+    doc_key: str
+    path: str
+    status: str
+    projection_hash: str | None
+    db_content_hash: str | None
+    file_hash: str | None
+    metadata_mismatch: list[str]
+    orphan_sections: list[str]
+
+
 @dataclass(slots=True)
 class ExportResult:
     document_id: int
@@ -70,7 +94,7 @@ class DriftReport:
     # sections in the DB against five in the file.
     orphan_sections: tuple[str, ...] = ()
 
-    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> dict[str, object]:
+    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> DriftPayload:
         """The report as the JSON every surface returns (without doc_key/path).
 
         ADO-216: this dict used to be spelled out by hand in six places — MCP
@@ -113,7 +137,7 @@ class ProjectDriftItem:
     path: str
     report: DriftReport
 
-    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> dict[str, object]:
+    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> DriftIssuePayload:
         """One `issues` row: the document's identity plus its report."""
         return {
             "doc_key": self.doc_key,

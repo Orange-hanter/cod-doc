@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
+from cod_doc.mcp.tools._params import one_of
 from cod_doc.services.plan_service import (
     ChainEntryPayload,
+    DerivedStatus,
     PlanAuditPayload,
     PlanSummaryPayload,
 )
@@ -235,7 +237,9 @@ def register(mcp: FastMCP) -> None:
         }
 
     @mcp.tool(name="plan_list")
-    def plan_list(project: str, status: str | None = None) -> list[PlanSummaryPayload]:
+    def plan_list(
+        project: str, status: Annotated[str, one_of(DerivedStatus)] | None = None
+    ) -> list[PlanSummaryPayload]:
         """List the project's plans with progress counters (RFC 27 F8, AFT-007).
 
         Answers «which plans exist» without guessing ``plan_scope``. Before

@@ -225,12 +225,10 @@ runtime-evaluated-decorators = [
 # Список может только уменьшаться. Починил файл — удали строку. Новые файлы
 # в список НЕ добавляются: новая запись здесь = отклонение политики, а не фикс.
 # Burn-down трекается docs/system/standards/code-quality.md §3.
-# ANN401 — bare `Any` в сигнатурах (40 мест на момент включения):
-"cod_doc/cli/cmd_audit.py" = ["ANN401", "PERF401"]
-"cod_doc/core/reindex.py" = ["ANN401", "PERF401"]
-"cod_doc/mcp/tools/_db.py" = ["ANN401"]
-"cod_doc/mcp/tools/link_tools.py" = ["ANN401"]
-"cod_doc/services/import_service.py" = ["ANN401"]
+# ANN401 — список пуст с 2026-12-26 (DEBT-083); стережёт test_explicit_any_ceiling.py.
+# PERF401:
+"cod_doc/cli/cmd_audit.py" = ["PERF401"]
+"cod_doc/core/reindex.py" = ["PERF401"]
 "cod_doc/services/plan_service/export.py" = ["PERF401"]
 # PLR2004 — магические числа (39 мест на момент включения):
 "cod_doc/agent/retry.py" = ["PLR2004"]

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import CommentStatus
 from cod_doc.infra.models import DocCommentModel, DocumentModel, SectionModel
 from cod_doc.services import activity_service
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 
-VALID_STATUS = frozenset({"open", "resolved", "applied"})
+VALID_STATUS = frozenset(status.value for status in CommentStatus)
 
 
 class CommentNotFoundError(LookupError):
@@ -49,7 +50,7 @@ class DocComment:
     quote: str | None
     body: str
     author: str
-    status: str
+    status: CommentStatus
     created: datetime
     last_updated: datetime
 
@@ -124,7 +125,7 @@ def create(
         quote=(quote or None),
         body=body.strip(),
         author=author,
-        status="open",
+        status=CommentStatus.OPEN,
         created=now,
         last_updated=now,
     )
@@ -199,7 +200,7 @@ def update_status(
     m = _comment_in_project(session, comment_id, project_id)
     if m is None:
         raise CommentNotFoundError(f"comment #{comment_id}")
-    m.status = new_status
+    m.status = CommentStatus(new_status)
     m.last_updated = datetime.now(UTC)
     session.flush()
 

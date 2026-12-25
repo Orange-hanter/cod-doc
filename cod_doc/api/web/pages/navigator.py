@@ -11,7 +11,7 @@ GET был бы тем же регрессом, от которого ушёл �
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -31,7 +31,16 @@ router = APIRouter()
 _AI_REF = doc_node_intent.FINDING_SOURCE_REF
 
 
-def _build_context(session: Session, project_id: ProjectId, slug: str) -> dict[str, Any]:
+class SectionGap(TypedDict):
+    code: str | None
+    title: str
+    body: str | None
+    severity: str
+    from_model: bool
+    finding_uid: str
+
+
+def _build_context(session: Session, project_id: ProjectId, slug: str) -> dict[str, object]:
     """Разделы со своими пробелами. Ничего не пишет и не зовёт модель."""
     seeded = doc_node_health.tree_is_seeded(session, project_id)
     if not seeded:
@@ -47,7 +56,7 @@ def _build_context(session: Session, project_id: ProjectId, slug: str) -> dict[s
         for f in finding_service.list_findings(session, project_id, status="open", limit=200)
         if f["source_ref"] in {doc_node_health.FINDING_SOURCE_REF, _AI_REF}
     ]
-    by_scope: dict[str, list[dict[str, Any]]] = {}
+    by_scope: dict[str, list[SectionGap]] = {}
     for finding in open_findings:
         scope_id = str((finding.get("payload") or {}).get("scope_id") or "")
         by_scope.setdefault(scope_id, []).append(

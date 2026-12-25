@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import _mcp_payload_parity
+
 #: ADO-212: переменные, по которым git находит репозиторий, — тот же набор, что
 #: сбрасывает scripts/gate.sh. Пользовательский конфиг git (GIT_SSH, GIT_AUTHOR_*)
 #: сознательно не трогаем: он не меняет, какой репозиторий видит фикстура.
@@ -39,6 +41,12 @@ def doc_event_subscribers() -> None:
     from cod_doc.services import event_wiring
 
     event_wiring.install()
+
+
+@pytest.fixture(autouse=True)
+def mcp_payload_parity() -> None:
+    """DEBT-082: ``structuredContent`` каждого вызванного тула равен его ответу."""
+    _mcp_payload_parity.install()
 
 
 @pytest.fixture(autouse=True)

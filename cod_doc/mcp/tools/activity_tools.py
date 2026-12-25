@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cod_doc.domain.entities import ActorKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services.activity_service import ActivityPagePayload, ActivitySummaryPayload
 
@@ -32,7 +33,7 @@ def register(mcp: FastMCP) -> None:
         scope_kind: str | None = None,
         scope_id: str | None = None,
         kind: str | None = None,
-        actor_kind: str | None = None,
+        actor_kind: ActorKind | None = None,
         actor_id: str | None = None,
         since: str | None = None,
         until: str | None = None,

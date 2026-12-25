@@ -482,7 +482,7 @@ def _doc_section_get(ctx: ReadContext, a: _DocSectionArgs) -> _Draft:
     if d is None or d.row_id is None:
         raise LookupError(key)
     (sec,) = doc_service.read_sections(ctx.session, d.row_id, [anchor], project_id=ctx.project_id)
-    if sec.get("found") is False:
+    if "found" in sec:
         raise LookupError(anchor)
     return _Draft(f"{sec['heading']}\n{sec['body']}", (("section", f"section:{key}#{anchor}"),))
 

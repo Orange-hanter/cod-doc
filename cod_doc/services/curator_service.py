@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.core.hash_calc import HashFinding
     from cod_doc.domain.ids import ProjectId
     from cod_doc.services.curator_payloads import (
         CuratorMeta,
@@ -199,7 +200,7 @@ def _drift_card(
 
     report = projection_service.detect_project_drift(session, project_id, root_path=root_path)
     in_sync = projection_service.DriftStatus.IN_SYNC
-    issues: list[Mapping[str, object]] = [
+    issues = [
         item.as_payload(hashes="short")
         for item in report.issues
         if item.report.status is not in_sync
@@ -238,7 +239,7 @@ def _link_card(session: Session, project_id: ProjectId) -> list[LinkRow]:
 
 def _master_card(
     session: Session, project_id: ProjectId, master_path: Path, root_path: Path
-) -> list[dict[str, str]]:
+) -> list[HashFinding]:
     """Реестр гибридных ссылок MASTER.md: находки ``BROKEN`` / ``STALE``.
 
     DEBT-009: реестр читается из БД, если ``MASTER.md`` — документ проекта:
@@ -409,7 +410,7 @@ def _link_priority(link: LinkRow, slug: str) -> tuple[int, PriorityItem]:
 
 
 def _master_priority(
-    finding: dict[str, str],
+    finding: HashFinding,
     master_rel: str,
 ) -> tuple[int, PriorityItem] | None:
     """Пункт очереди по одной записи реестра хэшей MASTER.md.

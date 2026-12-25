@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import SuggestionState
 from cod_doc.infra.models.structure import (
     DocCodeClaimModel,
     StructureFindingModel,
@@ -514,7 +515,7 @@ def confirm_obligation_link(
         )
     ).scalar_one_or_none()
     if suggestion is not None:
-        suggestion.state = "accepted"
+        suggestion.state = SuggestionState.ACCEPTED
         suggestion.updated = now
     # Срез строки схлопывал ссылки с общим длинным префиксом в один id.
     claim_id = stable_id("claim", obligation_ref, contract_ref)

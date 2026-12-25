@@ -54,7 +54,7 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
     plan_rows: list[dict[str, object]] = []
     recent_revs: list[dict[str, object]] = []
     db_available = False
-    drift_health = {
+    drift_health: health_svc.DriftBadge = {
         "level": "muted",
         "label": "no db",
         "findings": None,
@@ -164,7 +164,7 @@ def project_show(request: Request, slug: str) -> HTMLResponse:
             "failed": db_failed,
         }
     else:
-        kpi = proj.stats()
+        kpi = {**proj.stats()}
 
     return templates.TemplateResponse(
         request,

@@ -50,11 +50,12 @@ a full reindex and an incremental update therefore cannot drift apart.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
+from cod_doc.domain.entities import SearchScope
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
@@ -75,7 +76,7 @@ from cod_doc.infra.models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -85,9 +86,9 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
-_VALID_SCOPES = frozenset({"task", "doc", "story", "adr", "finding", "question", "assist"})
+_VALID_SCOPES = frozenset(scope.value for scope in SearchScope)
 
-_INDEXED_KINDS = ("task", "doc", "story", "adr", "finding", "question", "assist")
+_INDEXED_KINDS = tuple(scope.value for scope in SearchScope)
 
 # A story has no title column — the narrative's opening is used instead.
 _STORY_TITLE_BUDGET = 120
@@ -108,6 +109,28 @@ _FINDING_UNINDEXED_STATUSES = frozenset({"dismissed", "resolved"})
 _QUESTION_INDEXED_STATUS = "open"
 
 _MISSING_INDEX_MESSAGE = "FTS index table db_search_idx is missing — run `alembic upgrade head`"
+
+
+class SearchHitPayload(TypedDict):
+    ref: str
+    title: str
+    snippet: str
+    score: float
+    project: str | None
+    #: Дописывает веб-страница поиска.
+    url: NotRequired[str | None]
+
+
+class SearchResult(TypedDict):
+    query: str
+    total: int
+    by_kind: dict[str, list[SearchHitPayload]]
+
+
+class IndexState(TypedDict):
+    total: int
+    by_kind: dict[str, int]
+    reindexed: bool
 
 
 class SearchIndexMissing(RuntimeError):
@@ -149,7 +172,7 @@ _BM25_WEIGHT_BODY = 1.0
 _SNIPPET_COL_BUDGET = 12
 
 
-def _execute_guarded(session: Session, sql: str, params: dict[str, Any]) -> None:
+def _execute_guarded(session: Session, sql: str, params: Mapping[str, object]) -> None:
     """Run one write against ``db_search_idx``, mapping the CUR-010 failure.
 
     Every index write funnels through here, so "no such table:
@@ -670,7 +693,7 @@ def reindex_all(
     return counts
 
 
-def ensure_index(session: Session, project_id: ProjectId) -> dict[str, Any]:
+def ensure_index(session: Session, project_id: ProjectId) -> IndexState:
     """RFC 25 §3.2 (CUR-007): lazy reindex for ``ctx_search``.
 
     A brand-new project (or one whose index was wiped) has zero rows in
@@ -805,7 +828,7 @@ def search(
     scope: str | None = None,
     limit: int = 20,
     project_ids: list[int] | None = None,
-) -> dict[str, Any]:
+) -> SearchResult:
     """Return ranked hits grouped by ``kind``.
 
     Ranking is ``bm25(db_search_idx)`` — SQLite's convention is that a
@@ -872,7 +895,7 @@ def search(
         FROM db_search_idx
         WHERE project_id IN ({id_placeholders}) AND db_search_idx MATCH :q
     """
-    params: dict[str, Any] = {
+    params: dict[str, object] = {
         **{f"pid_{i}": pid for i, pid in enumerate(ids)},
         "q": fts_query,
         "lim": limit,
@@ -909,7 +932,7 @@ def search(
     # Запрос к таблице `project`, не к FTS — своего SearchIndexMissing-гарда
     # он не требует.
     slugs = _slug_by_id(session, ids)
-    by_kind: dict[str, list[dict[str, Any]]] = {k: [] for k in sorted(_VALID_SCOPES)}
+    by_kind: dict[str, list[SearchHitPayload]] = {k: [] for k in sorted(_VALID_SCOPES)}
     for r in rows:
         by_kind.setdefault(r.kind, []).append(
             {

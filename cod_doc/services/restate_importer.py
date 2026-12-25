@@ -21,7 +21,7 @@ import contextlib
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 import yaml
 from sqlalchemy.exc import IntegrityError
@@ -74,6 +74,15 @@ _SKIP_DIRS = {
 }
 
 
+class DocsPayload(TypedDict):
+    imported: int
+    skipped: int
+    errors: list[str]
+    files: list[str]
+    warnings: list[str]
+    hidden_dirs: list[str]
+
+
 @dataclass
 class DocsSummary:
     imported: int = 0
@@ -87,7 +96,7 @@ class DocsSummary:
     # otherwise the skip is invisible in --dry-run.
     hidden_dirs: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> DocsPayload:
         return {
             "imported": self.imported,
             "skipped": self.skipped,
@@ -98,6 +107,13 @@ class DocsSummary:
         }
 
 
+class TasksPayload(TypedDict):
+    imported: int
+    skipped: int
+    errors: list[str]
+    plan_scope: str | None
+
+
 @dataclass
 class TasksSummary:
     imported: int = 0
@@ -105,7 +121,7 @@ class TasksSummary:
     errors: list[str] = field(default_factory=list)
     plan_scope: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> TasksPayload:
         return {
             "imported": self.imported,
             "skipped": self.skipped,

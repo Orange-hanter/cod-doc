@@ -14,7 +14,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.entities import Document
 
 console = Console()
 log = get_logger("cli.audit")
@@ -48,7 +49,7 @@ class AuditFinding:
     severity: str  # "error" | "warning" | "info"
     subject: str  # e.g. "doc:arch/data-model"
     message: str
-    details: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, object] = field(default_factory=dict)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -87,7 +88,7 @@ def _staged_md_paths(root: Path) -> set[str]:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def _check_frontmatter(doc: Any, findings: list[AuditFinding]) -> None:
+def _check_frontmatter(doc: Document, findings: list[AuditFinding]) -> None:
     """Run FM-* advisory checks on a Document entity."""
     from cod_doc.services.validation import audit_frontmatter
 
@@ -111,7 +112,7 @@ def _check_frontmatter(doc: Any, findings: list[AuditFinding]) -> None:
         )
 
 
-def _check_drift(doc: Any, root: Path, session: Any, findings: list[AuditFinding]) -> None:
+def _check_drift(doc: Document, root: Path, session: Session, findings: list[AuditFinding]) -> None:
     """DR-003: flag if projection_hash doesn't match disk file."""
     from cod_doc.services import projection_service
     from cod_doc.services.projection_service import DriftStatus

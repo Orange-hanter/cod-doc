@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
+from cod_doc.domain.roadmap import QueueItemKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import one_of
 from cod_doc.services.queue_service import QueueItemPayload, TransferHintPayload
 
 if TYPE_CHECKING:
@@ -55,7 +57,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="queue_move")
     def queue_move(
         project: str,
-        kind: str,
+        kind: Annotated[str, one_of(QueueItemKind)],
         ref: str,
         before: str | None = None,
         after: str | None = None,

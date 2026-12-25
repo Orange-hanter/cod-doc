@@ -772,8 +772,7 @@ async def legacy_tasks_import(
     else:
         session.commit()
 
-    result = summary.to_dict()
-    result["dry_run"] = dry_run
+    result = {**summary.to_dict(), "dry_run": dry_run}
     await event_bus.publish(slug, "import.completed", result)
     return JSONResponse(result)
 

@@ -80,9 +80,11 @@ def _enveloped[**P, R](fn: Callable[P, R]) -> Callable[P, object]:
     def fail(exc: AssistError | LLMUnavailableError) -> object:
         code = getattr(exc, "code", "assist_llm_unavailable")
         hint, related = _HINTS.get(code, (None, []))
-        return _envelope_error(
-            code, str(exc), hint=hint, related_tools=related, retry_safe=code in _RETRY_SAFE
-        )
+        return {
+            **_envelope_error(
+                code, str(exc), hint=hint, related_tools=related, retry_safe=code in _RETRY_SAFE
+            )
+        }
 
     wrapper: Callable[P, object]
     if inspect.iscoroutinefunction(fn):

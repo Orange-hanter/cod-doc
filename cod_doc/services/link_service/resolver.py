@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
 from sqlalchemy import select
 
@@ -561,7 +561,7 @@ def _apply_resolution(
         # Строка записана до разбора веб-роутов ``/p/<slug>/…`` как markdown;
         # вид берём из свежего разбора, иначе цель ищется не там.
         kind = parsed.kind
-        model.kind = kind.value
+        model.kind = kind
         if kind is LinkKind.URL:
             model.resolved = True
             model.broken_reason = None
@@ -749,10 +749,19 @@ def list_for_section(session: Session, section_id: int) -> list[Link]:
     return LinkRepository(session).list_for_section(section_id)
 
 
+class CodeRef(TypedDict):
+    file_path: str
+    symbol: str | None
+    resolved: bool
+    broken_reason: str | None
+    raw: str
+    from_section_id: int
+
+
 def list_code_refs(
     session: Session,
     project_id: ProjectId,
-) -> list[dict[str, object]]:
+) -> list[CodeRef]:
     """OBI-021 (web): all ``kind='code'`` links in the project, plain dicts.
 
     Returns dicts (not LinkModel objects) so the web layer doesn't have to

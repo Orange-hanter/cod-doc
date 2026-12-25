@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel
 
 from cod_doc.domain.entities import (
+    AFFECTS_FILES_MODES,
     Priority,
     TaskStatus,
     TaskType,
     actor_kind_for_author,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
+from cod_doc.mcp.tools._params import one_of
 from cod_doc.services.heartbeat_service import HeartbeatPayload
 from cod_doc.services.serializers import TaskPayload
 from cod_doc.services.task_service import (
@@ -449,7 +451,7 @@ def register(mcp: FastMCP) -> None:
             proj = Project(entry)
             for yaml_task in proj._load_tasks():
                 if yaml_task.id == task_id:
-                    return yaml_task.to_dict()
+                    return {**yaml_task.to_dict()}
 
         return {
             "task_id": None,
@@ -1115,9 +1117,9 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         description: str | None = None,
         acceptance: str | None = None,
-        priority: str | None = None,
+        priority: Annotated[str, one_of(Priority)] | None = None,
         affects_files: list[str] | None = None,
-        affects_files_mode: str = "replace",
+        affects_files_mode: Annotated[str, one_of(AFFECTS_FILES_MODES)] = "replace",
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
@@ -1164,7 +1166,7 @@ def register(mcp: FastMCP) -> None:
 
         ``dry_run=True`` валидирует и возвращает результат, откатывая транзакцию.
         """
-        from cod_doc.domain.entities import AFFECTS_FILES_MODES, Priority
+        from cod_doc.domain.entities import Priority
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_service
         from cod_doc.services.task_service import TaskNotFoundError

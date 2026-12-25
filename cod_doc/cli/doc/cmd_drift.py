@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import Config
     from cod_doc.domain.entities import Document
-    from cod_doc.services.projection_service import DriftReport, ProjectDriftItem
+    from cod_doc.services.projection_service import DriftIssuePayload, DriftReport, ProjectDriftItem
 
 #: How many orphan anchors fit in a table cell before it stops being readable.
 _ORPHAN_CELL_LIMIT = 3
@@ -71,10 +71,10 @@ def doc_drift(
             assert d is not None
             report = projection_service.detect_drift(session, d.row_id, root_path=root)
 
-    def _json_row(d: Document, report: DriftReport) -> dict[str, object]:
+    def _json_row(d: Document, report: DriftReport) -> DriftIssuePayload:
         return {"doc_key": d.doc_key, "path": d.path, **report.as_payload()}
 
-    def _json_issue(item: ProjectDriftItem) -> dict[str, object]:
+    def _json_issue(item: ProjectDriftItem) -> DriftIssuePayload:
         return item.as_payload()
 
     if all_docs:

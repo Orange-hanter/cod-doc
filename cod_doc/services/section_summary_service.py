@@ -18,7 +18,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.services import story_service
 
@@ -45,7 +45,7 @@ def _fingerprint(story_ids: list[str]) -> str:
     return hashlib.sha256("\n".join(sorted(story_ids)).encode()).hexdigest()[:16]
 
 
-def _load_all(path: Path) -> dict[str, dict[str, Any]]:
+def _load_all(path: Path) -> dict[str, dict[str, str]]:
     if not path.exists():
         return {}
     try:
@@ -57,7 +57,7 @@ def _load_all(path: Path) -> dict[str, dict[str, Any]]:
     return {str(k): v for k, v in data.items() if isinstance(v, dict)}
 
 
-def _save_all(path: Path, data: dict[str, dict[str, Any]]) -> None:
+def _save_all(path: Path, data: dict[str, dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
 

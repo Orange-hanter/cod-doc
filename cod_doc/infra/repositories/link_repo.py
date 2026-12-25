@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -34,22 +34,22 @@ class LinkRepository(BaseRepository[Link, LinkModel]):
         )
 
     def _to_model(self, entity: Link) -> LinkModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "from_section_id": entity.from_section_id,
-            "raw": entity.raw,
-            "kind": entity.kind.value,
-            "to_doc_key": entity.to_doc_key,
-            "to_task_id": entity.to_task_id,
-            "to_story_id": entity.to_story_id,
-            "to_adr_id": entity.to_adr_id,
-            "resolved": entity.resolved,
-            "last_checked": entity.last_checked,
-            "broken_reason": entity.broken_reason,
-        }
+        model = LinkModel(
+            project_id=entity.project_id,
+            from_section_id=entity.from_section_id,
+            raw=entity.raw,
+            kind=entity.kind.value,
+            to_doc_key=entity.to_doc_key,
+            to_task_id=entity.to_task_id,
+            to_story_id=entity.to_story_id,
+            to_adr_id=entity.to_adr_id,
+            resolved=entity.resolved,
+            last_checked=entity.last_checked,
+            broken_reason=entity.broken_reason,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return LinkModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_section(self, section_id: int) -> list[Link]:
         stmt = (

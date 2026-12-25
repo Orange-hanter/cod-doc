@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.domain.entities import (
     Priority,
@@ -11,6 +11,7 @@ from cod_doc.domain.entities import (
     UserStoryStatus,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory, story_to_dict
+from cod_doc.mcp.tools._params import one_of
 from cod_doc.services.persona_normalize import ApplySummaryPayload, DraftSummaryPayload
 from cod_doc.services.serializers import (
     StoryDetailPayload,
@@ -810,7 +811,9 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="story_persona_normalize")
     def story_persona_normalize(
-        project: str, mode: str = "draft", config_yaml: str | None = None
+        project: str,
+        mode: Annotated[str, one_of(["draft"])] = "draft",
+        config_yaml: str | None = None,
     ) -> RoleMapDraftPayload:
         """Draft the role map (RFC 42 §4.1): one row per distinct actor set (titles from
         acted_by edges; the legacy persona text is gone since PER-015) with

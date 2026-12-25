@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, TypedDict, cast
 from urllib.parse import parse_qsl
 
 from sqlalchemy import or_, select
@@ -70,6 +70,7 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.entities import ContextChip, ContextSource, Link, Revision, Task
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.context_types import StoryModuleHead
 
     from .lenses import Lens, TargetInfo, TargetRef
 
@@ -329,7 +330,7 @@ def gated_context_get(
             del data["core"]["spec_sections"]
             spec = None
     elif kind == "story" and "module" in data["core"]:
-        module = data["core"]["module"]
+        module = cast("StoryModuleHead", data["core"]["module"])
         spec = module["spec_doc_key"]
         if spec is not None and doc_refusal(session, project_id, spec, policy) is not None:
             module["spec_doc_key"] = spec = None
@@ -338,7 +339,8 @@ def gated_context_get(
     return {
         "target_summary": data["target_summary"],
         "core": data["core"],
-        "related": data["related"],
+        # Слоты нужны ниже единообразно: перебором, без разбора вида карточки.
+        "related": cast("Mapping[str, Sequence[Mapping[str, object]]]", data["related"]),
         "sources": (f"{kind}:{key}", *([f"document:{spec}"] if spec else [])),
     }
 

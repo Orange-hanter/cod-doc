@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.core.hash_calc import HashFinding
     from cod_doc.domain.entities import Document
     from cod_doc.domain.ids import ProjectId
 
@@ -68,7 +69,7 @@ def registry_text(
 
 def stale_refs(
     session: Session, project_id: ProjectId, master_path: Path, root_path: Path
-) -> list[dict[str, str]]:
+) -> list[HashFinding]:
     """Находки реестра ``BROKEN`` / ``STALE`` — по тому реестру, что авторитетен."""
     return stale_refs_in(registry_text(session, project_id, master_path, root_path), root_path)
 

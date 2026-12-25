@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from cod_doc.core.hash_calc import LINK_PATTERN, calc_hash
 
@@ -14,19 +14,36 @@ if TYPE_CHECKING:
     import re
     from pathlib import Path
 
+    from cod_doc.domain.json_types import JsonObject, JsonValue
+
 # Один регэксп на формат: хвост `🔑 sha:` необязателен (DEBT-001).
 REF_PATTERN: re.Pattern[str] = LINK_PATTERN
 INLINE_REF: re.Pattern[str] = LINK_PATTERN
 PAGE_SIZE = 200  # строк
 
 
-def parse_ref(ref: str) -> dict[str, Any]:
+class ParsedRef(TypedDict):
+    path: str
+    vec_id: str
+    hash: str | None  # хвост ``🔑 sha:`` необязателен
+
+
+class RefContext(TypedDict):
+    """Ответ ``get_context``; состав ``metadata`` зависит от ``status``."""
+
+    content: str | None
+    metadata: JsonObject
+    status: Literal["VALID", "STALE", "BROKEN", "ERROR"]
+    error: NotRequired[str]
+
+
+def parse_ref(ref: str) -> ParsedRef:
     m = REF_PATTERN.search(ref)
     if not m:
         raise ValueError(
             f"Неверный формат ссылки: {ref!r}\nОжидается: 📁 /path | 🗃️ doc:id [| 🔑 sha:12hex]"
         )
-    return m.groupdict()
+    return {"path": m["path"], "vec_id": m["vec_id"], "hash": m["hash"]}
 
 
 def get_context(
@@ -34,7 +51,7 @@ def get_context(
     repo_root: Path,
     depth: str = "L1",
     page: int = 1,
-) -> dict[str, Any]:
+) -> RefContext:
     """
     Доставить содержимое файла по гибридной ссылке.
 
@@ -83,7 +100,7 @@ def get_context(
     start = (page - 1) * PAGE_SIZE
     content = "".join(lines[start : start + PAGE_SIZE])
 
-    deps: list[str] = []
+    deps: list[JsonValue] = []
     if depth == "L2":
         deps = [m.group(0) for m in INLINE_REF.finditer(file_path.read_text(encoding="utf-8"))]
 

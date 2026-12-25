@@ -11,11 +11,22 @@ re-exports from here for backward compatibility.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 # Resolve at import time so callers and tests see the same root.
 # core/skills.py → parents[1] == cod_doc/ → cod_doc/skills.
 SKILLS_ROOT: Path = Path(__file__).resolve().parents[1] / "skills"
+
+
+class SkillRecord(TypedDict):
+    name: str
+    description: str
+    path: str
+    internal: bool
+
+
+class SkillDetail(SkillRecord):
+    body: str
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -64,7 +75,7 @@ def _is_internal(meta: dict[str, str]) -> bool:
     return meta.get("internal", "").lower() in {"true", "yes", "1"}
 
 
-def iter_skill_records(*, include_internal: bool = False) -> list[dict[str, Any]]:
+def iter_skill_records(*, include_internal: bool = False) -> list[SkillRecord]:
     """Walk ``skills/<name>/SKILL.md`` files and return catalog entries.
 
     Returns ``[{name, description, path, internal}]`` sorted by name. Skills
@@ -76,7 +87,7 @@ def iter_skill_records(*, include_internal: bool = False) -> list[dict[str, Any]
     """
     if not SKILLS_ROOT.is_dir():
         return []
-    records: list[dict[str, Any]] = []
+    records: list[SkillRecord] = []
     for skill_dir in sorted(p for p in SKILLS_ROOT.iterdir() if p.is_dir()):
         skill_md = skill_dir / "SKILL.md"
         if not skill_md.is_file():
@@ -97,7 +108,7 @@ def iter_skill_records(*, include_internal: bool = False) -> list[dict[str, Any]
     return records
 
 
-def get_skill_record(name: str, *, include_internal: bool = False) -> dict[str, Any] | None:
+def get_skill_record(name: str, *, include_internal: bool = False) -> SkillDetail | None:
     """Return ``{name, description, path, internal, body}`` for one skill, or None.
 
     An internal skill is ``None`` unless ``include_internal``.

@@ -22,7 +22,7 @@ second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.domain.entities import (
     ScenarioKind,
@@ -32,6 +32,7 @@ from cod_doc.domain.entities import (
     ScenarioStatus,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import one_of
 from cod_doc.services.scenario_service import ScenarioCoveragePayload
 from cod_doc.services.story_verification_service import ConfirmationPayload, RunResultPayload
 
@@ -111,7 +112,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="scenario_create")
     def scenario_create(
         title: str,
-        kind: str,
+        kind: Annotated[str, one_of(ScenarioKind)],
         preconditions: str,
         expected: str,
         steps: list[str],
@@ -216,11 +217,11 @@ def register(mcp: FastMCP) -> None:
         scenario_id: str,
         project: str | None = None,
         title: str | None = None,
-        kind: str | None = None,
+        kind: Annotated[str, one_of(ScenarioKind)] | None = None,
         preconditions: str | None = None,
         expected: str | None = None,
         notes: str | None = None,
-        status: str | None = None,
+        status: Annotated[str, one_of(ScenarioStatus)] | None = None,
         section_anchor: str | None = None,
         author: str = "mcp",
     ) -> ScenarioPayload:

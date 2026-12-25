@@ -20,7 +20,10 @@ standard/full — see ``cod_doc/mcp/profiles.py::AGENT_TOOLS``.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Literal, TypedDict
+
+from cod_doc.mcp.tools._params import one_of
+from cod_doc.services.agent_service import REPORT_KINDS
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -301,7 +304,7 @@ def register(mcp: FastMCP) -> None:
     def agent_report(
         project: str,
         task_id: str,
-        kind: str,
+        kind: Annotated[str, one_of(REPORT_KINDS)],
         message: str,
         agent_id: str = "agent",
         payload: dict[str, object] | None = None,

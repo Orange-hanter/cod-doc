@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -51,34 +51,34 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
         )
 
     def _to_model(self, entity: Document) -> DocumentModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "doc_key": entity.doc_key,
-            "path": entity.path,
-            "type": entity.type.value,
-            "status": entity.status.value,
-            "source_of_truth": entity.source_of_truth,
-            "sensitivity": entity.sensitivity.value,
-            "owner": entity.owner,
-            "title": entity.title,
-            "preamble": entity.preamble,
-            "frontmatter_json": entity.frontmatter,
-            "frontmatter_raw": entity.frontmatter_raw,
-            "title_in_body": entity.title_in_body,
-            "content_sha256_head": entity.content_sha256_head,
-            "projection_hash": entity.projection_hash,
-            "node_id": entity.node_id,
-            "node_position": entity.node_position,
-        }
+        model = DocumentModel(
+            project_id=entity.project_id,
+            doc_key=entity.doc_key,
+            path=entity.path,
+            type=entity.type.value,
+            status=entity.status.value,
+            source_of_truth=entity.source_of_truth,
+            sensitivity=entity.sensitivity.value,
+            owner=entity.owner,
+            title=entity.title,
+            preamble=entity.preamble,
+            frontmatter_json=entity.frontmatter,
+            frontmatter_raw=entity.frontmatter_raw,
+            title_in_body=entity.title_in_body,
+            content_sha256_head=entity.content_sha256_head,
+            projection_hash=entity.projection_hash,
+            node_id=entity.node_id,
+            node_position=entity.node_position,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
+            model.last_updated = entity.last_updated
         if entity.last_reviewed is not None:
-            kwargs["last_reviewed"] = entity.last_reviewed
-        return DocumentModel(**kwargs)
+            model.last_reviewed = entity.last_reviewed
+        return model
 
     def get_by_key(self, project_id: ProjectId, doc_key: str) -> Document | None:
         stmt = select(DocumentModel).where(
@@ -128,19 +128,19 @@ class SectionRepository(BaseRepository[Section, SectionModel]):
         )
 
     def _to_model(self, entity: Section) -> SectionModel:
-        kwargs: dict[str, Any] = {
-            "document_id": entity.document_id,
-            "anchor": entity.anchor,
-            "heading": entity.heading,
-            "level": entity.level,
-            "position": entity.position,
-            "rank": entity.rank,
-            "body": entity.body,
-            "content_hash": entity.content_hash,
-        }
+        model = SectionModel(
+            document_id=entity.document_id,
+            anchor=entity.anchor,
+            heading=entity.heading,
+            level=entity.level,
+            position=entity.position,
+            rank=entity.rank,
+            body=entity.body,
+            content_hash=entity.content_hash,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return SectionModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_document(self, document_id: int) -> list[Section]:
         stmt = (
@@ -172,21 +172,21 @@ class DocNodeRepository(BaseRepository[DocNode, DocNodeModel]):
         )
 
     def _to_model(self, entity: DocNode) -> DocNodeModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "node_key": entity.node_key,
-            "parent_id": entity.parent_id,
-            "title": entity.title,
-            "intent": entity.intent,
-            "position": entity.position,
-            "rank": entity.rank,
-            "expected_types": list(entity.expected_types),
-            "min_docs": entity.min_docs,
-            "is_inbox": entity.is_inbox,
-        }
+        model = DocNodeModel(
+            project_id=entity.project_id,
+            node_key=entity.node_key,
+            parent_id=entity.parent_id,
+            title=entity.title,
+            intent=entity.intent,
+            position=entity.position,
+            rank=entity.rank,
+            expected_types=list(entity.expected_types),
+            min_docs=entity.min_docs,
+            is_inbox=entity.is_inbox,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return DocNodeModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def get_by_key(self, project_id: ProjectId, node_key: str) -> DocNode | None:
         stmt = select(DocNodeModel).where(

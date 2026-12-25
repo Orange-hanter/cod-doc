@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json as json_lib
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import click
 from rich.console import Console
@@ -43,9 +43,17 @@ def _mask(key: str) -> str:
     return _masked_api_key(key)
 
 
-def _collection_state(cfg: Config, settings: EmbeddingSettings) -> dict[str, Any]:
+class CollectionState(TypedDict):
+    chroma_path: str
+    exists: bool
+    count: int | None
+    stored_signature: str | int | float | bool | None
+    error: NotRequired[str]
+
+
+def _collection_state(cfg: Config, settings: EmbeddingSettings) -> CollectionState:
     """Что лежит в chroma — без создания коллекции и без сетевых вызовов."""
-    state: dict[str, Any] = {
+    state: CollectionState = {
         "chroma_path": cfg.chroma_path,
         "exists": False,
         "count": None,
@@ -95,7 +103,7 @@ def _inherit_warning(cfg: Config, settings: EmbeddingSettings) -> str | None:
     )
 
 
-def _verdict(settings: EmbeddingSettings, state: dict[str, Any]) -> tuple[bool, str]:
+def _verdict(settings: EmbeddingSettings, state: CollectionState) -> tuple[bool, str]:
     if not settings.is_usable:
         return False, (
             f"backend={settings.backend} требует ключ, а embedding_api_key пуст. "

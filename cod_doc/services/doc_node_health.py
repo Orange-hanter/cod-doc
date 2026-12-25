@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import collections
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from cod_doc.services import activity_service, finding_service
 from cod_doc.services.activity_service import _uuid7
@@ -63,6 +63,15 @@ SCOPE_NODE = "doc_node"
 SCOPE_PROJECT = "project"
 
 
+class HealthIssuePayload(TypedDict):
+    code: str
+    scope_kind: str
+    scope_id: str
+    title: str
+    body: str
+    severity: str
+
+
 @dataclass(frozen=True, slots=True)
 class HealthIssue:
     """Один пробел. ``scope_id`` — ключ раздела либо слаг проекта.
@@ -77,6 +86,16 @@ class HealthIssue:
     title: str
     body: str
     severity: str = "minor"
+
+    def as_payload(self) -> HealthIssuePayload:
+        return {
+            "code": self.code,
+            "scope_kind": self.scope_kind,
+            "scope_id": self.scope_id,
+            "title": self.title,
+            "body": self.body,
+            "severity": self.severity,
+        }
 
 
 def assess_nodes(stats: list[NodeStat]) -> list[HealthIssue]:
@@ -230,6 +249,17 @@ FINDING_SOURCE_REF = "doc_node_health"
 DEFAULT_AUTHOR = "routine:doc_node_health"
 
 
+class SyncCounts(TypedDict):
+    seeded: bool
+    issues: int
+    created: int
+    updated: int
+    resolved: int
+    reopened: int
+    #: Дописывает тул ``doc_node_health_sync``.
+    dry_run: NotRequired[bool]
+
+
 class SyncResult(NamedTuple):
     """Итог прогона. ``seeded=False`` — дерева нет, сверка не выполнялась."""
 
@@ -240,8 +270,15 @@ class SyncResult(NamedTuple):
     resolved: int = 0
     reopened: int = 0
 
-    def as_dict(self) -> dict[str, int | bool]:
-        return dict(self._asdict())
+    def as_dict(self) -> SyncCounts:
+        return {
+            "seeded": self.seeded,
+            "issues": self.issues,
+            "created": self.created,
+            "updated": self.updated,
+            "resolved": self.resolved,
+            "reopened": self.reopened,
+        }
 
 
 def _seed_for(issue: HealthIssue) -> FindingSeed:

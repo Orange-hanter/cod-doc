@@ -45,13 +45,13 @@ def doc_section(
             sys.exit(1)
         result = doc_service.read_sections(session, d.row_id, anchors, project_id=project_id)
 
-    has_miss = any(item.get("found") is False for item in result)
+    has_miss = any("found" in item for item in result)
     if as_json:
         click.echo(json.dumps(result, ensure_ascii=False))
         sys.exit(1 if has_miss else 0)
 
     for item in result:
-        if item.get("found") is False:
+        if "found" in item:
             available = ", ".join(item["available_anchors"])
             console.print(
                 f"якорь {item['anchor']} не найден; доступные: {available}",

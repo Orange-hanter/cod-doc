@@ -5,12 +5,16 @@ from __future__ import annotations
 import inspect
 import os
 from collections import Counter
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
+from cod_doc.domain.entities import ContextDepth, ContextTargetKind
+from cod_doc.domain.json_types import JsonObject, JsonValue
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.context_types import ContextPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from mcp.types import Tool
 
 
 def _active_profile() -> str:
@@ -25,6 +29,129 @@ def _active_profile() -> str:
         return "full"
 
 
+class ToolError(TypedDict):
+    code: str
+    message: str
+    hint: str | None
+    related_tools: list[str]
+    retry_safe: bool
+
+
+class ToolEnvelope(TypedDict):
+    ok: bool
+    #: Ответ вызванного тула — форма своя у каждого.
+    result: object
+    error: ToolError | None
+
+
+class DefaultProjectPayload(TypedDict):
+    default_project: str | None
+
+
+class OptionalParam(TypedDict):
+    name: str
+    type: str | list[str] | None
+    default: JsonValue
+    description: str | None
+
+
+class ToolDescription(TypedDict):
+    """``tool_describe``: у ненайденного тула только первые поля и ``hint``."""
+
+    name: str
+    found: bool
+    hint: NotRequired[str]
+    family: NotRequired[str]
+    description: NotRequired[str]
+    input_schema: NotRequired[JsonObject]
+    required_params: NotRequired[list[str]]
+    optional_params: NotRequired[list[OptionalParam]]
+    deprecated: NotRequired[bool]
+    examples: NotRequired[list[str]]
+    related_tools: list[str]
+
+
+class ChangedTool(TypedDict):
+    name: str
+    fields_added: list[str]
+    fields_removed: list[str]
+    required_changed: bool
+    description_changed: bool
+
+
+class ToolsDiffPayload(TypedDict):
+    since: str
+    snapshot_found: bool
+    snapshot_created_utc: str | None
+    added: list[str]
+    removed: list[str]
+    changed: list[ChangedTool]
+    hint: NotRequired[str]
+
+
+class ToolHit(TypedDict):
+    name: str
+    family: str
+    description: str
+    required_params: list[str]
+    deprecated: bool
+    score: int
+
+
+class CatalogCounts(TypedDict):
+    total: int
+    families: dict[str, int]
+
+
+class SkillMenuEntry(TypedDict):
+    name: str | None
+    description: str | None
+
+
+class EnumCatalog(TypedDict):
+    task_status_canonical: list[str]
+    task_status_legacy_aliases: dict[str, str]
+    task_type: list[str]
+    priority: list[str]
+    task_status_all_known: list[str]
+
+
+class References(TypedDict):
+    agents_md: str
+    state_machine: str
+    skills_root: str
+    mcp_integration_doc: str
+
+
+class SessionInfo(TypedDict):
+    default_project: str | None
+    shared_server: bool
+    default_project_usage: str
+
+
+class Capabilities(TypedDict):
+    cod_doc_version: str
+    server_name: str
+    tools: CatalogCounts
+    skills: list[SkillMenuEntry]
+    enums: EnumCatalog
+    references: References
+    session: SessionInfo
+    profile: str
+
+
+def _schema_fields(schema: JsonValue) -> tuple[set[str], set[str]]:
+    """Имена свойств и обязательных полей JSON Schema тула."""
+    if not isinstance(schema, dict):
+        return set(), set()
+    props = schema.get("properties")
+    required = schema.get("required")
+    return (
+        set(props) if isinstance(props, dict) else set(),
+        {str(name) for name in required} if isinstance(required, list) else set(),
+    )
+
+
 def _envelope_error(
     code: str,
     message: str,
@@ -32,7 +159,7 @@ def _envelope_error(
     hint: str | None,
     related_tools: list[str],
     retry_safe: bool,
-) -> dict[str, Any]:
+) -> ToolEnvelope:
     """Build the error half of the PCA-943 envelope."""
     return {
         "ok": False,
@@ -100,7 +227,7 @@ def register(mcp: FastMCP) -> None:
     """Register context tools."""
 
     @mcp.tool()
-    def set_default_project(name: str) -> dict[str, Any]:
+    def set_default_project(name: str) -> DefaultProjectPayload:
         """Set the session-scoped default project name (PCA-945).
 
         After this call, ``get_default_project()`` returns ``name``. Future
@@ -125,14 +252,14 @@ def register(mcp: FastMCP) -> None:
         return {"default_project": name}
 
     @mcp.tool()
-    def get_default_project() -> dict[str, Any]:
+    def get_default_project() -> DefaultProjectPayload:
         """Return the current session-scoped default project name, or null."""
         from cod_doc.mcp.tools import _workspace
 
         return {"default_project": _workspace.get()}
 
     @mcp.tool()
-    def clear_default_project() -> dict[str, Any]:
+    def clear_default_project() -> DefaultProjectPayload:
         """Clear the session-scoped default project name."""
         from cod_doc.mcp.tools import _workspace
 
@@ -140,7 +267,7 @@ def register(mcp: FastMCP) -> None:
         return {"default_project": None}
 
     @mcp.tool()
-    def tool_describe(name: str) -> dict[str, Any]:
+    def tool_describe(name: str) -> ToolDescription:
         """Return the full contract for one MCP tool (cycle-4 middle layer).
 
         Fills the gap between ``capabilities()`` (high-level counts) and
@@ -180,7 +307,7 @@ def register(mcp: FastMCP) -> None:
         schema = getattr(tool, "parameters", None) or {}
         required = schema.get("required", [])
         props = schema.get("properties", {})
-        optional = [
+        optional: list[OptionalParam] = [
             {
                 "name": pname,
                 "type": pdef.get("type")
@@ -214,8 +341,8 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def tool_call_safe(
         tool_name: str,
-        args: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        args: dict[str, object] | None = None,
+    ) -> ToolEnvelope:
         """Call any MCP tool and return a uniform envelope (PCA-943).
 
         **Admin-only for agent flow (AGT-010).** Agents using the
@@ -375,7 +502,7 @@ def register(mcp: FastMCP) -> None:
             )
 
     @mcp.tool()
-    async def tools_diff(since: str = "HEAD") -> dict[str, Any]:
+    async def tools_diff(since: str = "HEAD") -> ToolsDiffPayload:
         """Diff the current MCP catalog against a named snapshot (PCA-950).
 
         Snapshots live in ``.cod-doc/tool_snapshots/<name>.json`` and are
@@ -417,13 +544,13 @@ def register(mcp: FastMCP) -> None:
             }
 
         snap_data = json.loads(snap_path.read_text(encoding="utf-8"))
-        snap_tools: dict[str, dict[str, Any]] = {
+        snap_tools: dict[str, JsonObject] = {
             str(t["name"]): t
             for t in snap_data.get("tools", [])
             if isinstance(t, dict) and "name" in t
         }
 
-        current = {
+        current: dict[str, JsonObject] = {
             t.name: {
                 "name": t.name,
                 "description": t.description or "",
@@ -434,16 +561,12 @@ def register(mcp: FastMCP) -> None:
 
         added = sorted(set(current) - set(snap_tools))
         removed = sorted(set(snap_tools) - set(current))
-        changed: list[dict[str, Any]] = []
+        changed: list[ChangedTool] = []
         for name in sorted(set(current) & set(snap_tools)):
             cur = current[name]
             snap = snap_tools[name]
-            cur_schema = cast("dict[str, Any]", cur["input_schema"] or {})
-            snap_schema = cast("dict[str, Any]", snap.get("input_schema") or {})
-            cur_props = set((cur_schema.get("properties") or {}).keys())
-            snap_props = set((snap_schema.get("properties") or {}).keys())
-            cur_req = set(cur_schema.get("required") or [])
-            snap_req = set(snap_schema.get("required") or [])
+            cur_props, cur_req = _schema_fields(cur["input_schema"])
+            snap_props, snap_req = _schema_fields(snap.get("input_schema"))
             fields_added = sorted(cur_props - snap_props)
             fields_removed = sorted(snap_props - cur_props)
             required_changed = cur_req != snap_req
@@ -473,7 +596,7 @@ def register(mcp: FastMCP) -> None:
         query: str,
         limit: int = 3,
         family: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ToolHit]:
         """Semantic-lite discovery across the MCP catalog (PCA-942).
 
         For a cold-start agent: typing a natural-language query (e.g.
@@ -491,7 +614,7 @@ def register(mcp: FastMCP) -> None:
         terms = {t.lower() for t in query.split() if len(t) >= 2}
         all_tools = await mcp.list_tools()
 
-        scored: list[tuple[int, Any]] = []
+        scored: list[tuple[int, Tool]] = []
         for tool in all_tools:
             fam = _tool_family(tool.name)
             if family is not None and fam != family:
@@ -501,7 +624,7 @@ def register(mcp: FastMCP) -> None:
                 scored.append((score, tool))
 
         scored.sort(key=lambda x: (-x[0], x[1].name))
-        results: list[dict[str, Any]] = []
+        results: list[ToolHit] = []
         for score, tool in scored[:limit]:
             desc = (tool.description or "").strip()
             # First line of description as one-liner; full text via tools/list.
@@ -521,7 +644,7 @@ def register(mcp: FastMCP) -> None:
         return results
 
     @mcp.tool()
-    async def capabilities() -> dict[str, Any]:
+    async def capabilities() -> Capabilities:
         """Self-describing server snapshot for fresh agent sessions (PCA-940).
 
         Single-call bootstrap — replaces the cold-start round-trip of
@@ -611,11 +734,11 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     def context_get(
         project: str,
-        target_kind: str,
+        target_kind: ContextTargetKind,
         target_id: str,
-        depth: str = "L1",
+        depth: ContextDepth = ContextDepth.L1,
         token_budget: int = 8000,
-    ) -> dict[str, Any]:
+    ) -> ContextPayload:
         """Assemble minimal-sufficient context for the given target.
 
         Parameters

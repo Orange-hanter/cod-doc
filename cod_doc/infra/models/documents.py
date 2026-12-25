@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
@@ -20,9 +20,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import LinkKind, SuggestionState
 from cod_doc.domain.ids import ProjectId
+from cod_doc.domain.json_types import YamlValue
 
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 if TYPE_CHECKING:
     from .project import ProjectModel
@@ -94,8 +97,11 @@ class DocNodeSuggestionModel(Base):
     )
     score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
     evidence: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
-    state: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="pending", server_default="pending"
+    state: Mapped[SuggestionState] = mapped_column(
+        StrEnumType(SuggestionState, 16),
+        nullable=False,
+        default=SuggestionState.PENDING,
+        server_default="pending",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
@@ -127,7 +133,7 @@ class DocumentModel(SyncUidMixin, Base):
     owner: Mapped[str | None] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(Text, nullable=False)
     preamble: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    frontmatter_json: Mapped[dict[str, Any]] = mapped_column(
+    frontmatter_json: Mapped[dict[str, YamlValue]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
     # ADO-010 (F7): verbatim YAML block of the imported file, without the `---`
@@ -215,7 +221,7 @@ class LinkModel(Base):
         Integer, ForeignKey("section.row_id", ondelete="CASCADE"), nullable=False
     )
     raw: Mapped[str] = mapped_column(Text, nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[LinkKind] = mapped_column(StrEnumType(LinkKind, 16), nullable=False)
     to_doc_key: Mapped[str | None] = mapped_column(String(255))
     to_task_id: Mapped[str | None] = mapped_column(String(32))
     to_story_id: Mapped[str | None] = mapped_column(String(32))

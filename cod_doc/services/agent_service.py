@@ -501,6 +501,10 @@ def get(
     return {"found": False, "what": what, "ref": ref}
 
 
+#: Исходы, о которых сообщает ``report``; закрытие задачи — ``complete``.
+REPORT_KINDS = ("progress", "blocker", "approval_request", "needs_context")
+
+
 def report(
     session: Session,
     *,
@@ -521,13 +525,12 @@ def report(
       doesn't mutate task state. Useful for "I'm exploring, hold off
       on auto-release".
     """
-    LEGAL = ["progress", "blocker", "approval_request", "needs_context"]
-    if kind not in LEGAL:
+    if kind not in REPORT_KINDS:
         return {
             "ok": False,
             "kind": kind,
-            "hint": f"unknown kind. Legal values: {LEGAL}",
-            "legal_kinds": LEGAL,
+            "hint": f"unknown kind. Legal values: {list(REPORT_KINDS)}",
+            "legal_kinds": list(REPORT_KINDS),
         }
 
     from cod_doc.services import activity_service, task_service
