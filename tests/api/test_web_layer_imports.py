@@ -25,6 +25,8 @@ ALLOWED_PREFIXES = (
     "cod_doc.config",
     "cod_doc.core",  # Project class is used by index page
     "cod_doc.domain.entities",
+    "cod_doc.domain.ids",  # NewType идентификаторов — чистые типы, как entities
+    "cod_doc.domain.json_types",
     "cod_doc.domain.roadmap",  # RFC 36: frozen dataclasses дорожной карты, как entities
     "cod_doc.logging_config",
 )

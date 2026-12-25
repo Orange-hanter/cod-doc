@@ -1,13 +1,15 @@
-"""``StrEnumType``: член перечисления из БД, тот же DDL, отказ на чужом значении."""
+"""``StrEnumType``: член перечисления из БД, тот же DDL, чужое значение не роняет чтение."""
 
 from __future__ import annotations
+
+import logging
 
 import pytest
 from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, insert, select, text
 from sqlalchemy.schema import CreateTable
 
 from cod_doc.domain.entities import TaskStatus
-from cod_doc.infra.models.types import StrEnumType, UnknownStoredValueError
+from cod_doc.infra.models.types import StrEnumType
 
 _ROWS = Table(
     "row",
@@ -38,10 +40,11 @@ def test_null_stays_none(conn) -> None:
     assert conn.scalar(select(_ROWS.c.status)) is None
 
 
-def test_unknown_stored_value_is_refused(conn) -> None:
+def test_unknown_stored_value_is_read_as_is_with_a_warning(conn, caplog) -> None:
     conn.execute(text("insert into row values (1, 'dnoe')"))
-    with pytest.raises(UnknownStoredValueError, match="dnoe"):
-        conn.scalar(select(_ROWS.c.status))
+    with caplog.at_level(logging.WARNING, logger="cod_doc.infra"):
+        assert conn.scalar(select(_ROWS.c.status)) == "dnoe"
+    assert "dnoe" in caplog.text and "TaskStatus" in caplog.text
 
 
 def test_ddl_matches_plain_string() -> None:

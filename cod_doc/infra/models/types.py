@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import String
 from sqlalchemy.types import TypeDecorator
@@ -12,8 +13,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Dialect
 
 
-class UnknownStoredValueError(ValueError):
-    """В колонке лежит значение, которого нет в доменном перечислении."""
+logger = logging.getLogger("cod_doc.infra")
 
 
 class StrEnumType[E: StrEnum](TypeDecorator[E]):
@@ -21,8 +21,10 @@ class StrEnumType[E: StrEnum](TypeDecorator[E]):
 
     DDL тот же, что у ``String(length)``: миграция при замене типа не нужна.
 
-    Чтение неизвестного значения — ``UnknownStoredValueError``, а не строка:
-    вернуть ``str`` под аннотацией ``E`` значило бы соврать всем читателям.
+    Неизвестное значение (правка мимо сервисов, реплика новее этой версии) читается
+    как есть, строкой, с предупреждением в лог. Исключение здесь запирало бы проект
+    целиком: строку читают и захват изменений на ``commit``, и ``pull``, — одна
+    испорченная запись отменяла бы чужие. Упадёт тот, кому нужен именно член enum.
     Запись строку пропускает: через тот же bind идут параметры фильтров
     (``status == "pending"``), а присваивание литерала атрибуту ловит mypy.
     """
@@ -44,6 +46,6 @@ class StrEnumType[E: StrEnum](TypeDecorator[E]):
             return None
         try:
             return self.enum_cls(value)
-        except ValueError as exc:
-            msg = f"{value!r} — не значение {self.enum_cls.__name__}"
-            raise UnknownStoredValueError(msg) from exc
+        except ValueError:
+            logger.warning("%r — не значение %s", value, self.enum_cls.__name__)
+            return cast("E", value)
