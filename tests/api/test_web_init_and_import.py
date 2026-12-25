@@ -397,6 +397,36 @@ def _apply(client, slug: str, *paths: str) -> dict:
     return client.post(f"/p/{slug}/docs/import/apply", json={"paths": list(paths)}).json()
 
 
+def test_failed_file_does_not_undo_the_others(web_inited_client, monkeypatch) -> None:
+    """WRK-008: отказ на втором файле откатывал первый, а счётчик его засчитывал."""
+    from cod_doc.api.web.pages import docs
+
+    client, entry = web_inited_client
+    names = ("first", "broken", "last")
+    for name in names:
+        (entry.root / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+    real = docs.import_or_update_markdown
+
+    def fail_after_write(session, **kwargs):
+        report = real(session, **kwargs)
+        if kwargs["doc_key"] == "broken":
+            raise ValueError("boom")
+        return report
+
+    monkeypatch.setattr(docs, "import_or_update_markdown", fail_after_write)
+
+    result = _apply(client, entry.name, *(f"{name}.md" for name in names))
+
+    assert result["imported"] == 2
+    assert result["errors"] == ["broken.md: boom"]
+    found = _scan(client, entry.name)
+    assert {name: found[name][1] for name in names} == {
+        "first": "unchanged",
+        "broken": "new",
+        "last": "unchanged",
+    }
+
+
 def test_scan_of_a_subfolder_keeps_paths_from_the_project_root(web_inited_client) -> None:
     """WRK-001: подпапка теряла своё имя — известное было NEW, импорт не находил файл."""
     client, entry = web_inited_client
