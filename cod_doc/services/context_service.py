@@ -37,13 +37,17 @@ Depth levels:  L0 (metadata only)
 ``why`` вида ``task:implemented_by`` и ``question:about:task:<id>``.
 ``hints.open_questions`` истории — только её вопросы, без срочных по проекту.
 
+Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
+Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
+``meta.truncated`` поднят. Задачи в нём отсортированы открытыми вперёд.
+
 Соседи задачи по секции плана отсортированы по приоритету (critical
 первыми), затем по ``task_id``: повторный вызов даёт тот же список.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -84,7 +88,7 @@ from cod_doc.services import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -112,7 +116,6 @@ _MAX_CROSS_DOC_LINKS = 5
 _MAX_SEMANTIC_HITS = 5
 _VALID_DEPTHS = ("L0", "L1", "L2", "L3")
 _ADR_FIELD_CHARS = 1500
-_MAX_RELATIONS = 12
 _TARGET_KINDS = ("document", "task", "plan", "module", "question", "adr", "story")
 #: Цели без собственного L2-материала: L2/L3 для них честно деградирует до L1.
 _NO_L2_KINDS = frozenset({"question", "adr", "story"})
@@ -262,6 +265,15 @@ class _Packet:
     semantic_query: str = ""
     l2_slot: str = ""
     l2_entries: list[dict[str, Any]] | None = None
+    #: Сколько связей в слоте всего — только для слотов, урезанных бюджетом (COR-045).
+    related_total: dict[str, int] = field(default_factory=dict)
+
+    def put_related(self, slot: str, entries: list[dict[str, Any]], budget: _Budget) -> None:
+        """Положить в слот префикс, что влез в бюджет; об урезании сказать общим числом."""
+        kept = _affordable(entries, budget)
+        self.related[slot] = kept
+        if len(kept) < len(entries):
+            self.related_total[slot] = len(entries)
 
     @classmethod
     def start(
@@ -831,38 +843,48 @@ def _relations_into(
     views: Sequence[relation_service.RelationView],
     budget: _Budget,
     *,
-    own_slots: frozenset[str] = frozenset(),
+    own: Mapping[str, list[dict[str, Any]]] | None = None,
 ) -> None:
-    """Прямые связи по слотам ``related``; ``own_slots`` вызывающий заполняет сам."""
+    """Прямые связи по слотам ``related``; слоты ``own`` вызывающий собрал и упорядочил сам."""
     live = _live_scenarios(session, project_id, views)
+    cards = story_context.task_cards(
+        session,
+        project_id,
+        {v.other.key for v in views if v.other and v.other.kind is RefKind.TASK},
+    )
+    own = own or {}
     slots: dict[str, list[dict[str, Any]]] = {}
     for view in views:
         if view.other is None:  # коммит: не сущность
             continue
         slot = _RELATED_SLOT.get(view.other.kind)
-        if slot is None or slot in own_slots:
+        if slot is None or slot in own:
             continue
-        scenario: dict[str, Any] = {}
+        extra: dict[str, Any] = {}
         if view.other.kind is RefKind.SCENARIO:
             sid = view.other.key
             if view.resolved and sid not in live:  # retired
                 continue
             # Оборванная ссылка держит ту же форму записи, значения — None.
             dangling = {"scenario_id": sid, "kind": None, "status": None, "evidence": None}
-            scenario = live.get(sid, dangling)
-        entries = slots.setdefault(slot, [])
-        if len(entries) < _MAX_RELATIONS:
-            entries.append(
-                {
-                    "ref": view.other_ref,
-                    "title": view.other_title,
-                    "why": view.label,
-                    "resolved": view.resolved,
-                    **scenario,
-                }
-            )
-    for slot, entries in slots.items():
-        packet.related[slot] = _affordable(entries, budget)
+            extra = live.get(sid, dangling)
+        elif view.other.kind is RefKind.TASK:
+            extra = {k: v for k, v in cards[view.other.key].items() if k != "title"}
+        slots.setdefault(slot, []).append(
+            {
+                "ref": view.other_ref,
+                "title": view.other_title,
+                "why": view.label,
+                "resolved": view.resolved,
+                **extra,
+            }
+        )
+    if "tasks" in slots:
+        slots["tasks"].sort(key=story_context.task_order)
+    slots |= own
+    # Короткие слоты первыми: длинный список не вытесняет остальные, урезан он сам.
+    for slot in sorted(slots, key=lambda s: _entries_cost(slots[s])):
+        packet.put_related(slot, slots[slot], budget)
 
 
 def _start_new_packet(budget: _Budget, summary: dict[str, Any], query: str) -> _Packet:
@@ -990,11 +1012,8 @@ def _build_story_context(
     questions = story_context.story_questions(
         session, project_id, story, [t["task_id"] for t in tasks]
     )
-    packet.related["tasks"] = _affordable(tasks, budget)
-    packet.related["questions"] = _affordable(questions, budget)
-    _relations_into(
-        packet, session, project_id, views, budget, own_slots=frozenset({"tasks", "questions"})
-    )
+    own = {"tasks": tasks, "questions": questions}
+    _relations_into(packet, session, project_id, views, budget, own=own)
     packet.hints["open_questions"] = _affordable(
         story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS), budget
     )
@@ -1334,6 +1353,7 @@ def context_get(
             "effective_depth": effective_depth,
             "tokens_used": max(1, budget.used // _CHARS_PER_TOKEN),
             "truncated": budget.truncated,
+            "related_total": packet.related_total,
             "generated_at": datetime.now(UTC).isoformat(),
         },
     }

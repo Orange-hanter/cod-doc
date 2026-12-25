@@ -645,6 +645,9 @@ def register(mcp: FastMCP) -> None:
         ``related.questions`` — открытые вопросы на историю, её критерии и задачи,
         плюс решённые на историю и критерии (``resolution``). ``why`` —
         ``task:implemented_by``, ``question:about:task:<id>``.
+
+        story / question / adr: слот ``related``, урезанный бюджетом, назван в
+        ``meta.related_total`` с общим числом связей, ``meta.truncated`` — ``true``.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import context_service

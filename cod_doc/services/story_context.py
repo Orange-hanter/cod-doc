@@ -1,5 +1,7 @@
 """Задачи и вопросы истории для пакета ``context_get(story)`` (COR-004, RFC 43 §3.3).
 
+Карточка и порядок задачи (``task_cards``, ``task_order``) общие с пакетами вопроса и ADR.
+
 Рёбра читает только ``relation_service``: здесь их отбор, поля и порядок. Бюджет
 пакета накладывает ``context_service``.
 
@@ -24,7 +26,7 @@ from cod_doc.services import relation_service
 from cod_doc.services.task_status_machine import is_terminal, normalise
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -74,6 +76,47 @@ def _fixing_tasks(session: Session, project_id: int, story: UserStoryModel) -> s
     return {task.key for task, scenario in fixes if scenario.key in scenarios}
 
 
+def task_cards(
+    session: Session, project_id: int, task_ids: Iterable[str]
+) -> dict[str, dict[str, Any]]:
+    """Карточки задач по ``task_id``; у задачи, которой нет в БД, поля — ``None``."""
+    cards: dict[str, dict[str, Any]] = {
+        task_id: {
+            "title": None,
+            "task_id": task_id,
+            "status": None,
+            "type": None,
+            "priority": None,
+        }
+        for task_id in task_ids
+    }
+    rows = session.execute(
+        select(
+            TaskModel.task_id,
+            TaskModel.title,
+            TaskModel.status,
+            TaskModel.type,
+            TaskModel.priority,
+        ).where(TaskModel.project_id == project_id, TaskModel.task_id.in_(cards))
+    )
+    for task_id, title, status, type_, priority in rows:
+        cards[task_id] |= {
+            "title": title,
+            "status": normalise(status),
+            "type": type_,
+            "priority": priority,
+        }
+    return cards
+
+
+def task_order(card: Mapping[str, Any]) -> tuple[bool, bool, int, str]:
+    """Ключ порядка задач пакета: открытые, приоритет, ``task_id``; отсутствующие — в конце."""
+    status = card["status"]
+    missing = status is None
+    closed = not missing and is_terminal(status)
+    return missing, closed, _rank(card["priority"]), card["task_id"]
+
+
 def story_tasks(
     session: Session,
     project_id: int,
@@ -91,40 +134,17 @@ def story_tasks(
         for v in views
         if v.type == "implemented_by" and v.other and v.other.kind is RefKind.TASK
     }
-    rows = {
-        r.task_id: r
-        for r in session.execute(
-            select(
-                TaskModel.task_id,
-                TaskModel.title,
-                TaskModel.status,
-                TaskModel.type,
-                TaskModel.priority,
-            ).where(TaskModel.project_id == project_id, TaskModel.task_id.in_(why))
-        )
-    }
-
-    def order(task_id: str) -> tuple[bool, bool, int, str]:
-        row = rows.get(task_id)
-        closed = row is not None and is_terminal(row.status)
-        return row is None, closed, _rank(row.priority if row else None), task_id
-
-    out: list[dict[str, Any]] = []
-    for task_id in sorted(why, key=order):
-        row = rows.get(task_id)
-        out.append(
-            {
-                "ref": f"task:{task_id}",
-                "title": row.title if row else None,
-                "why": why[task_id],
-                "resolved": row is not None,
-                "task_id": task_id,
-                "status": normalise(row.status) if row else None,
-                "type": row.type if row else None,
-                "priority": row.priority if row else None,
-            }
-        )
-    return out
+    cards = task_cards(session, project_id, why)
+    return [
+        {
+            "ref": f"task:{task_id}",
+            "title": card["title"],
+            "why": why[task_id],
+            "resolved": card["status"] is not None,
+            **{k: v for k, v in card.items() if k != "title"},
+        }
+        for task_id, card in sorted(cards.items(), key=lambda item: task_order(item[1]))
+    ]
 
 
 def _answer(question: OpenQuestionModel) -> str | None:
