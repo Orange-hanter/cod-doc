@@ -79,7 +79,7 @@ def _header(row: CodeStructureSnapshotModel) -> dict[str, object]:
         "payloadSha256": row.payload_sha256,
         "uncompressedBytes": row.uncompressed_bytes,
         "truncated": row.truncated,
-        "created": row.created.isoformat() if row.created else None,
+        "created": row.created.isoformat(),
     }
 
 

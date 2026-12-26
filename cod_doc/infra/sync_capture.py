@@ -808,6 +808,7 @@ def _upsert_op(
     project_id = lookup.project_id(info.table, now)
     gate_now = gating_row(lookup, info.table, now, project_id)
     promoted = False
+    before = now
     if not is_new:
         before = {**now, **{c: v for c, v in _row_before(info, state).items() if c in changed}}
         ships_before = _ships(info.table, gating_row(lookup, info.table, before, project_id))

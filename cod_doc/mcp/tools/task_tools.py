@@ -1186,6 +1186,7 @@ def register(mcp: FastMCP) -> None:
                 f"Unknown affects_files_mode: {affects_files_mode!r}; "
                 f"expected one of {list(AFFECTS_FILES_MODES)}"
             )
+        priority_enum: Priority | None = None
         if priority is not None:
             try:
                 priority_enum = Priority(priority)
@@ -1225,7 +1226,7 @@ def register(mcp: FastMCP) -> None:
                         reason=reason,
                     )
                     changed.append("acceptance")
-                if priority is not None:
+                if priority_enum is not None:
                     t = task_service.update_priority(
                         session,
                         project_id=pid,

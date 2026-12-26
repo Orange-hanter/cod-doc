@@ -16,8 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from cod_doc.config import Config
-    from cod_doc.domain.entities import Document
-    from cod_doc.services.projection_service import DriftIssuePayload, DriftReport, ProjectDriftItem
+    from cod_doc.services.projection_service import DriftIssuePayload, ProjectDriftReport
 
 #: How many orphan anchors fit in a table cell before it stops being readable.
 _ORPHAN_CELL_LIMIT = 3
@@ -30,6 +29,52 @@ def _orphan_cell(anchors: Sequence[str]) -> str:
     head = ", ".join(anchors[:_ORPHAN_CELL_LIMIT])
     rest = len(anchors) - _ORPHAN_CELL_LIMIT
     return f"{head} (+{rest})" if rest > 0 else head
+
+
+def _print_project_drift(project: str, report: ProjectDriftReport, *, as_json: bool) -> None:
+    if as_json:
+        click.echo(
+            _json.dumps(
+                {
+                    "project": project,
+                    "total_docs": report.total_docs,
+                    "problem_count": report.problem_count,
+                    "counts": report.counts,
+                    "issues": [item.as_payload() for item in report.issues],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return
+
+    console.rule(f"[bold]Drift — {project}[/bold]")
+    console.print(
+        "  "
+        + "  ".join(
+            f"{_DRIFT_ICON.get(status, '⚪')} {status}: {count}"
+            for status, count in report.counts.items()
+        )
+    )
+    if not report.issues:
+        console.print(f"[green]✅ No projection drift found ({report.total_docs} docs).[/green]")
+        return
+
+    table = Table(show_header=True, box=None, padding=(0, 1))
+    table.add_column("Status", width=18)
+    table.add_column("Doc key", style="cyan")
+    table.add_column("Path", style="dim")
+    # ADO-213: reported beside the status, not inside it — an orphaned
+    # section rides along with `in_sync` and would otherwise never show.
+    table.add_column("Orphan sections", style="yellow")
+    for item in report.issues:
+        table.add_row(
+            f"{_DRIFT_ICON.get(item.report.status.value, '⚪')} {item.report.status.value}",
+            item.doc_key,
+            item.path,
+            _orphan_cell(item.report.orphan_sections),
+        )
+    console.print(table)
 
 
 @doc.command("drift")
@@ -56,79 +101,24 @@ def doc_drift(
     sf = _make_session(project, cfg)
     root = _get_root_path(project, cfg)
 
-    with transactional(sf) as session:
-        project_id = _require_project_id(session, project)
-        if all_docs:
+    if not doc_key:
+        with transactional(sf) as session:
             project_report = projection_service.detect_project_drift(
-                session, project_id, root_path=root
+                session, _require_project_id(session, project), root_path=root
             )
-        else:
-            assert doc_key is not None
-            d = doc_service.get(session, project_id, doc_key)
-            if d is None or d.row_id is None:
-                console.print(f"[red]Document '{doc_key}' not found.[/red]")
-                sys.exit(1)
-            assert d is not None
-            report = projection_service.detect_drift(session, d.row_id, root_path=root)
-
-    def _json_row(d: Document, report: DriftReport) -> DriftIssuePayload:
-        return {"doc_key": d.doc_key, "path": d.path, **report.as_payload()}
-
-    def _json_issue(item: ProjectDriftItem) -> DriftIssuePayload:
-        return item.as_payload()
-
-    if all_docs:
-        if as_json:
-            click.echo(
-                _json.dumps(
-                    {
-                        "project": project,
-                        "total_docs": project_report.total_docs,
-                        "problem_count": project_report.problem_count,
-                        "counts": project_report.counts,
-                        "issues": [_json_issue(item) for item in project_report.issues],
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-            )
-            return
-
-        console.rule(f"[bold]Drift — {project}[/bold]")
-        console.print(
-            "  "
-            + "  ".join(
-                f"{_DRIFT_ICON.get(status, '⚪')} {status}: {count}"
-                for status, count in project_report.counts.items()
-            )
-        )
-        if not project_report.issues:
-            console.print(
-                f"[green]✅ No projection drift found ({project_report.total_docs} docs).[/green]"
-            )
-            return
-
-        table = Table(show_header=True, box=None, padding=(0, 1))
-        table.add_column("Status", width=18)
-        table.add_column("Doc key", style="cyan")
-        table.add_column("Path", style="dim")
-        # ADO-213: reported beside the status, not inside it — an orphaned
-        # section rides along with `in_sync` and would otherwise never show.
-        table.add_column("Orphan sections", style="yellow")
-        for item in project_report.issues:
-            table.add_row(
-                f"{_DRIFT_ICON.get(item.report.status.value, '⚪')} {item.report.status.value}",
-                item.doc_key,
-                item.path,
-                _orphan_cell(item.report.orphan_sections),
-            )
-        console.print(table)
+        _print_project_drift(project, project_report, as_json=as_json)
         return
 
-    assert doc_key is not None
-    assert d is not None
+    with transactional(sf) as session:
+        d = doc_service.get(session, _require_project_id(session, project), doc_key)
+        if d is None or d.row_id is None:
+            console.print(f"[red]Document '{doc_key}' not found.[/red]")
+            sys.exit(1)
+        report = projection_service.detect_drift(session, d.row_id, root_path=root)
+
     if as_json:
-        click.echo(_json.dumps(_json_row(d, report), indent=2, ensure_ascii=False))
+        row: DriftIssuePayload = {"doc_key": d.doc_key, "path": d.path, **report.as_payload()}
+        click.echo(_json.dumps(row, indent=2, ensure_ascii=False))
         return
 
     icon = _DRIFT_ICON.get(report.status.value, "⚪")

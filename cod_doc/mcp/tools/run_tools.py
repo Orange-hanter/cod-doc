@@ -141,7 +141,7 @@ def get_run_with_mutations(session: Session, run_id: str) -> AgentRunDetailPaylo
                     "entity_kind": r.entity_kind,
                     "entity_id": r.entity_id,
                     "author": r.author,
-                    "at": r.at.isoformat() if r.at else None,
+                    "at": r.at.isoformat(),
                 }
                 for r in revs
             ],
@@ -154,7 +154,7 @@ def _run_to_dict(run: AgentRunModel) -> AgentRunPayload:
     return {
         "run_id": run.run_id,
         "project_id": run.project_id,
-        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "started_at": run.started_at.isoformat(),
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "wake_reason": run.wake_reason,
         "triggering_task_id": run.triggering_task_id,

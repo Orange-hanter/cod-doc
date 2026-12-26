@@ -266,7 +266,7 @@ def revisions(
         {
             "revision_id": r.revision_id,
             "author": r.author,
-            "at": r.at.isoformat() if r.at else None,
+            "at": r.at.isoformat(),
             "reason": r.reason,
             "parent_revision_id": r.parent_revision_id,
             "run_id": r.run_id,

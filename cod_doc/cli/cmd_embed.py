@@ -27,6 +27,7 @@ from cod_doc.core.embeddings.registry import get_adapter_from_settings
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.core.embeddings.base import EmbeddingBatch
     from cod_doc.core.embeddings.settings import EmbeddingSettings
 
 console = Console()
@@ -174,6 +175,7 @@ def embed_probe(ctx: click.Context, text: str, as_json: bool) -> None:
     """Один живой вызов эмбеддера: размерность, задержка, стоимость."""
     cfg: Config = ctx.obj["config"]
     settings = settings_from_config(cfg)
+    batch: EmbeddingBatch | None = None
     try:
         adapter = get_adapter_from_settings(settings)
         batch = adapter.embed([text])
@@ -194,7 +196,7 @@ def embed_probe(ctx: click.Context, text: str, as_json: bool) -> None:
 
     if as_json:
         console.print_json(json_lib.dumps(result, ensure_ascii=False))
-    elif result["ok"]:
+    elif batch is not None and result["ok"]:
         console.print(
             f"[green]OK[/green] {result['model']} → dim={result['dimensions']}"
             f" · cost=${result['cost_usd']}"

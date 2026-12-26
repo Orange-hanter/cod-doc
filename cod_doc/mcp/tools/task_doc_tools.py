@@ -56,8 +56,8 @@ def _doc_to_dict(doc: TaskDocument) -> TaskDocPayload:
         "body": doc.body,
         "format": doc.format,
         "current_revision_id": doc.current_revision_id,
-        "created": doc.created.isoformat() if doc.created else None,
-        "last_updated": doc.last_updated.isoformat() if doc.last_updated else None,
+        "created": doc.created.isoformat(),
+        "last_updated": doc.last_updated.isoformat(),
     }
 
 
@@ -138,7 +138,7 @@ def register(mcp: FastMCP) -> None:
                 "title": d.title,
                 "format": d.format,
                 "current_revision_id": d.current_revision_id,
-                "last_updated": d.last_updated.isoformat() if d.last_updated else None,
+                "last_updated": d.last_updated.isoformat(),
             }
             for d in docs
         ]

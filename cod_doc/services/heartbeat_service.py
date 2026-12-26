@@ -229,7 +229,7 @@ def _recent_changes_for_task(
         out.append(
             {
                 "revision_id": rev.revision_id,
-                "at": rev.at.isoformat() if rev.at else None,
+                "at": rev.at.isoformat(),
                 "author": rev.author,
                 "op": op,
             }

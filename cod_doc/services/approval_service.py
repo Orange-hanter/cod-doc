@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.curator_ops import CuratorOp
 
 #: ACU-008 (RFC 28 §3.6): готовая правка документации от фонового куратора —
 #: одна операция с diff, которую человек одобряет или отклоняет.
@@ -183,7 +184,7 @@ def _approval_to_dict(a: Approval) -> ApprovalPayload:
         "approval_type": a.approval_type,
         "status": a.status,
         "requested_by": a.requested_by,
-        "requested_at": a.requested_at.isoformat() if a.requested_at else None,
+        "requested_at": a.requested_at.isoformat(),
         "resolved_by": a.resolved_by,
         "resolved_at": a.resolved_at.isoformat() if a.resolved_at else None,
         "payload": a.payload,
@@ -572,6 +573,8 @@ def resolve(
     операции. ``revision_id`` в результате — голова предмета после применения
     (операции с ``head_kind == "revision"``), иначе ``None``.
     """
+    from cod_doc.services import curator_ops
+
     if decision not in ("approve", "deny"):
         raise ValueError("decision must be 'approve' or 'deny'")
 
@@ -594,9 +597,9 @@ def resolve(
     preauthorized = _object_preauthorized(session, project_id, m, resolved_by)
     patch = DocPatchPayload.model_validate(payload) if applies else None
     args: Mapping[str, object] = dict((patch.args if patch else None) or {})
+    op: CuratorOp | None = None
+    applied_diff: str | None = None
     if patch is not None:
-        from cod_doc.services import curator_ops
-
         op = curator_ops.require(str(patch.op))
         if edited_args is not None:
             if any(edited_args.get(k) != args.get(k) for k in op.subject_keys):
@@ -655,7 +658,7 @@ def resolve(
     # не может остаться `approved` с неприменённой правкой.
     applied: Mapping[str, object] | None = None
     revision_id: str | None = None
-    if applies:
+    if op is not None:
         applied = op.apply(
             session,
             project_id,

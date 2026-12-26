@@ -360,7 +360,7 @@ def register(mcp: FastMCP) -> None:
                     "superseding": superseding_adr_id,
                     "superseded": superseded_adr_id,
                     "reason": edge.reason,
-                    "at": edge.at.isoformat() if edge.at else None,
+                    "at": edge.at.isoformat(),
                 }
         except ADRNotFoundError as exc:
             raise ValueError(str(exc)) from exc
@@ -410,7 +410,7 @@ def register(mcp: FastMCP) -> None:
                     "to": to_adr_id,
                     "kind": edge.kind,
                     "reason": edge.reason,
-                    "at": edge.at.isoformat() if edge.at else None,
+                    "at": edge.at.isoformat(),
                 }
         except ADRNotFoundError as exc:
             raise ValueError(str(exc)) from exc

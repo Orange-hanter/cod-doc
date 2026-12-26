@@ -71,8 +71,8 @@ def _routine_to_dict(r: Routine) -> RoutinePayload:
         "on_finding": r.on_finding,
         "concurrency": r.concurrency,
         "catch_up": r.catch_up,
-        "created": r.created.isoformat() if r.created else None,
-        "last_updated": r.last_updated.isoformat() if r.last_updated else None,
+        "created": r.created.isoformat(),
+        "last_updated": r.last_updated.isoformat(),
     }
 
 
@@ -80,7 +80,7 @@ def _run_to_dict(r: RoutineRun) -> RoutineRunPayload:
     return {
         "row_id": r.row_id,
         "routine_id": r.routine_id,
-        "started_at": r.started_at.isoformat() if r.started_at else None,
+        "started_at": r.started_at.isoformat(),
         "finished_at": r.finished_at.isoformat() if r.finished_at else None,
         "status": r.status,
         "findings_count": r.findings_count,

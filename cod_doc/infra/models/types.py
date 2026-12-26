@@ -11,6 +11,7 @@ from sqlalchemy.types import TypeDecorator
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Dialect
+    from sqlalchemy.types import TypeEngine
 
 
 logger = logging.getLogger("cod_doc.infra")
@@ -29,8 +30,8 @@ class StrEnumType[E: StrEnum](TypeDecorator[E]):
     (``status == "pending"``), а присваивание литерала атрибуту ловит mypy.
     """
 
-    impl = String
-    cache_ok = True
+    impl: TypeEngine[str] | type[TypeEngine[str]] = String
+    cache_ok: bool | None = True
 
     def __init__(self, enum_cls: type[E], length: int) -> None:
         super().__init__(length)

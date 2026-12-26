@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.app import App
@@ -26,8 +26,10 @@ log = get_logger("tui.app")
 class CodDocApp(App[None]):
     """COD-DOC TUI."""
 
-    TITLE = "COD-DOC — Context Orchestrator for Documentation"
-    CSS_PATH = str(Path(__file__).parent / "cod_doc.tcss")
+    TITLE: str | None = "COD-DOC — Context Orchestrator for Documentation"
+    CSS_PATH: ClassVar[str | PurePath | list[str | PurePath] | None] = str(
+        Path(__file__).parent / "cod_doc.tcss"
+    )
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("q", "quit", "Выход", show=True),

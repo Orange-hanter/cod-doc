@@ -329,6 +329,7 @@ def _story(
 
     review = False
     best = 0
+    scores: list[int] = []
     if len(parts) > 1:
         tail = _words(m.group(1)) if (m := _AS.match(body)) else []
         scores = [max(_match_len(n, tail) for n in (t, e.title, *e.aliases)) for t, e in parts]
