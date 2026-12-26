@@ -246,6 +246,8 @@ def test_task_question_comes_open_and_resolved(seeded: tuple[Session, int]) -> N
     _question(session, pid, "Q-003", ("about", "task:TS-900"))
     _question(session, pid, "Q-004", ("blocks", "task:TS-001"))
     _question(session, pid, "Q-005", ("about", "task:TS-002"))
+    _question(session, pid, "Q-006", ("addressed_by", "task:TS-002"))
+    _resolve(session, pid, "Q-006", "задача заведена по ответу")
     _resolve(session, pid, "Q-001", "ответ задачи")
     _resolve(session, pid, "Q-002", "ответ истории")
     _resolve(session, pid, "Q-003", "чужая задача")
@@ -257,6 +259,7 @@ def test_task_question_comes_open_and_resolved(seeded: tuple[Session, int]) -> N
         ("Q-004", "question:blocks:task:TS-001", None),
         ("Q-002", "question:about:story:US-001", "ответ истории"),
         ("Q-001", "question:about:task:TS-002", "ответ задачи"),
+        ("Q-006", "question:addressed_by:task:TS-002", "задача заведена по ответу"),
     ]
 
 

@@ -30,7 +30,8 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 `story_link`) и баги `fixes` на её сценарии: `status`, `type`, `priority`, открытые
 первыми, затем приоритет и `task_id`. `blocked_by` открытой задачи (COR-053) —
 незакрытые задачи, которых она ждёт: `{task_id, status}`. `related.questions` —
-открытые и решённые вопросы `about`/`blocks` на историю, её критерии и задачи;
+открытые и решённые вопросы `about`/`blocks` на историю, её критерии и задачи, а также
+`addressed_by` на задачи (задача выполняет ответ);
 решённые идут с `resolution` (до 600 символов) и `resolved_by_adr`, сначала те, что
 стоят на самой истории и критериях. `why` —
 `task:implemented_by`, `task:fixes`, `question:about:task:<id>`; у вопроса с

@@ -10,7 +10,8 @@
 - ``task:implemented_by`` — задача реализует историю (граф или прежний ``story_link``);
 - ``task:fixes`` — баг чинит сценарий, который проверяет историю или её критерий
   (тип отношения заводит COR-015; до него таких рёбер нет);
-- ``question:<about|blocks>:<ref>`` — вопрос стоит на истории, её критерии или задаче.
+- ``question:<about|blocks|addressed_by>:<ref>`` — вопрос стоит на истории, её критерии
+  или задаче; ``addressed_by`` — задача выполняет ответ.
 
 Открытая задача называет незакрытые задачи, которых ждёт (``blocked_by``), а на L2 несёт
 описание и критерии приёмки (``open_task_texts``, COR-053).
@@ -41,8 +42,9 @@ _RESOLUTION_EXCERPT_CHARS = 600
 _PRIORITY_ORDER: Final = {p.value: i for i, p in enumerate(Priority)}
 #: Цели вопроса от ближней к дальней: у вопроса с несколькими рёбрами ``why`` — ближняя.
 _TARGET_ORDER: Final = (RefKind.STORY, RefKind.CRITERION, RefKind.TASK)
-#: ``blocks`` раньше ``about``: блокировка важнее упоминания.
-_QUESTION_TYPES: Final = ("blocks", "about")
+#: ``blocks`` раньше ``about``: блокировка важнее упоминания. ``addressed_by`` ведёт
+#: только на задачу: она заведена по ответу, и без него её смысл не виден.
+_QUESTION_TYPES: Final = ("blocks", "about", "addressed_by")
 
 
 class TaskCard(TypedDict):
@@ -273,7 +275,7 @@ def _answer(question: OpenQuestionModel) -> str | None:
 def story_questions(
     session: Session, project_id: ProjectId, story: UserStoryModel, task_ids: Iterable[str]
 ) -> list[QuestionEntry]:
-    """Вопросы ``about``/``blocks`` на историю, её критерии и задачи ``task_ids``.
+    """Вопросы на историю, её критерии и задачи ``task_ids`` (связи ``_QUESTION_TYPES``).
 
     Решённые идут с ответом: он меняет требования истории или работу задачи (COR-053).
     Снятые (``dropped``) ответа не несут и не идут. Порядок: открытые, решённые на саму
