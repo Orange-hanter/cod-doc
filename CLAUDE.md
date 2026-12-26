@@ -435,6 +435,12 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
   наливают данные на старой ревизии, потом гонят upgrade) — идёт в подпроцесс,
   как раньше. Пишешь фикстуру со схемой — зови `run_alembic`, а не
   `subprocess.run` напрямую.
+- `tests/conftest.py::cheap_databases` — тот же шаблон получает код продукта
+  (`init_project`, `init_hub`, `init_store` зовут `alembic.command.upgrade`), а
+  SQLite и `os.fsync` в тестах не ждут диск. Настоящие прагмы — только в
+  `test_sqlite_pragmas.py`.
+- `tests/conftest.py::forget_compiled_statements` — чистит кэш маппера после
+  теста: иначе запросы под движок прошедшего теста копятся в памяти воркера.
 - `asyncio_mode = "auto"` — async-тесты не требуют маркера.
 
 ## Инструментарий сессии

@@ -38,6 +38,10 @@ autouse-фикстурой в ``tests/conftest.py`` — подпроцесс б�
 (миграционные тесты сначала наливают данные на старой ревизии, потом гонят
 upgrade) идут в подпроцесс, как и раньше. Шаблон инвалидируется по
 размеру/mtime файлов ``versions/`` — правка миграции не прилетает из кэша.
+
+Тот же шаблон получает и код продукта: ``init_project``, ``init_hub`` и
+``init_store`` зовут ``alembic.command.upgrade`` в процессе, и новая база стоила
+каждому тесту ~0.6 с. Подмена — ``serve_upgrades_from_template``.
 """
 
 from __future__ import annotations
@@ -49,6 +53,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from alembic import command as alembic_command
+
+if TYPE_CHECKING:
+    import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = REPO_ROOT / "cod_doc" / "infra" / "migrations" / "versions"
@@ -148,3 +158,22 @@ def run_alembic(*args: str, db_url: str) -> subprocess.CompletedProcess[bytes]:
                 [sys.executable, "-m", "alembic", *args], 0, b"", b""
             )
     return _run_alembic_subprocess(*args, db_url=db_url)
+
+
+def serve_upgrades_from_template(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``alembic.command.upgrade(cfg, "head")`` на новом файле SQLite — копия шаблона.
+
+    Условия те же, что у ``run_alembic``; всё остальное идёт в настоящий alembic.
+    Нет каталога под файл — тоже: падать должен он, а не копирование.
+    """
+    real = alembic_command.upgrade
+
+    def upgrade(config: Any, revision: str, *args: Any, **kwargs: Any) -> None:
+        target = _sqlite_file(config.get_main_option("sqlalchemy.url") or "")
+        plain = revision == "head" and not args and not kwargs
+        if plain and target is not None and target.parent.is_dir() and not target.exists():
+            _copy_template(target)
+            return
+        real(config, revision, *args, **kwargs)
+
+    monkeypatch.setattr(alembic_command, "upgrade", upgrade)

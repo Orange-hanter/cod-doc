@@ -10,10 +10,16 @@ from __future__ import annotations
 import os
 import zlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import _mcp_payload_parity
+from cod_doc.infra import db
+from cod_doc.infra.models import Base
+from tests import _alembic, _mcp_payload_parity
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 #: ADO-212: переменные, по которым git находит репозиторий, — тот же набор, что
 #: сбрасывает scripts/gate.sh. Пользовательский конфиг git (GIT_SSH, GIT_AUTHOR_*)
@@ -56,6 +62,34 @@ def no_keychain(isolated_cod_doc_home: Path, monkeypatch: pytest.MonkeyPatch) ->
     После ``isolated_cod_doc_home``: та стирает все ``COD_DOC_*`` из окружения.
     """
     monkeypatch.setenv("COD_DOC_KEYCHAIN", "0")
+
+
+@pytest.fixture(autouse=True)
+def cheap_databases(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """База теста живёт секунды: без fsync и без повторного прогона миграций.
+
+    fsync защищает от потери питания, тест этого не проверяет, а ждал диск треть
+    прогона. Боевые прагмы проверяет ``test_sqlite_pragmas.py`` — там всё настоящее.
+    """
+    if Path(str(request.node.path)).name == "test_sqlite_pragmas.py":
+        return
+    fast = tuple(p.replace("synchronous=NORMAL", "synchronous=OFF") for p in db.SQLITE_FILE_PRAGMAS)
+    monkeypatch.setattr(db, "SQLITE_FILE_PRAGMAS", fast)
+    monkeypatch.setattr(os, "fsync", lambda _fd: None)
+    _alembic.serve_upgrades_from_template(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def forget_compiled_statements() -> Iterator[None]:
+    """Выбросить INSERT/UPDATE, скомпилированные под движок прошедшего теста.
+
+    Маппер держит их в LRU на 100+ записей с диалектом движка в ключе. У каждого
+    теста движок свой: записи больше не пригодятся, но живут до вытеснения —
+    в среднем 160 МБ на воркер к концу прогона.
+    """
+    yield
+    for mapper in Base.registry.mappers:
+        mapper.__dict__.pop("_compiled_cache", None)
 
 
 @pytest.fixture(autouse=True)
