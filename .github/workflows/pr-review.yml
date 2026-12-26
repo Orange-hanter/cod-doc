@@ -260,6 +260,32 @@ jobs:
           "$TOOLS/venv/bin/graphify" update . --force
           grep -m1 'Built from commit' .graphify/graphify-out/GRAPH_REPORT.md
 
+      # GitHub не отдаёт diff больше 300 файлов или 20000 строк (406), а движок
+      # на этом завершается с кодом 0 — ревью не было, проверка зелёная (DEBT-088).
+      # Тогда собираем тот же diff (от merge-base) из git и отдаём движку файлом.
+      # Не вышло — файла нет, и об этом скажет последний шаг.
+      - name: Build diff locally when GitHub refuses it
+        id: diff
+        if: steps.pin.outputs.ref != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "invalid PR_NUMBER"; exit 1; }
+          API="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          if gh api -H 'Accept: application/vnd.github.v3.diff' "$API" >/dev/null; then
+            exit 0
+          fi
+          HEAD_SHA="$(gh api "$API" --jq .head.sha)"
+          BASE_SHA="$(gh api "$API" --jq .base.sha)"
+          git fetch -q origin "$BASE_SHA" "refs/pull/$PR_NUMBER/head"
+          DIFF="$RUNNER_TEMP/pr.diff"
+          git diff --no-ext-diff --no-textconv --no-color "$BASE_SHA...$HEAD_SHA" > "$DIFF"
+          echo "→ diff собран из git: $(grep -c '^diff --git ' "$DIFF") файлов, head $HEAD_SHA"
+          echo "file=$DIFF" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
       # Без continue-on-error: скрипт выходит с 1 только на мерж-гейте
       # (подтверждённые critical/major), инфраструктурные сбои — fail-open.
       # Профиль — .ai-reviewer.json в корне, движок находит его сам.
@@ -307,7 +333,25 @@ jobs:
           REVIEW_PRESCAN: '0'
           REVIEW_EXPORT: '1'
           REVIEW_TIME_BUDGET_MIN: '40'  # дедлайн LLM; timeout-minutes выше — с запасом на хвост
-        run: node .ai-reviewer-engine/bin/pr-review.mjs
+          DIFF_FILE: ${{ steps.diff.outputs.file }}
+          DIFF_HEAD: ${{ steps.diff.outputs.head }}
+        run: |
+          set -o pipefail
+          rm -rf .ai-review/export   # отчёт из дерева PR не должен сойти за результат прогона
+          ARGS=()
+          if [ -n "$DIFF_FILE" ]; then ARGS=(--diff "$DIFF_FILE" --head-sha "$DIFF_HEAD"); fi
+          node .ai-reviewer-engine/bin/pr-review.mjs "${ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/pr-review.log"
+
+      # Движок fail-open: на любом своём сбое выходит с 0. Отчёт он пишет во всех
+      # остальных исходах (в т.ч. skip/light и отказ LLM), поэтому нет отчёта — не
+      # было ревью. Проверка не обязательная: красный статус виден, мерж не держит.
+      - name: Fail when no review was produced
+        if: ${{ !cancelled() && steps.pin.outputs.ref != '' }}
+        run: |
+          if [ -f .ai-review/export/ai-review.json ]; then exit 0; fi
+          REASON="$(tail -n 5 "$RUNNER_TEMP/pr-review.log" 2>/dev/null | tr '\n' ' ' | cut -c1-500)"
+          echo "::error title=AI-ревью не выполнено::${REASON:-движок не запускался}"
+          exit 1
 
       # Имя артефакта — контракт с cod_doc/cli/cmd_ingest.py (`pr-review-export-<PR>`).
       # У GatewayDemo оно другое (`ai-review-export-*`) — не копировать оттуда.
