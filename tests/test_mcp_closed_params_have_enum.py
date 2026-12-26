@@ -116,10 +116,15 @@ async def test_every_output_schema_is_an_object() -> None:
         ("approval_list", "approval_type"),
         ("finding_list", "status"),
         ("activity_list", "actor_kind"),
+        ("assist_list", "target_kind"),
+        ("assist_turn", "target_kind"),
+        ("assist_policy_set", "access_level"),
+        ("question_update", "priority"),
     ],
 )
-def test_empty_filter_means_no_filter(tool: str, param: str) -> None:
-    """Агенты заполняют необязательные фильтры пустой строкой."""
+def test_empty_string_means_not_given(tool: str, param: str) -> None:
+    """Агенты заполняют необязательные поля пустой строкой."""
     model = mcp._tool_manager._tools[tool].fn_metadata.arg_model
-    parsed = model.model_validate({"project": "p", param: ""})
+    required = {name: "x" for name, field in model.model_fields.items() if field.is_required()}
+    parsed = model.model_validate({**required, param: ""})
     assert getattr(parsed, param) is None

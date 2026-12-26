@@ -17,8 +17,8 @@ if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
 
 
-#: ``Annotated[Priority | None, EMPTY_IS_NONE]`` — фильтр списка: агенты заполняют
-#: необязательные поля пустой строкой, и она значит «без фильтра».
+#: ``Annotated[Priority | None, EMPTY_IS_NONE]`` — агенты заполняют необязательные поля
+#: пустой строкой: в фильтре она значит «без фильтра», в правке — «не менять».
 EMPTY_IS_NONE: Final = BeforeValidator(lambda value: None if value == "" else value)
 
 

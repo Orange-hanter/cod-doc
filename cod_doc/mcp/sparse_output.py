@@ -8,7 +8,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, get_type_hints, is_typeddict
+import inspect
+from typing import TYPE_CHECKING, is_typeddict
 
 from pydantic import RootModel, create_model
 
@@ -52,8 +53,10 @@ def use_pydantic_typeddicts(mcp: FastMCP) -> None:
         meta = tool.fn_metadata
         if meta.output_model is None or meta.output_schema is None:
             continue
-        annotation = None if meta.wrap_output else get_type_hints(tool.fn).get("return")
-        if annotation is not None and is_typeddict(annotation):
+        # Сигнатура, а не ``__annotations__``: её читает и FastMCP, и декоратор вправе
+        # сменить в ней возврат (``assist_*`` отдают либо ответ, либо конверт ошибки).
+        annotation = inspect.signature(tool.fn, eval_str=True).return_annotation
+        if not meta.wrap_output and is_typeddict(annotation):
             meta.output_model = create_model(
                 meta.output_model.__name__, __base__=RootModel[object], root=(annotation, ...)
             )

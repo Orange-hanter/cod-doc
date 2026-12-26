@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.domain.entities import (
     AssistAccessLevel,
@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
     ContextChip,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
 from cod_doc.mcp.tools.context_tools import _envelope_error
 from cod_doc.services.assist_service.serialize import (
     GapCardPayload,
@@ -169,7 +170,7 @@ def register(mcp: FastMCP) -> None:
     @_enveloped
     def assist_list(
         project: str,
-        target_kind: AssistTargetKind | None = None,
+        target_kind: Annotated[AssistTargetKind | None, EMPTY_IS_NONE] = None,
         target_ref: str | None = None,
         status: AssistSessionStatus | None = None,
         author: str | None = None,
@@ -253,7 +254,7 @@ def _register_turn(mcp: FastMCP) -> None:
         author: str,
         mode: AssistMode = AssistMode.DISCUSS,
         session_id: str | None = None,
-        target_kind: AssistTargetKind | None = None,
+        target_kind: Annotated[AssistTargetKind | None, EMPTY_IS_NONE] = None,
         target_ref: str | None = None,
         reply_to: int | None = None,
         option: int | None = None,
@@ -401,7 +402,7 @@ def _register_turn(mcp: FastMCP) -> None:
     @_enveloped
     def assist_policy_set(
         project: str,
-        access_level: AssistAccessLevel | None = None,
+        access_level: Annotated[AssistAccessLevel | None, EMPTY_IS_NONE] = None,
         tokens_per_turn: int | str | None = None,
         tokens_per_day: int | str | None = None,
         tokens_per_member_day: int | str | None = None,

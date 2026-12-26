@@ -185,7 +185,7 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
         title: str | None = None,
         question: str | None = None,
         context: str | None = None,
-        priority: Priority | None = None,
+        priority: Annotated[Priority | None, EMPTY_IS_NONE] = None,
         owner: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
