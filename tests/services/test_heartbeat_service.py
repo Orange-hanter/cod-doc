@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cod_doc.domain.entities import Priority, TaskType, UserStory, UserStoryStatus
+from cod_doc.domain.entities import Priority, TaskStatus, TaskType, UserStory, UserStoryStatus
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -16,7 +16,7 @@ from cod_doc.infra.models import (
     ProjectModel,
 )
 from cod_doc.infra.repositories import UserStoryRepository
-from cod_doc.services import heartbeat_service, task_service
+from cod_doc.services import checkout_service, heartbeat_service, task_service
 from cod_doc.services.heartbeat_service import PAYLOAD_BUDGET_BYTES
 from tests._task_scope import sole_project_id
 
@@ -137,6 +137,44 @@ def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> Non
     assert len(encoded) <= PAYLOAD_BUDGET_BYTES, f"payload {len(encoded)} > {PAYLOAD_BUDGET_BYTES}"
     assert ctx["task"]["blocked_by"] == ["HB-010", "HB-020"]
     assert ctx["ancestry"]["story"]["id"] == "US-HB"
+
+
+def test_next_action_ignores_closed_blockers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """WRK-013: ждать советуем только незакрытый блокер; ``done`` и ``cancelled`` — закрыты."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        p, pl, s = _seed_plan(session)
+        for task_id in ("HB-011", "HB-012", "HB-013"):
+            _create_task(session, p, pl, s, task_id=task_id, title=f"blocker {task_id}")
+        _create_task(
+            session,
+            p,
+            pl,
+            s,
+            task_id="HB-031",
+            title="blocked",
+            blocked_by=["HB-011", "HB-012", "HB-013"],
+        )
+
+        def guess() -> str:
+            ctx = heartbeat_service.heartbeat_context(session, project_id=p, task_id="HB-031")
+            assert ctx["task"]["blocked_by"] == ["HB-011", "HB-012", "HB-013"]
+            return ctx["next_action_guess"]
+
+        task_service.complete(session, task_id="HB-011", author="human:test", project_id=p)
+        task_service.update_status(
+            session,
+            project_id=p,
+            task_id="HB-012",
+            new_status=TaskStatus.CANCELLED,
+            author="human:test",
+            reason="не нужна",
+        )
+        assert guess() == "wait on blockers: HB-013"
+        task_service.complete(session, task_id="HB-013", author="human:test", project_id=p)
+        assert guess() == "checkout + start work"
+        checkout_service.checkout(session, "HB-031", project_id=p, agent="human:test")
+        assert guess().startswith("continue")
 
 
 def test_heartbeat_trims_long_titles(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
