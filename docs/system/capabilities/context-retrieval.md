@@ -28,9 +28,11 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 `evidence` — `null` до COR-024. При малом бюджете сначала идёт текст критериев.
 `related.tasks` истории (COR-004) — задачи `implemented_by` (граф и прежний
 `story_link`) и баги `fixes` на её сценарии: `status`, `type`, `priority`, открытые
-первыми, затем приоритет и `task_id`. `related.questions` — открытые вопросы
-`about`/`blocks` на историю, её критерии и задачи, плюс решённые на историю и
-критерии с `resolution` (до 600 символов) и `resolved_by_adr`. `why` —
+первыми, затем приоритет и `task_id`. `blocked_by` открытой задачи (COR-053) —
+незакрытые задачи, которых она ждёт: `{task_id, status}`. `related.questions` —
+открытые и решённые вопросы `about`/`blocks` на историю, её критерии и задачи;
+решённые идут с `resolution` (до 600 символов) и `resolved_by_adr`, сначала те, что
+стоят на самой истории и критериях. `why` —
 `task:implemented_by`, `task:fixes`, `question:about:task:<id>`; у вопроса с
 несколькими связями — ближняя цель. `hints.open_questions` истории — только её
 вопросы, без срочных по проекту.
@@ -48,6 +50,10 @@ L2 истории (COR-005) — след её задач, всех, а не то
 которых история выведена (связь `derived_from`), с `excerpt` до 600 символов и
 `why` = `vision:derived_from`; на L1 та же связь стоит в `related.documents` без
 выдержки. Не влез L2 целиком — `meta.effective_depth` = `L1`.
+Тексты открытых задач (COR-053) добавляются на L2 последними и по одной задаче:
+`description` и `acceptance` в записи `related.tasks`. `texts_truncated: true` — текст
+урезан или не вошёл, полный отдаёт `task_get`; `null` при `false` — поле у задачи пустое.
+Тексты не вытесняют ADR, коммиты и видение и не меняют `meta.effective_depth`.
 CLI — `cod-doc ctx get <вид> <id>` (COR-005), тот же пакет, что у MCP.
 
 ## 1. Зачем

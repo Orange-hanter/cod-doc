@@ -17,6 +17,7 @@ from cod_doc.domain.entities import (
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
+    DependencyModel,
     PlanModel,
     PlanSectionModel,
     ProjectModel,
@@ -158,6 +159,7 @@ def test_tasks_carry_status_type_and_stable_order(seeded: tuple[Session, int]) -
         "status": "todo",  # легаси pending сведён к канону
         "type": "bug",
         "priority": "high",
+        "blocked_by": [],
     }
     assert all(t["status"] and t["type"] for t in tasks)
 
@@ -235,15 +237,51 @@ def test_bug_fixing_story_scenario_is_a_story_task(seeded: tuple[Session, int]) 
     assert _why(out["questions"], "question_id") == {"Q-001": "question:blocks:task:TS-003"}
 
 
-def test_task_question_gets_in_only_while_open(seeded: tuple[Session, int]) -> None:
+def test_task_question_comes_open_and_resolved(seeded: tuple[Session, int]) -> None:
+    """COR-053: решённый вопрос задачи идёт с ответом, после решённых на саму историю."""
     session, pid = seeded
     _implemented(session, pid, "TS-001", "TS-002")
-    _question(session, pid, "Q-001", ("about", "task:TS-002"))
-    _question(session, pid, "Q-002", ("about", "task:TS-002"))
+    _question(session, pid, "Q-001", ("about", "task:TS-002"), priority=Priority.CRITICAL)
+    _question(session, pid, "Q-002", ("about", "story:US-001"), priority=Priority.LOW)
     _question(session, pid, "Q-003", ("about", "task:TS-900"))
-    _resolve(session, pid, "Q-002", "ответ задачи")
+    _question(session, pid, "Q-004", ("blocks", "task:TS-001"))
+    _question(session, pid, "Q-005", ("about", "task:TS-002"))
+    _resolve(session, pid, "Q-001", "ответ задачи")
+    _resolve(session, pid, "Q-002", "ответ истории")
+    _resolve(session, pid, "Q-003", "чужая задача")
+    question_service.drop(
+        session, project_id=pid, question_id="Q-005", author=AUTHOR, resolution="не нужен"
+    )
     questions = _story(session, pid)["related"]["questions"]
-    assert _why(questions, "question_id") == {"Q-001": "question:about:task:TS-002"}
+    assert [(q["question_id"], q["why"], q["resolution"]) for q in questions] == [
+        ("Q-004", "question:blocks:task:TS-001", None),
+        ("Q-002", "question:about:story:US-001", "ответ истории"),
+        ("Q-001", "question:about:task:TS-002", "ответ задачи"),
+    ]
+
+
+def _waits(session: Session, waiting: str, *blockers: str) -> None:
+    rows = {t.task_id: t.row_id for t in session.scalars(select(TaskModel))}
+    for blocker in blockers:
+        session.add(DependencyModel(from_task_id=rows[waiting], to_task_id=rows[blocker]))
+    session.flush()
+
+
+def test_open_task_names_only_open_blockers(seeded: tuple[Session, int]) -> None:
+    session, pid = seeded
+    _implemented(session, pid, "TS-001", "TS-002", "TS-004")
+    # TS-003 (легаси pending) и TS-900 — не задачи истории: блокеру это не нужно.
+    _waits(session, "TS-002", "TS-900", "TS-003", "TS-001", "TS-005")
+    _waits(session, "TS-001", "TS-900")  # закрытая задача уже ничего не ждёт
+    tasks = {t["task_id"]: t["blocked_by"] for t in _story(session, pid)["related"]["tasks"]}
+    assert tasks == {
+        "TS-002": [
+            {"task_id": "TS-003", "status": "todo"},
+            {"task_id": "TS-900", "status": "todo"},
+        ],
+        "TS-004": [],
+        "TS-001": [],
+    }
 
 
 def test_resolved_question_of_story_and_criterion_carries_answer(

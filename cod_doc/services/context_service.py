@@ -34,7 +34,8 @@ Depth levels:  L0 (metadata only)
 ``evidence`` — пока всегда ``None``. Сценарии ``retired`` в пакет не идут.
 
 Задачи и вопросы истории (COR-004) собирает ``story_context``: ``related.tasks``
-со ``status`` и ``type``, ``related.questions`` со ``status`` и ``resolution``;
+со ``status``, ``type`` и ``blocked_by`` (незакрытые задачи, которых ждёт открытая),
+``related.questions`` со ``status`` и ``resolution``, открытые и решённые;
 ``why`` вида ``task:implemented_by`` и ``question:about:task:<id>``.
 ``hints.open_questions`` истории — только её вопросы, без срочных по проекту.
 
@@ -46,6 +47,11 @@ L2 истории (COR-005) собирает ``story_trace`` по всем её 
 ``related.vision`` (COR-006, тоже только на L2+) — разделы и документы, из которых
 история выведена (``derived_from``), с выдержкой до 600 символов. Сама связь видна и на
 L1, в ``related.documents``, без выдержки.
+
+Тексты открытых задач истории (COR-053) идут на L2 последними, после следа и семантики
+L3, по одной задаче в порядке ``related.tasks``: ``description`` и ``acceptance`` не
+вытесняют ADR, коммиты и видение и не опускают ``effective_depth``. Урезанная или не
+вошедшая задача помечена ``texts_truncated``, полный текст — ``task_get``.
 
 Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
 Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
@@ -124,9 +130,9 @@ if TYPE_CHECKING:
         ScenarioCard,
         SectionExcerpt,
         StoryModuleHead,
+        StoryTaskRelationCard,
         TargetSummary,
         TaskModuleHead,
-        TaskRelationCard,
     )
 
 _CHARS_PER_TOKEN = 4  # rough approximation
@@ -151,6 +157,8 @@ _MAX_CROSS_DOC_LINKS = 5
 _MAX_SEMANTIC_HITS = 5
 _VALID_DEPTHS = tuple(depth.value for depth in ContextDepth)
 _ADR_FIELD_CHARS = 1500
+#: Поля текстов задачи без самих текстов: ``None``, ``None`` и ``False``.
+_TEXTS_MARK_COST = len(f"{None}{None}{False}")
 #: Цели без собственного L2-материала: L2/L3 для них честно деградирует до L1.
 _NO_L2_KINDS = frozenset({"question", "adr"})
 _RELATED_SLOT: Final[dict[RefKind, RelatedSlot]] = {
@@ -303,6 +311,10 @@ class _Packet:
     l2: dict[RelatedSlot, list[RelatedEntry]] | None = None
     #: Итоги слотов L2, урезанных потолком; уходят в ``related_total`` вместе с ``l2``.
     l2_total: dict[RelatedSlot, int] = field(default_factory=dict)
+    #: Открытые задачи истории из ``related.tasks`` и их тексты: L2, вне правила «целиком».
+    task_texts: list[tuple[StoryTaskRelationCard, story_context.TaskTexts]] = field(
+        default_factory=list
+    )
     #: Сколько связей в слоте всего — только для урезанных слотов (COR-045).
     related_total: dict[RelatedSlot, int] = field(default_factory=dict)
 
@@ -1105,8 +1117,9 @@ def _build_story_context(
     questions = story_context.story_questions(
         session, project_id, story, [t["task_id"] for t in tasks]
     )
+    task_entries = [_story_task_card(t) for t in tasks]
     own: dict[RelatedSlot, list[RelatedEntry]] = {
-        "tasks": [_story_task_card(t) for t in tasks],
+        "tasks": [*task_entries],
         "questions": [_story_question_card(q) for q in questions],
     }
     _relations_into(packet, session, project_id, views, budget, own=own)
@@ -1122,10 +1135,36 @@ def _build_story_context(
         vision = story_trace.story_vision(session, project_id, views)
         packet.l2 = {"vision": [*vision], **trace.slots}
         packet.l2_total = trace.total
+        texts = story_context.open_task_texts(session, project_id, tasks)
+        shown = task_entries[: len(packet.related["tasks"])]
+        packet.task_texts = [(c, texts[c["task_id"]]) for c in shown if c["task_id"] in texts]
     return packet
 
 
-def _story_task_card(raw: story_context.StoryTaskEntry) -> TaskRelationCard:
+def _put_task_texts(packet: _Packet, budget: _Budget) -> None:
+    """Разложить тексты открытых задач по остатку бюджета, пока он есть.
+
+    Первая не вошедшая целиком задача урезается, следующие остаются без текста. Место под
+    пометку ``texts_truncated`` списано вместе с L2 (``_TEXTS_MARK_COST``).
+    """
+    full = False
+    for card, texts in packet.task_texts:
+        bodies: dict[str, str] = {}
+        if not full:
+            bodies = _take_bodies(
+                budget, (("description", texts["description"]), ("acceptance", texts["acceptance"]))
+            )
+        card["description"] = bodies.get("description")
+        card["acceptance"] = bodies.get("acceptance")
+        cut = (card["description"], card["acceptance"]) != (
+            texts["description"],
+            texts["acceptance"],
+        )
+        card["texts_truncated"] = cut
+        full = full or cut
+
+
+def _story_task_card(raw: story_context.StoryTaskEntry) -> StoryTaskRelationCard:
     return {
         "ref": raw["ref"],
         "title": raw["title"],
@@ -1135,6 +1174,7 @@ def _story_task_card(raw: story_context.StoryTaskEntry) -> TaskRelationCard:
         "status": raw["status"],
         "type": raw["type"],
         "priority": raw["priority"],
+        "blocked_by": [{"task_id": b["task_id"], "status": b["status"]} for b in raw["blocked_by"]],
     }
 
 
@@ -1426,7 +1466,8 @@ def context_get(
                     story_id. Для question/adr L2/L3 деградирует до L1.
     depth:          ``L0`` (metadata) | ``L1`` (body + direct relations) |
                     ``L2`` (L1 + dependency chains + cross-document links; у story —
-                    ADR, коммиты и документы её задач, выдержки видения) |
+                    ADR, коммиты и документы её задач, выдержки видения, тексты
+                    открытых задач) |
                     ``L3`` (L2 + semantic search hits when embeddings are configured).
     token_budget:   Token ceiling, который соблюдается (CUR-014):
                     ``meta.tokens_used <= token_budget`` для всего пакета,
@@ -1476,11 +1517,14 @@ def context_get(
     # L2: цепочки, кросс-ссылки и след реализации истории идут в пакет только целиком. Не влезли —
     # пакет честно деградирует до L1, вместо тихого перебора бюджета.
     effective_depth = "L1" if target_kind in _NO_L2_KINDS and depth in {"L2", "L3"} else depth
+    l2_held = False
     if packet.l2 is not None:
-        if budget.afford(sum(_entries_cost(entries) for entries in packet.l2.values())):
+        marks = _TEXTS_MARK_COST * len(packet.task_texts)
+        if budget.afford(marks + sum(_entries_cost(entries) for entries in packet.l2.values())):
             for slot, entries in packet.l2.items():
                 packet.related[slot] = [*packet.related.get(slot, []), *entries]
             packet.related_total |= packet.l2_total
+            l2_held = True
         else:
             effective_depth = "L1"
 
@@ -1493,6 +1537,9 @@ def context_get(
                 packet.related["semantic"] = hits
             else:
                 effective_depth = "L2"
+
+    if l2_held:
+        _put_task_texts(packet, budget)
 
     if master_excerpt:
         packet.core["master_excerpt"] = master_excerpt

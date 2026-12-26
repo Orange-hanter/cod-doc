@@ -14,7 +14,7 @@ from __future__ import annotations
 import fnmatch
 import json as _json
 from pathlib import Path
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import click
 from rich.console import Console
@@ -325,8 +325,14 @@ def _echo_context(payload: ContextPayload) -> None:
             ids = ("ref", "sha", "adr_id", "doc_key", "story_id", "task_id", "key")
             ref = next((e[k] for k in ids if e.get(k)), "—")
             click.echo(f"  {ref} {e.get('title') or ''} — {e.get('why') or ''}")
-            if excerpt := e.get("excerpt"):
-                click.echo(f"    {str(excerpt)[:_CTX_GET_VALUE_CHARS]}")
+            if blockers := cast("list[dict[str, str]]", e.get("blocked_by") or []):
+                waits = ", ".join(f"{b['task_id']} ({b['status']})" for b in blockers)
+                click.echo(f"    ждёт: {waits}")
+            for key in ("excerpt", "resolution", "description", "acceptance"):
+                if body := e.get(key):
+                    click.echo(f"    {key}: {str(body)[:_CTX_GET_VALUE_CHARS]}")
+            if e.get("texts_truncated"):
+                click.echo("    тексты урезаны бюджетом, полные — cod-doc task show")
     click.echo(
         f"\nуровень {meta['effective_depth']} (запрошен {meta['depth']}), "
         f"токенов {meta['tokens_used']}" + (", урезан бюджетом" if meta["truncated"] else "")
