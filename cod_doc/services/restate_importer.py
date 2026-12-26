@@ -18,16 +18,19 @@ callers wrap the call in a savepoint and roll back instead of committing.
 from __future__ import annotations
 
 import contextlib
+from collections import Counter
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, TypedDict
 
 import yaml
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from cod_doc.core.import_limits import DEFAULT_MAX_FILES as _DEFAULT_MAX_FILES
 from cod_doc.domain.entities import (
+    EntityKind,
     Plan,
     PlanSection,
     Priority,
@@ -35,6 +38,7 @@ from cod_doc.domain.entities import (
     TaskType,
     canonical_task_status,
 )
+from cod_doc.infra.models import RevisionModel, TaskModel
 from cod_doc.infra.repositories import (
     PlanRepository,
     PlanSectionRepository,
@@ -389,6 +393,34 @@ def _ensure_import_plan_once(session: Session, project_id: ProjectId) -> tuple[i
     return plan_id, new_section.row_id
 
 
+#: Причина ревизии создания: по ней повторный импорт узнаёт перенесённую запись.
+_LEGACY_REASON_PREFIX = "restate-import:"
+_NO_LEGACY_ID = "?"
+
+
+def _already_imported(session: Session, project_id: ProjectId) -> Counter[tuple[str, str]]:
+    """Сколько задач проекта создано из каждой старой записи: (прежний id, заголовок).
+
+    Прежний id живёт в причине ревизии создания: описание задачи правят, задачу
+    переносят в другой план, ревизия не меняется. Заголовок в ключе — для записей без
+    id, а у записей с id он не даёт потерять другую задачу с тем же id. Счётчик, а не
+    множество: две одинаковые записи одного файла — две задачи.
+    """
+    rows = session.execute(
+        select(RevisionModel.reason, TaskModel.title)
+        .join(TaskModel, TaskModel.row_id == RevisionModel.entity_id)
+        .where(
+            RevisionModel.project_id == project_id,
+            RevisionModel.entity_kind == EntityKind.TASK,
+            RevisionModel.reason.startswith(_LEGACY_REASON_PREFIX, autoescape=True),
+            TaskModel.project_id == project_id,
+        )
+    ).tuples()
+    return Counter(
+        (reason.removeprefix(_LEGACY_REASON_PREFIX), title) for reason, title in rows if reason
+    )
+
+
 def import_legacy_tasks(
     session: Session,
     *,
@@ -403,6 +435,9 @@ def import_legacy_tasks(
     legacy result/description are stitched into ``description`` so nothing
     is lost. Failed/blocked statuses become PENDING with the reason recorded
     in ``blocked_reason``.
+
+    WRK-012: повторный импорт пропускает уже перенесённые записи
+    (:func:`_already_imported`) и считает их в ``skipped``.
 
     WEB-031: when ``progress`` is given, it is called once per processed entry
     with ``(done, total, label)`` so callers can stream live import progress
@@ -426,6 +461,7 @@ def import_legacy_tasks(
 
     plan_id, section_id = _ensure_import_plan(session, project_id)
     total = len(entries)
+    imported_before = _already_imported(session, project_id)
 
     for idx, raw in enumerate(entries, start=1):
         label = "?"
@@ -436,6 +472,12 @@ def import_legacy_tasks(
             title = str(raw.get("title") or "").strip()
             label = title or str(raw.get("id") or "?")
             if not title:
+                summary.skipped += 1
+                continue
+            legacy_id = str(raw.get("id") or "").strip()
+            key = (legacy_id or _NO_LEGACY_ID, title)
+            if imported_before[key] > 0:
+                imported_before[key] -= 1
                 summary.skipped += 1
                 continue
             priority_raw = raw.get("priority", 3)
@@ -452,7 +494,6 @@ def import_legacy_tasks(
             )
             description = str(raw.get("description") or "").strip()
             result = str(raw.get("result") or "").strip()
-            legacy_id = str(raw.get("id") or "").strip()
             body_parts: list[str] = []
             if legacy_id:
                 body_parts.append(f"_legacy id_: `{legacy_id}`")
@@ -479,7 +520,7 @@ def import_legacy_tasks(
                         description=full_description,
                         blocked_reason=blocked_reason,
                         allow_duplicate=True,
-                        reason=f"restate-import:{legacy_id or '?'}",
+                        reason=f"{_LEGACY_REASON_PREFIX}{key[0]}",
                     )
                     # Сравнение по бакету, а не по константе: `create()`
                     # теперь кладёт каноническое `todo`, и точное сравнение
