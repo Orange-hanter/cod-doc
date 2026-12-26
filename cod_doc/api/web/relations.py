@@ -50,6 +50,7 @@ KIND_LABELS = {
     "persona": "роль",
     "code": "код",
     "url": "ссылка",
+    "design": "макет",
     "commit": "коммит",
 }
 

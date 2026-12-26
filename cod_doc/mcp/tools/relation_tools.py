@@ -63,8 +63,8 @@ def register(mcp: FastMCP) -> None:
 
         from_ref / to_ref: ``kind:key`` — task, story, criterion (``US-1#2``),
         document, section (``doc_key#anchor``), adr, question, scenario, plan,
-        plan_section (``scope#A``), finding, module; цель ещё и ``code:path::symbol``
-        или ``url:https://…``. type — имя, алиас или обратное имя из
+        plan_section (``scope#A``), finding, module; цель ещё и ``code:path::symbol``,
+        ``url:https://…`` или ``design:path.pen#<id узла>``. type — имя, алиас или обратное имя из
         ``relation_types`` (``see_also`` → ``relates_to``; обратное имя даёт то же
         ребро с переставленными концами).
 
@@ -230,7 +230,7 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(name="relation_verify")
     def relation_verify(project: str, refs: list[str] | None = None) -> RelationVerifyPayload:
-        """Проверить концы ``code:``/``url:`` и ссылки вперёд; дописать ``to_uid``, когда цель появилась.
+        """Проверить концы ``code:``/``url:``/``design:`` и ссылки вперёд; дописать ``to_uid`` цели.
 
         refs: только рёбра этих источников (``kind:key``); без них — весь проект.
         Пишет только состояние проверки, событий и ревизий нет.

@@ -532,7 +532,7 @@ def relations(
     if direction not in {"out", "in", "both"}:
         raise RelationError([f"direction: {direction!r}, допустимо out | in | both"])
     if parsed.kind not in ENTITY_KINDS:
-        raise RelationError([f"ref: {parsed} — у code/url нет собственных связей"])
+        raise RelationError([f"ref: {parsed} — у code/url/design нет собственных связей"])
     me = resolve_many(session, project_id, [parsed]).get(parsed)
     if me is None:
         raise RelationError([f"ref: {parsed} не найден"])

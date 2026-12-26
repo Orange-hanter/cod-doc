@@ -158,6 +158,28 @@ def test_question_l1_has_options_and_relations(seeded: tuple[Session, int]) -> N
     assert _refs(out["related"]["tasks"]) == {"task:T-001": "blocks"}
 
 
+def test_design_edges_have_their_own_slot(seeded: tuple[Session, int]) -> None:
+    """COR-008: у истории тип проектный, встроенный ``designed_in`` заводит COR-009."""
+    session, pid = seeded
+    relation_service.define_type(
+        session,
+        project_id=pid,
+        spec=relation_service.RelationTypeSpec(
+            name="drawn_in", inverse="draws", from_kinds=["story"], to_kinds=["design"]
+        ),
+        author=AUTHOR,
+    )
+    _relate(session, pid, "story:US-001", "drawn_in", "design:design/x.pen#n1")
+    _relate(session, pid, "question:Q-001", "about", "design:design/x.pen#n1")
+    _relate(session, pid, "question:Q-001", "about", "code:a.py::f")
+    story = context_service.context_get(session, pid, "story", "US-001")["related"]
+    assert _refs(story["design"]) == {"design:design/x.pen#n1": "drawn_in"}
+    assert story["code"] == []
+    question = context_service.context_get(session, pid, "question", "Q-001")["related"]
+    assert _refs(question["design"]) == {"design:design/x.pen#n1": "about"}
+    assert _refs(question["code"]) == {"code:a.py::f": "about"}
+
+
 def test_adr_l1_has_body_and_graph_neighbours(seeded: tuple[Session, int]) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, "adr", "ADR-001")

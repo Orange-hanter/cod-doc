@@ -1,6 +1,7 @@
 """Отложенная проверка концов (RFC 39 §3.5, `relation_verify`).
 
-Как `question_verify`: проверяет `code:`/`url:` и ссылки вперёд, штампует
+Как `question_verify`: проверяет литералы (`code:`, `url:`, `design:`) и
+ссылки вперёд, штампует
 `resolved` / `broken_reason` / `last_checked` и дописывает `to_uid`, когда
 сущность появилась. Это производное состояние: ни ревизий, ни событий — иначе
 ночная проверка завалила бы историю отметками.
@@ -37,7 +38,10 @@ def _check_literal(session: Session, project_id: ProjectId, row: RelationModel) 
     key = row.to_key or ""
     if row.to_kind == RefKind.URL.value:
         return None if _URL.fullmatch(key) else "bad_url"
-    path, _, symbol = key.partition("::")
+    if row.to_kind == RefKind.DESIGN.value:  # узел не проверить: .pen на сервере не разбирается
+        path, symbol = key.partition("#")[0], ""
+    else:
+        path, _, symbol = key.partition("::")
     ok, _, reason = link_service.resolve_code_ref(session, project_id, path, symbol or None)
     return None if ok else (reason or "code_ref_broken")[:_REASON_MAX]
 

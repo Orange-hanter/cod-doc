@@ -53,6 +53,8 @@ L3, по одной задаче в порядке ``related.tasks``: ``descript
 вытесняют ADR, коммиты и видение и не опускают ``effective_depth``. Урезанная или не
 вошедшая задача помечена ``texts_truncated``, полный текст — ``task_get``.
 
+Связи с узлом макета (``design:<файл .pen>#<id узла>``, COR-008) — ``related.design``.
+
 Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
 Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
 ``meta.truncated`` поднят. Задачи в нём отсортированы открытыми вперёд.
@@ -171,8 +173,15 @@ _RELATED_SLOT: Final[dict[RefKind, RelatedSlot]] = {
     RefKind.SCENARIO: "scenarios",
     RefKind.CODE: "code",
     RefKind.URL: "code",
+    RefKind.DESIGN: "design",
 }
-_NEW_SLOTS: Final[tuple[RelatedSlot, ...]] = ("adrs", "questions", "scenarios", "code")
+_NEW_SLOTS: Final[tuple[RelatedSlot, ...]] = (
+    "adrs",
+    "questions",
+    "scenarios",
+    "code",
+    "design",
+)
 
 
 def _excerpt(text: str, max_chars: int) -> str:

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from cod_doc.domain.relations import (
     ENTITY_KINDS,
     KEY_EXAMPLES,
+    LITERAL_KINDS,
     EntityRef,
     RefKind,
     RefSyntaxError,
@@ -194,6 +195,39 @@ def test_url_key_keeps_colons() -> None:
     assert parse_ref("url:https://x.y:80/a").key == "https://x.y:80/a"
 
 
+def test_entity_kinds_did_not_get_design() -> None:
+    """COR-008: ``design`` — литерал; виды со строкой в БД те же."""
+    assert {
+        "task",
+        "story",
+        "criterion",
+        "document",
+        "section",
+        "adr",
+        "question",
+        "scenario",
+        "plan",
+        "plan_section",
+        "finding",
+        "module",
+        "persona",
+    } == ENTITY_KINDS
+
+
+def test_design_key_is_pen_file_and_node() -> None:
+    ref = parse_ref("design:design/Orakul.pen#frm_1")
+    assert ref == EntityRef(RefKind.DESIGN, "design/Orakul.pen#frm_1")
+    assert parse_ref("design:Мой макет.pen#a/b").key == "Мой макет.pen#a/b"
+
+
+@pytest.mark.parametrize(
+    "key", ["foo", "design/x.pen", "design/x.pen#", "design/x.png#n", "design/.pen#n", "x.pen#a#b"]
+)
+def test_design_key_without_node_or_pen_is_refused(key: str) -> None:
+    with pytest.raises(RefSyntaxError, match=r"например design:design/Orakul\.pen#frm_8KQ2"):
+        parse_ref(f"design:{key}")
+
+
 # --- resolve ------------------------------------------------------------------
 
 
@@ -233,8 +267,8 @@ def test_missing_and_foreign_project_are_none(session: Session) -> None:
         assert resolve(session, other, EntityRef(kind, key)) is None, kind
 
 
-@pytest.mark.parametrize("kind", [RefKind.CODE, RefKind.URL])
-def test_code_and_url_have_no_uid(session: Session, kind: RefKind) -> None:
+@pytest.mark.parametrize("kind", sorted(LITERAL_KINDS))
+def test_literals_have_no_uid(session: Session, kind: RefKind) -> None:
     with pytest.raises(ValueError, match="uid"):
         resolve(session, 1, EntityRef(kind, "x"))
     with pytest.raises(ValueError, match="uid"):

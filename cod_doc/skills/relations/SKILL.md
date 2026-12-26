@@ -42,8 +42,10 @@ description: |
 | `finding`, `module` | uid находки / имя модуля | `module:core` |
 | `code` (только цель) | путь `::` символ | `code:cod_doc/services/task_service.py::complete` |
 | `url` (только цель) | http(s)-адрес | `url:https://example.com/spec` |
+| `design` (только цель) | файл `.pen` `#` id узла | `design:design/Orakul.pen#frm_8KQ2` |
 
-Источником бывает только сущность; `code:` и `url:` — только целью.
+Источником бывает только сущность; `code:`, `url:` и
+`design:` — только целью.
 
 ## Какой тип
 
@@ -75,6 +77,7 @@ from_kinds, to_kinds, inverse=…)`; `relation_type_deprecate` запрещае�
 ## Целостность
 
 Ссылка вперёд (цели ещё нет) допустима только для `about` и `blocks` у
-вопроса. `relation_verify` проверяет `code:`/`url:` и достраивает такие
+вопроса. `relation_verify` проверяет `code:`/`url:`/`design:` (у макета —
+что файл есть, узел не проверяется) и достраивает такие
 ссылки. Ссылки живут по `uid`: переименование документа или якоря их не
 рвёт.

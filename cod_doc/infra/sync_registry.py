@@ -970,7 +970,7 @@ UID_REFS: Mapping[tuple[str, str], str] = MappingProxyType(
 )
 
 #: Значение дискриминатора ``UID_REFS`` (``RefKind``) → таблица со строкой-целью.
-#: ``code``/``url`` — литералы без таблицы.
+#: ``code``/``url``/``design`` — литералы без таблицы.
 UID_REF_KIND_TABLES: Mapping[str, str] = MappingProxyType(
     {
         "task": "task",
@@ -994,7 +994,7 @@ UID_REF_KIND_TABLES: Mapping[str, str] = MappingProxyType(
 JOURNAL_IDS: Mapping[str, str] = MappingProxyType({"revision": "revision_id"})
 
 #: Значение ``to_kind`` → таблица с арендованным номером, на который указывает
-#: ``to_ref``. Виды, которых здесь нет (document, section, code, url, …),
+#: ``to_ref``. Виды, которых здесь нет (document, section, code, url, design, …),
 #: ссылаются не на арендованный номер, и закрепление их не переписывает.
 HUMAN_ID_KINDS: Mapping[str, str] = MappingProxyType(
     {

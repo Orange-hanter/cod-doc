@@ -21,6 +21,7 @@ from cod_doc.domain.entities import EntityKind
 from cod_doc.domain.relation_types import PERSONA_EDGE_TYPES
 from cod_doc.domain.relations import (
     ENTITY_KINDS,
+    LITERAL_KINDS,
     EntityRef,
     RefKind,
     RefSyntaxError,
@@ -68,17 +69,18 @@ class _Plan:
     from_ref: EntityRef
     from_res: ResolvedRef
     to_ref: EntityRef
-    to_res: ResolvedRef | None  # None — литерал (code/url) или ссылка вперёд
+    to_res: ResolvedRef | None  # None — литерал (LITERAL_KINDS) или ссылка вперёд
     to_key: str | None
 
 
 def _literal_problem(ref: EntityRef) -> str | None:
     if ref.kind is RefKind.URL and not _URL.fullmatch(ref.key):
         return f"to_ref: {ref} — url должен быть http(s)://… без пробелов"
-    if ref.kind is RefKind.CODE:
-        path = PurePosixPath(ref.key.partition("::")[0])
+    if ref.kind in {RefKind.CODE, RefKind.DESIGN}:
+        separator, form = ("::", "path::symbol") if ref.kind is RefKind.CODE else ("#", "path#id")
+        path = PurePosixPath(ref.key.partition(separator)[0])
         if not path.parts or path.is_absolute() or ".." in path.parts:
-            return f"to_ref: {ref} — путь кода относительный, без '..' (path::symbol)"
+            return f"to_ref: {ref} — путь файла относительный, без '..' ({form})"
     return None
 
 
@@ -364,7 +366,7 @@ def relate(
         to_uid=plan.to_res.uid if plan.to_res else None,
         to_key=plan.to_key,
         note=note,
-        resolved=plan.to_res is not None or plan.to_ref.kind in {RefKind.CODE, RefKind.URL},
+        resolved=plan.to_res is not None or plan.to_ref.kind in LITERAL_KINDS,
         author=author,
         uid=_edge_uid(session, project_id, plan),
     )

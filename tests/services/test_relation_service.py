@@ -240,6 +240,23 @@ def test_code_ref_verify(w: W, tmp_path: Path) -> None:
     assert not rows["gone.py::g"].resolved and rows["gone.py::g"].broken_reason
 
 
+def test_design_ref_is_stored_as_literal_and_verified_by_file(w: W, tmp_path: Path) -> None:
+    """COR-008: ``design:`` пишется как ``code:``; проверяется файл, не узел."""
+    (tmp_path / "ui.pen").write_text("{}", encoding="utf-8")
+    w.relate("question:Q-001", "about", "design:ui.pen#n1")
+    w.relate("question:Q-001", "about", "design:gone.pen#n1")
+    rows = {r.to_key: r for r in w.s.scalars(select(RelationModel)).all()}
+    assert {(r.to_kind, r.to_uid, r.resolved) for r in rows.values()} == {("design", None, True)}
+    report = rs.verify(w.s, project_id=w.pid)
+    assert (report.checked, report.resolved, len(report.broken)) == (2, 1, 1)
+    assert rows["ui.pen#n1"].resolved
+    assert not rows["gone.pen#n1"].resolved
+    with pytest.raises(RelationError, match=r"без '\.\.'"):
+        w.relate("question:Q-001", "about", "design:../ui.pen#n1")
+    with pytest.raises(RelationError, match="источником может быть только сущность"):
+        w.relate("design:ui.pen#n1", "discussed_in", "question:Q-001")
+
+
 def test_url_shape(w: W) -> None:
     w.relate("question:Q-001", "about", "url:https://example.com/x")
     with pytest.raises(RelationError, match="url"):
