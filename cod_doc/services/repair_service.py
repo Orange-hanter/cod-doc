@@ -381,12 +381,15 @@ def _outdated_files(session: Session, card: DocCard, ctx: _Context) -> dict[str,
                 DocumentModel.project_id == ctx.project_id,
                 DocumentModel.doc_key == issue["doc_key"],
             )
-        ).scalar_one()
+        ).scalar_one_or_none()
+        try:
+            file_text = (ctx.root_path / path).read_text(encoding="utf-8")
+        except OSError, UnicodeDecodeError:
+            file_text = None
+        if document_id is None or file_text is None:
+            continue  # исчез после сбора карточки: ошибку назовёт сам импорт
         parts = outdated_parts(
-            session,
-            project_id=ctx.project_id,
-            document_id=document_id,
-            file_text=(ctx.root_path / path).read_text(encoding="utf-8"),
+            session, project_id=ctx.project_id, document_id=document_id, file_text=file_text
         )
         if parts:
             out[path] = parts
@@ -484,7 +487,6 @@ def _build_actions(
                 detail="дерево разделов не заведено — засеять дефолтное",
             )
         )
-    actions = _mark_skipped(actions, ctx.skip_kinds)
     actions.extend(
         RepairAction(
             kind=KIND_DOC_IMPORT,
@@ -495,7 +497,7 @@ def _build_actions(
         )
         for path, parts in outdated.items()
     )
-    return actions
+    return _mark_skipped(actions, ctx.skip_kinds)
 
 
 def _mark_skipped(actions: list[RepairAction], skip_kinds: frozenset[str]) -> list[RepairAction]:

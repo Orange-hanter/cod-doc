@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from click.testing import CliRunner
 from mcp.server.fastmcp import FastMCP
 
@@ -19,21 +20,30 @@ from cod_doc.services import doc_service, revision_service
 from cod_doc.services.project_lookup import require_project_id
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+    from sqlalchemy.orm import Session, sessionmaker
 
 _SLUG = "undo"
 
 
-def test_both_surfaces_return_the_inverse_revision(
-    tmp_path: Path, isolated_cod_doc_home: Path
-) -> None:
+@pytest.fixture
+def factory(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[sessionmaker[Session]]:
     root = tmp_path / _SLUG
     root.mkdir()
-    runner = CliRunner()
-    assert runner.invoke(main, ["project", "add", str(root), "--name", _SLUG]).exit_code == 0
+    result = CliRunner().invoke(main, ["project", "add", str(root), "--name", _SLUG])
+    assert result.exit_code == 0, result.output
     entry = Config.load().get_project(_SLUG)
     assert entry is not None
-    factory, engine = db_for_entry(entry)
+    sessions, engine = db_for_entry(entry)
+    try:
+        yield sessions
+    finally:
+        engine.dispose()
+
+
+async def test_both_surfaces_return_the_inverse_revision(factory: sessionmaker[Session]) -> None:
     with transactional(factory) as session:
         pid = require_project_id(session, _SLUG)
         doc = doc_service.create(
@@ -80,8 +90,8 @@ def test_both_surfaces_return_the_inverse_revision(
     mcp = FastMCP("test")
     revision_tools.register(mcp)
     edited = edit_and_head("после")
-    answer = mcp._tool_manager._tools["revision_revert"].fn(
-        project=_SLUG, revision_id=edited, author="agent:undo"
+    _, answer = await mcp.call_tool(
+        "revision_revert", {"project": _SLUG, "revision_id": edited, "author": "agent:undo"}
     )
     assert answer == {
         "reverted": edited,
@@ -91,9 +101,8 @@ def test_both_surfaces_return_the_inverse_revision(
     assert answer["new_revision_id"] != edited
 
     edited = edit_and_head("ещё раз")
-    result = runner.invoke(main, ["revision", "revert", edited, "-p", _SLUG])
+    result = CliRunner().invoke(main, ["revision", "revert", edited, "-p", _SLUG])
     assert result.exit_code == 0, result.output
     head = edit_and_head(None)
     assert head != edited
     assert f"New revision: {head}" in result.output
-    engine.dispose()
