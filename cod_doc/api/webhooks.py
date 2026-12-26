@@ -122,12 +122,13 @@ async def github_webhook(
         raise HTTPException(404, f"Репозиторий не зарегистрирован: {repo_url}")
 
     secret: str = entry.get("secret", "")
-    if secret:
-        if not x_hub_signature_256:
-            raise HTTPException(403, "Отсутствует подпись X-Hub-Signature-256")
-        expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, x_hub_signature_256):
-            raise HTTPException(403, "Неверная подпись webhook")
+    if not secret:
+        raise HTTPException(403, "Webhook зарегистрирован без секрета — подпись не проверить")
+    if not x_hub_signature_256:
+        raise HTTPException(403, "Отсутствует подпись X-Hub-Signature-256")
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_hub_signature_256):
+        raise HTTPException(403, "Неверная подпись webhook")
 
     if x_github_event != "push":
         return {"skipped": True, "event": x_github_event}

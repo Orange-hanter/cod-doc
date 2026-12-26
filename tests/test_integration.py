@@ -291,7 +291,7 @@ def test_github_webhook_skips_non_push(app_client) -> None:
         json={
             "project_name": entry.name,
             "repo_url": "https://github.com/owner/repo3",
-            "secret": "",
+            "secret": "s3",
         },
     )
 
@@ -300,10 +300,42 @@ def test_github_webhook_skips_non_push(app_client) -> None:
     r = client.post(
         "/api/webhook/github",
         content=payload,
-        headers={"Content-Type": "application/json", "X-Github-Event": "pull_request"},
+        headers={
+            "Content-Type": "application/json",
+            "X-Hub-Signature-256": "sha256=" + hmac.new(b"s3", payload, hashlib.sha256).hexdigest(),
+            "X-Github-Event": "pull_request",
+        },
     )
     assert r.status_code == 200
     assert r.json()["skipped"] is True
+
+
+@pytest.mark.parametrize("extra", [{}, {"secret": ""}])
+def test_webhook_without_secret_is_not_registered(app_client, extra: dict[str, str]) -> None:
+    """DEBT-075: без секрета доставку может подделать кто угодно."""
+    client, _, entry = app_client
+    url = "https://github.com/owner/repo4"
+    r = client.post("/api/webhooks", json={"project_name": entry.name, "repo_url": url, **extra})
+    assert r.status_code == 422
+    assert client.get("/api/webhooks").json() == []
+
+
+def test_unsigned_push_to_entry_without_secret_does_not_start_agent(app_client) -> None:
+    """DEBT-075: запись без секрета, попавшая в реестр мимо регистрации, — 403."""
+    import cod_doc.api.deps as deps
+
+    client, _, entry = app_client
+    url = "https://github.com/owner/repo5"
+    deps.webhook_registry[url] = {"project": entry.name, "secret": ""}
+    payload = json.dumps({"ref": "refs/heads/main", "repository": {"html_url": url}}).encode()
+    with patch("cod_doc.api.webhooks.Orchestrator") as orchestrator:
+        r = client.post(
+            "/api/webhook/github",
+            content=payload,
+            headers={"Content-Type": "application/json", "X-Github-Event": "push"},
+        )
+    assert r.status_code == 403
+    orchestrator.assert_not_called()
 
 
 # ── Полный цикл агента через API ──────────────────────────────────────────────
