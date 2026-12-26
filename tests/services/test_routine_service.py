@@ -15,6 +15,7 @@ from cod_doc.infra.models import (
     ApprovalModel,
     ProjectModel,
     RoutineModel,
+    RoutineRunModel,
 )
 from cod_doc.services import approval_service as approvals
 from cod_doc.services import doc_service, projection_service
@@ -74,6 +75,34 @@ def test_create_cron_requires_cron_expr(engine_with_schema) -> None:  # type: ig
         proj_id = _seed_project(session)
         with pytest.raises(ValueError, match="trigger='cron' requires"):
             routines.create(session, proj_id, name="x", check_name="approval_stale", trigger="cron")
+
+
+@pytest.mark.parametrize("cron", ["каждый день", "* * *", "61 * * * *", "0 0 31 2 *"])
+def test_create_rejects_unusable_cron(engine_with_schema, cron: str) -> None:  # type: ignore[no-untyped-def]
+    """WRK-014: такая рутина запускалась бы каждый час."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session)
+        with pytest.raises(ValueError, match="expected 5 fields"):
+            routines.create(session, proj_id, name="x", check_name="doc_drift", cron=cron)
+        assert routines.list_routines(session, proj_id) == []
+
+
+def test_tick_keeps_hourly_fallback_for_stored_bad_cron(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """Строка, записанная до проверки, работает как раньше: раз в час."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        proj_id = _seed_project(session)
+        routines.create(session, proj_id, name="old", check_name="approval_stale", cron="0 9 * * *")
+        model = session.execute(select(RoutineModel)).scalar_one()
+        model.cron = "каждый день"
+        session.flush()
+        assert routines.tick(session, proj_id) == ["old"]
+        assert routines.tick(session, proj_id) == []
+        run = session.execute(select(RoutineRunModel)).scalar_one()
+        run.started_at = datetime.now(UTC) - timedelta(minutes=61)
+        session.flush()
+        assert routines.tick(session, proj_id) == ["old"]
 
 
 def test_create_validates_on_finding(engine_with_schema) -> None:  # type: ignore[no-untyped-def]

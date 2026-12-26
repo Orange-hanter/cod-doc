@@ -457,6 +457,50 @@ def test_import_legacy_tasks_reuses_existing_plan(
     assert len(plans) == 1
 
 
+def test_import_legacy_tasks_second_run_skips_imported(
+    tmp_path: Path,
+    engine_with_schema,  # type: ignore[no-untyped-def]
+) -> None:
+    """WRK-012: повтор того же файла задач не создаёт, новая запись переносится."""
+    yaml_path = tmp_path / ".cod-doc" / "tasks.yaml"
+    entries = [
+        {"id": "a1", "title": "Same title", "status": "done"},
+        {"id": "a2", "title": "Same title"},
+        {"title": "No id"},
+        {"title": "No id", "description": "другая"},
+    ]
+    _write_legacy_yaml(yaml_path, entries)
+    factory = make_session_factory(engine_with_schema)
+
+    def run() -> tuple[int, int]:
+        with transactional(factory) as session:
+            summary = restate_importer.import_legacy_tasks(
+                session, yaml_path=yaml_path, project_id=project_id
+            )
+            assert summary.errors == []
+            return summary.imported, summary.skipped
+
+    with transactional(factory) as session:
+        project_id = _seed_project(session, "demo", tmp_path)
+    assert run() == (4, 0)
+    with transactional(factory) as session:
+        # Правка перенесённой задачи не делает её новой.
+        first = task_service.list_for_project(session, project_id)[0]
+        task_service.update_description(
+            session,
+            project_id=project_id,
+            task_id=first.task_id,
+            author="human:test",
+            new_description="переписано",
+        )
+    assert run() == (0, 4)
+    # Прежний id занят другой задачей — она не теряется.
+    _write_legacy_yaml(yaml_path, [*entries, {"id": "a1", "title": "Other"}])
+    assert run() == (1, 4)
+    with transactional(factory) as session:
+        assert len(task_service.list_for_project(session, project_id)) == 5
+
+
 def test_import_legacy_tasks_invokes_progress_callback(
     tmp_path: Path,
     engine_with_schema,  # type: ignore[no-untyped-def]

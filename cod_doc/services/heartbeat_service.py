@@ -237,13 +237,14 @@ def _recent_changes_for_task(
     return out
 
 
-def _next_action_guess(task: TaskModel, blocked_by_ids: list[str]) -> str:
+def _next_action_guess(task: TaskModel, open_blockers: list[str]) -> str:
+    """``open_blockers`` — только незакрытые: закрытого ждать нечего (WRK-013)."""
     if task.status == "done":
         return "task is done — pick next from plan_ready"
     if task.status == "blocked":
         return "investigate blocker_reason and either clear or escalate"
-    if blocked_by_ids:
-        return f"wait on blockers: {', '.join(blocked_by_ids)}"
+    if open_blockers:
+        return f"wait on blockers: {', '.join(open_blockers)}"
     # По бакету, а не по строке: до ADO-156 обе ветки были зашиты на
     # легаси-написание и после бэкфилла подсказка пустела на каждой задаче.
     canon = canonical_task_status(task.status)
@@ -334,7 +335,9 @@ def heartbeat_context(
     if model is None:
         raise task_service.TaskNotFoundError(task_id)
 
+    # ``blocked_by`` — все рёбра, как в task_get; ждать советуем только незакрытые.
     blocked_by_ids = _resolve_blocked_by_ids(session, model.row_id)
+    open_blockers = task_service.open_blockers(session, model.row_id)[:_BLOCKED_BY_MAX]
 
     # PCA-916: include task-bound docs and pending approvals.
     task_documents = _resolve_task_documents(session, model.row_id, project_id=project_id)
@@ -356,5 +359,5 @@ def heartbeat_context(
         "pending_approvals": pending_approvals,
         "recent_changes": _recent_changes_for_task(session, model.row_id, since_revision_id),
         "active_skills_hint": ["orchestrator"],
-        "next_action_guess": _next_action_guess(model, blocked_by_ids),
+        "next_action_guess": _next_action_guess(model, open_blockers),
     }
