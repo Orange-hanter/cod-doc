@@ -20,6 +20,10 @@ updates:
       # миграция, а не еженедельный бамп.
       - dependency-name: mcp
         update-types: ["version-update:semver-major"]
+    # Скомпилированный набор: Dependabot поднимает строки по одной, не сверяя
+    # ограничения graphifyy (DEBT-087). Обновление — команда в шапке файла.
+    exclude-paths:
+      - "ops/graphify-requirements.txt"
 
   - package-ecosystem: github-actions
     directory: /

@@ -47,6 +47,16 @@ jobs:
       - run: uv sync --frozen --extra dev
       - run: ruff check cod_doc/ tests/
       - run: ruff format --check cod_doc/ tests/
+      # Та же команда, что в pr-review.yml: там шаг идёт с continue-on-error, и
+      # несовместимые пины два месяца оставляли AI-ревью без графа (DEBT-087).
+      - name: graphify pins install
+        env:
+          UV_NO_CONFIG: '1'
+        run: |
+          uv venv -q --python 3.13 "$RUNNER_TEMP/graphify"
+          uv pip install -q --require-hashes --only-binary :all: \
+            --index-url https://pypi.org/simple \
+            --python "$RUNNER_TEMP/graphify/bin/python" -r ops/graphify-requirements.txt
 
   # ── Type Check ─────────────────────────────────────────────────────────────
   typecheck:
