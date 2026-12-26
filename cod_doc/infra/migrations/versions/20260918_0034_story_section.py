@@ -15,6 +15,14 @@
 обязано осиротить историю, но не удалить её вместе с критериями и связями.
 История без секции остаётся валидной и показывается отдельной группой.
 
+**Не ``batch_alter_table``** (DEBT-012). Первая версия миграции пересоздавала
+``user_story``, и DROP старой таблицы уносил по ``ON DELETE CASCADE`` все
+``story_acceptance`` и ``story_link``: так 2026-09-18 их потеряли живые базы.
+Базам, которые прошли ту версию, эта правка строк не вернёт — их возвращает
+``scripts/restore_story_rows.py`` из бэкапа. Там внешний ключ записан на уровне
+таблицы, поэтому ``downgrade`` на SQLite остановится с ошибкой, а не пересоздаст
+таблицу.
+
 Revision ID: 0034_story_section
 Revises: 0033_document_status_recoercion
 Create Date: 2026-09-18
@@ -35,6 +43,8 @@ down_revision: str | None = "0033_document_status_recoercion"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+_SECTION_FK = "fk_user_story_section"
+
 
 def upgrade() -> None:
     op.create_table(
@@ -53,12 +63,16 @@ def upgrade() -> None:
     )
     op.create_index("ix_story_section_project", "story_section", ["project_id", "position"])
 
-    # batch_alter_table: SQLite не умеет ADD COLUMN с FK и DROP COLUMN нативно.
-    # Имя constraint'а задаём явно — иначе downgrade не сможет его снять.
-    with op.batch_alter_table("user_story") as batch:
-        batch.add_column(sa.Column("section_id", sa.Integer(), nullable=True))
-        batch.create_foreign_key(
-            "fk_user_story_section",
+    if op.get_bind().dialect.name == "sqlite":
+        op.execute(
+            "ALTER TABLE user_story ADD COLUMN section_id INTEGER "
+            f"CONSTRAINT {_SECTION_FK} REFERENCES story_section (row_id) ON DELETE SET NULL"
+        )
+    else:
+        op.add_column("user_story", sa.Column("section_id", sa.Integer(), nullable=True))
+        op.create_foreign_key(
+            _SECTION_FK,
+            "user_story",
             "story_section",
             ["section_id"],
             ["row_id"],
@@ -67,9 +81,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("user_story") as batch:
-        batch.drop_constraint("fk_user_story_section", type_="foreignkey")
-        batch.drop_column("section_id")
+    if op.get_bind().dialect.name != "sqlite":
+        op.drop_constraint(_SECTION_FK, "user_story", type_="foreignkey")
+    op.execute("ALTER TABLE user_story DROP COLUMN section_id")
 
     op.drop_index("ix_story_section_project", table_name="story_section")
     op.drop_table("story_section")
