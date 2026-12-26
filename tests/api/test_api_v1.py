@@ -361,3 +361,40 @@ def test_web_search_page_missing_index_table_shows_message(v1_client) -> None:
     assert r.status_code == 200
     assert "db_search_idx" in r.text
     assert "Traceback" not in r.text
+
+
+@pytest.mark.parametrize("q", ["auth", ""])
+def test_web_search_page_unknown_scope_is_422_with_allowed_values(v1_client, q: str) -> None:
+    """DEBT-089: незнакомый ``scope`` доходил до сервиса и отвечал 500."""
+    r = v1_client.get("/p/demo/search", params={"q": q, "scope": "bogus"})
+    assert r.status_code == 422
+    assert "Допустимые: task, doc, story, adr, finding, question, assist." in r.text
+
+
+def test_context_and_search_return_every_key_of_the_service(v1_client) -> None:
+    """DEBT-085: FastAPI молча выбрасывает ключ, которого нет в модели ответа."""
+    import cod_doc.api.deps as deps
+    from cod_doc.services import context_service
+
+    engine = deps.get_engine_for_slug("demo")
+    assert engine is not None
+    with make_session_factory(engine)() as session:
+        proj = ProjectRepository(session).get_by_slug("demo")
+        assert proj is not None and proj.row_id is not None
+        context = context_service.context_get(
+            session, proj.row_id, "document", "modules/M1-auth/overview"
+        )
+        found = search_service.search(session, project_id=proj.row_id, query="Auth Module")
+
+    body = v1_client.get(
+        "/api/v1/projects/demo/context",
+        params={"target_kind": "document", "target_id": "modules/M1-auth/overview"},
+    ).json()
+    assert body.keys() == context.keys()
+    assert body["meta"].keys() == context["meta"].keys()
+    assert body["meta"]["related_total"] == context["meta"]["related_total"]
+
+    body = v1_client.get("/api/v1/projects/demo/search", params={"q": "Auth Module"}).json()
+    assert body.keys() == found.keys()
+    assert body["by_kind"] == found["by_kind"]
+    assert "project" in body["by_kind"]["doc"][0]

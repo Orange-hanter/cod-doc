@@ -12,10 +12,13 @@ from cod_doc.api.web.assist_ui import SCREEN_SEARCH, assist_target, assist_ui
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.snippets import fts_snippet
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.entities import SearchScope
 from cod_doc.services import search_service
 from cod_doc.services.assist_service import policy
 
 router = APIRouter()
+
+_SCOPES = [s.value for s in SearchScope]
 
 
 @router.get("/p/{slug}/search", response_class=HTMLResponse)
@@ -42,7 +45,10 @@ def search_page(
 
     result: search_service.SearchResult | None = None
     error_message = index_error
-    if q.strip():
+    unknown_scope = bool(scope) and scope not in _SCOPES
+    if unknown_scope:
+        error_message = f"Неизвестный scope «{scope}». Допустимые: {', '.join(_SCOPES)}."
+    elif q.strip():
         try:
             result = search_service.search(
                 session,
@@ -75,8 +81,9 @@ def search_page(
             "scope": scope,
             "result": result,
             "index_error": error_message,
-            "scopes": ["task", "doc", "story", "adr", "finding", "question", "assist"],
+            "scopes": _SCOPES,
         },
+        status_code=422 if unknown_scope else 200,
     )
 
 

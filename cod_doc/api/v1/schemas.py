@@ -9,20 +9,20 @@ from cod_doc.domain.json_types import JsonValue
 from cod_doc.services.context_types import (
     ContextCore,
     ContextHints,
+    ContextMetaPayload,
     ContextRelated,
     TargetSummary,
 )
+from cod_doc.services.search_service import SearchHitPayload
 
 # ── Findings ingest ───────────────────────────────────────────────────────────
 
 __all__ = [
     "ContextDepth",
-    "ContextMeta",
     "ContextResponse",
     "ContextTargetKind",
     "FindingIngestRequest",
     "FindingIngestResponse",
-    "SearchHit",
     "SearchResponse",
     "SearchScope",
 ]
@@ -54,33 +54,18 @@ class FindingIngestResponse(BaseModel):
 # ── Context ───────────────────────────────────────────────────────────────────
 
 
-class ContextMeta(BaseModel):
-    depth: str
-    effective_depth: str
-    tokens_used: int
-    truncated: bool
-    generated_at: str
-
-
 class ContextResponse(BaseModel):
     target_summary: TargetSummary
     core: ContextCore
     related: ContextRelated
     hints: ContextHints
-    meta: ContextMeta
+    meta: ContextMetaPayload
 
 
 # ── Search ────────────────────────────────────────────────────────────────────
 
 
-class SearchHit(BaseModel):
-    ref: str
-    title: str
-    snippet: str
-    score: float
-
-
 class SearchResponse(BaseModel):
     query: str
     total: int
-    by_kind: dict[str, list[SearchHit]]
+    by_kind: dict[str, list[SearchHitPayload]]

@@ -29,6 +29,7 @@ from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory
 from cod_doc.services import project_health_service, project_stats, task_service
 from cod_doc.services.project_lookup import find_project_id
+from cod_doc.services.task_service import TaskAlreadyDoneError, TaskBlockedError
 
 logger = logging.getLogger("cod_doc.api")
 
@@ -273,9 +274,9 @@ def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_task
                         blocked_by=_id_list(body.get("blocked_by")),
                         waiting_for=_opt_str(body.get("waiting_for")),
                     )
-            except ValueError as exc:
-                # StatusTransitionError / TaskAlreadyDoneError / TaskBlockedError
-                # / неизвестный статус — всё это конфликт с контрактом машины.
+            except (ValueError, TaskAlreadyDoneError, TaskBlockedError) as exc:
+                # Плюс StatusTransitionError и неизвестный статус (оба ValueError):
+                # всё это конфликт с контрактом машины.
                 raise HTTPException(409, str(exc)) from exc
         session.commit()
         task = task_service.get(session, task_id, project_id=project_id)

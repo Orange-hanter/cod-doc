@@ -199,6 +199,22 @@ def test_patch_rejects_invalid_transition(db_client) -> None:  # type: ignore[no
     assert r.status_code == 409
 
 
+def test_patch_done_twice_is_409_and_writes_nothing(db_client) -> None:  # type: ignore[no-untyped-def]
+    """DEBT-089: TaskAlreadyDoneError — RuntimeError, и второй PATCH отвечал 500."""
+    client, entry, state_db = db_client
+    task_id = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Дважды"}).json()[
+        "id"
+    ]
+    url = f"/api/projects/{entry.name}/tasks/{task_id}"
+    assert client.patch(url, json={"status": "done"}).status_code == 200
+    before = _query(state_db, "SELECT COUNT(*) FROM revision")
+
+    r = client.patch(url, json={"status": "done", "result": "ещё раз"})
+    assert r.status_code == 409
+    assert task_id in r.json()["detail"]
+    assert _query(state_db, "SELECT COUNT(*) FROM revision") == before
+
+
 def test_patch_rejects_unknown_fields(db_client) -> None:  # type: ignore[no-untyped-def]
     client, entry, _ = db_client
     r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Поля"})
