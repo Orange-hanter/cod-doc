@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-
-import pytest
+from typing import TYPE_CHECKING
 
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel
 from cod_doc.services import ai_text
 
 from .test_web_stories import stories_client  # noqa: F401 — переиспользуем фикстуру
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def test_inventory_skips_closed_documents(
