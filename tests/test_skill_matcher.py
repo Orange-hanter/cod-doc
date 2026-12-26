@@ -9,14 +9,18 @@ over-matching.
 
 from __future__ import annotations
 
+import re
+
 from cod_doc.agent.skill_matcher import (
     _extract_keywords,
+    _matches,
     _normalize,
     _skill_index,
     compose_system_prompt,
     select_skills,
 )
 from cod_doc.core.project import Task
+from cod_doc.core.skills import iter_skill_records
 
 # --------------------------------------------------------------------------- #
 # Catalog presence                                                              #
@@ -183,3 +187,32 @@ def test_compose_system_prompt_no_triggers_returns_base_only() -> None:
 def test_internal_skill_never_matches() -> None:
     task = Task(title="assist lens question", description="assist modes discuss")
     assert not any("assist" in p.parts for p in select_skills(task))
+
+
+def _listed_triggers() -> list[tuple[str, str]]:
+    """Пары (скилл, триггер) из списков после «Триггеры:» каталога."""
+    out: list[tuple[str, str]] = []
+    for record in iter_skill_records():
+        _, label, listed = record.get("description", "").partition("Триггеры:")
+        if label and record["name"] != "orchestrator":
+            out += [(record["name"], t.strip(" .\n")) for t in re.split(r"[,;\n]", listed)]
+    return [(name, trigger) for name, trigger in out if trigger]
+
+
+def test_every_listed_trigger_selects_its_skill() -> None:
+    """DEBT-078: ``trade-off`` и первый триггер списка не совпадали ни с чем."""
+    triggers = _listed_triggers()
+    assert ("adr-author", "trade-off") in triggers
+    assert ("adr-author", "adr") in triggers
+    missed = [
+        (name, trigger)
+        for name, trigger in triggers
+        if name not in _names_of(select_skills(Task(title=trigger)))
+    ]
+    assert missed == []
+
+
+def test_two_letter_trigger_matches_only_a_whole_word() -> None:
+    assert "adr-author" in _names_of(select_skills(Task(title="закрыть OQ по импорту")))
+    assert _matches("oq", "закрыть oq")
+    assert not _matches("oq", "foqus")
