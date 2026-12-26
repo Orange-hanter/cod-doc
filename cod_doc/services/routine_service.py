@@ -668,6 +668,13 @@ def create(
         raise ValueError(f"unknown check_name {check_name!r}; known: {sorted(CHECK_CATALOG)}")
     if trigger == "cron" and not cron:
         raise ValueError("trigger='cron' requires a cron expression")
+    if trigger == "cron" and _cron_next_fire(cron, datetime.now(UTC)) is None:
+        # WRK-014: tick запустил бы такую рутину по запасному правилу — каждый час.
+        raise ValueError(
+            f"cron {cron!r} is not a valid schedule or never fires within a year; expected "
+            "5 fields 'minute hour day month weekday' in numbers, e.g. '0 9 * * *' or "
+            "'*/15 * * * *'"
+        )
 
     m = RoutineModel(
         project_id=project_id,
@@ -943,8 +950,9 @@ def _cron_next_fire(cron: str | None, after: datetime) -> datetime | None:
 
     Full 5-field cron with standard dom/dow OR-semantics (when both are
     restricted, either may match; ``7`` is Sunday, same as ``0``).
-    Returns ``None`` for unparseable expressions — the caller falls back
-    to a safe hourly interval.
+    Returns ``None`` for expressions that are unparseable or do not fire
+    within a year: ``create`` rejects them, ``tick`` falls back to a safe
+    hourly interval for rows stored before that check (WRK-014).
     """
     if not cron:
         return None

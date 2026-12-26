@@ -76,3 +76,14 @@ def test_run_returns_json_with_iso_started_at(
 def test_run_unknown_routine_is_404(client_with_routine: tuple[TestClient, str]) -> None:
     client, slug = client_with_routine
     assert client.post(f"/p/{slug}/routines/nope/run").status_code == 404
+
+
+def test_create_with_unusable_cron_is_400_with_format(
+    client_with_routine: tuple[TestClient, str],
+) -> None:
+    client, slug = client_with_routine
+    form = {"name": "broken", "check_name": "task_stale", "cron": "каждый день"}
+    resp = client.post(f"/p/{slug}/routines/create", data=form, follow_redirects=False)
+    assert resp.status_code == 400
+    assert "minute hour day month weekday" in resp.text
+    assert "broken" not in client.get(f"/p/{slug}/routines").text
