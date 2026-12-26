@@ -185,7 +185,7 @@ def test_unknown_sensitivity_is_closed_everywhere(a: r.Replica) -> None:
     assert len(_shipped(a, "document", "title")) == before
 
 
-def test_relation_module_and_event_ship_plain_strings(a: r.Replica) -> None:
+def test_relation_module_and_event_store_plain_strings(a: r.Replica) -> None:
     with transactional(a.sf) as s:
         cap.set_author(s, r.AUTHOR)
         s.add(ModuleModel(project_id=a.project_id, module_id="M1", name="Ядро", status="active"))
@@ -210,4 +210,6 @@ def test_relation_module_and_event_ship_plain_strings(a: r.Replica) -> None:
     assert _shipped(a, "module", "status") == ["active"]
     assert _shipped(a, "relation", "from_kind") == [ends[0]]
     assert _shipped(a, "relation", "to_kind") == [ends[1]]
-    assert set(_shipped(a, "activity_event", "actor_kind")) == {"human"}
+    with a.engine.connect() as conn:  # события операций не дают (sync_registry, решение 19)
+        kinds = conn.execute(text("select distinct actor_kind from activity_event")).scalars()
+        assert list(kinds) == ["human"]
