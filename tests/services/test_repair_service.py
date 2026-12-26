@@ -295,6 +295,38 @@ def test_two_documents_on_one_path_do_not_break_the_report(project) -> None:
     assert "alpha.md" in {a.ref for a in result.actions if a.kind == repair_service.KIND_DOC_IMPORT}
 
 
+def test_file_gone_after_the_card_is_one_failed_action(
+    project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Файл исчез между сбором карточки и чтением — падает его импорт, а не весь отчёт."""
+    factory, root = project
+    _older_export(factory, root, _change_section)
+    collect = repair_service.curator_service.next
+
+    def collect_then_delete(*args: Any, **kwargs: Any) -> Any:
+        payload = collect(*args, **kwargs)
+        (root / "alpha.md").unlink(missing_ok=True)
+        return payload
+
+    monkeypatch.setattr(repair_service.curator_service, "next", collect_then_delete)
+    with transactional(factory) as session:
+        result = _apply(session, root)
+    (action,) = [a for a in result.actions if a.ref == "alpha.md"]
+    assert not action.applied
+    assert action.error
+
+
+def test_stale_file_names_both_reasons_when_import_is_switched_off(project) -> None:
+    factory, root = project
+    _older_export(factory, root, _change_section)
+    with transactional(factory, commit=False) as session:
+        plan = _diagnose(session, root, skip_kinds=frozenset({repair_service.KIND_DOC_IMPORT}))
+    (action,) = [a for a in plan.actions if a.ref == "alpha.md"]
+    assert action.detail is not None
+    assert "прежний текст документа" in action.detail
+    assert "вид отключён вызывающим" in action.detail
+
+
 def test_edit_on_top_of_the_latest_export_is_still_imported(project) -> None:
     factory, root = project
     current = _older_export(factory, root, _change_section)

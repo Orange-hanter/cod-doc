@@ -190,12 +190,14 @@ def test_internal_skill_never_matches() -> None:
 
 
 def _listed_triggers() -> list[tuple[str, str]]:
-    """Пары (скилл, триггер) из списков после «Триггеры:» каталога."""
+    """Пары (скилл, триггер) из списков после «Триггеры:» / «Triggers:» каталога."""
     out: list[tuple[str, str]] = []
     for record in iter_skill_records():
-        _, label, listed = record.get("description", "").partition("Триггеры:")
-        if label and record["name"] != "orchestrator":
-            out += [(record["name"], t.strip(" .\n")) for t in re.split(r"[,;\n]", listed)]
+        if record["name"] == "orchestrator":
+            continue
+        parts = re.split(r"(?i)(?:триггеры|triggers)\s*:", record.get("description", ""))
+        assert len(parts) == 2, f"{record['name']}: в описании нет списка триггеров"
+        out += [(record["name"], t.strip(" .\n")) for t in re.split(r"[,;\n]", parts[1])]
     return [(name, trigger) for name, trigger in out if trigger]
 
 

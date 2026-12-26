@@ -320,13 +320,15 @@ def test_webhook_without_secret_is_not_registered(app_client, extra: dict[str, s
     assert client.get("/api/webhooks").json() == []
 
 
-def test_unsigned_push_to_entry_without_secret_does_not_start_agent(app_client) -> None:
+def test_unsigned_push_to_entry_without_secret_does_not_start_agent(
+    app_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """DEBT-075: запись без секрета, попавшая в реестр мимо регистрации, — 403."""
     import cod_doc.api.deps as deps
 
     client, _, entry = app_client
     url = "https://github.com/owner/repo5"
-    deps.webhook_registry[url] = {"project": entry.name, "secret": ""}
+    monkeypatch.setitem(deps.webhook_registry, url, {"project": entry.name, "secret": ""})
     payload = json.dumps({"ref": "refs/heads/main", "repository": {"html_url": url}}).encode()
     with patch("cod_doc.api.webhooks.Orchestrator") as orchestrator:
         r = client.post(
