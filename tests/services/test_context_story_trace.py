@@ -1,4 +1,4 @@
-"""COR-005, COR-006 (RFC 43 §3.3, §9): L2 истории — след её задач и видение."""
+"""COR-005, COR-006, COR-053 (RFC 43 §3.3, §9): L2 истории — след, видение, тексты задач."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from cod_doc.domain.entities import (
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     CommitLinkModel,
+    DependencyModel,
     PlanModel,
     PlanSectionModel,
     ProjectModel,
@@ -348,6 +349,76 @@ def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, int]) -> N
     assert "commits" not in out["related"]
 
 
+def _open(session: Session, task_id: str, priority: str, text: str | None, dod: str | None) -> None:
+    task = session.query(TaskModel).filter_by(task_id=task_id).one()
+    task.status, task.priority, task.description, task.acceptance = "todo", priority, text, dod
+    session.flush()
+
+
+_TEXT_KEYS = ("description", "acceptance", "texts_truncated")
+
+
+def _texts(out: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
+    return {
+        t["task_id"]: tuple(t.get(k, "нет ключа") for k in _TEXT_KEYS)
+        for t in out["related"]["tasks"]
+    }
+
+
+ABSENT = ("нет ключа",) * 3
+
+
+def test_l2_gives_texts_of_open_tasks(seeded: tuple[Session, int]) -> None:
+    session, pid = seeded
+    _open(session, "TS-001", "high", "Что сделать", "Готово, когда")
+    _open(session, "TS-002", "low", "", None)
+    session.query(TaskModel).filter_by(task_id="TS-003").one().description = "закрыта"
+    session.flush()
+    out = _story(session, pid)
+    assert _texts(out) == {
+        "TS-001": ("Что сделать", "Готово, когда", False),
+        "TS-002": (None, None, False),
+        "TS-003": ABSENT,
+    }
+    assert out["meta"]["truncated"] is False
+    assert set(_texts(_story(session, pid, "L1")).values()) == {ABSENT}
+
+
+def test_task_texts_are_cut_before_the_trace(seeded: tuple[Session, int]) -> None:
+    """Бюджет кончился на второй задаче: след и видение целы, третья без текста."""
+    session, pid = seeded
+    _adr(session, pid, "ADR-001", "TS-001")
+    _link(session, pid, "TS-001", SHA_A, DAY[0])
+    _vision_doc(session, pid)
+    _relate(session, pid, "story:US-001", "derived_from", "section:docs/VISION#goal")
+    for task_id, priority in (("TS-001", "critical"), ("TS-002", "high"), ("TS-003", "low")):
+        _open(session, task_id, priority, None, None)
+    bare = _story(session, pid)["meta"]["tokens_used"]
+    for task_id, priority in (("TS-001", "critical"), ("TS-002", "high"), ("TS-003", "low")):
+        _open(session, task_id, priority, "о" * 200, "к" * 200)
+    out = _story(session, pid, token_budget=bare + 150)
+    related, meta = out["related"], out["meta"]
+    assert [len(related[slot]) for slot in ("adrs", "commits", "vision")] == [1, 1, 1]
+    assert (meta["effective_depth"], meta["truncated"]) == ("L2", True)
+    assert meta["tokens_used"] <= bare + 150
+    first, second, third = _texts(out).values()
+    assert first == ("о" * 200, "к" * 200, False)
+    assert second[0].endswith("…")
+    assert second[1].endswith("…")
+    assert second[2] is True
+    assert third == (None, None, True)
+
+
+def test_task_texts_do_not_come_without_the_trace(seeded: tuple[Session, int]) -> None:
+    session, pid = seeded
+    _adr(session, pid, "ADR-001", "TS-001")
+    _open(session, "TS-001", "high", "о", "к")
+    budget = _story(session, pid, "L1")["meta"]["tokens_used"] + 1
+    out = _story(session, pid, token_budget=budget)
+    assert (out["meta"]["effective_depth"], out["meta"]["truncated"]) == ("L1", True)
+    assert _texts(out)["TS-001"] == ABSENT
+
+
 def _seed_trace(session: Session) -> None:
     pid = _pid(session)
     _adr(session, pid, "ADR-001", "TS-001")
@@ -355,9 +426,14 @@ def _seed_trace(session: Session) -> None:
     _relate(session, pid, "story:US-001", "derived_from", "section:docs/VISION#goal")
     _link(session, pid, "TS-001", SHA_A, DAY[0], "fix [wip]: один")
     _complete(session, "TS-002", "abc1234", DAY[3])
+    _open(session, "TS-003", "high", "Описание [три] " + "о" * 2000, "Критерий")
+    rows = {t.task_id: t.row_id for t in session.query(TaskModel)}
+    session.add(DependencyModel(from_task_id=rows["TS-003"], to_task_id=rows["TS-900"]))
+    session.query(TaskModel).filter_by(task_id="TS-900").one().status = "todo"
+    session.flush()
 
 
-@pytest.mark.parametrize("budget", [8000, 150])
+@pytest.mark.parametrize("budget", [8000, 270, 150])
 async def test_cli_and_mcp_give_the_same_package(project: Any, budget: int) -> None:
     with transactional(project) as session:
         _seed_trace(session)
@@ -371,6 +447,8 @@ async def test_cli_and_mcp_give_the_same_package(project: Any, budget: int) -> N
     via_cli, via_mcp = json.loads(cli.output), json.loads(content[0].text)
     assert via_mcp == structured
     assert "master_excerpt" in via_cli["core"]
+    marks = {8000: False, 270: True, 150: "нет ключа"}  # целиком, урезано, L2 не вошёл
+    assert _texts(via_cli)["TS-003"][2] == marks[budget]
     for payload in (via_cli, via_mcp):
         del payload["meta"]["generated_at"]
     assert via_cli == via_mcp
@@ -385,6 +463,10 @@ def test_cli_text_names_trace_and_refuses_unknown_target(project: Any) -> None:
     assert "adr:ADR-001 T ADR-001 — adr:via_task:TS-001" in shown.output
     assert f"{SHA_A} fix [wip]: один — commit:TS-001" in shown.output
     assert "Цель [одна]." in shown.output
+    assert "ждёт: TS-900 (todo)" in shown.output
+    assert "description: Описание [три]" in shown.output
+    assert "acceptance: Критерий" in shown.output
+    assert "тексты урезаны" not in shown.output
     missing = runner.invoke(main, ["ctx", "get", "story", "US-999", "-p", SLUG])
     assert missing.exit_code == 1
     assert "Story not found: 'US-999'" in missing.output

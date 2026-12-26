@@ -784,9 +784,10 @@ def register(mcp: FastMCP) -> None:
         story: ``core.criteria[].scenarios`` — сценарии, что проверяют критерий;
         ``related.scenarios`` — проверяющие историю целиком. ``status`` —
         намерение (draft | confirmed), retired не отдаются; ``evidence`` пока null.
-        ``related.tasks`` — задачи истории со ``status`` и ``type``, открытые первыми.
-        ``related.questions`` — открытые вопросы на историю, её критерии и задачи,
-        плюс решённые на историю и критерии (``resolution``). ``why`` —
+        ``related.tasks`` — задачи истории со ``status`` и ``type``, открытые первыми;
+        ``blocked_by`` — незакрытые задачи, которых ждёт открытая.
+        ``related.questions`` — открытые и решённые (``resolution``) вопросы на
+        историю, её критерии и задачи. ``why`` —
         ``task:implemented_by``, ``question:about:task:<id>``.
 
         story L2: ``related.adrs`` (``why`` — ``adr:via_task:<id>``), ``related.commits``
@@ -794,6 +795,8 @@ def register(mcp: FastMCP) -> None:
         ``related.documents`` (``doc:via_task:<id>``, тело — ``task_doc_get``);
         ``related.vision`` — разделы, из которых история выведена (``derived_from``), с
         ``excerpt``. Не влезло целиком — ``meta.effective_depth`` = ``L1``.
+        Открытые задачи несут ``description`` и ``acceptance``, отдельный
+        ``task_get`` нужен только при ``texts_truncated`` = ``true``.
 
         story / question / adr: слот ``related``, урезанный бюджетом, назван в
         ``meta.related_total`` с общим числом связей, ``meta.truncated`` — ``true``.

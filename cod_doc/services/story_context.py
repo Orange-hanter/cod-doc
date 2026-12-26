@@ -10,7 +10,11 @@
 - ``task:implemented_by`` — задача реализует историю (граф или прежний ``story_link``);
 - ``task:fixes`` — баг чинит сценарий, который проверяет историю или её критерий
   (тип отношения заводит COR-015; до него таких рёбер нет);
-- ``question:<about|blocks>:<ref>`` — вопрос стоит на истории, её критерии или задаче.
+- ``question:<about|blocks|addressed_by>:<ref>`` — вопрос стоит на истории, её критерии
+  или задаче; ``addressed_by`` — задача выполняет ответ.
+
+Открытая задача называет незакрытые задачи, которых ждёт (``blocked_by``), а на L2 несёт
+описание и критерии приёмки (``open_task_texts``, COR-053).
 """
 
 from __future__ import annotations
@@ -18,10 +22,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, TypedDict
 
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
 from cod_doc.domain.entities import Priority, QuestionStatus
 from cod_doc.domain.relations import RefKind
-from cod_doc.infra.models import OpenQuestionModel, TaskModel
+from cod_doc.infra.models import DependencyModel, OpenQuestionModel, TaskModel
 from cod_doc.services import relation_service
 from cod_doc.services.task_status_machine import is_terminal, normalise
 
@@ -37,8 +42,9 @@ _RESOLUTION_EXCERPT_CHARS = 600
 _PRIORITY_ORDER: Final = {p.value: i for i, p in enumerate(Priority)}
 #: Цели вопроса от ближней к дальней: у вопроса с несколькими рёбрами ``why`` — ближняя.
 _TARGET_ORDER: Final = (RefKind.STORY, RefKind.CRITERION, RefKind.TASK)
-#: ``blocks`` раньше ``about``: блокировка важнее упоминания.
-_QUESTION_TYPES: Final = ("blocks", "about")
+#: ``blocks`` раньше ``about``: блокировка важнее упоминания. ``addressed_by`` ведёт
+#: только на задачу: она заведена по ответу, и без него её смысл не виден.
+_QUESTION_TYPES: Final = ("blocks", "about", "addressed_by")
 
 
 class TaskCard(TypedDict):
@@ -51,6 +57,16 @@ class TaskCard(TypedDict):
     priority: str | None
 
 
+class TaskBlocker(TypedDict):
+    task_id: str
+    status: str
+
+
+class TaskTexts(TypedDict):
+    description: str | None
+    acceptance: str | None
+
+
 class StoryTaskEntry(TypedDict):
     ref: str
     title: str | None
@@ -60,6 +76,7 @@ class StoryTaskEntry(TypedDict):
     status: str | None
     type: str | None
     priority: str | None
+    blocked_by: list[TaskBlocker]
 
 
 class QuestionEntry(TypedDict):
@@ -160,6 +177,56 @@ def task_order(card: Mapping[str, object]) -> tuple[bool, bool, int, str]:
     return missing, closed, _rank(card["priority"]), str(card["task_id"])
 
 
+def _is_open(status: str | None) -> bool:
+    """Задача есть в БД и не закрыта."""
+    return status is not None and not is_terminal(status)
+
+
+def _open_blockers(
+    session: Session, project_id: ProjectId, task_ids: Iterable[str]
+) -> dict[str, list[TaskBlocker]]:
+    """Незакрытые задачи, которых ждут ``task_ids``: рёбра ``blocks``, одним запросом.
+
+    Закрытость — как в ``task_service.open_blockers``: ``done`` и ``cancelled``.
+    """
+    waiting, blocker = aliased(TaskModel), aliased(TaskModel)
+    rows = session.execute(
+        select(waiting.task_id, blocker.task_id, blocker.status)
+        .select_from(DependencyModel)
+        .join(waiting, waiting.row_id == DependencyModel.from_task_id)
+        .join(blocker, blocker.row_id == DependencyModel.to_task_id)
+        .where(
+            waiting.project_id == project_id,
+            waiting.task_id.in_(list(task_ids)),
+            DependencyModel.kind == "blocks",
+        )
+        .order_by(blocker.task_id)
+    )
+    found: dict[str, list[TaskBlocker]] = {}
+    for task_id, blocker_id, status in rows:
+        if _is_open(status):
+            found.setdefault(task_id, []).append(
+                {"task_id": blocker_id, "status": normalise(status)}
+            )
+    return found
+
+
+def open_task_texts(
+    session: Session, project_id: ProjectId, tasks: Iterable[StoryTaskEntry]
+) -> dict[str, TaskTexts]:
+    """Описание и критерии приёмки открытых задач по ``task_id``."""
+    wanted = [t["task_id"] for t in tasks if _is_open(t["status"])]
+    rows = session.execute(
+        select(TaskModel.task_id, TaskModel.description, TaskModel.acceptance).where(
+            TaskModel.project_id == project_id, TaskModel.task_id.in_(wanted)
+        )
+    )
+    return {
+        task_id: {"description": description or None, "acceptance": acceptance or None}
+        for task_id, description, acceptance in rows
+    }
+
+
 def story_tasks(
     session: Session,
     project_id: ProjectId,
@@ -169,7 +236,8 @@ def story_tasks(
     """Задачи истории: открытые первыми, затем приоритет и ``task_id``.
 
     ``views`` — уже прочитанные связи истории. Ссылка на задачу, которой нет в БД,
-    держит ту же форму с ``status``/``type`` = ``None`` и идёт последней.
+    держит ту же форму с ``status``/``type`` = ``None`` и идёт последней. ``blocked_by``
+    у закрытой и отсутствующей задачи пуст: ждать ей нечего.
     """
     why = dict.fromkeys(_fixing_tasks(session, project_id, story), "task:fixes")
     why |= {
@@ -179,6 +247,9 @@ def story_tasks(
     }
     cards = task_cards(session, project_id, why)
     ordered = sorted(cards.values(), key=task_order)
+    blockers = _open_blockers(
+        session, project_id, [c["task_id"] for c in ordered if _is_open(c["status"])]
+    )
     return [
         {
             "ref": f"task:{card['task_id']}",
@@ -189,6 +260,7 @@ def story_tasks(
             "status": card["status"],
             "type": card["type"],
             "priority": card["priority"],
+            "blocked_by": blockers.get(card["task_id"], []),
         }
         for card in ordered
     ]
@@ -203,11 +275,11 @@ def _answer(question: OpenQuestionModel) -> str | None:
 def story_questions(
     session: Session, project_id: ProjectId, story: UserStoryModel, task_ids: Iterable[str]
 ) -> list[QuestionEntry]:
-    """Вопросы ``about``/``blocks`` на историю, её критерии и задачи ``task_ids``.
+    """Вопросы на историю, её критерии и задачи ``task_ids`` (связи ``_QUESTION_TYPES``).
 
-    Открытые — все; решённые — только те, что стоят на самой истории или критерии:
-    их ответ меняет её требования. Снятые (``dropped``) ответа не несут и не идут.
-    Порядок: открытые первыми, затем приоритет и ``question_id``.
+    Решённые идут с ответом: он меняет требования истории или работу задачи (COR-053).
+    Снятые (``dropped``) ответа не несут и не идут. Порядок: открытые, решённые на саму
+    историю и критерии, решённые на задачи; внутри — приоритет и ``question_id``.
     """
     own = _own_targets(story)
     targets = own | {(RefKind.TASK, task_id) for task_id in task_ids}
@@ -236,11 +308,14 @@ def story_questions(
         )
     )
     out: list[QuestionEntry] = []
+    on_story: set[str] = set()
     for row in rows:
         _, _, target_ref, relation, direct = min(found[row.question_id])
         is_open = row.status == QuestionStatus.OPEN.value
-        if not is_open and not (direct and row.status == QuestionStatus.RESOLVED.value):
+        if not is_open and row.status != QuestionStatus.RESOLVED.value:
             continue
+        if direct:
+            on_story.add(row.question_id)
         resolution = None if is_open else _answer(row)
         if resolution and len(resolution) > _RESOLUTION_EXCERPT_CHARS:
             resolution = resolution[:_RESOLUTION_EXCERPT_CHARS] + "…"
@@ -260,6 +335,7 @@ def story_questions(
     out.sort(
         key=lambda q: (
             q["status"] != QuestionStatus.OPEN.value,
+            q["status"] != QuestionStatus.OPEN.value and q["question_id"] not in on_story,
             _rank(q["priority"]),
             q["question_id"],
         )

@@ -238,6 +238,25 @@ class TaskRelationCard(RelationCard):
     priority: str | None
 
 
+class TaskBlockerCard(TypedDict):
+    task_id: str
+    status: str
+
+
+class StoryTaskRelationCard(TaskRelationCard):
+    """Задача в пакете истории; ``blocked_by`` — незакрытые задачи, которых она ждёт.
+
+    Последние три ключа есть только на L2 и только у открытой задачи. ``texts_truncated``
+    — тексты урезаны или не вошли в бюджет, полные отдаёт ``task_get``; ``None`` при
+    ``False`` значит, что поле у задачи пустое.
+    """
+
+    blocked_by: list[TaskBlockerCard]
+    description: NotRequired[str | None]
+    acceptance: NotRequired[str | None]
+    texts_truncated: NotRequired[bool]
+
+
 class ScenarioRelationCard(RelationCard):
     """Оборванная ссылка на сценарий держит ту же форму с ``None``."""
 
@@ -300,6 +319,7 @@ type RelatedEntry = (
     | DependencyCard
     | RelationCard
     | TaskRelationCard
+    | StoryTaskRelationCard
     | ScenarioRelationCard
     | QuestionRelationCard
     | AdrRelationCard
