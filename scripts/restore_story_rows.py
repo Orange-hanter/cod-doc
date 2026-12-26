@@ -14,7 +14,8 @@
 добавляются; связь на удалённую задачу или документ пропускается и печатается.
 Историй скрипт не создаёт. Запись идёт через ``story_service`` (ревизии и события),
 одной транзакцией на проект; после неё проект перечитывается и сверяется с планом,
-расхождение откатывает транзакцию.
+расхождение откатывает транзакцию. Перед записью база копируется рядом с собой:
+``state.db.before-restore-<время>``.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
@@ -186,6 +188,22 @@ def apply_plan(session: Session, project_id: ProjectId, plan: Plan) -> None:
     session.flush()
 
 
+def copy_database(url: str) -> Path:
+    """Копия SQLite-базы через backup API: рядом может писать живой сервер."""
+    source = Path(url.removeprefix("sqlite:///"))
+    if not url.startswith("sqlite:///") or not source.is_file():
+        raise SystemExit(f"копирую только файл SQLite, а база проекта — {url.split(':')[0]}")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    target = source.with_name(f"{source.name}.before-restore-{stamp}")
+    src, dst = sqlite3.connect(source), sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return target
+
+
 def run(payload: dict[str, list[StoryRows]], *, apply: bool) -> None:
     from cod_doc.config import Config
     from cod_doc.infra.db import db_for_entry, transactional
@@ -200,6 +218,8 @@ def run(payload: dict[str, list[StoryRows]], *, apply: bool) -> None:
             raise SystemExit(f"проекта {slug!r} нет в реестре узла")
         factory, engine = db_for_entry(entry)
         try:
+            if apply:
+                print(f"\nкопия базы: {copy_database(engine.url.render_as_string())}")
             with transactional(factory) as session:
                 project_id = require_project_id(session, slug)
                 plan = make_plan(session, project_id, backup)

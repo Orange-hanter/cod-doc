@@ -132,7 +132,10 @@ def test_plan_writes_nothing(damaged: tuple[Path, Path]) -> None:
 
 def test_apply_restores_rows_and_is_repeatable(damaged: tuple[Path, Path]) -> None:
     live, backup = damaged
+    before = _sql(live, _CRITERIA)
     assert "записано и сверено с бэкапом" in _run(backup, "--apply")
+    (copy,) = live.parent.glob("state.db.before-restore-*")
+    assert _sql(copy, _CRITERIA) == before
     assert _sql(live, _CRITERIA) == [
         (1, 0, "первый"),
         (1, 1, "второй"),
