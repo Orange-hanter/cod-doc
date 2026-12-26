@@ -148,6 +148,38 @@ def test_edited_in_place_is_imported_by_the_curator_and_the_file_is_untouched(pr
         assert authors == {"agent:curator"}
 
 
+def test_file_of_a_stale_checkout_goes_to_the_report_not_to_the_db(project) -> None:
+    """DEBT-045: ночной прогон возвращал в БД старый текст из отставшей копии."""
+    factory, root = project
+    texts = []
+    for title in ("Alpha 1", "Alpha 2"):
+        with transactional(factory) as session:
+            alpha = doc_service.get(session, _pid(session), "alpha")
+            assert alpha is not None and alpha.row_id is not None
+            doc_service.update_metadata(
+                session,
+                project_id=_pid(session),
+                document_id=alpha.row_id,
+                author="human:test",
+                title=title,
+            )
+            projection_service.export_document(
+                session, alpha.row_id, author="human:test", root_path=root
+            )
+        texts.append((root / "alpha.md").read_text(encoding="utf-8"))
+    (root / "alpha.md").write_text(texts[0], encoding="utf-8")
+
+    with transactional(factory) as session:
+        assert _status(session, root, "alpha") is projection_service.DriftStatus.EDITED_IN_PLACE
+        report = _sweep(session, root)
+
+    assert "alpha" in {item["ref"] for item in report.reported if item["kind"] == "drift"}
+    with transactional(factory, commit=False) as session:
+        alpha = doc_service.get(session, _pid(session), "alpha")
+        assert alpha is not None
+        assert alpha.title == "Alpha 2"
+
+
 def test_second_sweep_on_a_repaired_project_applies_nothing(project) -> None:
     factory, root = project
     _edit_file(root, "alpha.md", "\nПравка на диске.\n")
