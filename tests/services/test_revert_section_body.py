@@ -16,7 +16,7 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service, revert_service, revision_service
 from cod_doc.services.doc_service import _unified_diff
-from cod_doc.services.revert_service import _restore_section_body
+from cod_doc.services.revert_service import restore_section_body
 from cod_doc.services.revision_service import RevertNotSupportedError
 
 LONG = "\n".join(f"строка {i}" for i in range(40))
@@ -43,7 +43,7 @@ def _diff(old: str, new: str) -> str:
     ],
 )
 def test_round_trip(old: str, new: str) -> None:
-    assert _restore_section_body(new, _diff(old, new)) == old
+    assert restore_section_body(new, _diff(old, new)) == old
 
 
 def test_round_trip_on_random_edits() -> None:
@@ -60,24 +60,24 @@ def test_round_trip_on_random_edits() -> None:
         old = "\n".join(old_lines) + rng.choice(["", "\n"])
         new = "\n".join(new_lines) + rng.choice(["", "\n"])
         if old != new:
-            assert _restore_section_body(new, _diff(old, new)) == old, (old, new)
+            assert restore_section_body(new, _diff(old, new)) == old, (old, new)
 
 
 def test_later_edit_elsewhere_survives() -> None:
     new = LONG.replace("строка 20", "правка")
     later = "вставлено\n" + new
-    assert _restore_section_body(later, _diff(LONG, new)) == "вставлено\n" + LONG
+    assert restore_section_body(later, _diff(LONG, new)) == "вставлено\n" + LONG
 
 
 def test_later_edit_of_same_lines_is_refused() -> None:
     new = LONG.replace("строка 20", "правка")
     later = new.replace("правка", "ещё правка")
-    assert _restore_section_body(later, _diff(LONG, new)) is None
+    assert restore_section_body(later, _diff(LONG, new)) is None
 
 
 def test_ambiguous_place_is_refused() -> None:
     new = LONG.replace("строка 20", "правка")
-    assert _restore_section_body(f"x\n{new}\n{new}\n", _diff(LONG, new)) is None
+    assert restore_section_body(f"x\n{new}\n{new}\n", _diff(LONG, new)) is None
 
 
 def test_revert_keeps_whole_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]

@@ -947,6 +947,11 @@ def update_status(
     # канонизация здесь закрывает их разом. Легаси-написание принимается на
     # входе (enum его знает), но в колонку не попадает.
     model.status = TaskStatus(target_status)
+    if target_status != TaskStatus.DONE:
+        # DEBT-076: переоткрытая задача (откат закрытия, reopen) не закрыта —
+        # иначе её находит `completed_since`, а CLI печатает «Completed».
+        model.completed_at = None
+        model.completed_commit = None
     model.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -1849,9 +1854,11 @@ def complete(
         payload={"commit_sha": commit_sha, "reason": reason, "pr": pr},
         summary=f"Task {task_id} completed by {author}",
     )
-    # CLO-031: закрытая задача замка на remote не держит — аренда своей
-    # реплики снимается после коммита (локальный замок снимает task_release).
+    # Закрытая задача замка не держит (DEBT-038): аренда своей реплики на
+    # remote снимается после коммита (CLO-031), локальный замок — здесь.
     checkout_service.schedule_lease_release(session, model, author, agent=None)
+    model.checked_out_by = None
+    model.checked_out_at = None
     search_service.index_task(session, model)
 
     # COD-022: signal plan staleness so callers know projection may be outdated.

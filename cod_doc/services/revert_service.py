@@ -33,7 +33,8 @@ from cod_doc.services.revision_service import (
     RevertNotSupportedError,
     RevisionNotFoundError,
     _revision_in_project,
-    _to_domain,
+    get,
+    head_for_entity,
 )
 
 if TYPE_CHECKING:
@@ -42,7 +43,9 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 
-def revert(session: Session, revision_id: str, *, author: str, project_id: ProjectId) -> Revision:
+def revert(
+    session: Session, revision_id: str, *, author: str, project_id: ProjectId
+) -> Revision | None:
     """Undo a revision by delegating to the entity-owning service.
 
     Dispatches based on `entity_kind` + the `op` field in `revision.diff`:
@@ -55,7 +58,9 @@ def revert(session: Session, revision_id: str, *, author: str, project_id: Proje
       DocService.patch_section.
     * **DOCUMENT** — `op=rename`: restore old doc_key via DocService.rename.
 
-    The inverse operation is written as a new revision (not amending history).
+    The inverse operation is written as a new revision (not amending history)
+    and that revision is returned. ``None`` — the entity already is in the state
+    the revert restores, nothing was written (DEBT-077).
     Raises `RevertNotSupportedError` for ops or entity kinds not listed above.
 
     ``project_id`` обязателен и не принимает ``None``, как у `get` (AFT-022):
@@ -67,6 +72,7 @@ def revert(session: Session, revision_id: str, *, author: str, project_id: Proje
         raise RevisionNotFoundError(f"revision not found: {revision_id!r}")
 
     kind = EntityKind(model.entity_kind)
+    head = head_for_entity(session, kind, model.entity_id, project_id=project_id)
 
     if kind is EntityKind.TASK:
         _revert_task(session, model, author=author, project_id=project_id)
@@ -83,7 +89,10 @@ def revert(session: Session, revision_id: str, *, author: str, project_id: Proje
     else:
         raise RevertNotSupportedError(f"revert not supported for entity_kind={kind.value!r}")
 
-    return _to_domain(model)
+    written = head_for_entity(session, kind, model.entity_id, project_id=project_id)
+    if written is None or written == head:
+        return None
+    return get(session, written, project_id=project_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -242,7 +251,7 @@ def _reverse_hunk(
     return old, pos
 
 
-def _restore_section_body(body: str, diff: str) -> str | None:
+def restore_section_body(body: str, diff: str) -> str | None:
     """Наложить обратный diff на ``body``; ``None`` — он не ложится однозначно.
 
     В diff лежит не тело, а изменённые строки с тремя строками контекста,
@@ -354,7 +363,7 @@ def _revert_section(
             f"row {model.entity_id} now holds anchor {sec.anchor!r} — the row id was "
             "reused after a delete, or the revision cannot be matched to it (ADO-213)"
         )
-    old_body = _restore_section_body(sec.body, model.diff)
+    old_body = restore_section_body(sec.body, model.diff)
     if old_body is None:
         raise RevertNotSupportedError(
             f"revision {model.revision_id} no longer applies to section {sec.anchor!r}: the lines "

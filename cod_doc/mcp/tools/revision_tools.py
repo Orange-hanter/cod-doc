@@ -82,7 +82,7 @@ def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: Projec
 
 class RevertedPayload(TypedDict):
     reverted: str
-    new_revision_id: str
+    new_revision_id: str | None
     author: str
 
 
@@ -210,6 +210,8 @@ def register(mcp: FastMCP) -> None:
         Supported: TASK status/complete/affects_files, SECTION unified-diff, DOCUMENT rename.
         TASK affects_files is restored with ``replace`` to the whole ``old`` set stored
         in the revision. A revision of another project is reported as not found.
+        ``new_revision_id`` is the inverse revision; null — the entity already was in
+        the restored state and nothing was written.
         """
         from cod_doc.infra.db import transactional
         from cod_doc.services import revert_service
@@ -232,6 +234,6 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(str(exc)) from exc
         return {
             "reverted": revision_id,
-            "new_revision_id": new_rev.revision_id,
-            "author": new_rev.author,
+            "new_revision_id": new_rev.revision_id if new_rev is not None else None,
+            "author": author,
         }

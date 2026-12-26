@@ -50,13 +50,12 @@ activity events.
    (CLI: `cod-doc task complete <TASK_ID> -p <slug> --commit <sha>`).
    Валидирует `blocked_by`, из `todo` сам делает checkout-ногу
    `todo → in_progress` (ADO-038), пишет revision + activity event.
-   **Замок `complete` не снимает**: `checked_out_by` остаётся прежним.
-6. **Снятие замка** — `task_release(project, task_id, agent=...)`
-   (CLI: `cod-doc task release <TASK_ID> -p <slug> --agent <имя>`). Без него
-   задача числится захваченной: `checked_out_by` не пустеет, и всё, что читает
-   замок (фильтр `locked` в `task_next_ready`, предупреждение
-   `task_in_progress` в `task_add_dep`), видит её занятой. Не закончил работу —
-   тот же `task_release`, а не тихо брошенный лок.
+   Замок checkout снимает сам.
+6. **Не закончил работу** — `task_release(project, task_id, agent=...)`
+   (CLI: `cod-doc task release <TASK_ID> -p <slug> --agent <имя>`), а не тихо
+   брошенный лок: иначе задача числится захваченной, и всё, что читает замок
+   (фильтр `locked` в `task_next_ready`, предупреждение `task_in_progress` в
+   `task_add_dep`), видит её занятой.
 
 ## Что где лежит
 
