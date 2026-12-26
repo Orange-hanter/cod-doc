@@ -38,8 +38,14 @@ L3 semantic — fail-open: нет эмбеддера → `related.semantic=[]`.
 назван в `meta.related_total` с общим числом связей, `meta.truncated` — `true`.
 Короткие слоты заполняются первыми, задачи идут открытыми вперёд; у задач в пакете
 вопроса и ADR тоже есть `status`, `type` и `priority`.
-CLI — `cod-doc ctx docs|drift|search`,
-не `context get`.
+L2 истории (COR-005) — след её задач, всех, а не только вошедших в бюджет:
+`related.adrs` (`adr:via_task:<id>`, со `status`), `related.commits`
+(`commit:<id>`) и документы задач в `related.documents` (`doc:via_task:<id>`, тело —
+`task_doc_get`). Коммиты берутся из `task.completed_commit` и `commit_link`;
+сокращённый и полный sha одного коммита — одна запись, `task_ids` называет все его
+задачи. Отдаются 20 последних, общее число — в `meta.related_total.commits`. Ключа
+`commits` на L1 нет. Не влез L2 целиком — `meta.effective_depth` = `L1`.
+CLI — `cod-doc ctx get <вид> <id>` (COR-005), тот же пакет, что у MCP.
 
 ## 1. Зачем
 
@@ -145,7 +151,7 @@ CLI — `cod-doc ctx docs|drift|search`,
 |-------------|---------|
 | MCP | `context_get(project, target_kind, target_id, depth="L1", token_budget=8000)` — основной интерфейс для агентов |
 | REST | `GET /api/v1/projects/{slug}/context?target_kind=…&target_id=…&depth=…&token_budget=…` |
-| CLI | отдельной команды нет; ближайшие — `cod-doc ctx docs --include-body`, `ctx search`, `ctx next` (§0). *(planned)* `cod-doc context get` |
+| CLI | `cod-doc ctx get <вид> <id> -p <slug> [--depth L2] [--token-budget 8000] [--json]` — тот же пакет, что у MCP |
 
 ## 7. Результат, пригодный для LLM-prompt
 

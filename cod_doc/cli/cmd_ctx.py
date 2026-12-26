@@ -1,8 +1,8 @@
-"""RFC 22 §3.3/3.4 (SYM-008 / ADO-057): `cod-doc ctx docs|drift|search|next`.
+"""RFC 22 §3.3/3.4 (SYM-008 / ADO-057): `cod-doc ctx docs|get|drift|search|next`.
 
 Read-only подкоманды, которые отдают контекст проекта для внешних
 потребителей (ZAIrgRush, Orakul) поверх тех же сервисов, что и MCP-алиасы
-`ctx_docs` / `ctx_drift` / `curator_next`. Все работают в
+`ctx_docs` / `context_get` / `ctx_drift` / `curator_next`. Все работают в
 ``commit=False``-транзакции, т.е. гарантированно ничего не пишут в БД.
 
 `next` (RFC 25 §3.5, CUR-016) — зеркало MCP-тула `curator_next`: doc card
@@ -21,6 +21,7 @@ from rich.console import Console
 from rich.table import Table
 
 from cod_doc.cli._common import require_project_id_click as _require_project_id
+from cod_doc.domain.entities import ContextDepth, ContextTargetKind
 from cod_doc.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.entities import Document
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.context_types import ContextPayload
     from cod_doc.services.drift_gate_service import GatePayload, GateReport
     from cod_doc.services.projection_service import DriftIssuePayload
 
@@ -195,7 +197,7 @@ def _collect_links_at_risk(
 
 @click.group()
 def ctx() -> None:
-    """Контекст проекта для внешних потребителей (docs / drift / search / next)."""
+    """Контекст проекта для внешних потребителей (docs / get / drift / search / next)."""
 
 
 @ctx.command("docs")
@@ -298,6 +300,89 @@ def ctx_docs(
                 f"  • [{link['source_doc_key']}#{link['source_section_anchor']}] "
                 f"{link['raw']} — {link['broken_reason']}"
             )
+
+
+#: Значение длиннее в текстовом выводе `ctx get` обрезается; целиком — в ``--json``.
+_CTX_GET_VALUE_CHARS = 200
+
+
+def _echo_context(payload: ContextPayload) -> None:
+    """Пакет текстом. Печатает ``click.echo``: rich съел бы ``[…]`` в заголовках."""
+    for key, value in {**payload["target_summary"], **payload["core"]}.items():
+        text = value if isinstance(value, str) else _json.dumps(value, ensure_ascii=False)
+        if value not in (None, "", []):
+            click.echo(f"{key}: {text[:_CTX_GET_VALUE_CHARS]}")
+    meta = payload["meta"]
+    totals = {str(slot): total for slot, total in meta["related_total"].items()}
+    related: dict[str, list[dict[str, object]]] = _json.loads(_json.dumps(payload["related"]))
+    for slot, entries in related.items():
+        if not entries:
+            continue
+        total = totals.get(slot, len(entries))
+        shown = f"{len(entries)} из {total}" if total > len(entries) else str(total)
+        click.echo(f"\n{slot} ({shown}):")
+        for e in entries:
+            ids = ("ref", "sha", "adr_id", "doc_key", "story_id", "task_id", "key")
+            ref = next((e[k] for k in ids if e.get(k)), "—")
+            click.echo(f"  {ref} {e.get('title') or ''} — {e.get('why') or ''}")
+    click.echo(
+        f"\nуровень {meta['effective_depth']} (запрошен {meta['depth']}), "
+        f"токенов {meta['tokens_used']}" + (", урезан бюджетом" if meta["truncated"] else "")
+    )
+
+
+@ctx.command("get")
+@click.argument("target_kind", type=click.Choice([k.value for k in ContextTargetKind]))
+@click.argument("target_id")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option(
+    "--depth",
+    type=click.Choice([d.value for d in ContextDepth]),
+    default=ContextDepth.L1.value,
+    show_default=True,
+    help="L0 — метаданные, L1 — тело и прямые связи, L2 — цепочки и след реализации",
+)
+@click.option(
+    "--token-budget", type=int, default=8000, show_default=True, help="Потолок пакета в токенах"
+)
+@click.option("--json", "as_json", is_flag=True, default=False, help="Вывод в JSON")
+@click.pass_context
+def ctx_get(
+    ctx: click.Context,
+    target_kind: str,
+    target_id: str,
+    project: str,
+    depth: str,
+    token_budget: int,
+    as_json: bool,
+) -> None:
+    """Пакет контекста цели (зеркало MCP ``context_get``): `ctx get story US-001 --depth L2`."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import context_service
+
+    cfg: Config = ctx.obj["config"]
+    factory, engine, _root = _project_session(cfg, project)
+    entry = cfg.get_project(project)
+    try:
+        with transactional(factory, commit=False) as session:
+            payload = context_service.context_get(
+                session,
+                _require_project_id(session, project),
+                target_kind,
+                target_id,
+                depth=depth,
+                token_budget=token_budget,
+                master_content=context_service.read_master(entry.master_path) if entry else None,
+            )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    finally:
+        engine.dispose()
+
+    if as_json:
+        click.echo(_json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    _echo_context(payload)
 
 
 @ctx.command("drift")

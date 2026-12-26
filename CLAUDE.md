@@ -110,6 +110,7 @@ cod-doc doc tree show -p cod-doc          # разделы дерева доку
 cod-doc doc tree classify -p cod-doc      # сухая раскладка по правилам; --apply записывает
 cod-doc doc tree health -p cod-doc        # пробелы в наполненности разделов; --sync пишет findings
 cod-doc ctx docs|drift|search --json     # контекст для промпта в JSON (ctx docs --include-body — с телом)
+cod-doc ctx get story US-001 -p cod-doc --depth L2 --json  # пакет контекста цели (зеркало MCP context_get)
 cod-doc ctx next -p cod-doc --json       # doc card куратора: очередь «что чинить» (зеркало MCP curator_next)
 cod-doc approval list|show|approve|deny -p cod-doc  # предложения куратора (doc_patch): approve исполняет правку
 cod-doc ingest ai_review -p cod-doc --from-pr 123   # findings из артефакта PR через gh; далее finding_promote

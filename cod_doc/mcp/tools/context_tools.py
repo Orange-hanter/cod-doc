@@ -774,7 +774,8 @@ def register(mcp: FastMCP) -> None:
                      - adr      → adr_id (e.g. ``ADR-021``)
                      - story    → story_id (e.g. ``US-023``)
         depth:       ``L0`` (metadata only) | ``L1`` (body + direct relations).
-                     L2/L3 for question/adr/story degrade to L1.
+                     L2 of a story adds ADRs, commits and documents of its
+                     tasks; L2/L3 for question/adr degrade to L1.
         token_budget: Approximate token ceiling (default 8000).
 
         ``core.master_stale`` (рядом с ``core.master_excerpt``, читаемым с диска):
@@ -788,6 +789,11 @@ def register(mcp: FastMCP) -> None:
         плюс решённые на историю и критерии (``resolution``). ``why`` —
         ``task:implemented_by``, ``question:about:task:<id>``.
 
+        story L2: ``related.adrs`` (``why`` — ``adr:via_task:<id>``), ``related.commits``
+        (``commit:<id>``, последние 20, свежие первыми) и документы задач в
+        ``related.documents`` (``doc:via_task:<id>``, тело — ``task_doc_get``). Не влезло
+        целиком — ``meta.effective_depth`` = ``L1``.
+
         story / question / adr: слот ``related``, урезанный бюджетом, назван в
         ``meta.related_total`` с общим числом связей, ``meta.truncated`` — ``true``.
         """
@@ -798,14 +804,6 @@ def register(mcp: FastMCP) -> None:
         with transactional(SessionFactory) as session:
             project_id = require_project_id(session, project)
 
-            # Optionally attach master_content for master_excerpt
-            master_content: str | None = None
-            try:
-                if entry.master_path.exists():
-                    master_content = entry.master_path.read_text(encoding="utf-8")
-            except Exception:
-                pass
-
             return context_service.context_get(
                 session=session,
                 project_id=project_id,
@@ -813,5 +811,5 @@ def register(mcp: FastMCP) -> None:
                 target_id=target_id,
                 depth=depth,
                 token_budget=token_budget,
-                master_content=master_content,
+                master_content=context_service.read_master(entry.master_path),
             )
