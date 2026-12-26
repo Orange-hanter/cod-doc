@@ -169,7 +169,7 @@ async def test_document_and_catalog_payloads_reach_client_unchanged(seeded: Any)
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("kind", list(ContextTargetKind))
-@pytest.mark.parametrize("depth", [ContextDepth.L0, ContextDepth.L1])
+@pytest.mark.parametrize("depth", [ContextDepth.L0, ContextDepth.L1, ContextDepth.L2])
 async def test_context_package_survives_mcp_and_rest(
     seeded: Any, kind: ContextTargetKind, depth: ContextDepth
 ) -> None:

@@ -474,6 +474,47 @@ def neighbours(
     return list(dict.fromkeys((known[uid].key, type_) for uid, type_ in ends if uid in known))
 
 
+def task_adrs(
+    session: Session, *, project_id: ProjectId, task_ids: Iterable[str]
+) -> list[tuple[str, str]]:
+    """Пары (``task_id``, ``adr_id``) для задач ``task_ids`` без повторов, любой тип связи.
+
+    Источники — прежняя ``adr_task`` и рёбра ``relation`` в обе стороны.
+    """
+    wanted = list(task_ids)
+    legacy = session.execute(
+        select(ADRTaskModel.task_id, ADRModel.adr_id)
+        .join(ADRModel, ADRModel.row_id == ADRTaskModel.adr_row_id)
+        .where(ADRModel.project_id == project_id, ADRTaskModel.task_id.in_(wanted))
+        .order_by(ADRModel.adr_id, ADRTaskModel.task_id)
+    )
+    pairs = {(row.task_id, row.adr_id): None for row in legacy}
+    tasks = {
+        hit.uid: hit.key
+        for hit in resolve_many(
+            session, project_id, [EntityRef(_K.TASK, t) for t in wanted]
+        ).values()
+    }
+    if not tasks:
+        return list(pairs)
+    adr, mine = _K.ADR.value, set(tasks)
+    rows = session.execute(
+        select(RelationModel.from_uid, RelationModel.to_uid)
+        .where(
+            RelationModel.project_id == project_id,
+            or_(
+                and_(RelationModel.to_uid.in_(mine), RelationModel.from_kind == adr),
+                and_(RelationModel.from_uid.in_(mine), RelationModel.to_kind == adr),
+            ),
+        )
+        .order_by(RelationModel.row_id)
+    ).all()
+    ends = [(r.to_uid, r.from_uid) if r.to_uid in mine else (r.from_uid, r.to_uid) for r in rows]
+    known = describe(session, project_id, {(_K.ADR, uid) for _, uid in ends if uid})
+    pairs |= {(tasks[task], known[uid].key): None for task, uid in ends if uid in known}
+    return list(pairs)
+
+
 def relations(
     session: Session,
     *,

@@ -17,7 +17,7 @@ from ._types import (
     VerifyReport,
 )
 from .edges import relate, unrelate
-from .read import edges, neighbours, relations
+from .read import edges, neighbours, relations, task_adrs
 from .serialize import (
     EdgePayload,
     RelationTypePayload,
@@ -51,6 +51,7 @@ __all__ = [
     "relation_types",
     "relations",
     "report_to_dict",
+    "task_adrs",
     "type_info_to_dict",
     "unrelate",
     "verify",

@@ -37,6 +37,12 @@ Depth levels:  L0 (metadata only)
 ``why`` вида ``task:implemented_by`` и ``question:about:task:<id>``.
 ``hints.open_questions`` истории — только её вопросы, без срочных по проекту.
 
+L2 истории (COR-005) собирает ``story_trace`` по всем её задачам: ``related.adrs``
+(``adr:via_task:<id>``), ``related.commits`` (``commit:<id>``, есть только на L2+) и
+документы задач в ``related.documents`` (``doc:via_task:<id>``). Коммитов — не больше
+``story_trace.MAX_COMMITS`` последних; при большем числе общее стоит в
+``meta.related_total``, а ``meta.truncated`` не поднимается: больший бюджет не поможет.
+
 Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
 Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
 ``meta.truncated`` поднят. Задачи в нём отсортированы открытыми вперёд.
@@ -88,10 +94,12 @@ from cod_doc.services import (
     relation_service,
     story_context,
     story_service,
+    story_trace,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
+    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -140,7 +148,7 @@ _MAX_SEMANTIC_HITS = 5
 _VALID_DEPTHS = tuple(depth.value for depth in ContextDepth)
 _ADR_FIELD_CHARS = 1500
 #: Цели без собственного L2-материала: L2/L3 для них честно деградирует до L1.
-_NO_L2_KINDS = frozenset({"question", "adr", "story"})
+_NO_L2_KINDS = frozenset({"question", "adr"})
 _RELATED_SLOT: Final[dict[RefKind, RelatedSlot]] = {
     RefKind.DOCUMENT: "documents",
     RefKind.SECTION: "documents",
@@ -287,9 +295,11 @@ class _Packet:
     related: ContextRelated
     hints: ContextHints
     semantic_query: str = ""
-    l2_slot: Literal["documents", "dependencies"] = "documents"
-    l2_entries: list[RelatedEntry] | None = None
-    #: Сколько связей в слоте всего — только для слотов, урезанных бюджетом (COR-045).
+    #: Добавляется к слотам ``related`` целиком или не добавляется вовсе.
+    l2: dict[RelatedSlot, list[RelatedEntry]] | None = None
+    #: Итоги слотов L2, урезанных потолком; уходят в ``related_total`` вместе с ``l2``.
+    l2_total: dict[RelatedSlot, int] = field(default_factory=dict)
+    #: Сколько связей в слоте всего — только для урезанных слотов (COR-045).
     related_total: dict[RelatedSlot, int] = field(default_factory=dict)
 
     def put_related(self, slot: RelatedSlot, entries: list[RelatedEntry], budget: _Budget) -> None:
@@ -1013,7 +1023,13 @@ def _build_adr_context(
 
 
 def _build_story_context(
-    session: Session, project_id: ProjectId, story_id: str, depth: str, budget: _Budget
+    session: Session,
+    project_id: ProjectId,
+    story_id: str,
+    depth: str,
+    budget: _Budget,
+    *,
+    wants_l2: bool = False,
 ) -> _Packet:
     story = session.execute(
         select(UserStoryModel).where(
@@ -1074,6 +1090,14 @@ def _build_story_context(
     _relations_into(packet, session, project_id, views, budget, own=own)
     hints = story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS)
     packet.hints["open_questions"] = _affordable([_question_hint(h) for h in hints], budget)
+    if wants_l2:
+        trace = story_trace.story_trace(
+            session,
+            project_id,
+            [t["task_id"] for t in tasks],
+            known_adrs=frozenset(str(a.get("ref")) for a in packet.related["adrs"]),
+        )
+        packet.l2, packet.l2_total = trace.slots, trace.total
     return packet
 
 
@@ -1246,8 +1270,7 @@ def _assemble(
             raise ValueError(f"Document not found: {target_id!r}")
         packet = _build_document_context(session, project_id, doc, base_depth, budget)
         if wants_l2:
-            packet.l2_slot = "documents"
-            packet.l2_entries = _l2_document_links(session, doc)
+            packet.l2 = {"documents": _l2_document_links(session, doc)}
         return packet
 
     if target_kind == "task":
@@ -1256,8 +1279,7 @@ def _assemble(
             raise ValueError(f"Task not found: {target_id!r}")
         packet = _build_task_context(session, project_id, task, base_depth, budget)
         if wants_l2:
-            packet.l2_slot = "dependencies"
-            packet.l2_entries = _l2_task_chains(session, task)
+            packet.l2 = {"dependencies": _l2_task_chains(session, task)}
         return packet
 
     if target_kind == "plan":
@@ -1279,7 +1301,9 @@ def _assemble(
         return _build_adr_context(session, project_id, target_id, base_depth, budget)
 
     if target_kind == "story":
-        return _build_story_context(session, project_id, target_id, base_depth, budget)
+        return _build_story_context(
+            session, project_id, target_id, base_depth, budget, wants_l2=wants_l2
+        )
 
     raise ValueError(
         f"Unknown target_kind {target_kind!r}. Expected one of: {', '.join(ContextTargetKind)}"
@@ -1349,6 +1373,14 @@ def _master_stale(session: Session, project_id: ProjectId) -> bool:
     }
 
 
+def read_master(path: Path) -> str | None:
+    """Текст MASTER.md для ``master_content``; нет файла или не читается — ``None``."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return None
+
+
 def context_get(
     session: Session,
     project_id: ProjectId,
@@ -1367,9 +1399,10 @@ def context_get(
     target_kind:    One of ``document``, ``task``, ``plan``, ``module``, ``question``,
                     ``adr``, ``story``.
     target_id:      doc_key / task_id / plan scope / module_id / question_id / adr_id /
-                    story_id. Для question/adr/story L2/L3 деградирует до L1.
+                    story_id. Для question/adr L2/L3 деградирует до L1.
     depth:          ``L0`` (metadata) | ``L1`` (body + direct relations) |
-                    ``L2`` (L1 + dependency chains + cross-document links) |
+                    ``L2`` (L1 + dependency chains + cross-document links; у story —
+                    ADR, коммиты и документы её задач) |
                     ``L3`` (L2 + semantic search hits when embeddings are configured).
     token_budget:   Token ceiling, который соблюдается (CUR-014):
                     ``meta.tokens_used <= token_budget`` для всего пакета,
@@ -1416,12 +1449,14 @@ def context_get(
             budget,
         )
 
-    # L2: цепочки и кросс-ссылки идут в пакет только целиком. Не влезли —
+    # L2: цепочки, кросс-ссылки и след реализации истории идут в пакет только целиком. Не влезли —
     # пакет честно деградирует до L1, вместо тихого перебора бюджета.
     effective_depth = "L1" if target_kind in _NO_L2_KINDS and depth in {"L2", "L3"} else depth
-    if packet.l2_entries is not None:
-        if budget.afford(_entries_cost(packet.l2_entries)):
-            packet.related[packet.l2_slot] = packet.l2_entries
+    if packet.l2 is not None:
+        if budget.afford(sum(_entries_cost(entries) for entries in packet.l2.values())):
+            for slot, entries in packet.l2.items():
+                packet.related[slot] = [*packet.related.get(slot, []), *entries]
+            packet.related_total |= packet.l2_total
         else:
             effective_depth = "L1"
 

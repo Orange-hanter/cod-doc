@@ -14,7 +14,15 @@ from cod_doc.services.serializers import PersonaRefPayload  # noqa: TC001
 
 #: Слоты ``related``, которые заполняются карточками (``semantic`` — отдельно).
 type RelatedSlot = Literal[
-    "documents", "tasks", "stories", "dependencies", "adrs", "questions", "scenarios", "code"
+    "documents",
+    "tasks",
+    "stories",
+    "dependencies",
+    "adrs",
+    "commits",
+    "questions",
+    "scenarios",
+    "code",
 ]
 
 
@@ -246,9 +254,36 @@ class QuestionRelationCard(RelationCard):
     resolved_by_adr: str | None
 
 
+class AdrRelationCard(RelationCard):
+    """ADR задачи в пакете истории (L2)."""
+
+    adr_id: str
+    status: str
+
+
+class StoryTaskDocCard(TaskDocCard):
+    """Документ задачи истории (L2): читается ``task_doc_get(task_id, key)``."""
+
+    task_id: str
+
+
+class CommitCard(TypedDict):
+    """Коммит задач истории (L2); ``title`` — ``None``, если ``git log`` не импортирован.
+
+    ``ts`` — дата коммита, без импорта — время закрытия задачи.
+    """
+
+    sha: str
+    title: str | None
+    why: str
+    task_ids: list[str]
+    ts: str | None
+
+
 type RelatedEntry = (
     DocumentCard
     | TaskDocCard
+    | StoryTaskDocCard
     | AdrCard
     | DocumentLinkCard
     | StoryCard
@@ -258,6 +293,8 @@ type RelatedEntry = (
     | TaskRelationCard
     | ScenarioRelationCard
     | QuestionRelationCard
+    | AdrRelationCard
+    | CommitCard
 )
 
 
@@ -267,6 +304,7 @@ class ContextRelated(TypedDict, total=False):
     stories: list[RelatedEntry]
     dependencies: list[RelatedEntry]
     adrs: list[RelatedEntry]
+    commits: list[RelatedEntry]
     questions: list[RelatedEntry]
     scenarios: list[RelatedEntry]
     code: list[RelatedEntry]
