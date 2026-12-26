@@ -325,6 +325,8 @@ def _echo_context(payload: ContextPayload) -> None:
             ids = ("ref", "sha", "adr_id", "doc_key", "story_id", "task_id", "key")
             ref = next((e[k] for k in ids if e.get(k)), "—")
             click.echo(f"  {ref} {e.get('title') or ''} — {e.get('why') or ''}")
+            if excerpt := e.get("excerpt"):
+                click.echo(f"    {str(excerpt)[:_CTX_GET_VALUE_CHARS]}")
     click.echo(
         f"\nуровень {meta['effective_depth']} (запрошен {meta['depth']}), "
         f"токенов {meta['tokens_used']}" + (", урезан бюджетом" if meta["truncated"] else "")

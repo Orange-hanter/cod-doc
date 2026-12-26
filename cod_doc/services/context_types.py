@@ -20,6 +20,7 @@ type RelatedSlot = Literal[
     "dependencies",
     "adrs",
     "commits",
+    "vision",
     "questions",
     "scenarios",
     "code",
@@ -267,6 +268,14 @@ class StoryTaskDocCard(TaskDocCard):
     task_id: str
 
 
+class VisionCard(RelationCard):
+    """Откуда выведена история (L2): ``excerpt`` — начало раздела или документа."""
+
+    doc_key: str
+    anchor: str | None
+    excerpt: str
+
+
 class CommitCard(TypedDict):
     """Коммит задач истории (L2); ``title`` — ``None``, если ``git log`` не импортирован.
 
@@ -295,6 +304,7 @@ type RelatedEntry = (
     | QuestionRelationCard
     | AdrRelationCard
     | CommitCard
+    | VisionCard
 )
 
 
@@ -305,6 +315,7 @@ class ContextRelated(TypedDict, total=False):
     dependencies: list[RelatedEntry]
     adrs: list[RelatedEntry]
     commits: list[RelatedEntry]
+    vision: list[RelatedEntry]
     questions: list[RelatedEntry]
     scenarios: list[RelatedEntry]
     code: list[RelatedEntry]

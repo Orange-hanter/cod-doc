@@ -1,4 +1,4 @@
-"""COR-005 (RFC 43 §3.3, §9): L2 истории — ADR, коммиты и документы её задач."""
+"""COR-005, COR-006 (RFC 43 §3.3, §9): L2 истории — след её задач и видение."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ from click.testing import CliRunner
 
 from cod_doc.cli import main
 from cod_doc.config import Config, ProjectEntry
-from cod_doc.domain.entities import ADRStatus, Priority, UserStoryStatus
+from cod_doc.domain.entities import (
+    ADRStatus,
+    DocumentStatus,
+    DocumentType,
+    Priority,
+    UserStoryStatus,
+)
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     CommitLinkModel,
@@ -24,6 +30,7 @@ from cod_doc.mcp.server import mcp
 from cod_doc.services import (
     adr_service,
     context_service,
+    doc_service,
     relation_service,
     story_service,
     story_trace,
@@ -253,6 +260,79 @@ def test_task_documents_join_l1_documents(seeded: tuple[Session, int]) -> None:
     ]
 
 
+def _vision_doc(session: Session, pid: int, preamble: str = "") -> None:
+    doc = doc_service.create(
+        session,
+        project_id=pid,
+        doc_key="docs/VISION",
+        type=DocumentType.GUIDE,
+        status=DocumentStatus.ACTIVE,
+        title="Видение",
+        author=AUTHOR,
+        owner=AUTHOR,
+        path="docs/VISION.md",
+        preamble=preamble,
+        reindex=False,
+    )
+    assert doc.row_id is not None
+    sections = (("empty", " "), ("goal", "Цель [одна]."), ("long", "д" * 700))
+    for position, (anchor, body) in enumerate(sections):
+        doc_service.add_section(
+            session,
+            document_id=doc.row_id,
+            project_id=pid,
+            anchor=anchor,
+            heading=f"H {anchor}",
+            level=2,
+            position=position,
+            body=body,
+            author=AUTHOR,
+        )
+
+
+def test_vision_sections_come_with_excerpt(seeded: tuple[Session, int]) -> None:
+    session, pid = seeded
+    _vision_doc(session, pid)
+    for anchor in ("goal", "long"):
+        _relate(session, pid, "story:US-001", "derived_from", f"section:docs/VISION#{anchor}")
+    vision = _story(session, pid)["related"]["vision"]
+    assert vision[0] == {
+        "ref": "section:docs/VISION#goal",
+        "title": "H goal",
+        "why": "vision:derived_from",
+        "resolved": True,
+        "doc_key": "docs/VISION",
+        "anchor": "goal",
+        "excerpt": "Цель [одна].",
+    }
+    assert vision[1]["excerpt"] == "д" * 600 + "…"
+    l1 = _story(session, pid, "L1")["related"]
+    assert "vision" not in l1
+    assert [d["why"] for d in l1["documents"]] == ["derived_from", "derived_from"]
+
+
+@pytest.mark.parametrize(
+    ("preamble", "expected"), [("", "Цель [одна]."), ("Вступление", "Вступление")]
+)
+def test_vision_document_gives_its_opening(
+    seeded: tuple[Session, int], preamble: str, expected: str
+) -> None:
+    session, pid = seeded
+    _vision_doc(session, pid, preamble)
+    _relate(session, pid, "document:docs/VISION", "derives", "story:US-001")
+    (card,) = _story(session, pid)["related"]["vision"]
+    assert (card["ref"], card["anchor"]) == ("document:docs/VISION", None)
+    assert card["excerpt"] == expected
+
+
+def test_derived_from_task_is_refused_with_allowed_kinds(seeded: tuple[Session, int]) -> None:
+    session, pid = seeded
+    with pytest.raises(relation_service.RelationError) as exc:
+        _relate(session, pid, "story:US-001", "derived_from", "task:TS-001")
+    assert "'derived_from' не определена для story → task" in str(exc.value)
+    assert "'derived_from' определена для: story → document, section." in str(exc.value)
+
+
 def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, int]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-001")
@@ -271,6 +351,8 @@ def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, int]) -> N
 def _seed_trace(session: Session) -> None:
     pid = _pid(session)
     _adr(session, pid, "ADR-001", "TS-001")
+    _vision_doc(session, pid)
+    _relate(session, pid, "story:US-001", "derived_from", "section:docs/VISION#goal")
     _link(session, pid, "TS-001", SHA_A, DAY[0], "fix [wip]: один")
     _complete(session, "TS-002", "abc1234", DAY[3])
 
@@ -302,6 +384,7 @@ def test_cli_text_names_trace_and_refuses_unknown_target(project: Any) -> None:
     assert shown.exit_code == 0, shown.output
     assert "adr:ADR-001 T ADR-001 — adr:via_task:TS-001" in shown.output
     assert f"{SHA_A} fix [wip]: один — commit:TS-001" in shown.output
+    assert "Цель [одна]." in shown.output
     missing = runner.invoke(main, ["ctx", "get", "story", "US-999", "-p", SLUG])
     assert missing.exit_code == 1
     assert "Story not found: 'US-999'" in missing.output

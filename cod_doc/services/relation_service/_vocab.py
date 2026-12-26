@@ -13,7 +13,7 @@ from cod_doc.domain.relation_types import (
     Vocabulary,
     VocabularyConflictError,
 )
-from cod_doc.domain.relations import RefKind
+from cod_doc.domain.relations import ENTITY_KINDS, RefKind
 from cod_doc.infra.models import RelationTypeModel
 
 from ._types import RelationError
@@ -84,6 +84,23 @@ def check_backend(rt: RelationType, token: str) -> None:
         )
 
 
+def _kinds(kinds: frozenset[RefKind]) -> str:
+    return "любой" if kinds >= ENTITY_KINDS else ", ".join(sorted(k.value for k in kinds))
+
+
+def _known_pairs(loaded: Loaded, token: str) -> str:
+    """Пары видов, для которых токен определён; незнакомый токен — пустая строка."""
+    pairs: list[str] = []
+    for rt in loaded.types:
+        if rt in loaded.deprecated:
+            continue
+        if token == rt.name or token in rt.aliases:
+            pairs.append(f"{_kinds(rt.from_kinds)} → {_kinds(rt.to_kinds)}")
+        elif token == rt.inverse:
+            pairs.append(f"{_kinds(rt.to_kinds)} → {_kinds(rt.from_kinds)}")
+    return "; ".join(dict.fromkeys(pairs))
+
+
 def unknown_type_error(
     loaded: Loaded, token: str, from_ref: str, to_ref: str, f: RefKind, t: RefKind
 ) -> RelationError:
@@ -114,6 +131,8 @@ def unknown_type_error(
             + (f"; обратные: {', '.join(inverses)}" if inverses else "")
             + "."
         )
+    if pairs := _known_pairs(loaded, token):
+        hint += f"\n{token!r} определена для: {pairs}."
     example = similar[0] if similar else (names[0].split(" ")[0] if names else "relates_to")
     hint += f'\nПример: relate(from_ref="{from_ref}", type="{example}", to_ref="{to_ref}")'
     return RelationError([msg], hint)

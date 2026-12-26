@@ -791,8 +791,9 @@ def register(mcp: FastMCP) -> None:
 
         story L2: ``related.adrs`` (``why`` — ``adr:via_task:<id>``), ``related.commits``
         (``commit:<id>``, последние 20, свежие первыми) и документы задач в
-        ``related.documents`` (``doc:via_task:<id>``, тело — ``task_doc_get``). Не влезло
-        целиком — ``meta.effective_depth`` = ``L1``.
+        ``related.documents`` (``doc:via_task:<id>``, тело — ``task_doc_get``);
+        ``related.vision`` — разделы, из которых история выведена (``derived_from``), с
+        ``excerpt``. Не влезло целиком — ``meta.effective_depth`` = ``L1``.
 
         story / question / adr: слот ``related``, урезанный бюджетом, назван в
         ``meta.related_total`` с общим числом связей, ``meta.truncated`` — ``true``.

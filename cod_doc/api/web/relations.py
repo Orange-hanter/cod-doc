@@ -67,6 +67,8 @@ LABELS = {
     "implements": "Реализует",
     "specified_in": "Описано в",
     "specifies": "Описывает",
+    "derived_from": "Выведена из",
+    "derives": "Порождает",
     "acted_by": "Исполнитель",
     "acts_in": "Исполняет",
     "concerns": "В интересах",

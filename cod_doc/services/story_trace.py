@@ -1,6 +1,9 @@
-"""След реализации истории: L2 пакета ``context_get(story)`` (COR-005, RFC 43 §3.3, §9).
+"""Истоки и след истории: L2 пакета ``context_get(story)`` (RFC 43 §3.3, §9).
 
-Три слота собираются по задачам истории (``story_context.story_tasks``) — по всем, а не
+``story_vision`` (COR-006) — из чего история выведена: разделы и документы по рёбрам
+``derived_from`` с выдержкой, ``why="vision:derived_from"``.
+
+``story_trace`` (COR-005) — чем она реализована. Три слота собираются по задачам истории (``story_context.story_tasks``) — по всем, а не
 по тем, что влезли в бюджет L1:
 
 - ``adrs`` — ADR задач, ``why="adr:via_task:<task_id>"``;
@@ -23,11 +26,21 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
 
-from cod_doc.infra.models import ADRModel, CommitLinkModel, TaskDocumentModel, TaskModel
+from cod_doc.domain.relations import RefKind
+from cod_doc.infra import ordering
+from cod_doc.infra.models import (
+    ADRModel,
+    CommitLinkModel,
+    DocumentModel,
+    SectionModel,
+    TaskDocumentModel,
+    TaskModel,
+)
 from cod_doc.services import relation_service
+from cod_doc.services.entity_ref import resolve_many
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -38,6 +51,7 @@ if TYPE_CHECKING:
         RelatedEntry,
         RelatedSlot,
         StoryTaskDocCard,
+        VisionCard,
     )
 
 #: Столько последних коммитов идёт в пакет; сколько их всего — в ``StoryTrace.total``.
@@ -45,6 +59,7 @@ MAX_COMMITS: Final = 20
 #: Короче этого sha — не сокращение, а что угодно: сравнивается только целиком.
 _MIN_SHA_PREFIX: Final = 7
 _COMMIT_TITLE_CHARS: Final = 80
+_VISION_EXCERPT_CHARS: Final = 600
 _NO_DATE: Final = datetime.min.replace(tzinfo=UTC)
 
 
@@ -180,6 +195,56 @@ def _task_documents(
         }
         for row in sorted(rows, key=lambda r: order[r.task_id])
     ]
+
+
+def _document_opening(session: Session, document_id: int) -> str:
+    """Начало документа: вступление, а без него — первый непустой раздел."""
+    preamble = session.scalar(
+        select(DocumentModel.preamble).where(DocumentModel.row_id == document_id)
+    )
+    if preamble and preamble.strip():
+        return preamble
+    bodies = session.scalars(
+        select(SectionModel.body)
+        .where(SectionModel.document_id == document_id)
+        .order_by(*ordering.order_by(SectionModel))
+    )
+    return next((body for body in bodies if body.strip()), "")
+
+
+def story_vision(
+    session: Session, project_id: ProjectId, views: Iterable[relation_service.RelationView]
+) -> list[VisionCard]:
+    """Разделы и документы, из которых выведена история, в порядке записи рёбер.
+
+    ``views`` — уже прочитанные связи истории.
+    """
+    sources = [v.other for v in views if v.type == "derived_from" and v.other and v.resolved]
+    found = resolve_many(session, project_id, sources)
+    cards: list[VisionCard] = []
+    for ref in sources:
+        hit = found.get(ref)
+        if hit is None:
+            continue
+        doc_key, _, anchor = ref.key.partition("#")
+        if ref.kind is RefKind.SECTION:
+            body = session.get_one(SectionModel, hit.row_id).body
+        else:
+            body = _document_opening(session, hit.row_id)
+        text = body.strip()
+        cut = len(text) > _VISION_EXCERPT_CHARS
+        cards.append(
+            {
+                "ref": str(ref),
+                "title": hit.title,
+                "why": "vision:derived_from",
+                "resolved": True,
+                "doc_key": doc_key,
+                "anchor": anchor or None,
+                "excerpt": text[:_VISION_EXCERPT_CHARS] + "…" if cut else text,
+            }
+        )
+    return cards
 
 
 def story_trace(

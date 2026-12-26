@@ -44,7 +44,10 @@ L2 истории (COR-005) — след её задач, всех, а не то
 `task_doc_get`). Коммиты берутся из `task.completed_commit` и `commit_link`;
 сокращённый и полный sha одного коммита — одна запись, `task_ids` называет все его
 задачи. Отдаются 20 последних, общее число — в `meta.related_total.commits`. Ключа
-`commits` на L1 нет. Не влез L2 целиком — `meta.effective_depth` = `L1`.
+`commits` на L1 нет. `related.vision` (COR-006, только L2) — разделы и документы, из
+которых история выведена (связь `derived_from`), с `excerpt` до 600 символов и
+`why` = `vision:derived_from`; на L1 та же связь стоит в `related.documents` без
+выдержки. Не влез L2 целиком — `meta.effective_depth` = `L1`.
 CLI — `cod-doc ctx get <вид> <id>` (COR-005), тот же пакет, что у MCP.
 
 ## 1. Зачем
