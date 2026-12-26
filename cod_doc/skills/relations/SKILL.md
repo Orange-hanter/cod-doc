@@ -48,7 +48,8 @@ description: |
 ## Какой тип
 
 Бери самый узкий тип пары: `implemented_by` (история → задача),
-`specified_in` (история/сценарий → документ), `verifies`, `addressed_by`,
+`specified_in` (история/сценарий → документ), `derived_from` (история →
+раздел видения или документ, из которого она выведена), `verifies`, `addressed_by`,
 `resolved_by`, `decided_in`, `duplicates`, `splits_into`, `depends_on`
 (история → история). Направление читай по имени: `A depends_on B` — A
 зависит от B; `required_by` — то же с концами наоборот.

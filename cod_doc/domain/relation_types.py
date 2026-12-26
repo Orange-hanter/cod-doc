@@ -31,6 +31,7 @@ KNOWN_CONSUMERS: frozenset[str] = frozenset(
         "story_service.list_for_project",
         "section_summary_service.dominant_personas",
         "search_service.index_story",
+        "story_trace.story_vision",
     }
 )
 
@@ -105,6 +106,7 @@ _ROLES = "story_service.role_labels"
 _STORIES = "story_service.list_for_project"
 _SUMMARY = "section_summary_service.dominant_personas"
 _SEARCH = "search_service.index_story"
+_VISION = "story_trace.story_vision"
 
 #: Рёбра история → роль пишет только `story_service.set_personas`: инварианты
 #: (RFC 42 §3.2, §3.6) проверяются на весь набор, а не на одно ребро.
@@ -158,6 +160,14 @@ BUILTIN_TYPES: tuple[RelationType, ...] = (
         {_K.DOCUMENT, _K.SECTION},
         {_L1, _WEB},
         "где описано",
+    ),
+    _t(
+        "derived_from",
+        "derives",
+        {_K.STORY},
+        {_K.DOCUMENT, _K.SECTION},
+        {_VISION, _WEB},
+        "история выведена из видения",
     ),
     _t(
         "acted_by",

@@ -43,6 +43,9 @@ L2 истории (COR-005) собирает ``story_trace`` по всем её 
 документы задач в ``related.documents`` (``doc:via_task:<id>``). Коммитов — не больше
 ``story_trace.MAX_COMMITS`` последних; при большем числе общее стоит в
 ``meta.related_total``, а ``meta.truncated`` не поднимается: больший бюджет не поможет.
+``related.vision`` (COR-006, тоже только на L2+) — разделы и документы, из которых
+история выведена (``derived_from``), с выдержкой до 600 символов. Сама связь видна и на
+L1, в ``related.documents``, без выдержки.
 
 Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
 Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
@@ -1116,7 +1119,9 @@ def _build_story_context(
             [t["task_id"] for t in tasks],
             known_adrs=frozenset(str(a.get("ref")) for a in packet.related["adrs"]),
         )
-        packet.l2, packet.l2_total = trace.slots, trace.total
+        vision = story_trace.story_vision(session, project_id, views)
+        packet.l2 = {"vision": [*vision], **trace.slots}
+        packet.l2_total = trace.total
     return packet
 
 
@@ -1421,7 +1426,7 @@ def context_get(
                     story_id. Для question/adr L2/L3 деградирует до L1.
     depth:          ``L0`` (metadata) | ``L1`` (body + direct relations) |
                     ``L2`` (L1 + dependency chains + cross-document links; у story —
-                    ADR, коммиты и документы её задач) |
+                    ADR, коммиты и документы её задач, выдержки видения) |
                     ``L3`` (L2 + semantic search hits when embeddings are configured).
     token_budget:   Token ceiling, который соблюдается (CUR-014):
                     ``meta.tokens_used <= token_budget`` для всего пакета,
