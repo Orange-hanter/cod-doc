@@ -127,9 +127,9 @@ def doc_to_dict(d: Document) -> DocPayload:
     return {
         "doc_key": d.doc_key,
         "title": d.title,
-        "type": d.type.value,
-        "status": d.status.value,
-        "sensitivity": d.sensitivity.value,
+        "type": str(d.type),
+        "status": str(d.status),
+        "sensitivity": str(d.sensitivity),
         "source_of_truth": d.source_of_truth,
         "owner": d.owner,
         "path": d.path,

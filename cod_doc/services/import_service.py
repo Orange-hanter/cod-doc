@@ -228,7 +228,7 @@ def _coerce_enum[ENUM: StrEnum](
     if alias is not None:
         sink.append(CoercedField(field=field_name, raw=text, applied=alias.value, reason="alias"))
         return alias
-    sink.append(CoercedField(field=field_name, raw=text, applied=default.value, reason="unknown"))
+    sink.append(CoercedField(field=field_name, raw=text, applied=str(default), reason="unknown"))
     return default
 
 
@@ -270,7 +270,7 @@ def _frontmatter_with_effective_defaults(
 ) -> dict[str, YamlValue]:
     """Store DB-effective defaults required by metadata audit."""
     stored = dict(frontmatter)
-    stored.setdefault("sensitivity", sensitivity.value)
+    stored.setdefault("sensitivity", str(sensitivity))
     return stored
 
 
@@ -775,26 +775,26 @@ def _update_existing_document_metadata(
     model.type = _coerce_enum(
         DocumentType,
         fm.get("type"),
-        DocumentType(model.type),
+        model.type,
         field_name="type",
         sink=sink,
         aliases=ALIEN_TYPE_ALIASES,
-    ).value
+    )
     model.status = _coerce_enum(
         DocumentStatus,
         fm.get("status"),
-        DocumentStatus(model.status),
+        model.status,
         field_name="status",
         sink=sink,
         aliases=ALIEN_STATUS_ALIASES,
-    ).value
+    )
     model.sensitivity = _coerce_enum(
         Sensitivity,
         fm.get("sensitivity"),
-        Sensitivity(model.sensitivity),
+        model.sensitivity,
         field_name="sensitivity",
         sink=sink,
-    ).value
+    )
     if "owner" in fm:
         model.owner = str(fm["owner"]) if fm["owner"] else None
     elif not model.owner:
@@ -804,9 +804,7 @@ def _update_existing_document_metadata(
     model.preamble = parsed.preamble or ""
     model.frontmatter_raw = parsed.frontmatter_raw or ""
     model.title_in_body = parsed.title_h1 is not None
-    model.frontmatter_json = _frontmatter_with_effective_defaults(
-        fm, sensitivity=Sensitivity(model.sensitivity)
-    )
+    model.frontmatter_json = _frontmatter_with_effective_defaults(fm, sensitivity=model.sensitivity)
     model.last_updated = datetime.now(UTC)
     session.flush()
 

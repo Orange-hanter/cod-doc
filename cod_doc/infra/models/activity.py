@@ -12,9 +12,11 @@ from datetime import datetime  # noqa: TC003
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import ActorKind
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, _utcnow
+from .types import StrEnumType
 
 
 class ActivityEventModel(Base):
@@ -45,7 +47,7 @@ class ActivityEventModel(Base):
     # actor_kind: домен-словарь domain.entities.ActorKind —
     # 'human' | 'agent' | 'orchestrator' | 'routine' | 'system' | 'cli' | 'api'.
     # Выводить из строки-автора только через actor_kind_for_author (ADR-012).
-    actor_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_kind: Mapped[ActorKind] = mapped_column(StrEnumType(ActorKind, 32), nullable=False)
     # actor_id: user identifier, agent run_id, routine name, etc.
     actor_id: Mapped[str | None] = mapped_column(String(128))
     # run_id from agent_run table; NULL for direct human actions.

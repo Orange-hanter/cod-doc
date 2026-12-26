@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import DocNode, DocumentType, EntityKind
+from cod_doc.domain.entities import DocNode, EntityKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import DocNodeModel, DocumentModel
 from cod_doc.infra.repositories import DocNodeRepository, DocumentRepository
@@ -568,7 +568,7 @@ def classify_project(
     for doc in docs:
         if only_unplaced and doc.node_id is not None:
             continue
-        placement = doc_taxonomy.classify(doc.doc_key, DocumentType(doc.type), rules=rules)
+        placement = doc_taxonomy.classify(doc.doc_key, doc.type, rules=rules)
         # Правило может указывать на раздел, которого в этом проекте нет:
         # дерево правится руками. Такой документ честнее оставить в Инбоксе,
         # чем заводить раздел молча.

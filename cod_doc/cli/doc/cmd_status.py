@@ -58,7 +58,7 @@ def doc_status(
         if d is None or d.row_id is None:
             console.print(f"[red]Document '{doc_key}' not found.[/red]")
             sys.exit(1)
-        old_status = d.status.value
+        old_status = str(d.status)
         doc_service.update_status(
             session,
             project_id=project_id,

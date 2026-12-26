@@ -25,6 +25,7 @@ from cod_doc.domain.entities import (
     AssistSessionStatus,
     EntityKind,
     QuestionLinkKind,
+    Sensitivity,
     canonical_task_status,
 )
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind, RefSyntaxError, parse_ref
@@ -79,6 +80,7 @@ __all__ = [
     "COMMENTS_TOKENS",
     "DIFF_CHARS",
     "MIN_ITEM_TOKENS",
+    "OPEN_SENSITIVITIES",
     "PER_ITEM_TOKENS",
     "READY_MAX",
     "THREAD_TAIL",
@@ -104,6 +106,9 @@ __all__ = [
     "revision_refs",
     "source_closed",
 ]
+
+#: Метки, с которыми документ можно отдать модели; незнакомая — закрыта, как restricted.
+OPEN_SENSITIVITIES: Final = frozenset(Sensitivity) - {Sensitivity.RESTRICTED}
 
 PER_ITEM_TOKENS: Final = 600
 THREAD_TAIL: Final = 6
@@ -268,7 +273,7 @@ def doc_refusal(
     doc = _doc_row(session, project_id, doc_key)
     if doc is None:
         return "not-found"
-    return "restricted" if doc.sensitivity == "restricted" else None
+    return None if doc.sensitivity in OPEN_SENSITIVITIES else "restricted"
 
 
 def _refusal(

@@ -38,9 +38,9 @@ def doc_list(ctx: click.Context, project: str, as_json: bool) -> None:
                     {
                         "doc_key": d.doc_key,
                         "title": d.title,
-                        "type": d.type.value,
-                        "status": d.status.value,
-                        "sensitivity": d.sensitivity.value,
+                        "type": str(d.type),
+                        "status": str(d.status),
+                        "sensitivity": str(d.sensitivity),
                         "owner": d.owner,
                         "path": d.path,
                     }
@@ -63,12 +63,12 @@ def doc_list(ctx: click.Context, project: str, as_json: bool) -> None:
     table.add_column("Sensitivity", width=12)
     table.add_column("Title")
     for d in docs:
-        icon = _STATUS_ICON.get(d.status.value, "⚪")
+        icon = _STATUS_ICON.get(str(d.status), "⚪")
         table.add_row(
             d.doc_key,
-            f"{icon} {d.status.value}",
-            d.type.value,
-            d.sensitivity.value,
+            f"{icon} {d.status}",
+            str(d.type),
+            str(d.sensitivity),
             d.title,
         )
     console.print(table)

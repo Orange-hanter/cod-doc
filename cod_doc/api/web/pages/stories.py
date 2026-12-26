@@ -1018,7 +1018,7 @@ def stories_coverage_analyze(
     inventory_lines = []
     for d in docs_svc.list_for_project(session, project_db_id):
         preamble = (d.preamble or "")[:120].replace("\n", " ")
-        inventory_lines.append(f"- [{d.type.value}] {d.doc_key}: {d.title} — {preamble}")
+        inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")
     inventory = "\n".join(inventory_lines) or "(no documents)"
 
     prompt = (

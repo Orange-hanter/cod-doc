@@ -588,7 +588,7 @@ def structure_promote(
     """Promote a structure finding into a task. Does not ingest ai_review findings."""
     from sqlalchemy import select
 
-    from cod_doc.domain.entities import Priority, TaskType
+    from cod_doc.domain.entities import Priority, StructureFindingStatus, TaskType
     from cod_doc.infra.db import transactional
     from cod_doc.infra.models.plans import PlanModel, PlanSectionModel
     from cod_doc.infra.models.structure import StructureFindingModel
@@ -648,7 +648,7 @@ def structure_promote(
             affected_files=_subject_paths(row.subject_refs_json or []),
         )
         row.promoted_task_id = task.task_id
-        row.status = "in_progress"
+        row.status = StructureFindingStatus.IN_PROGRESS
         activity_service.emit_for_write(
             session,
             project_id,

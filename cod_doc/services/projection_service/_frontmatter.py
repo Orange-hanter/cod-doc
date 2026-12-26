@@ -37,10 +37,10 @@ def _frontmatter_dict(model: DocumentModel) -> dict[str, YamlValue]:
     document's title (ADO-010).
     """
     computed: dict[str, YamlValue] = {
-        "type": model.type,
-        "status": model.status,
+        "type": str(model.type),
+        "status": str(model.status),
         "source_of_truth": bool(model.source_of_truth),
-        "sensitivity": model.sensitivity,
+        "sensitivity": str(model.sensitivity),
     }
     if model.owner:
         computed["owner"] = model.owner
@@ -199,15 +199,15 @@ def _apply_frontmatter_to_model(model: DocumentModel, fm: dict[str, YamlValue]) 
     """Apply recognised frontmatter fields to the ORM model (in-place)."""
     if "type" in fm:
         with contextlib.suppress(ValueError):
-            model.type = DocumentType(str(fm["type"])).value
+            model.type = DocumentType(str(fm["type"]))
     if "status" in fm:
         with contextlib.suppress(ValueError):
-            model.status = DocumentStatus(str(fm["status"])).value
+            model.status = DocumentStatus(str(fm["status"]))
     if "owner" in fm:
         model.owner = str(fm["owner"]) if fm["owner"] else None
     if "sensitivity" in fm:
         with contextlib.suppress(ValueError):
-            model.sensitivity = Sensitivity(str(fm["sensitivity"])).value
+            model.sensitivity = Sensitivity(str(fm["sensitivity"]))
     if "source_of_truth" in fm and isinstance(fm["source_of_truth"], bool):
         model.source_of_truth = fm["source_of_truth"]
 

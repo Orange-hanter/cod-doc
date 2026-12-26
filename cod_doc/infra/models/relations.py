@@ -28,8 +28,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cod_doc.domain.ids import ProjectId
+from cod_doc.domain.relations import RefKind
 
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class RelationModel(SyncUidMixin, Base):
@@ -59,11 +61,11 @@ class RelationModel(SyncUidMixin, Base):
     project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
-    from_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    from_kind: Mapped[RefKind] = mapped_column(StrEnumType(RefKind, 16), nullable=False)
     from_uid: Mapped[str] = mapped_column(Text, nullable=False)
     #: Каноническое имя типа: не алиас и не обратное имя.
     type: Mapped[str] = mapped_column(String(48), nullable=False)
-    to_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_kind: Mapped[RefKind] = mapped_column(StrEnumType(RefKind, 16), nullable=False)
     to_uid: Mapped[str | None] = mapped_column(Text, nullable=True)
     to_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)

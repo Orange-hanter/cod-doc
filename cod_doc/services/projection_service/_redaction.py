@@ -26,5 +26,5 @@ def _audience_blocks_sensitivity(audience: str | None, doc_sensitivity: str) -> 
         Sensitivity.RESTRICTED.value: 3,
     }
     audience_rank = rank.get(audience, 3)  # unknown audience → most restrictive
-    doc_rank = rank.get(doc_sensitivity, 1)
+    doc_rank = rank.get(doc_sensitivity, 4)  # незнакомая метка закрыта для любой аудитории
     return doc_rank > audience_rank

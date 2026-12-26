@@ -20,7 +20,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from cod_doc.domain.entities import LinkKind, SuggestionState
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    LinkKind,
+    Sensitivity,
+    SuggestionState,
+)
 from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.json_types import YamlValue
 
@@ -126,10 +132,12 @@ class DocumentModel(SyncUidMixin, Base):
     )
     doc_key: Mapped[str] = mapped_column(String(255), nullable=False)
     path: Mapped[str] = mapped_column(Text, nullable=False)
-    type: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    type: Mapped[DocumentType] = mapped_column(StrEnumType(DocumentType, 32), nullable=False)
+    status: Mapped[DocumentStatus] = mapped_column(StrEnumType(DocumentStatus, 32), nullable=False)
     source_of_truth: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    sensitivity: Mapped[str] = mapped_column(String(16), nullable=False, default="internal")
+    sensitivity: Mapped[Sensitivity] = mapped_column(
+        StrEnumType(Sensitivity, 16), nullable=False, default=Sensitivity.INTERNAL
+    )
     owner: Mapped[str | None] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(Text, nullable=False)
     preamble: Mapped[str] = mapped_column(Text, nullable=False, default="")

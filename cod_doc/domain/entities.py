@@ -341,6 +341,50 @@ class FindingSeverity(StrEnum):
     INFO = "info"
 
 
+class StructureFindingStatus(StrEnum):
+    """Жизненный цикл структурной находки (RFC 24 §13)."""
+
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    PENDING_VERIFY = "pending_verify"
+    RESOLVED = "resolved"
+    SUPERSEDED = "superseded"
+
+
+class DocCodeClaimKind(StrEnum):
+    """Что документ утверждает о коде (RFC 24 §8)."""
+
+    ENTITY_EXISTS = "entity_exists"
+    EXPORTS = "exports"
+    SIGNATURE = "signature"
+    DEPENDS_ON = "depends_on"
+    FORBIDS_DEPENDENCY = "forbids_dependency"
+    SCENARIO = "scenario"
+
+
+class DocCodeClaimStatus(StrEnum):
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+    RETIRED = "retired"
+
+
+class StructurePayloadKind(StrEnum):
+    """Поле ``kind`` посылок структурного протокола (RFC 24)."""
+
+    FACTS = "structure_facts"
+    ASSESSMENT = "structure_assessment"
+    OBLIGATIONS = "obligations_export"
+
+
+class RepoSymbolKind(StrEnum):
+    """Символы, которые находит разбор Python в ``repo_index_service``."""
+
+    FUNCTION = "function"
+    CLASS = "class"
+    METHOD = "method"
+    CONSTANT = "constant"
+
+
 class RoutineTrigger(StrEnum):
     CRON = "cron"
     MANUAL = "manual"
@@ -1072,6 +1116,16 @@ class AssistMode(StrEnum):
     CHECK = "check"
 
 
+class AssistRequesterRole(StrEnum):
+    """Кто начал ход: роль токена в проекте или ``local`` — вызов без привязки."""
+
+    READER = "reader"
+    RESPONDER = "responder"
+    WRITER = "writer"
+    ADMIN = "admin"
+    LOCAL = "local"
+
+
 class AssistMessageRole(StrEnum):
     USER = "user"
     AGENT = "agent"
@@ -1160,7 +1214,7 @@ class AssistTurn:
     status: AssistTurnStatus
     requested_by: str
     spend_actor: str
-    requester_role: str
+    requester_role: AssistRequesterRole
     protocol: str
     created_at: datetime
     stopped: AssistStopped | None = None

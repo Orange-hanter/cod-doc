@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistPolicy
+from cod_doc.domain.entities import AssistAccessLevel, AssistMode, AssistPolicy, AssistRequesterRole
 from cod_doc.infra.models import AssistPolicyModel, ProjectModel
 from cod_doc.services import activity_service, request_identity, search_service
 
@@ -47,7 +47,7 @@ __all__ = [
 Action = Literal["view", "gaps", "turn", "context", "cancel", "resolve", "close", "policy"]
 
 _LEVELS: Final = (AssistAccessLevel.OFF, AssistAccessLevel.READ, AssistAccessLevel.DRAFT)
-_LOCAL: Final = "local"
+_LOCAL: Final = AssistRequesterRole.LOCAL
 _WEAK: Final = (request_identity.ROLE_READER, request_identity.ROLE_RESPONDER)
 _ANSWER_OP: Final = "question_answer"
 _EVENT_KIND: Final = "assist.policy_changed"
@@ -92,7 +92,7 @@ class Caller:
 class Allowed:
     level: AssistAccessLevel
     ops: tuple[str, ...]  # операции, которые можно отдать модели в этом ходе
-    requester_role: str  # для assist_turn.requester_role
+    requester_role: AssistRequesterRole  # для assist_turn.requester_role
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,7 +248,7 @@ def authorize(
     if caller.role is None and request_identity.current() is not None:
         # Caller без роли при живой привязке — собран мимо caller_from_request: fail-closed.
         raise AssistAccessError("project-role")
-    role = caller.role or _LOCAL
+    role = AssistRequesterRole(caller.role) if caller.role else _LOCAL
     rule = _MATRIX[(row, role)]
     if not _rule_holds(rule, caller, lens, question_owner, turn_requested_by):
         raise AssistAccessError("admin" if action == "policy" else _REQUIRED_ON_DENY[rule])

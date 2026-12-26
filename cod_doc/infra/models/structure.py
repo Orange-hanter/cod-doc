@@ -18,7 +18,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from cod_doc.domain.entities import SuggestionState
+from cod_doc.domain.entities import (
+    DocCodeClaimKind,
+    DocCodeClaimStatus,
+    StructureFindingStatus,
+    StructurePayloadKind,
+    SuggestionState,
+)
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, SyncUidMixin, _utcnow
@@ -39,7 +45,9 @@ class CodeStructureSnapshotModel(Base):
     project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[StructurePayloadKind] = mapped_column(
+        StrEnumType(StructurePayloadKind, 32), nullable=False
+    )
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     schema_ref: Mapped[str] = mapped_column(String(128), nullable=False)
     normalizer_version: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -218,8 +226,12 @@ class DocCodeClaimModel(Base):
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     claim_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[DocCodeClaimKind] = mapped_column(
+        StrEnumType(DocCodeClaimKind, 32), nullable=False
+    )
+    status: Mapped[DocCodeClaimStatus] = mapped_column(
+        StrEnumType(DocCodeClaimStatus, 16), nullable=False
+    )
     doc_key: Mapped[str | None] = mapped_column(String(255))
     section_anchor: Mapped[str | None] = mapped_column(String(255))
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -276,7 +288,9 @@ class StructureFindingModel(Base):
     scope: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     fingerprint: Mapped[str] = mapped_column(String(128), nullable=False)
     rule_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="open")
+    status: Mapped[StructureFindingStatus] = mapped_column(
+        StrEnumType(StructureFindingStatus, 32), nullable=False, default=StructureFindingStatus.OPEN
+    )
     priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
     subject_refs_json: Mapped[list[object]] = mapped_column(JSON, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
