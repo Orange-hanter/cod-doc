@@ -361,3 +361,55 @@ def test_curator_suggests_resolving_when_every_addressing_task_is_done(  # type:
     assert [p["ref"] for p in items] == [both, one]
     assert items[0]["suggested_action"].startswith(f"cod-doc question resolve {both} -p oq")
     assert card["meta"]["counts"]["questions_answered"] == 2
+
+
+def test_answered_by_tasks_counts_graph_edges(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """REL-020: ``addressed_by`` через ``relate`` — и для ответа, и против него."""
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        done = _q(session, pid, "задача сделана")
+        waiting = _q(session, pid, "задача не сделана")
+        mixed = _q(session, pid, "прежняя сделана, из графа — нет")
+        both = _q(session, pid, "одна задача обоими способами")
+        for qid in (mixed, both):
+            question_service.link(
+                session,
+                project_id=pid,
+                question_id=qid,
+                to_kind=QuestionLinkKind.TASK,
+                to_ref="PAY-001",
+                relation=QuestionRelation.ADDRESSED_BY,
+                author=AUTHOR,
+            )
+        _relate(session, pid, done, "addressed_by", "task:PAY-001")
+        _relate(session, pid, waiting, "addressed_by", "task:PAY-002")
+        _relate(session, pid, mixed, "addressed_by", "task:PAY-002")
+        _relate(session, pid, both, "addressed_by", "task:PAY-001")
+        task_service.complete(session, task_id="PAY-001", author=AUTHOR, project_id=pid)
+        found = question_service.answered_by_tasks(session, pid)
+    assert [(a["question_id"], a["tasks"]) for a in found] == [
+        (done, ["PAY-001"]),
+        (both, ["PAY-001"]),
+    ]
+
+
+def test_list_linked_to_sees_graph_edges(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        a = _q(session, pid, "граф")
+        b = _q(session, pid, "оба способа")
+        c = _q(session, pid, "секция")
+        _relate(session, pid, a, "blocks", "task:PAY-001")
+        _link(session, pid, b, QuestionLinkKind.TASK, "PAY-001")
+        _relate(session, pid, b, "about", "task:PAY-001")
+        _relate(session, pid, c, "about", "section:docs/billing#providers")
+
+        def linked(kind: QuestionLinkKind, ref: str) -> list[str]:
+            found = question_service.list_for_project(session, pid, linked_to=(kind, ref))
+            return [q.question_id for q in found]
+
+        assert linked(QuestionLinkKind.TASK, "PAY-001") == [a, b]
+        assert linked(QuestionLinkKind.TASK, "PAY-002") == []
+        assert linked(QuestionLinkKind.SECTION, "docs/billing#providers") == [c]
+        assert linked(QuestionLinkKind.DOCUMENT, "docs/billing") == []
+        assert linked(QuestionLinkKind.CODE, "app.py") == []

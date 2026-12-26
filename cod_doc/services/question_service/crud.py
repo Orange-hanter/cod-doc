@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import (
     OpenQuestion,
@@ -23,10 +23,16 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     QuestionStatus,
 )
-from cod_doc.domain.relations import RefKind
+from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind
 from cod_doc.infra.models import OpenQuestionModel, QuestionLinkModel, QuestionOptionModel
 from cod_doc.infra.repositories import OpenQuestionRepository
-from cod_doc.services import activity_service, entity_events, request_identity, search_service
+from cod_doc.services import (
+    activity_service,
+    entity_events,
+    relation_service,
+    request_identity,
+    search_service,
+)
 from cod_doc.services.sync_service import leases
 
 from ._internals import (
@@ -169,7 +175,11 @@ def list_for_project(
     priority: Priority | None = None,
     linked_to: tuple[QuestionLinkKind, str] | None = None,
 ) -> list[OpenQuestion]:
-    """Questions of the project; open first, then by priority and id."""
+    """Questions of the project; open first, then by priority and id.
+
+    ``linked_to`` — рёбра и прежней таблицы, и графа (``relate``, REL-020), ровно к этой
+    цели: у документа секции не считаются.
+    """
     stmt = select(OpenQuestionModel).where(OpenQuestionModel.project_id == project_id)
     if status is not None:
         stmt = stmt.where(OpenQuestionModel.status == status.value)
@@ -179,12 +189,15 @@ def list_for_project(
         stmt = stmt.where(OpenQuestionModel.priority == priority.value)
     if linked_to is not None:
         kind, ref = linked_to
+        legacy = select(QuestionLinkModel.question_row_id).where(
+            QuestionLinkModel.to_kind == kind.value, QuestionLinkModel.to_ref == ref
+        )
         stmt = stmt.where(
-            OpenQuestionModel.row_id.in_(
-                select(QuestionLinkModel.question_row_id).where(
-                    QuestionLinkModel.to_kind == kind.value,
-                    QuestionLinkModel.to_ref == ref,
-                )
+            or_(
+                OpenQuestionModel.row_id.in_(legacy),
+                OpenQuestionModel.question_id.in_(
+                    _graph_question_ids(session, project_id, kind, ref)
+                ),
             )
         )
     repo = OpenQuestionRepository(session)
@@ -197,6 +210,18 @@ def list_for_project(
         )
     )
     return found
+
+
+def _graph_question_ids(
+    session: Session, project_id: int, kind: QuestionLinkKind, ref: str
+) -> set[str]:
+    target = EntityRef(RefKind(kind.value), ref)
+    if target.kind not in ENTITY_KINDS:  # code/url — литералы, строки в БД у них нет
+        return set()
+    found = relation_service.neighbours(
+        session, project_id=project_id, refs=[target], kind=RefKind.QUESTION
+    )
+    return {question_id for question_id, _ in found}
 
 
 def update(
