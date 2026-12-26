@@ -353,7 +353,7 @@ def test_urgent_unrelated_question_stays_out(seeded: tuple[Session, int]) -> Non
     ]
     # У задачи добор срочными остаётся.
     task = context_service.context_get(session, pid, "task", "TS-002")
-    assert "Q-001" in [q["question_id"] for q in task["hints"]["open_questions"]]
+    assert [q["question_id"] for q in task["hints"]["open_questions"]] == ["Q-002", "Q-001"]
 
 
 def test_small_budget_keeps_open_tasks_first(seeded: tuple[Session, int]) -> None:

@@ -16,7 +16,7 @@ from ._types import (
     VerifyReport,
 )
 from .edges import relate, unrelate
-from .read import edges, relations
+from .read import edges, neighbours, relations
 from .serialize import (
     EdgePayload,
     RelationTypePayload,
@@ -45,6 +45,7 @@ __all__ = [
     "deprecate_type",
     "edge_to_dict",
     "edges",
+    "neighbours",
     "relate",
     "relation_types",
     "relations",

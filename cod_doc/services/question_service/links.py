@@ -22,9 +22,16 @@ from cod_doc.domain.entities import (
     TaskStatus,
     equivalent_task_statuses,
 )
-from cod_doc.infra.models import OpenQuestionModel, QuestionLinkModel, TaskModel
+from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind
+from cod_doc.infra.models import (
+    DocumentModel,
+    OpenQuestionModel,
+    QuestionLinkModel,
+    SectionModel,
+    TaskModel,
+)
 from cod_doc.infra.repositories import OpenQuestionRepository, QuestionLinkRepository
-from cod_doc.services import activity_service, search_service
+from cod_doc.services import activity_service, relation_service, search_service
 
 from ._internals import _require_question, audit_kwargs, validate_ref
 
@@ -199,9 +206,11 @@ def linked_questions(
 ) -> list[QuestionHintPayload]:
     """Вопросы, ссылающиеся на цель; для документа — и на любую его секцию.
 
-    Обратная навигация «задача/документ → вопросы». Запись —
+    Обратная навигация «задача/документ → вопросы». Рёбра — и прежней таблицы
+    ``open_question_link``, и графа (``relate``, REL-019). Запись —
     ``question_id``, ``title``, ``status``, ``priority`` и ``relation``;
-    открытые первыми, вопрос с несколькими рёбрами к цели — один раз.
+    открытые первыми, вопрос с несколькими рёбрами к цели — один раз, с самым
+    сильным отношением (``blocks`` раньше ``about``).
     """
     conds = [(QuestionLinkModel.to_kind == target_kind) & (QuestionLinkModel.to_ref == target_ref)]
     if target_kind is QuestionLinkKind.DOCUMENT:
@@ -209,22 +218,65 @@ def linked_questions(
             (QuestionLinkModel.to_kind == QuestionLinkKind.SECTION)
             & QuestionLinkModel.to_ref.startswith(f"{target_ref}#", autoescape=True)
         )
-    stmt = (
-        select(OpenQuestionModel, QuestionLinkModel.relation)
+    legacy = session.execute(
+        select(OpenQuestionModel.question_id, QuestionLinkModel.relation)
         .join(QuestionLinkModel, QuestionLinkModel.question_row_id == OpenQuestionModel.row_id)
         .where(OpenQuestionModel.project_id == project_id, or_(*conds))
+    )
+    pairs = [*legacy.tuples(), *_graph_questions(session, project_id, target_kind, target_ref)]
+    relation_of: dict[str, str] = {}
+    for question_id, relation in sorted(pairs, key=lambda pair: _relation_rank(pair[1])):
+        relation_of.setdefault(question_id, relation)
+    stmt = (
+        select(OpenQuestionModel)
+        .where(
+            OpenQuestionModel.project_id == project_id,
+            OpenQuestionModel.question_id.in_(relation_of),
+        )
         .order_by(OpenQuestionModel.question_id)
     )
     if status is not None:
         stmt = stmt.where(OpenQuestionModel.status == status)
-    seen: set[str] = set()
-    out: list[QuestionHintPayload] = []
-    for model, relation in session.execute(stmt).all():
-        if model.question_id not in seen:
-            seen.add(model.question_id)
-            out.append(_hint_entry(model, relation))
+    out = [_hint_entry(m, relation_of[m.question_id]) for m in session.scalars(stmt)]
     out.sort(key=lambda e: e["status"] != QuestionStatus.OPEN.value)
     return out
+
+
+#: Сильное отношение раньше слабого; отношения проектных типов — в конце.
+_RELATION_ORDER = (
+    QuestionRelation.BLOCKS.value,
+    QuestionRelation.ABOUT.value,
+    QuestionRelation.ADDRESSED_BY.value,
+    QuestionRelation.RESOLVED_BY.value,
+    QuestionRelation.SEE_ALSO.value,
+)
+
+
+def _relation_rank(relation: str) -> int:
+    known = relation in _RELATION_ORDER
+    return _RELATION_ORDER.index(relation) if known else len(_RELATION_ORDER)
+
+
+def _graph_questions(
+    session: Session, project_id: ProjectId, target_kind: QuestionLinkKind, target_ref: str
+) -> list[tuple[str, str]]:
+    """Вопросы цели из графа: (``question_id``, отношение словарём ``QuestionRelation``)."""
+    target = EntityRef(RefKind(target_kind.value), target_ref)
+    if target.kind not in ENTITY_KINDS:  # code/url — литералы, строки в БД у них нет
+        return []
+    refs = [target]
+    if target.kind is RefKind.DOCUMENT:
+        anchors = session.scalars(
+            select(SectionModel.anchor)
+            .join(DocumentModel, DocumentModel.row_id == SectionModel.document_id)
+            .where(DocumentModel.project_id == project_id, DocumentModel.doc_key == target_ref)
+        )
+        refs += [EntityRef(RefKind.SECTION, f"{target_ref}#{anchor}") for anchor in anchors]
+    found = relation_service.neighbours(
+        session, project_id=project_id, refs=refs, kind=RefKind.QUESTION
+    )
+    see_also = QuestionRelation.SEE_ALSO.value
+    return [(key, see_also if type_ == "relates_to" else type_) for key, type_ in found]
 
 
 def open_questions_for_context(
@@ -271,7 +323,9 @@ def open_questions_for_context(
 _URGENT_PRIORITIES = (Priority.CRITICAL, Priority.HIGH)
 
 
-def _hint_entry(model: OpenQuestionModel, relation: QuestionRelation | None) -> QuestionHintPayload:
+def _hint_entry(
+    model: OpenQuestionModel, relation: QuestionRelation | str | None
+) -> QuestionHintPayload:
     return {
         "question_id": model.question_id,
         "title": model.title,
