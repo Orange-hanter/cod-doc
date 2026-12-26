@@ -277,6 +277,24 @@ def test_file_of_a_stale_checkout_is_reported_and_not_imported(
         assert projection_service.render_markdown(session, _doc_row_id(session, "alpha")) == current
 
 
+def test_two_documents_on_one_path_do_not_break_the_report(project) -> None:
+    """Путь в схеме не уникален (уникален ``doc_key``): поиск по нему ронял отчёт."""
+    factory, root = project
+    (root / "alpha.md").write_text(_ALPHA, encoding="utf-8")
+    (root / "beta.md").write_text(_BETA, encoding="utf-8")
+    _import_docs()
+    with transactional(factory) as session:
+        beta = session.get(DocumentModel, _doc_row_id(session, "beta"))
+        assert beta is not None
+        beta.path = "alpha.md"
+    (root / "alpha.md").write_text(_ALPHA + "\nПравка руками.\n", encoding="utf-8")
+
+    with transactional(factory, commit=False) as session:
+        result = _diagnose(session, root)
+    assert result.reported_only["stale_file"] == 0
+    assert "alpha.md" in {a.ref for a in result.actions if a.kind == repair_service.KIND_DOC_IMPORT}
+
+
 def test_edit_on_top_of_the_latest_export_is_still_imported(project) -> None:
     factory, root = project
     current = _older_export(factory, root, _change_section)

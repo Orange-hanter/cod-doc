@@ -375,9 +375,11 @@ def _outdated_files(session: Session, card: DocCard, ctx: _Context) -> dict[str,
         if issue["status"] != DriftStatus.EDITED_IN_PLACE.value:
             continue
         path = str(issue["path"])
+        # По ``doc_key``, а не по пути: уникален в схеме только он.
         document_id = session.execute(
             select(DocumentModel.row_id).where(
-                DocumentModel.project_id == ctx.project_id, DocumentModel.path == path
+                DocumentModel.project_id == ctx.project_id,
+                DocumentModel.doc_key == issue["doc_key"],
             )
         ).scalar_one()
         parts = outdated_parts(
