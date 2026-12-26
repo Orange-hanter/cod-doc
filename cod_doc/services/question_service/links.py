@@ -346,20 +346,25 @@ def answered_by_tasks(session: Session, project_id: int) -> list[dict[str, objec
     по висячей ссылке ответ не выведешь.
     """
     done = equivalent_task_statuses(TaskStatus.DONE)
-    stmt = (
-        select(OpenQuestionModel.question_id, OpenQuestionModel.title, QuestionLinkModel.to_ref)
-        .join(QuestionLinkModel, QuestionLinkModel.question_row_id == OpenQuestionModel.row_id)
+    tasks_of: dict[str, list[str]] = {}
+    for question, task in relation_service.edges(
+        session,
+        project_id=project_id,
+        type_name=QuestionRelation.ADDRESSED_BY.value,
+        from_kind=RefKind.QUESTION,
+        to_kinds=frozenset({RefKind.TASK}),
+    ):
+        tasks_of.setdefault(question.key, []).append(task.key)
+    open_questions = session.execute(
+        select(OpenQuestionModel.question_id, OpenQuestionModel.title)
         .where(
             OpenQuestionModel.project_id == project_id,
             OpenQuestionModel.status == QuestionStatus.OPEN.value,
-            QuestionLinkModel.to_kind == QuestionLinkKind.TASK.value,
-            QuestionLinkModel.relation == QuestionRelation.ADDRESSED_BY.value,
+            OpenQuestionModel.question_id.in_(tasks_of),
         )
-        .order_by(OpenQuestionModel.question_id, QuestionLinkModel.to_ref)
-    )
-    by_question: dict[str, tuple[str, list[str]]] = {}
-    for qid, title, task_id in session.execute(stmt).all():
-        by_question.setdefault(qid, (title, []))[1].append(task_id)
+        .order_by(OpenQuestionModel.question_id)
+    ).tuples()
+    by_question = {qid: (title, sorted(tasks_of[qid])) for qid, title in open_questions}
     if not by_question:
         return []
     task_ids = {t for _title, tasks in by_question.values() for t in tasks}
