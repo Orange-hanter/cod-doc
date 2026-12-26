@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from cod_doc.domain.entities import (
     DocumentStatus,
@@ -17,12 +17,19 @@ from cod_doc.domain.entities import (
     TaskType,
 )
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import OpenQuestionModel, PlanModel, PlanSectionModel, ProjectModel
+from cod_doc.infra.models import (
+    OpenQuestionModel,
+    PlanModel,
+    PlanSectionModel,
+    ProjectModel,
+    RelationModel,
+)
 from cod_doc.services import (
     context_service,
     curator_service,
     doc_service,
     question_service,
+    relation_service,
     routine_service,
     task_service,
 )
@@ -213,6 +220,63 @@ def test_linked_questions_include_sections_and_all_statuses(factory, tmp_path: P
         )
     assert [(f["question_id"], f["status"]) for f in found] == [(b, "open"), (a, "resolved")]
     assert other == []
+
+
+def _relate(session: Session, pid: int, qid: str, type_: str, to_ref: str) -> None:
+    relation_service.relate(
+        session,
+        project_id=pid,
+        from_ref=f"question:{qid}",
+        type=type_,
+        to_ref=to_ref,
+        author=AUTHOR,
+    )
+
+
+def _hints(session: Session, pid: int, kind: str, key: str) -> list[tuple[str, str | None]]:
+    out = context_service.context_get(session, pid, kind, key)
+    return [(q["question_id"], q["relation"]) for q in out["hints"]["open_questions"]]
+
+
+def test_graph_edges_reach_context_hints(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """REL-019: вопрос, связанный через ``relate``, виден у задачи, документа и по секции."""
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        a = _q(session, pid, "A", priority=Priority.LOW)
+        b = _q(session, pid, "B", priority=Priority.LOW)
+        c = _q(session, pid, "C", priority=Priority.LOW)
+        _q(session, pid, "без связей", priority=Priority.LOW)
+        _relate(session, pid, a, "blocks", "task:PAY-001")
+        _relate(session, pid, b, "about", "document:docs/billing")
+        _relate(session, pid, c, "about", "section:docs/billing#providers")
+
+        assert _hints(session, pid, "task", "PAY-001") == [(a, "blocks")]
+        assert _hints(session, pid, "task", "PAY-002") == []
+        assert _hints(session, pid, "document", "docs/billing") == [(b, "about"), (c, "about")]
+
+
+def test_question_linked_both_ways_is_listed_once(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """Из нескольких рёбер остаётся сильнейшее: блокировка не прячется за ``about``."""
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        a = _q(session, pid, "A")
+        _link(session, pid, a, QuestionLinkKind.TASK, "PAY-001")
+        _relate(session, pid, a, "about", "task:PAY-001")
+        _relate(session, pid, a, "blocks", "task:PAY-001")
+        assert _hints(session, pid, "task", "PAY-001") == [(a, "blocks")]
+
+
+def test_symmetric_graph_edge_reads_as_see_also(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """``relates_to`` хранит концы в порядке uid: вопрос бывает и источником, и целью."""
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        ids = [_q(session, pid, f"Q{n}", priority=Priority.LOW) for n in range(3)]
+        for qid in ids:
+            _relate(session, pid, qid, "see_also", "task:PAY-001")
+        # Все uid вопросов новее uid задачи: рёбра лежат как «задача → вопрос».
+        sides = set(session.scalars(select(RelationModel.from_kind)))
+        assert sides == {"task"}
+        assert _hints(session, pid, "task", "PAY-001") == [(q, "see_also") for q in ids]
 
 
 # --------------------------------------------------------------------------- #

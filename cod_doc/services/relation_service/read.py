@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import literal, or_, select
+from sqlalchemy import and_, literal, or_, select
 
 from cod_doc.domain.relations import (
     ENTITY_KINDS,
@@ -52,7 +52,7 @@ from ._types import RelationError, RelationView
 from ._vocab import Loaded, load
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -434,6 +434,38 @@ def edges(
             if _types_of(loaded, r.relation, from_kind, kind)[0] == type_name:
                 pairs[EntityRef(from_kind, owners[r.uid].key), EntityRef(kind, r.to_ref)] = None
     return list(pairs)
+
+
+def neighbours(
+    session: Session,
+    *,
+    project_id: int,
+    refs: Iterable[EntityRef],
+    kind: RefKind,
+) -> list[tuple[str, str]]:
+    """Соседи вида ``kind`` у любой из сущностей ``refs``: пары (ключ, тип ребра).
+
+    Только таблица ``relation``, в обе стороны (симметричное ребро хранит концы в
+    порядке uid). Для читателей прежних таблиц, которым нужны и рёбра графа: у многих
+    целей сразу (документ и все его секции) :func:`relations` дал бы запросы на каждую.
+    """
+    mine = {hit.uid for hit in resolve_many(session, project_id, refs).values()}
+    if not mine:
+        return []
+    rows = session.execute(
+        select(RelationModel.from_uid, RelationModel.to_uid, RelationModel.type)
+        .where(
+            RelationModel.project_id == project_id,
+            or_(
+                and_(RelationModel.to_uid.in_(mine), RelationModel.from_kind == kind.value),
+                and_(RelationModel.from_uid.in_(mine), RelationModel.to_kind == kind.value),
+            ),
+        )
+        .order_by(RelationModel.row_id)
+    ).all()
+    ends = [(r.from_uid if r.to_uid in mine else r.to_uid, r.type) for r in rows]
+    known = describe(session, project_id, {(kind, uid) for uid, _ in ends if uid})
+    return list(dict.fromkeys((known[uid].key, type_) for uid, type_ in ends if uid in known))
 
 
 def relations(
