@@ -5,7 +5,7 @@ status: active
 source_of_truth: true
 owner: cod-doc core
 created: 2026-06-05
-last_updated: 2026-10-03
+last_updated: 2026-12-26
 audience: [contributors, agents]
 related_docs:
   - ../MASTER.md
@@ -58,32 +58,58 @@ related_docs:
 
 ## Ground-truth состояние планов
 
-> **Как читать числа (ADO-078).** `done / остаток` — остаток НЕ включает
-> отменённые задачи: `cancelled` терминален наравне с `done`
-> (`task_status_machine.TERMINAL_STATUSES`), работы не требует и потому из
-> остатка выведен. Число отменённых печатается рядом, а не растворяется в
-> «сделано»: «96 done / 2 cancelled» и «98 done» — разные факты.
-> `backlog` в остатке ОСТАЁТСЯ: это припаркованная работа, а не отменённая.
-> Замеры ниже сняты 2026-09-21 на копиях боевых БД.
+Числа здесь не хранятся: они устаревали между сверками. Актуальные
+`done / total / remaining` отдаёт БД: MCP `plan_list(project="cod-doc")`, по
+одному плану — `cod-doc plan show <scope> -p cod-doc`. Таблица отвечает на два
+вопроса: какие планы есть и из какого RFC они выросли. Новый план или смена его
+состояния — строка здесь.
 
-| План | Статус | Примечание |
+`cancelled` терминален наравне с `done` и в остаток не входит; `backlog` входит:
+это отложенная работа (ADO-078).
+
+| План | Состояние | Откуда и что |
 |---|---|---|
-| [paperclip-adoption](paperclip-adoption-task-plan.md) (RFC 01–15) | ✅ done | 96 done / 2 cancelled; остаток 0 — деривация статуса сошлась с ручной пометкой только после ADO-078 |
-| [adr-system](adr-system-task-plan.md) | ✅ done | 8/8 |
-| [observability-and-indexing](observability-and-indexing-task-plan.md) | ✅ done | 8/8 |
-| [refactor-large-files](refactor-large-files-task-plan.md) | ✅ done | подтверждён STB-020 |
-| [cod-doc bootstrap](cod-doc-task-plan.md) | ✅ done | 58/58; COD-042/043/052 закрыты |
-| [web-frontend](web-frontend-task-plan.md) | ✅ done | WEB-031/042 закрыты (STB-003/004) |
-| [audit-followups](audit-followups-task-plan.md) | ✅ done | закрыт STB-021 |
-| [agent-tools-completion](agent-tools-completion-task-plan.md) | ✅ done | закрыт STB-001 |
-| [stabilization-2026-06](../audit/2026-07-29-state-of-the-project.md) | 🔄 11/12 · 1 cancelled *(2026-09-21)* | Остаток — один STB-023. STB-012 → cancelled (re-scoped как ADO-013); секция P1 закрылась 4/4, отменённая задача больше не держит её открытой |
-| **adoption-2026-08** | ✅ закрыт 2026-10-03 · 146 done / 5 cancelled | Распилен на тематические планы ниже переносом `task_move_to_plan` (ADO-243): I → `web-ui`, G → `storage-parity`, открытое из D → `tech-debt`; закрытая история (C, D, E, F, H, J) осталась здесь. Аудит закрытия — [2026-10-03-adoption-2026-08-closure.md](../audit/2026-10-03-adoption-2026-08-closure.md) |
-| **web-ui** (трек W) | 🔄 33/70 *(2026-10-03)* | Бывшая секция I `adoption-2026-08`; префикс новых задач `WUI` |
-| **storage-parity** (трек S) | 🔄 9/29 *(2026-10-03)* | Бывшая секция G + SYM-011; STO-001…028, префикс `STO`. Приоритет и критерий выхода — трек S ниже |
-| **tech-debt** | 🟡 0/39 *(2026-10-03)* | Открытое из секции D `adoption-2026-08` по темам: A схема и домен, B routines, C дрейф/ссылки/поиск, D документация и решения владельца, E CLI/web/качество, F пилот ZAIrgRush; префикс `DEBT` |
-| **agent-fit-2026-09** ([RFC 27](../../../proposals/27-agent-fit.md)) | ✅ 17/18 · AFT-018 backlog *(2026-09-27, v1.5.0)* | Coding-агент закрывает вопросы тулами, а не SQL. Все секции A–F закрыты; повторный замер (AFT-018) — через две недели после v1.5.0 |
-| **cloud-remote-2026-10** ([RFC 29](../../../proposals/29-cloud-remote-sync.md)) | 🟡 0/43 · секция A в `todo` *(принят 2026-10-11)* | Репликация проекта по модели git: `clone`/`pull`/`push` через S3/MinIO или `cod-doc serve`. RFC и ADR-016/017 приняты 2026-10-11; предусловия в `storage-parity` закрыты (STO-018, STO-024, STO-023, STO-029, STO-030) |
-| RFC 16–21 (hackathon-track) | ❌ отбракованы 2026-08-29 | ADO-056: ни одна не закрывает спрос M2; пометки в [proposals/README.md](../../../proposals/README.md) |
+| **context-orchestrator-2026-12** | 🔄 в работе | [RFC 43](../../../proposals/43-context-orchestrator.md): контекст приложения вокруг намерения. Порядок секций A → D → B → E → G → F → C |
+| **tech-debt** | 🔄 в работе | Технический долг по темам; префикс `DEBT`. Открытое из секции D `adoption-2026-08` |
+| **web-ui** (трек W) | 🔄 в работе | Бывшая секция I `adoption-2026-08`; префикс новых задач `WUI` |
+| **storage-parity** (трек S) | 🔄 в работе | Hub и PostgreSQL; бывшая секция G и SYM-011. Критерий выхода — трек S ниже |
+| **cloud-remote-2026-10** | 🔄 в работе | [RFC 29](../../../proposals/29-cloud-remote-sync.md), ADR-016/017: репликация проекта по модели git |
+| **relation-graph-2026-12** | 🔄 в работе | [RFC 39](../../../proposals/39-relation-graph.md). Фазы C и D — после проверки критериев §8 |
+| **adr-registry-2026-10** | 🔄 в работе | [RFC 34](../../../proposals/34-adr-registry.md): связи, сигналы и полки ADR |
+| **tasks-screen-2026-12** | 🔄 в работе | Экран задач: вкладки «Цикл» и «Эпики»; макет в `design/cod-doc.pen` |
+| **idea-intake-2026-12** | 🔄 в работе | [RFC 31](../../../proposals/31-idea-intake.md): приём идей и точка обязательства |
+| **flow-2026-10** | 🔄 в работе | [RFC 33](../../../proposals/33-flow-attention-quality-budget.md): поток, внимание, качество, бюджеты |
+| **open-questions-2026-09** | 🔄 в работе | Открытые вопросы — сущность в БД |
+| **agent-fit-2026-09** | 🔄 в работе | [RFC 27](../../../proposals/27-agent-fit.md) выпущен в v1.5.0; остались повторный замер и доработки по нему |
+| **auto-curator-2026-09** | 🔄 в работе | [RFC 28](../../../proposals/28-auto-curator.md), фаза 1 |
+| [stabilization-2026-06](../audit/2026-07-29-state-of-the-project.md) | 🔄 в работе | Остаток — STB-023 (`activity_subscribe`), закрыт до реального event-driven сценария |
+| **stream** | 🔄 постоянный | Работы без RFC |
+| **auto-curator-2-2026-12** | ⏳ не начат | [RFC 28](../../../proposals/28-auto-curator.md), фаза 2: сервис куратора с очередью |
+| **rfc-lifecycle-2026-10** | ⏳ не начат | [RFC 30](../../../proposals/30-rfc-lifecycle.md): собственный статус RFC |
+| **delivery-cycles-2026-11** | ⏳ не начат | [RFC 38](../../../proposals/38-delivery-cycles.md): срок есть только у цикла поставки |
+| **question-kinds-2026-12** | ⏳ не начат | [RFC 40](../../../proposals/40-question-kinds.md): вид вопроса и обоснование |
+| **diagram-pele-2026-12** | ⏳ не начат | [RFC 41](../../../proposals/41-diagram-renderer-pele.md): mermaid → pele |
+| **web-accounts-2026-10** | ⏳ не начат | Пользователи и роли в вебе без shell на сервере |
+| **task-quality-gates** | ⏳ не начат | Гейты против пустых задач (анализ `NXT-*` в ZAIrgRush) |
+| **story-task-linkage-2026-09** | ⏳ не начат | Связь история ↔ задача как инвариант |
+| **best-practices-2026-10** | ⏳ не начат | Пробелы по сверке с практиками ведения документации |
+| **assist-2026-11** | ✅ закрыт | [RFC 37](../../../proposals/37-page-assistant.md): ассистент на странице |
+| **personas-2026-12** | ✅ закрыт | [RFC 42](../../../proposals/42-story-personas.md): справочник ролей историй |
+| **roadmap-2026-10** | ✅ закрыт | [RFC 36](../../../proposals/36-roadmap-planner.md): порядок планов и прогноз |
+| **doc-curator-2026-09** | ✅ закрыт | [RFC 25](../../../proposals/25-doc-curator-agent.md): агент — куратор документации |
+| **adoption-2026-08** | ✅ закрыт 2026-10-03 | Распилен на `web-ui`, `storage-parity` и `tech-debt`; [аудит закрытия](../audit/2026-10-03-adoption-2026-08-closure.md) |
+| [paperclip-adoption-task-plan](paperclip-adoption-task-plan.md) | ✅ закрыт | RFC 01–15 |
+| [adr-system-task-plan](adr-system-task-plan.md) | ✅ закрыт | Реестр ADR |
+| [observability-and-indexing-task-plan](observability-and-indexing-task-plan.md) | ✅ закрыт | Наблюдаемость и индексация |
+| [cod-doc-bootstrap](cod-doc-task-plan.md) | ✅ закрыт | Первый план проекта |
+
+Без плана в БД, закрыты до переезда задач в неё:
+[refactor-large-files](refactor-large-files-task-plan.md),
+[web-frontend](web-frontend-task-plan.md),
+[audit-followups](audit-followups-task-plan.md),
+[agent-tools-completion](agent-tools-completion-task-plan.md).
+RFC 16–21 (hackathon-track) отбракованы 2026-08-29 (ADO-056), пометки — в
+[proposals/README.md](../../../proposals/README.md).
 
 ## Смена приоритета: почему Adoption вперёд фич
 
@@ -170,8 +196,7 @@ byte-identical round-trip — перед первым `doc export` наружу)
 Контракт — [RFC 29](../../../proposals/29-cloud-remote-sync.md) (решения Q-007…Q-017,
 контракты §10, DoD §11.1); решения — ADR-016 (команда через реплики) и ADR-017
 (идентичность и захват операций), оба приняты 2026-10-11. План в БД —
-**`cloud-remote-2026-10`**, 43 задачи `CLO-001…043`: секция A в `todo`, остальные в
-`backlog`. Порядок: A → B → C, D и E параллельно после B, F по ходу. Предусловия:
+**`cloud-remote-2026-10`**. Порядок: A → B → C, D и E параллельно после B, F по ходу. Предусловия:
 STO-018 и STO-024 закрыты миграцией `0047_project_scoped_uniques`, STO-023 и STO-029
 (поиски по ключам и по `task_id` без `project_id`) и STO-030 (write-пути задач по
 `task_id`) закрыты тем же PR #193 — все пять задач в секции A плана `storage-parity`
