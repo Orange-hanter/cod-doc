@@ -21,16 +21,20 @@ if TYPE_CHECKING:
 
 
 def _resolve_task(proj: Project, task_id: str | None) -> Task | None:
-    """Return the YAML task matching ``task_id`` or the next pending one.
+    """Return the YAML task ``task_id``; without an id — the next pending one.
 
-    The caller passes either a YAML hash-id or None; when not found, fall
-    back to ``next_pending_task()`` to preserve legacy single-task behaviour.
+    An unknown id is an error: running another task instead of the requested
+    one is never what the caller asked for (DEBT-036).
     """
-    if task_id:
-        for t in proj.get_tasks():
-            if t.id == task_id:
-                return t
-    return proj.next_pending_task()
+    if task_id is None:
+        return proj.next_pending_task()
+    for t in proj.get_tasks():
+        if t.id == task_id:
+            return t
+    raise ValueError(
+        f"task '{task_id}' is not in tasks.yaml: the built-in agent does not run DB tasks — "
+        "take it yourself with task_checkout"
+    )
 
 
 def _build_wake_for_run(
@@ -105,12 +109,13 @@ def register(mcp: FastMCP) -> None:
 
         Modes:
         - autonomous=True (default) — agent reads MASTER, picks tasks, runs.
-        - autonomous=False — single-task mode. Pass ``task_id`` (matches a
-          YAML task by id) or fall back to ``next_pending_task()``.
+        - autonomous=False — single-task mode. ``task_id`` is a YAML task id
+          (an unknown id is an error); without it — ``next_pending_task()``.
 
         PCA-023 — wake-flow params (proposal 03):
         - ``wake_reason`` ∈ {cold_start, task_assigned, doc_drift,
-          approval_resolved, manual}. When set, a :class:`WakeContext` is
+          approval_resolved, manual}. Needs autonomous=False. When set, a
+          :class:`WakeContext` is
           built and prepended as the first user-message; for scoped
           reasons (task_assigned / doc_drift / approval_resolved)
           ``MASTER.md`` is NOT loaded on the first round-trip.
@@ -122,6 +127,8 @@ def register(mcp: FastMCP) -> None:
         """
         from cod_doc.agent.orchestrator import Orchestrator
 
+        if autonomous and (wake_reason or task_id):
+            raise ValueError("wake_reason and task_id need autonomous=False")
         cfg = load_config()
         if not cfg.is_configured:
             raise ValueError("API-ключ не настроен. Запустите cod-doc wizard")

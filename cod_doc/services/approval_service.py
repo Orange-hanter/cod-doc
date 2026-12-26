@@ -1,8 +1,8 @@
 """ApprovalService — first-class decision gates (PCA-121, proposal 12).
 
 Approvals pause tasks pending a human decision. On resolve the service
-returns a :class:`WakeContext` hint that callers can pass to
-``run_agent_once`` to immediately resume the requesting agent.
+returns ``wake_hint`` — the linked task that was waiting for the decision, so
+the agent working on it can continue.
 
 Types: 'plan_review' | 'risky_action' | 'fm_escalation' | 'budget' | 'manual' | 'doc_patch'
 Status: 'pending' | 'approved' | 'denied' | 'cancelled' | 'expired'
@@ -560,8 +560,10 @@ def resolve(
 ) -> ApprovalResolutionPayload:
     """Approve or deny. Returns the updated approval dict + wake_hint for callers.
 
-    ``wake_hint`` carries enough info for the caller to call ``run_agent_once``
-    with reason='approval_resolved'. It is None if no tasks were linked.
+    ``wake_hint`` names the first linked task, the decision and its comment —
+    what the agent working on that task needs to continue. It is None if no
+    tasks were linked. The built-in orchestrator cannot take it: it runs only
+    YAML tasks (DEBT-036).
 
     ``edited_args`` (ASI-038) — одобрить ``doc_patch`` с правлеными аргументами:
     применяются они, исходные остаются в ``payload["args"]``, применённые — в

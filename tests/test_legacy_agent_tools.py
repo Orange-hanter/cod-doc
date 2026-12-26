@@ -10,10 +10,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 
 from cod_doc.agent.wake_context import WakeReason
 from cod_doc.config import ProjectEntry
 from cod_doc.core.project import Project, Task, TaskStatus
+from cod_doc.mcp.tools import legacy_agent_tools
 from cod_doc.mcp.tools.legacy_agent_tools import _build_wake_for_run, _resolve_task
 
 if TYPE_CHECKING:
@@ -40,13 +43,20 @@ def test_resolve_task_returns_yaml_task_by_id(project: Project) -> None:
     assert found.title == "task two"
 
 
-def test_resolve_task_falls_back_to_next_pending_when_id_unknown(project: Project) -> None:
-    t1 = Task(title="pending one")
-    project.add_task(t1)
+def test_resolve_task_rejects_an_unknown_id(project: Project) -> None:
+    """DEBT-036: вместо задачи из БД агент молча брал следующую из YAML."""
+    project.add_task(Task(title="pending one"))
 
-    found = _resolve_task(project, "deadbeef")  # not in YAML
-    assert found is not None
-    assert found.id == t1.id
+    with pytest.raises(ValueError, match="task_checkout"):
+        _resolve_task(project, "COD-042")
+
+
+@pytest.mark.parametrize("extra", [{"wake_reason": "approval_resolved"}, {"task_id": "COD-042"}])
+async def test_autonomous_run_does_not_swallow_the_task(extra: dict[str, str]) -> None:
+    mcp = FastMCP("test")
+    legacy_agent_tools.register(mcp)
+    with pytest.raises(ToolError, match="autonomous=False"):
+        await mcp.call_tool("run_agent_once", {"project": "p", **extra})
 
 
 def test_resolve_task_returns_none_when_no_id_and_no_pending(project: Project) -> None:

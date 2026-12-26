@@ -5,7 +5,7 @@ Tools
 - ``approval_request``  — create a new approval; auto-cancels prior pending on same tasks
 - ``approval_list``     — pending / resolved approvals with filters
 - ``approval_get``      — single approval by ID
-- ``approval_resolve``  — approve or deny; returns wake_hint for agent resume
+- ``approval_resolve``  — approve or deny; returns wake_hint: the task to continue
 - ``approval_cancel``   — cancel a pending approval
 """
 
@@ -162,9 +162,10 @@ def register(mcp: FastMCP) -> None:
         Returns: {'approval': {...}, 'wake_hint': {...} | null, 'applied': {...} | null,
         'revision_id': str | null}
 
-        ``wake_hint`` — if non-null, pass its fields to ``run_agent_once`` to
-        resume the requesting agent: wake_reason='approval_resolved',
-        task_id=wake_hint.task_id.
+        ``wake_hint`` — if non-null, the linked task that was waiting for this
+        decision. The agent working on it continues: read it with
+        ``task_get(project, wake_hint.task_id)``; on ``deny`` the reason is in
+        ``wake_hint.comment``.
 
         ACU-009: approving a ``doc_patch`` executes its op — one from the
         closed registry ``CURATOR_OPS`` (``services/curator_ops``), named in

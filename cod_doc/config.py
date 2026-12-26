@@ -121,7 +121,9 @@ class ProjectEntry(BaseSettings):
     master_md: str = "MASTER.md"
     auto_commit: bool = False
     enabled: bool = True
-    daemon_enabled: bool = True
+    #: Встроенный агент и его тик рутин для этого проекта. Выключен, как и
+    #: ``Config.agent_enabled``: включают его явно (DEBT-036).
+    daemon_enabled: bool = False
     db_url: str | None = None
     #: ACU-005 (RFC 28 §3.10 п.4): ночной прогон куратора пишет в БД сам.
     #: Выключено — рутина `curator_sweep` считает тот же план и ничего не пишет.
@@ -298,7 +300,8 @@ class Config(BaseSettings):
     # Агент
     auto_commit: bool = Field(default=False, description="Авто-коммит после задачи")
     agent_enabled: bool = Field(
-        default=True, description="Глобальный kill-switch автономного агента"
+        default=False,
+        description="Встроенный автономный агент (legacy); выключен, пока его не включат (DEBT-036)",
     )
     max_iterations: int = Field(default=50, description="Макс. шагов за одну задачу")
     agent_interval: int = Field(
