@@ -31,6 +31,15 @@ if TYPE_CHECKING:
 # Skip the orchestrator base — it's always preloaded by `prompts.py`.
 _BASE_SKILL = "orchestrator"
 
+_TRIGGERS_LABEL = re.compile(r"(?:триггеры|triggers):", re.IGNORECASE)
+_MIN_PROSE_LEN = 3
+_MIN_TRIGGER_LEN = 2
+
+# Pure-prose connectives that would over-match.
+_CONNECTIVES = frozenset(
+    {"and", "the", "for", "from", "with", "когда", "это", "для", "при", "или", "что", "etc"}
+)
+
 
 def _normalize(text: str) -> str:
     """Lowercase + strip punctuation for keyword matching.
@@ -46,41 +55,25 @@ def _normalize(text: str) -> str:
 def _extract_keywords(description: str) -> list[str]:
     """Pull keyword tokens out of a SKILL.md ``description`` block.
 
-    Strategy: split on commas / semicolons / newlines, trim each token,
-    lowercase, filter shorts (<3 chars). The skill author writes triggers
-    as a comma-separated list inside the description; we don't try to
-    parse English prose. Tokens with internal hyphens / underscores are
-    kept as-is so e.g. ``FM-002`` matches.
+    Strategy: split on commas / semicolons / newlines and pass each token
+    through :func:`_normalize` — the same form the task text is compared in,
+    otherwise ``trade-off`` could never match (DEBT-078). Prose before the
+    "Триггеры:" / "Triggers:" label goes through the same split, but only the
+    explicit list may hold two-letter triggers such as ``OQ``.
     """
-    raw = description.lower()
-    # Strip out the "Триггеры:" prefix / English equivalent from the natural-
-    # language part — keywords are typically after that label.
-    raw = raw.replace("триггеры:", " ")
-    raw = raw.replace("triggers:", " ")
-    tokens = re.split(r"[,;\n]+", raw)
+    prose, *listed = _TRIGGERS_LABEL.split(description, maxsplit=1)
     out: list[str] = []
-    for tok in tokens:
-        cleaned = tok.strip(" .—–-")
-        if not cleaned or len(cleaned) < 3:
-            continue
-        # Drop pure-prose connectives that would over-match.
-        if cleaned in {
-            "and",
-            "the",
-            "for",
-            "from",
-            "with",
-            "когда",
-            "это",
-            "для",
-            "при",
-            "или",
-            "что",
-            "etc",
-        }:
-            continue
-        out.append(cleaned)
+    for text, min_len in ((prose, _MIN_PROSE_LEN), ("".join(listed), _MIN_TRIGGER_LEN)):
+        tokens = (_normalize(tok) for tok in re.split(r"[,;\n]+", text))
+        out += [tok for tok in tokens if len(tok) >= min_len and tok not in _CONNECTIVES]
     return out
+
+
+def _matches(keyword: str, haystack: str) -> bool:
+    """Substring match; a two-letter trigger must be a whole word."""
+    if len(keyword) < _MIN_PROSE_LEN:
+        return f" {keyword} " in f" {haystack} "
+    return keyword in haystack
 
 
 @lru_cache(maxsize=1)
@@ -127,7 +120,7 @@ def select_skills(task: Task) -> list[Path]:
     matched: list[Path] = []
     for _name, path, keywords in _skill_index():
         for kw in keywords:
-            if kw in haystack:
+            if _matches(kw, haystack):
                 matched.append(path)
                 break
     return matched

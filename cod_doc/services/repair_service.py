@@ -15,6 +15,10 @@ hash ``STALE``       реестр ``MASTER.md`` разошёлся с файла
 дерева нет           проект старше ADO-116, ``doc_node`` пуст → ``init_tree``
 ===================  =========================================================
 
+Правленый файл не импортируется, если в нём есть прежний текст документа
+(``stale_file``): так выглядит копия репозитория, отставшая от БД, и импорт
+вернул бы старое поверх нового (DEBT-045).
+
 Не чинятся никогда: ``stale_export`` (в files-are-source режиме это норма),
 ``conflict`` (правки с обеих сторон — выбор источника за человеком, ACU-001),
 ``missing`` (вслепую не пересоздаём), hash ``BROKEN`` (пересчёт только
@@ -74,6 +78,7 @@ from cod_doc.services import (
 )
 from cod_doc.services import link_service as link_svc
 from cod_doc.services.projection_service import DriftStatus, import_document
+from cod_doc.services.stale_file import outdated_parts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -139,7 +144,8 @@ class RepairAction:
     applied: bool = False
     detail: str | None = None
     error: str | None = None
-    #: Вид отключён вызывающим (``skip_kinds``). Отдельное поле, а не
+    #: Вид отключён вызывающим (``skip_kinds``) либо файл отстал от БД
+    #: (DEBT-045); причина — в ``detail``. Отдельное поле, а не
     #: отсутствие действия в списке: выключенная чинилка обязана остаться
     #: видимой в отчёте, иначе флаг ``--skip-*`` молча съедает находку.
     skipped: bool = False
@@ -362,14 +368,44 @@ def _stale_hash_detail(entries: Sequence[HashFinding]) -> str:
     )
 
 
+def _outdated_files(session: Session, card: DocCard, ctx: _Context) -> dict[str, list[str]]:
+    """Правленые файлы с прежним текстом документа: путь → места в файле (DEBT-045)."""
+    out: dict[str, list[str]] = {}
+    for issue in card["drift"]["issues"]:
+        if issue["status"] != DriftStatus.EDITED_IN_PLACE.value:
+            continue
+        path = str(issue["path"])
+        # По ``doc_key``, а не по пути: уникален в схеме только он.
+        document_id = session.execute(
+            select(DocumentModel.row_id).where(
+                DocumentModel.project_id == ctx.project_id,
+                DocumentModel.doc_key == issue["doc_key"],
+            )
+        ).scalar_one()
+        parts = outdated_parts(
+            session,
+            project_id=ctx.project_id,
+            document_id=document_id,
+            file_text=(ctx.root_path / path).read_text(encoding="utf-8"),
+        )
+        if parts:
+            out[path] = parts
+    return out
+
+
 def _build_actions(
     session: Session,
     card: DocCard,
     ctx: _Context,
+    outdated: dict[str, list[str]],
 ) -> list[RepairAction]:
     """Действия в порядке исполнения — он же порядок протокола ``drift.md``."""
     issues = card["drift"]["issues"]
-    edited = [i for i in issues if i["status"] == DriftStatus.EDITED_IN_PLACE.value]
+    edited = [
+        i
+        for i in issues
+        if i["status"] == DriftStatus.EDITED_IN_PLACE.value and i["path"] not in outdated
+    ]
     stale_refs = [e for e in card["master"] if e["status"] == _MASTER_STALE]
     registry = _registry_paths(session, ctx)
 
@@ -448,7 +484,18 @@ def _build_actions(
                 detail="дерево разделов не заведено — засеять дефолтное",
             )
         )
-    return _mark_skipped(actions, ctx.skip_kinds)
+    actions = _mark_skipped(actions, ctx.skip_kinds)
+    actions.extend(
+        RepairAction(
+            kind=KIND_DOC_IMPORT,
+            ref=path,
+            detail=f"не импортирован: в файле прежний текст документа ({', '.join(parts)}) — "
+            "копия отстала от БД. Обновите её; если текст вернули намеренно — doc import",
+            skipped=True,
+        )
+        for path, parts in outdated.items()
+    )
+    return actions
 
 
 def _mark_skipped(actions: list[RepairAction], skip_kinds: frozenset[str]) -> list[RepairAction]:
@@ -474,7 +521,7 @@ def _counts_by_kind(actions: Sequence[RepairAction], *, skipped: bool = False) -
     return counts
 
 
-def _reported_only(card: DocCard) -> dict[str, int]:
+def _reported_only(card: DocCard, outdated: dict[str, list[str]]) -> dict[str, int]:
     """Счётчики того, что не чинится никогда — но и молчать о чём нельзя."""
     issues = card["drift"]["issues"]
     return {
@@ -489,6 +536,7 @@ def _reported_only(card: DocCard) -> dict[str, int]:
         DriftStatus.CONFLICT.value: sum(
             1 for i in issues if i["status"] == DriftStatus.CONFLICT.value
         ),
+        "stale_file": len(outdated),
         "hash_broken": sum(1 for e in card["master"] if e["status"] == _MASTER_BROKEN),
         "unplaced": int(card["unplaced"]["count"]),
         "findings": len(card["findings"]),
@@ -536,11 +584,12 @@ def _diagnose_with_context(session: Session, ctx: _Context) -> RepairPlan:
         skip_links=KIND_LINK_BACKFILL in ctx.skip_kinds,
     )
     card = payload["card"]
-    actions = _build_actions(session, card, ctx)
+    outdated = _outdated_files(session, card, ctx)
+    actions = _build_actions(session, card, ctx, outdated)
     return RepairPlan(
         project=ctx.slug,
         curable=_counts_by_kind(actions),
-        reported_only=_reported_only(card),
+        reported_only=_reported_only(card, outdated),
         actions=actions,
         # Читается у диагноста, а не вычисляется здесь заново: разъехаться
         # «что не собрали» и «что не смотрели» не должны в принципе. Ключа

@@ -124,16 +124,33 @@ def test_revert_task_complete(engine_with_schema) -> None:  # type: ignore[no-un
             project_id=p,
         )
         complete_rev = history[-1]
-        revert_service.revert(
+        undo = revert_service.revert(
             session,
             complete_rev.revision_id,
-            author="human:test",
+            author="human:other",
             project_id=complete_rev.project_id,
         )
 
         t = tasks.get(session, "CF-001", project_id=p)
         assert t is not None
         assert t.status is TaskStatus.TODO
+        # DEBT-076: задача снова открыта — даты и коммита закрытия у неё нет.
+        assert t.completed_at is None
+        assert t.completed_commit is None
+        # DEBT-077: возвращается записанная откатом ревизия, а не откаченная.
+        assert undo is not None
+        assert undo.revision_id != complete_rev.revision_id
+        assert undo.author == "human:other"
+        assert undo.reason == f"revert revision {complete_rev.revision_id}"
+
+        # Повторный откат ничего не меняет — и новой ревизии нет.
+        again = revert_service.revert(
+            session,
+            complete_rev.revision_id,
+            author="human:other",
+            project_id=complete_rev.project_id,
+        )
+        assert again is None
 
 
 def test_revert_task_unsupported_op_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]

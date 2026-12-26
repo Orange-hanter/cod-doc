@@ -440,6 +440,9 @@ def revision_revert(ctx: click.Context, revision_id: str, project: str, author: 
         console.print(f"[red]Revert not supported: {exc}[/red]")
         sys.exit(1)
 
+    if new_rev is None:
+        console.print(f"[yellow]Nothing to revert: {revision_id} is already undone[/yellow]")
+        return
     console.print(
         f"[green]✅ Reverted {revision_id}[/green]\n"
         f"   New revision: [cyan]{new_rev.revision_id}[/cyan]"

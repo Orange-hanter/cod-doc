@@ -1,8 +1,8 @@
-"""AFT-013: ``task_service.complete`` не снимает замок checkout — снимает release.
+"""DEBT-038: ``task_service.complete`` снимает замок checkout сам.
 
-Скилл task-flow велит после ``task_complete`` звать ``task_release``; этот
-тест фиксирует поведение, на котором стоит совет. Эталон — строка
-``task.checked_out_by`` в БД, прочитанная прямым SELECT.
+Прежде замок снимал только ``task_release``, и закрытые задачи тех, кто о нём
+забыл, числились захваченными. Эталон — строка ``task.checked_out_by`` в БД,
+прочитанная прямым SELECT.
 """
 
 from __future__ import annotations
@@ -22,16 +22,19 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
 
-def _checked_out_by(factory: sessionmaker[Session], task_id: str, project_id: int) -> str | None:
+def _lock(
+    factory: sessionmaker[Session], task_id: str, project_id: int
+) -> tuple[str | None, datetime | None]:
     with transactional(factory) as s:
-        return s.execute(
-            select(TaskModel.checked_out_by).where(
+        row = s.execute(
+            select(TaskModel.checked_out_by, TaskModel.checked_out_at).where(
                 TaskModel.task_id == task_id, TaskModel.project_id == project_id
             )
-        ).scalar_one()
+        ).one()
+        return row.checked_out_by, row.checked_out_at
 
 
-def test_complete_keeps_lock_until_release(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_releases_the_lock_and_release_after_it_is_a_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
     with transactional(factory) as s:
@@ -72,11 +75,11 @@ def test_complete_keeps_lock_until_release(engine_with_schema) -> None:  # type:
             project_id=sole_project_id(s),
         )
 
-    assert _checked_out_by(factory, "LCK-001", pid) == "claude-x"
+    assert _lock(factory, "LCK-001", pid) == (None, None)
 
     with transactional(factory) as s:
-        checkout_service.release(
+        released = checkout_service.release(
             s, task_id="LCK-001", agent="claude-x", project_id=sole_project_id(s)
         )
-
-    assert _checked_out_by(factory, "LCK-001", pid) is None
+    assert released.idempotent
+    assert released.new_status == "done"

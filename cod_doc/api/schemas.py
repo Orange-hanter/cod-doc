@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ProjectCreate(BaseModel):
@@ -35,4 +35,5 @@ class WebhookRegister(BaseModel):
 
     project_name: str
     repo_url: str
-    secret: str = ""
+    #: Обязателен: без него доставку push-события может подделать кто угодно (DEBT-075).
+    secret: str = Field(min_length=1)

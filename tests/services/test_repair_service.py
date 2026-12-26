@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
@@ -169,6 +169,146 @@ def test_edited_in_place_is_diagnosed_and_repaired(project) -> None:
             session, _doc_row_id(session, "alpha"), root_path=root
         )
     assert report.status is DriftStatus.IN_SYNC
+
+
+# ------------------------------------------------------------------ #
+# Файл отставшей копии (DEBT-045)                                      #
+# ------------------------------------------------------------------ #
+
+_FIRST = "Первая правка в БД.\n"
+
+
+def _patch_details(session: Session, root: Path, body: str) -> None:
+    doc_service.patch_section(
+        session,
+        project_id=_project_id(session),
+        document_id=_doc_row_id(session, "alpha"),
+        anchor="details",
+        new_body=body,
+        author="human:test",
+    )
+
+
+def _change_section(session: Session, root: Path) -> None:
+    _patch_details(session, root, "Вторая правка в БД.\n")
+
+
+def _change_title(session: Session, root: Path) -> None:
+    doc_service.update_metadata(
+        session,
+        project_id=_project_id(session),
+        document_id=_doc_row_id(session, "alpha"),
+        author="human:test",
+        title="Alpha 2",
+    )
+
+
+def _delete_details(session: Session, root: Path) -> None:
+    doc_service.delete_section(
+        session,
+        project_id=_project_id(session),
+        document_id=_doc_row_id(session, "alpha"),
+        anchor="details",
+        author="human:test",
+    )
+
+
+def _rename_details(session: Session, root: Path) -> None:
+    doc_service.rename_section(
+        session,
+        project_id=_project_id(session),
+        document_id=_doc_row_id(session, "alpha"),
+        anchor="details",
+        heading="Подробности",
+        author="human:test",
+    )
+
+
+def _older_export(factory: sessionmaker, root: Path, change: Any) -> str:
+    """Две выгрузки с правкой БД между ними; на диск вернуть первую — как в отставшей копии."""
+    (root / "alpha.md").write_text(_ALPHA, encoding="utf-8")
+    _import_docs()
+    texts = []
+    for step in (lambda s, r: _patch_details(s, r, _FIRST), change):
+        with transactional(factory) as session:
+            step(session, root)
+            projection_service.export_document(
+                session, _doc_row_id(session, "alpha"), author="human:test", root_path=root
+            )
+        texts.append((root / "alpha.md").read_text(encoding="utf-8"))
+    assert texts[0] != texts[1]
+    (root / "alpha.md").write_text(texts[0], encoding="utf-8")
+    return texts[1]
+
+
+@pytest.mark.parametrize(
+    ("change", "part"),
+    [
+        (_change_section, "#details"),
+        (_change_title, "title"),
+        (_delete_details, "#details"),
+        (_rename_details, "#details"),
+    ],
+)
+@pytest.mark.parametrize(
+    "extra", ["", "\n## Новое\n\nПравка руками.\n"], ids=["as-is", "with-new-edit"]
+)
+def test_file_of_a_stale_checkout_is_reported_and_not_imported(
+    project, change: Any, part: str, extra: str
+) -> None:
+    factory, root = project
+    current = _older_export(factory, root, change)
+    with (root / "alpha.md").open("a", encoding="utf-8") as fh:
+        fh.write(extra)
+
+    with transactional(factory) as session:
+        drift = projection_service.detect_drift(
+            session, _doc_row_id(session, "alpha"), root_path=root
+        )
+        assert drift.status is DriftStatus.EDITED_IN_PLACE
+        result = _apply(session, root)
+
+    assert result.applied == 0
+    assert result.reported_only["stale_file"] == 1
+    (action,) = result.actions
+    assert action.skipped
+    assert action.detail is not None and part in action.detail
+    with transactional(factory, commit=False) as session:
+        assert projection_service.render_markdown(session, _doc_row_id(session, "alpha")) == current
+
+
+def test_two_documents_on_one_path_do_not_break_the_report(project) -> None:
+    """Путь в схеме не уникален (уникален ``doc_key``): поиск по нему ронял отчёт."""
+    factory, root = project
+    (root / "alpha.md").write_text(_ALPHA, encoding="utf-8")
+    (root / "beta.md").write_text(_BETA, encoding="utf-8")
+    _import_docs()
+    with transactional(factory) as session:
+        beta = session.get(DocumentModel, _doc_row_id(session, "beta"))
+        assert beta is not None
+        beta.path = "alpha.md"
+    (root / "alpha.md").write_text(_ALPHA + "\nПравка руками.\n", encoding="utf-8")
+
+    with transactional(factory, commit=False) as session:
+        result = _diagnose(session, root)
+    assert result.reported_only["stale_file"] == 0
+    assert "alpha.md" in {a.ref for a in result.actions if a.kind == repair_service.KIND_DOC_IMPORT}
+
+
+def test_edit_on_top_of_the_latest_export_is_still_imported(project) -> None:
+    factory, root = project
+    current = _older_export(factory, root, _change_section)
+    (root / "alpha.md").write_text(
+        current.replace("Вторая правка в БД.", "Вторая правка, дополненная на диске."),
+        encoding="utf-8",
+    )
+    with transactional(factory) as session:
+        result = _apply(session, root)
+    assert result.applied == 1
+    assert result.reported_only["stale_file"] == 0
+    with transactional(factory, commit=False) as session:
+        body = projection_service.render_markdown(session, _doc_row_id(session, "alpha"))
+    assert "дополненная на диске" in body
 
 
 # ------------------------------------------------------------------ #
