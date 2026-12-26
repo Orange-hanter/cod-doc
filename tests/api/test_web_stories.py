@@ -144,9 +144,9 @@ def test_stories_list_marks_docs_newer_than_last_generation(stories_client) -> N
     assert r.status_code == 200
     rows = re.findall(r'<li class="stories-context-row.*?</li>', r.text, re.DOTALL)
     fresh = {
-        key for key in ("docs/old", "docs/new") for row in rows if key in row and "⚡ fresh" in row
+        key: "⚡ fresh" in row for key in ("docs/old", "docs/new") for row in rows if key in row
     }
-    assert fresh == {"docs/new"}
+    assert fresh == {"docs/old": False, "docs/new": True}
 
 
 def test_stories_list_shows_existing(stories_client) -> None:
