@@ -69,6 +69,7 @@ def check_sync(
         return {"findings": [], "findings_count": 0, "skipped": "no_remote"}
     # Транзакцию чтения — закрыть до сети: движок свою уже зафиксировал.
     session.commit()
+    # get_bind объявлен как Engine | Connection; фабрика проекта всегда на Engine
     sf = make_session_factory(session.get_bind())  # type: ignore[arg-type]
 
     try:

@@ -230,7 +230,7 @@ def embed_models(ctx: click.Context, as_json: bool) -> None:
         sys.exit(1)
 
     try:
-        entries = adapter.list_models()  # type: ignore[attr-defined]
+        entries = adapter.list_models()
     except EmbeddingError as exc:
         console.print(f"[red]{exc}[/red]")
         sys.exit(1)

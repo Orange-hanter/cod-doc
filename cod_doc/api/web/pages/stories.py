@@ -1009,14 +1009,20 @@ def stories_coverage_analyze(
     """
     from cod_doc.services import doc_service as docs_svc
     from cod_doc.services.ai_text import _call_lite_raw
+    from cod_doc.services.assist_service import lens_context
+    from cod_doc.services.assist_service.privacy import policy_for
 
     proj = get_project(slug)
     session, project_db_id = db
     cfg = get_config()
 
-    # Build a compact inventory snapshot for the prompt.
+    # Опись уходит модели: документ под llm-ignore, restricted или с меткой, которой
+    # эта версия не знает, в неё не попадает — тот же отказ, что у ассистента.
+    policy = policy_for(session, project_db_id, cfg)
     inventory_lines = []
     for d in docs_svc.list_for_project(session, project_db_id):
+        if lens_context.doc_refusal(session, project_db_id, d.doc_key, policy):
+            continue
         preamble = (d.preamble or "")[:120].replace("\n", " ")
         inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")
     inventory = "\n".join(inventory_lines) or "(no documents)"

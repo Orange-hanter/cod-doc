@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -105,7 +105,13 @@ class EmbeddingAdapter(Protocol):
         ...
 
 
-def supports_catalog(adapter: EmbeddingAdapter) -> bool:
+class CatalogEmbeddingAdapter(EmbeddingAdapter, Protocol):
+    """Адаптер, который умеет перечислять модели провайдера."""
+
+    def list_models(self) -> list[CatalogEntry]: ...
+
+
+def supports_catalog(adapter: EmbeddingAdapter) -> TypeGuard[CatalogEmbeddingAdapter]:
     """Умеет ли адаптер перечислять модели.
 
     Опциональная возможность объявляется флагом + отдельным методом, а не
