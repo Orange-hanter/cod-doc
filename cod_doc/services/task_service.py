@@ -2642,7 +2642,7 @@ def summarize_for_project(session: Session, project_id: ProjectId) -> TaskSummar
         .group_by(TaskModel.status)
     ).all()
     for status, count in status_rows:
-        by_status[status.value] = count
+        by_status[str(status)] = count
 
     by_priority: dict[str, int] = {}
     priority_rows = session.execute(
@@ -2651,7 +2651,7 @@ def summarize_for_project(session: Session, project_id: ProjectId) -> TaskSummar
         .group_by(TaskModel.priority)
     ).all()
     for priority, count in priority_rows:
-        by_priority[priority.value] = count
+        by_priority[str(priority)] = count
 
     return {
         "total": sum(by_status.values()),

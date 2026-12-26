@@ -358,3 +358,25 @@ def test_mcp_approval_list_requested_by(
     assert page["total"] == 1
     assert [i["requested_by"] for i in page["items"]] == ["agent:assist"]
     assert tool(project="p")["total"] == 2
+
+
+@pytest.mark.parametrize(
+    "payload", [{"op": 5}, {"args": []}, {"args": "x"}, {"op": "adr_update", "base_revision_id": 1}]
+)
+def test_a_malformed_proposal_can_still_be_denied(
+    engine_with_schema: Engine, payload: dict[str, Any]
+) -> None:
+    """``approval_request`` принимает любой payload: негодный обязан закрываться отказом."""
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        made = approval_service.request(
+            session,
+            pid,
+            approval_type=approval_service.DOC_PATCH,
+            requested_by="human:t",
+            payload=payload,
+        )
+        result = approval_service.resolve(
+            session, pid, made.approval_id, decision="deny", resolved_by="human:dakh"
+        )
+    assert result["approval"]["status"] == "denied"

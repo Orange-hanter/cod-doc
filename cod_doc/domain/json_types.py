@@ -19,3 +19,18 @@ type JsonMapping = Mapping[str, JsonValue]
 type YamlScalar = bool | int | float | str | date | None
 #: Что отдаёт ``yaml.safe_load`` и держит frontmatter: JSON плюс даты.
 type YamlValue = YamlScalar | list[YamlValue] | dict[str, YamlValue]
+
+
+def without_enums(value: object) -> object:
+    """То же значение, где члены ``StrEnum`` заменены строками.
+
+    В JSON они уедут одинаково, но ``str()`` и ``repr()`` списка или словаря печатают
+    ``<TaskStatus.TODO: 'todo'>``. Нужна там, где контейнер кладут в текст или меряют его длину.
+    """
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, Mapping):
+        return {without_enums(key): without_enums(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [without_enums(item) for item in value]
+    return value

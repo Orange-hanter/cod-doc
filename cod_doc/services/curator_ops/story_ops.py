@@ -113,6 +113,12 @@ def _opt_str(value: object) -> str | None:
     return None if value is None else str(value)
 
 
+def _opt_text(value: object, key: str) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise CuratorOpError(f"{key} — строка")
+    return value
+
+
 def _no_head(session: Session, project_id: ProjectId, args: _NoSubject) -> str | None:
     return None
 
@@ -187,7 +193,7 @@ def _scenario_plan(
     if not isinstance(steps, list) or texts is None or len(texts) != len(steps):
         raise CuratorOpError("steps — список строк")
     doc_key, anchor = _opt_str(args.get("doc_key")), _opt_str(args.get("section_anchor"))
-    given_group = _opt_str(args.get("group_key"))
+    given_group = _opt_text(args.get("group_key") or None, "group_key")
     group_key = given_group or (doc_key.rsplit("/", 1)[-1] if doc_key else None)
     if group_key is None:
         raise CuratorOpError("нужен group_key или doc_key")
@@ -223,7 +229,7 @@ def _scenario_plan(
         "group_key": given_group,
         "doc_key": doc_key,
         "section_anchor": anchor,
-        "notes": _opt_str(args.get("notes")),
+        "notes": _opt_text(args.get("notes"), "notes"),
     }
 
 

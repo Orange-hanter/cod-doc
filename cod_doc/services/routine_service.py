@@ -58,6 +58,7 @@ from cod_doc.domain.entities import (
     RoutineRunStatus,
     RoutineTrigger,
 )
+from cod_doc.domain.json_types import without_enums
 from cod_doc.infra.models import (
     ApprovalModel,
     RoutineModel,
@@ -1092,7 +1093,7 @@ def _update_or_create_finding_task(
     findings = _findings(result)
     summary = (
         f"Routine `{routine.name}` reported {len(findings)} finding(s).\n\n"
-        f"Latest result: {findings[:5]!r}\n\n{sig}"
+        f"Latest result: {without_enums(findings[:5])!r}\n\n{sig}"
     )
 
     # Look for an existing OPEN task with the signature in description.
@@ -1153,7 +1154,7 @@ def _create_finding_task(
     findings = _findings(result)
     summary = (
         f"Routine `{routine.name}` reported {len(findings)} finding(s).\n\n"
-        f"Latest result: {findings[:5]!r}\n\n{sig}"
+        f"Latest result: {without_enums(findings[:5])!r}\n\n{sig}"
     )
     # План берётся у последней задачи проекта, чей план — этого же проекта:
     # `task_service.create` отвергает план чужого проекта (AFT-022), и легаси-

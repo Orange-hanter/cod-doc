@@ -169,3 +169,13 @@ def test_integrity_error_message_has_no_driver_detail(
     [err] = result["errors"]
     assert err["code"] == "conflict"
     assert err["message"] == "unique constraint conflict"
+
+
+def test_null_allow_duplicate_means_default(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Агент шлёт ``null`` и в необязательных полях: это умолчание, а не ошибка типа."""
+    _seed(factory, "ADO-001")
+    out = _create_many(factory, monkeypatch, [{"title": "New", "allow_duplicate": None}])
+    assert out["committed"] is True
+    assert len(out["created"]) == 1

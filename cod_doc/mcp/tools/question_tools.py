@@ -13,7 +13,7 @@ which emits in the same transaction. The wrappers do NOT emit a second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.domain.entities import (
     Priority,
@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
     QuestionStatus,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
 from cod_doc.services.question_service import (
     ImportResultPayload,
     OptionPayload,
@@ -144,10 +145,10 @@ def register(mcp: FastMCP) -> None:  # noqa: C901 — один register на с�
     @mcp.tool(name="question_list")
     def question_list(
         project: str,
-        status: QuestionStatus | None = QuestionStatus.OPEN,
+        status: Annotated[QuestionStatus | None, EMPTY_IS_NONE] = QuestionStatus.OPEN,
         owner: str | None = None,
-        priority: Priority | None = None,
-        linked_kind: QuestionLinkKind | None = None,
+        priority: Annotated[Priority | None, EMPTY_IS_NONE] = None,
+        linked_kind: Annotated[QuestionLinkKind | None, EMPTY_IS_NONE] = None,
         linked_ref: str | None = None,
     ) -> list[QuestionSummaryPayload]:
         """List questions; open first, then by priority.

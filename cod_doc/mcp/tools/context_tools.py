@@ -140,6 +140,26 @@ class Capabilities(TypedDict):
     profile: str
 
 
+def _param_type(definition: JsonObject, defs: JsonObject) -> str | list[str]:
+    """JSON-тип параметра; у enum-параметра он лежит за ``$ref`` в ``$defs``."""
+
+    def resolve(node: JsonValue) -> JsonValue:
+        ref = node.get("$ref") if isinstance(node, dict) else None
+        return defs.get(ref.rpartition("/")[2]) if isinstance(ref, str) else node
+
+    direct = _type_of(resolve(definition))
+    if direct is not None:
+        return direct
+    options = definition.get("anyOf")
+    types = [_type_of(resolve(o)) for o in options] if isinstance(options, list) else []
+    return [t for t in types if t is not None]
+
+
+def _type_of(node: JsonValue) -> str | None:
+    found = node.get("type") if isinstance(node, dict) else None
+    return found if isinstance(found, str) else None
+
+
 def _schema_fields(schema: JsonValue) -> tuple[set[str], set[str]]:
     """Имена свойств и обязательных полей JSON Schema тула."""
     if not isinstance(schema, dict):
@@ -310,8 +330,7 @@ def register(mcp: FastMCP) -> None:
         optional: list[OptionalParam] = [
             {
                 "name": pname,
-                "type": pdef.get("type")
-                or [a.get("type") for a in pdef.get("anyOf", []) if "type" in a],
+                "type": _param_type(pdef, schema.get("$defs", {})),
                 "default": pdef.get("default"),
                 "description": pdef.get("description") or pdef.get("title"),
             }

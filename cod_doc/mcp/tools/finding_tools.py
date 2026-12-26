@@ -13,10 +13,11 @@ transaction — the wrappers deliberately do NOT emit a second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from cod_doc.domain.entities import FindingStatus, OnFinding
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
 from cod_doc.services.finding_service import FindingPayload
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="finding_list")
     def finding_list(
         project: str,
-        status: FindingStatus | None = None,
+        status: Annotated[FindingStatus | None, EMPTY_IS_NONE] = None,
         source: str | None = None,
         limit: int = 100,
     ) -> list[FindingPayload]:

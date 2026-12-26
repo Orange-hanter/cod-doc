@@ -61,6 +61,7 @@ from cod_doc.domain.entities import (
     TaskStatus,
     equivalent_task_statuses,
 )
+from cod_doc.domain.json_types import without_enums
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
@@ -162,7 +163,7 @@ def _excerpt(text: str, max_chars: int) -> str:
 
 def _entries_cost(entries: Iterable[Mapping[str, object]]) -> int:
     """Цена списка записей в символах — по значениям, как они уедут в JSON."""
-    return sum(len(str(value)) for entry in entries for value in entry.values())
+    return sum(len(str(without_enums(value))) for entry in entries for value in entry.values())
 
 
 # ---------------------------------------------------------------------------

@@ -102,3 +102,24 @@ async def test_every_output_schema_is_an_object() -> None:
     """MCP требует ``type: object`` в корне; иначе клиент отвергает весь ``tools/list``."""
     bad = [t.name for t in await mcp.list_tools() if (t.outputSchema or {}).get("type") != "object"]
     assert bad == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "param"),
+    [
+        ("task_list", "status"),
+        ("task_list", "priority"),
+        ("task_list", "type"),
+        ("question_list", "status"),
+        ("question_list", "priority"),
+        ("approval_list", "status"),
+        ("approval_list", "approval_type"),
+        ("finding_list", "status"),
+        ("activity_list", "actor_kind"),
+    ],
+)
+def test_empty_filter_means_no_filter(tool: str, param: str) -> None:
+    """Агенты заполняют необязательные фильтры пустой строкой."""
+    model = mcp._tool_manager._tools[tool].fn_metadata.arg_model
+    parsed = model.model_validate({"project": "p", param: ""})
+    assert getattr(parsed, param) is None

@@ -15,7 +15,7 @@ from cod_doc.domain.entities import (
     actor_kind_for_author,
 )
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
-from cod_doc.mcp.tools._params import one_of
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE, one_of
 from cod_doc.services.heartbeat_service import HeartbeatPayload
 from cod_doc.services.serializers import TaskPayload
 from cod_doc.services.task_service import (
@@ -48,7 +48,7 @@ class _TaskSpec(BaseModel):
     story_id: str | None = None
     module: str | None = None
     reason: str | None = None
-    allow_duplicate: bool = False
+    allow_duplicate: bool | None = None  # агент шлёт null и в необязательных полях
 
 
 # Тул, чей ответ несёт необязательный ключ верхнего уровня (``dry_run``, ``warnings``),
@@ -193,12 +193,12 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="task_list")
     def task_list(
         project: str,
-        status: TaskStatus | None = None,
-        priority: Priority | None = None,
+        status: Annotated[TaskStatus | None, EMPTY_IS_NONE] = None,
+        priority: Annotated[Priority | None, EMPTY_IS_NONE] = None,
         plan_scope: str | None = None,
         section_letter: str | None = None,
         module: str | None = None,
-        type: TaskType | None = None,
+        type: Annotated[TaskType | None, EMPTY_IS_NONE] = None,
         completed_since: str | None = None,
         updated_since: str | None = None,
         has_commit: bool | None = None,
@@ -758,7 +758,7 @@ def register(mcp: FastMCP) -> None:
                             story_id=item.story_id,
                             module=item.module,
                             reason=item.reason,
-                            allow_duplicate=item.allow_duplicate,
+                            allow_duplicate=bool(item.allow_duplicate),
                         )
                         task_dict = task_to_dict(t, session=session)
                     created.append(task_dict)

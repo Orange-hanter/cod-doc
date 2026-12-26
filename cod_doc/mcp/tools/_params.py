@@ -7,14 +7,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from pydantic.fields import FieldInfo
+
+
+#: ``Annotated[Priority | None, EMPTY_IS_NONE]`` — фильтр списка: агенты заполняют
+#: необязательные поля пустой строкой, и она значит «без фильтра».
+EMPTY_IS_NONE: Final = BeforeValidator(lambda value: None if value == "" else value)
 
 
 def one_of(values: Iterable[str]) -> FieldInfo:

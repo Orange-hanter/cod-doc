@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from cod_doc.domain.entities import (
     DocumentStatus,
@@ -17,7 +17,13 @@ from cod_doc.domain.entities import (
     TaskType,
 )
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import OpenQuestionModel, PlanModel, PlanSectionModel, ProjectModel
+from cod_doc.infra.models import (
+    OpenQuestionModel,
+    PlanModel,
+    PlanSectionModel,
+    ProjectModel,
+    TaskModel,
+)
 from cod_doc.services import (
     context_service,
     curator_service,
@@ -253,6 +259,30 @@ def test_question_links_routine_stamps_broken_links_for_the_curator(  # type: ig
     assert run.status == "done"
     assert run.findings_count == 1
     assert [b["question_id"] for b in card["card"]["questions"]["broken_links"]] == [qid]
+
+
+@pytest.mark.parametrize("on_finding", ["create_task", "update_existing_task"])
+def test_question_links_routine_writes_plain_kinds_into_the_task(  # type: ignore[no-untyped-def]
+    factory, tmp_path: Path, on_finding: str
+) -> None:
+    with transactional(factory) as session:
+        pid = _seed(session, tmp_path)
+        _link(session, pid, _q(session, pid, "битая"), QuestionLinkKind.CODE, "gone.py")
+        routine_service.create(
+            session,
+            pid,
+            name="ql",
+            check_name="question_links",
+            cron="15 1 * * *",
+            on_finding=on_finding,
+        )
+        routine_service.run_now(session, pid, "ql")
+        description = session.scalar(
+            select(TaskModel.description).where(TaskModel.description.contains("gone.py"))
+        )
+    assert description is not None
+    assert "'to_kind': 'code'" in description
+    assert "QuestionLinkKind" not in description
 
 
 def test_curator_suggests_resolving_when_every_addressing_task_is_done(  # type: ignore[no-untyped-def]

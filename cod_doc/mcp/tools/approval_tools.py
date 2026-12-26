@@ -11,10 +11,11 @@ Tools
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.domain.entities import ApprovalDecision, ApprovalStatus, ApprovalType
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
 from cod_doc.services.approval_service import (
     ApprovalListPayload,
     ApprovalPayload,
@@ -95,8 +96,8 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="approval_list")
     def approval_list(
         project: str,
-        status: ApprovalStatus | None = None,
-        approval_type: ApprovalType | None = None,
+        status: Annotated[ApprovalStatus | None, EMPTY_IS_NONE] = None,
+        approval_type: Annotated[ApprovalType | None, EMPTY_IS_NONE] = None,
         since: str | None = None,
         requested_by: str | None = None,
         limit: int = 50,

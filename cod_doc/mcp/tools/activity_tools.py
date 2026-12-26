@@ -14,10 +14,11 @@ ADR-012 (ADO-044): тул ``activity_for_run`` удалён — `run_id` пус�
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from cod_doc.domain.entities import ActorKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
 from cod_doc.services.activity_service import ActivityPagePayload, ActivitySummaryPayload
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def register(mcp: FastMCP) -> None:
         scope_kind: str | None = None,
         scope_id: str | None = None,
         kind: str | None = None,
-        actor_kind: ActorKind | None = None,
+        actor_kind: Annotated[ActorKind | None, EMPTY_IS_NONE] = None,
         actor_id: str | None = None,
         since: str | None = None,
         until: str | None = None,

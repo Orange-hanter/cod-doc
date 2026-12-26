@@ -471,13 +471,15 @@ def _object_preauthorized(
     ``check_write``, но здесь, до изменения статуса: отказ оставляет approval
     ``pending``, а не полагается на откат транзакции вызывающим.
     """
-    patch = DocPatchPayload.model_validate(m.payload_json) if m.approval_type == DOC_PATCH else None
-    if patch is None or patch.op not in _QUESTION_ANSWER_OPS:
+    # Не ``DocPatchPayload``: предложение неверной формы нельзя исполнить, но отклонить можно.
+    payload = m.payload_json or {}
+    if m.approval_type != DOC_PATCH or payload.get("op") not in _QUESTION_ANSWER_OPS:
         request_identity.check_write(author)
         return False
     from cod_doc.services import question_service
 
-    question_id = str((patch.args or {}).get("question_id", ""))
+    args = payload.get("args")
+    question_id = str(args.get("question_id", "")) if isinstance(args, Mapping) else ""
     question = question_service.get(session, project_id, question_id)
     # Вопроса уже нет — owner неизвестен: reader получит отказ, остальным остаётся deny.
     owner = question.owner if question is not None else None
