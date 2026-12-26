@@ -25,7 +25,8 @@ Depth levels:  L0 (metadata only)
 - ``module_spec:<module_id>`` — затронутый путь внутри кода модуля, берётся
   его ``spec_doc_id``;
 - ``task_doc`` — документ, прикреплённый к задаче (``task_document``);
-- ``adr:<relation>`` — ADR, связанный с задачей через ``adr_task``.
+- ``adr:<relation>`` — ADR, связанный с задачей: через ``adr_task`` — её ``relation``
+  (``implements``), через граф связей — тип ребра (``implemented_by``).
 
 Сценарии истории (RFC 43 §3.3): ``core.criteria[k].scenarios`` — сценарии с
 ребром ``verifies`` на критерий, ``related.scenarios`` — на саму историю.
@@ -68,7 +69,7 @@ from cod_doc.domain.entities import (
     equivalent_task_statuses,
 )
 from cod_doc.domain.json_types import without_enums
-from cod_doc.domain.relations import RefKind
+from cod_doc.domain.relations import EntityRef, RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     ADRModel,
@@ -390,7 +391,8 @@ def _related_documents_for_task(
        его директорией-предком — документ ``module.spec_doc_id``,
        ``why="module_spec:<module_id>"``.
     3. ``task_document`` задачи — ``why="task_doc"``.
-    4. ADR через ``adr_task`` (ADR того же проекта) — ``why="adr:<relation>"``.
+    4. ADR того же проекта — ``why="adr:<relation>"``: сначала ``adr_task``, затем
+       рёбра графа RFC 39 (WRK-015), где ``<relation>`` — тип ребра.
 
     Дубли снимаются по идентичности (``doc_key`` / ``key`` / ``adr_id``):
     побеждает первый ``why`` в порядке источников. Внутри источника порядок
@@ -501,7 +503,24 @@ def _related_documents_for_task(
         .where(ADRTaskModel.task_id == task.task_id, ADRModel.project_id == project_id)
         .order_by(ADRModel.adr_id, ADRTaskModel.relation)
     ).all()
-    for adr, relation in adr_rows:
+    graph = dict(
+        reversed(
+            relation_service.neighbours(
+                session,
+                project_id=project_id,
+                refs=[EntityRef(RefKind.TASK, task.task_id)],
+                kind=RefKind.ADR,
+            )
+        )
+    )
+    graph_adrs = session.scalars(
+        select(ADRModel)
+        .where(ADRModel.project_id == project_id, ADRModel.adr_id.in_(graph))
+        .order_by(ADRModel.adr_id)
+    )
+    linked = [(adr, str(relation)) for adr, relation in adr_rows]
+    linked += [(adr, graph[adr.adr_id]) for adr in graph_adrs]
+    for adr, relation in linked:
         _add(
             "adr",
             adr.adr_id,

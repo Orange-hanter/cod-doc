@@ -17,7 +17,7 @@ from cod_doc.infra.models import (
     TaskDocumentModel,
     TaskModel,
 )
-from cod_doc.services import adr_service, context_service, doc_service
+from cod_doc.services import adr_service, context_service, doc_service, relation_service
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,6 +42,11 @@ def _seed_plan(session: Session, project_id: int) -> tuple[int, int]:
     session.add(sec)
     session.flush()
     return plan.row_id, sec.row_id
+
+
+def _seed_plan_ids(session: Session) -> tuple[int, int]:
+    sec = session.query(PlanSectionModel).one()
+    return sec.plan_id, sec.row_id
 
 
 def _seed_doc(session: Session, project_id: int, doc_key: str, path: str) -> int:
@@ -163,6 +168,33 @@ def test_task_doc_and_adr_both_visible(engine_with_schema) -> None:  # type: ign
         assert {"kind": "task_doc", "key": "design", "title": "Design", "why": "task_doc"} in docs
         adrs = [d for d in docs if d["kind"] == "adr"]
         assert [(a["adr_id"], a["why"]) for a in adrs] == [("ADR-007", "adr:implements")]
+
+
+def test_adr_linked_through_graph_is_visible_once(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+    """WRK-015: рёбра ``relate`` видны наравне с ``adr_task``; её ``why`` сильнее."""
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        proj_id = _seed_corpus(session)
+        plan_id, sec_id = _seed_plan_ids(session)
+        _create_task(session, proj_id, plan_id, sec_id, "TS-001")
+        for adr_id in ("ADR-001", "ADR-002", "ADR-900"):
+            adr_service.create(session, project_id=proj_id, title=adr_id, adr_id=adr_id)
+        adr_service.link_task(
+            session, project_id=proj_id, adr_id="ADR-007", task_id="TS-001", relation="implements"
+        )
+        for frm, type_, to in (
+            ("adr:ADR-007", "implemented_by", "task:TS-001"),
+            ("adr:ADR-002", "implemented_by", "task:TS-001"),
+            ("task:TS-001", "relates_to", "adr:ADR-001"),
+        ):
+            relation_service.relate(
+                session, project_id=proj_id, from_ref=frm, type=type_, to_ref=to, author="human:t"
+            )
+        docs = _documents(context_service.context_get(session, proj_id, "task", "TS-001"))
+        assert [(d["adr_id"], d["why"]) for d in docs] == [
+            ("ADR-007", "adr:implements"),
+            ("ADR-001", "adr:relates_to"),
+            ("ADR-002", "adr:implemented_by"),
+        ]
 
 
 def test_documents_deduplicated_first_why_wins(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
