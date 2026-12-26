@@ -15,6 +15,8 @@
   «без даты» не становится «самым свежим» от смены направления;
 - равные значения упорядочены тай-брейком страницы (обычно ID) по возрастанию
   при любом ``dir``;
+- время без зоны считается UTC: в SQLite рядом лежат штампы с ``+00:00`` и без,
+  и сравнить их напрямую нельзя;
 - дефолтные ``sort``/``dir`` в ссылки не пишутся — URL без параметров и URL
   с дефолтом дают одну страницу.
 
@@ -24,10 +26,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
 from cod_doc.api.web.back_nav import natural_key
+from cod_doc.api.web.dates import coerce
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -111,14 +115,17 @@ class SortState:
 
     def apply[Row](self, rows: Iterable[Row]) -> list[Row]:
         """Отсортировать строки: пустые в конец, равные — по тай-брейку."""
-        value = self.spec.keys[self.key].value
+        raw = self.spec.keys[self.key].value
         present: list[Row] = []
         empty: list[Row] = []
         for row in rows:
-            (empty if _is_empty(value(row)) else present).append(row)
+            (empty if _is_empty(raw(row)) else present).append(row)
         present.sort(key=self.spec.tiebreak)
         # reverse=True у sorted стабилен: равные остаются в порядке тай-брейка.
-        present.sort(key=value, reverse=self.direction == DESC)
+        present.sort(
+            key=lambda row: (coerce(v) or v) if isinstance(v := raw(row), datetime) else v,
+            reverse=self.direction == DESC,
+        )
         empty.sort(key=self.spec.tiebreak)
         return present + empty
 

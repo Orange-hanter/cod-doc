@@ -239,6 +239,36 @@ def test_tasks_chains_sort_by_date(sort_client: SimpleNamespace) -> None:
     assert _order(oldest_first, *cards) == list(cards)
 
 
+@pytest.mark.parametrize("sort", ["updated", "created"])
+@pytest.mark.parametrize(
+    ("status", "view"), [("todo", ""), ("todo", "&view=chains"), ("done", "&closed=1")]
+)
+def test_tasks_sort_by_date_mixes_stamps_with_and_without_offset(
+    sort_client: SimpleNamespace, sort: str, status: str, view: str
+) -> None:
+    """DEBT-086: в базе есть штампы с ``+00:00`` (до мая 2026) и без — страница отвечала 500."""
+    stamps = {
+        "ZET-001": "2026-05-01T10:00:00+00:00",
+        "ZET-002": "2026-05-01 12:00:00.000000",
+        "ZET-003": "2026-05-01 08:00:00.000000",
+    }
+    with sqlite3.connect(sort_client.db_path) as db:
+        for task_id, stamp in stamps.items():
+            db.execute(
+                "UPDATE task SET status = ?, last_updated = ?, created = ? WHERE task_id = ?",
+                (status, stamp, stamp, task_id),
+            )
+    newest, middle, oldest = (f'id="card-{t}"' for t in ("ZET-002", "ZET-001", "ZET-003"))
+    url = f"/p/demo/tasks?sort={sort}{view}"
+    assert _order(sort_client.client.get(url).text, newest, middle, oldest) == [
+        newest,
+        middle,
+        oldest,
+    ]
+    ascending = sort_client.client.get(f"{url}&dir=asc").text
+    assert _order(ascending, newest, middle, oldest) == [oldest, middle, newest]
+
+
 def test_tasks_view_links_keep_sort(sort_client: SimpleNamespace) -> None:
     html = sort_client.client.get("/p/demo/tasks?sort=id").text
     assert "/p/demo/tasks?view=chains&amp;sort=id" in html
