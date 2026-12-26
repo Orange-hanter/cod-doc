@@ -25,7 +25,7 @@ def console_client(tmp_path: Path, migrate_db):
     db_path = repo / ".cod-doc" / "state.db"
     migrate_db(db_path)
 
-    entry = ProjectEntry(name="demo", path=str(repo))
+    entry = ProjectEntry(name="demo", path=str(repo), daemon_enabled=True)
     cfg = Config(
         api_key="sk-test",
         model="test/model",

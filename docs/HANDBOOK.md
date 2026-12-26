@@ -637,7 +637,7 @@ Web UI `/settings` работает с тем же `Config.save()` — изме�
 > Актуальный контур куратора — MCP профиль `agent` (`curator_next` →
 > `ctx_search`/`context_get` → починка) и routines. Раздел ниже описывает
 > встроенный `Orchestrator`-daemon как он есть в коде (историческая
-> подсистема, не выключена), а не рекомендуемый путь исполнения.
+> подсистема, по умолчанию выключена), а не рекомендуемый путь исполнения.
 
 `cod_doc.agent.orchestrator.Orchestrator` — встроенный LLM-агент, который
 выполняет через цикл «LLM → инструмент → результат» задачи, уже стоящие в
@@ -734,8 +734,11 @@ cod-doc agent run my-app --no-autonomous
 
 ### 9.4. Daemon-режим
 
-Daemon следит за всеми enabled-проектами в бесконечном цикле. В production
-запускается автоматически при старте API-сервера (`cod-doc serve`). На каждом
+Daemon следит за проектами с `daemon_enabled: true` в бесконечном цикле. По
+умолчанию он выключен (DEBT-036). Чтобы он стартовал вместе с API-сервером
+(`cod-doc serve`), нужны ключ LLM, `agent_enabled: true` в `config.yaml` и
+`daemon_enabled: true` у проекта (кнопка «Resume this project» в Agent Console).
+Рутинам он не нужен: их тикает `cod-doc routine tick` из cron/launchd. На каждом
 тике по проекту — сначала рутины (`tick_project_routines`: `doc_drift_daily`,
 `link_integrity_daily`, …), затем `run_autonomous()`: если очередь задач
 пуста, эта нога тика сразу уходит в idle — MASTER.md не читается ради
@@ -743,7 +746,7 @@ Daemon следит за всеми enabled-проектами в бесконе
 agent-цикл.
 
 ```bash
-# Запустить сервер — daemon стартует автоматически в фоне
+# Запустить сервер (агент стартует, только если включён в config.yaml, см. выше)
 cod-doc serve
 
 # Посмотреть активные задачи

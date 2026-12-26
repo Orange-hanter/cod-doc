@@ -351,10 +351,11 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
   опция вопроса, диаграмма ADR), остаётся append-счётчиком. Строка без ранга
   получает его в `before_flush` по своему `position`. UNIQUE на позиции нет и
   не будет — гейт `test_order_places_have_no_position_unique`.
-- **Миграции, трогающие `document`, — без `batch_alter_table`.** На SQLite
-  batch пересоздаёт таблицу, а DROP старой уносит по CASCADE все `section` и
-  висящие на них `link`. Проверено: 1379 секций и 841 ссылка. На пустой
-  тестовой БД такая миграция зеленеет.
+- **Миграции, трогающие таблицу с CASCADE-детьми (`document`, `user_story`,
+  `task`…), — без `batch_alter_table`.** На SQLite batch пересоздаёт таблицу, а
+  DROP старой уносит по CASCADE дочерние строки. Потеряно так: 1379 секций и
+  841 ссылка (первая 0035, до мержа), критерии и связи историй пяти живых баз
+  (0034, DEBT-012). На пустой тестовой БД такая миграция зеленеет.
 - **Проекция markdown** — артефакт, не исходник: `Document.projection_hash`
   ловит edit-in-place (`cod-doc doc drift`). Реестр ссылок в `MASTER.md`
   хэшей не хранит (DEBT-001): хранимый `🔑 sha:` дублировал этот дрейф и
@@ -401,6 +402,8 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
 | `services/test_queue_mutation_surface_parity.py` | то же для `queue_service` (COR-033): `move`, а также чтения `items` и `transfer_hints` на MCP и CLI |
 | `services/test_adr_mutation_surface_parity.py` | то же для `adr_service` (ARG-001): `relate`/`unrelate` на обеих поверхностях; долг CLI — `update`, `add_diagram`, `link_task`, каждый с обоснованием |
 | `services/test_approval_mutation_surface_parity.py` | то же для `approval_service` (ACU-010): `resolve`/`cancel` на MCP и CLI; `request_doc_patch` — внутренний (собирает куратор), `request` — долг CLI с обоснованием |
+| `services/test_migration_0034_preserves_data.py` | 0034 не теряет критерии и связи историй; новая миграция не зовёт `batch_alter_table` на таблице, на которую ссылаются по `ON DELETE CASCADE` (DEBT-012) |
+| `api/test_agent_off_by_default.py` | `cod-doc serve` на свежем конфиге не запускает встроенного агента; `approval_resolve` не отсылает к `run_agent_once` (DEBT-036) |
 | `services/test_migration_0035_preserves_data.py` | миграция не теряет секции и ссылки: наливает данные на предыдущей ревизии, потом гонит upgrade. На пустой БД такая потеря не видна |
 | `domain/test_relation_vocabulary_unambiguous.py` | встроенный словарь отношений без неоднозначных троек `(токен, from, to)`; `blocked_by` у задач и у вопросов разведён (RFC 39 §3.2, REL-004) |
 | `domain/test_relation_types_have_consumers.py` | у каждого встроенного типа отношения есть потребитель из `KNOWN_CONSUMERS`: тип без читателя — метка (REL-004) |
