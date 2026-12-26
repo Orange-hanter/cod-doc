@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from cod_doc.core.embeddings.errors import EmbeddingDimensionMismatch, EmbeddingError
 from cod_doc.core.embeddings.settings import (
@@ -22,6 +22,10 @@ from cod_doc.core.embeddings.settings import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from chromadb import Collection
+    from chromadb.api import ClientAPI
+    from chromadb.api.types import Documents, Embeddable, EmbeddingFunction, Metadata
 
 logger = logging.getLogger("cod_doc.core.reindex")
 
@@ -91,7 +95,7 @@ def _collect_files(repo_root: Path) -> list[Path]:
     return files
 
 
-def _build_embedding_function(settings: EmbeddingSettings) -> Any:
+def _build_embedding_function(settings: EmbeddingSettings) -> EmbeddingFunction[Documents]:
     """Выбрать chroma-EF под настройки эмбеддера.
 
     - ``local``: sentence-transformers через стоковую EF (офлайн, COD-043);
@@ -143,10 +147,10 @@ def _build_embedding_function(settings: EmbeddingSettings) -> Any:
 # this, every search reopens the on-disk index — chromadb's docs explicitly
 # recommend reusing the client. We cache process-wide; the typical workload
 # is a handful of distinct chroma_path values per server lifetime.
-_client_cache: dict[str, Any] = {}
+_client_cache: dict[str, ClientAPI] = {}
 
 
-def _assert_signature(collection: Any, settings: EmbeddingSettings) -> None:
+def _assert_signature(collection: Collection, settings: EmbeddingSettings) -> None:
     """Проверить, что коллекцию строил тот же эмбеддер.
 
     Пустую коллекцию и коллекцию без подписи (создана до ADO-071) пропускаем:
@@ -164,7 +168,7 @@ def _assert_signature(collection: Any, settings: EmbeddingSettings) -> None:
     )
 
 
-def get_collection(chroma_path: str, settings: EmbeddingSettings) -> Any:
+def get_collection(chroma_path: str, settings: EmbeddingSettings) -> Collection:
     """Получить или создать ChromaDB коллекцию под заданный эмбеддер."""
     try:
         import chromadb  # noqa: F401
@@ -180,7 +184,8 @@ def get_collection(chroma_path: str, settings: EmbeddingSettings) -> Any:
         _client_cache[chroma_path] = client
     collection = client.get_or_create_collection(
         name=COLLECTION_NAME,
-        embedding_function=ef,
+        # параметр chroma — функция над текстом или картинками; наша берёт только текст
+        embedding_function=cast("EmbeddingFunction[Embeddable]", ef),
         metadata={
             "hnsw:space": "cosine",
             SIGNATURE_KEY: settings.collection_signature,
@@ -228,7 +233,9 @@ def reindex_project(
     indexed = 0
     errors: list[str] = []
 
-    batch_ids, batch_docs, batch_metas = [], [], []
+    batch_ids: list[str] = []
+    batch_docs: list[str] = []
+    batch_metas: list[Metadata] = []
 
     for f in files:
         try:
@@ -279,13 +286,11 @@ def search_documents(
         _warn_once(f"collection:{settings.collection_signature}", f"ChromaDB unavailable: {e}")
         return []
 
-    where = {"project": project_root} if project_root else None
-
     try:
         results = collection.query(
             query_texts=[query],
             n_results=n_results,
-            where=where,
+            where={"project": project_root} if project_root else None,
             include=["documents", "metadatas", "distances"],
         )
     except Exception as e:
@@ -296,15 +301,15 @@ def search_documents(
         return []
 
     hits: list[SearchHit] = []
-    docs = results.get("documents", [[]])[0]
-    metas = results.get("metadatas", [[]])[0]
-    distances = results.get("distances", [[]])[0]
+    docs = (results["documents"] or [[]])[0]
+    metas = (results["metadatas"] or [[]])[0]
+    distances = (results["distances"] or [[]])[0]
 
     for doc, meta, dist in zip(docs, metas, distances, strict=False):
         hits.append(
             {
-                "path": meta.get("path", ""),
-                "hash": meta.get("hash", ""),
+                "path": str(meta.get("path") or ""),
+                "hash": str(meta.get("hash") or ""),
                 "score": round(1 - dist, 4),  # cosine similarity
                 "snippet": doc[:300],
             }

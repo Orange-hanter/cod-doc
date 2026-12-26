@@ -14,6 +14,7 @@ from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import (
     OpenQuestion,
+    Priority,
     QuestionLink,
     QuestionLinkKind,
     QuestionRelation,
@@ -36,6 +37,10 @@ from ._internals import _require_question, audit_kwargs, validate_ref
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
+    from ._types import AnsweredQuestionPayload, QuestionHintPayload
 
 
 def _record(
@@ -71,11 +76,7 @@ def _find_edge(
     relation: QuestionRelation,
 ) -> QuestionLinkModel | None:
     for edge in model.links:
-        if (
-            edge.to_kind == to_kind.value
-            and edge.to_ref == to_ref
-            and edge.relation == relation.value
-        ):
+        if edge.to_kind == to_kind and edge.to_ref == to_ref and edge.relation == relation:
             return edge
     return None
 
@@ -83,7 +84,7 @@ def _find_edge(
 def link(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     to_kind: QuestionLinkKind,
     to_ref: str,
@@ -104,9 +105,7 @@ def link(
             session.flush()
         return repo._to_domain(existing)
 
-    edge = QuestionLinkModel(
-        to_kind=to_kind.value, to_ref=to_ref, relation=relation.value, note=note
-    )
+    edge = QuestionLinkModel(to_kind=to_kind, to_ref=to_ref, relation=relation, note=note)
     model.links.append(edge)
     model.last_updated = datetime.now(UTC)
     payload: dict[str, object] = {
@@ -129,7 +128,7 @@ def link(
 def unlink(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     to_kind: QuestionLinkKind,
     to_ref: str,
@@ -158,7 +157,7 @@ def unlink(
 
 def questions_for_targets(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     targets: list[tuple[QuestionLinkKind, str]],
     *,
     status: QuestionStatus | None = QuestionStatus.OPEN,
@@ -183,7 +182,7 @@ def questions_for_targets(
         .order_by(OpenQuestionModel.question_id)
     )
     if status is not None:
-        stmt = stmt.where(OpenQuestionModel.status == status.value)
+        stmt = stmt.where(OpenQuestionModel.status == status)
     wanted = {(k.value, r) for k, r in targets}
     repo = OpenQuestionRepository(session)
     out: dict[tuple[str, str], list[OpenQuestion]] = {}
@@ -199,12 +198,12 @@ def questions_for_targets(
 
 def linked_questions(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     target_kind: QuestionLinkKind,
     target_ref: str,
     status: QuestionStatus | None = None,
-) -> list[dict[str, object]]:
+) -> list[QuestionHintPayload]:
     """Вопросы, ссылающиеся на цель; для документа — и на любую его секцию.
 
     Обратная навигация «задача/документ → вопросы». Рёбра — и прежней таблицы
@@ -213,12 +212,10 @@ def linked_questions(
     открытые первыми, вопрос с несколькими рёбрами к цели — один раз, с самым
     сильным отношением (``blocks`` раньше ``about``).
     """
-    conds = [
-        (QuestionLinkModel.to_kind == target_kind.value) & (QuestionLinkModel.to_ref == target_ref)
-    ]
+    conds = [(QuestionLinkModel.to_kind == target_kind) & (QuestionLinkModel.to_ref == target_ref)]
     if target_kind is QuestionLinkKind.DOCUMENT:
         conds.append(
-            (QuestionLinkModel.to_kind == QuestionLinkKind.SECTION.value)
+            (QuestionLinkModel.to_kind == QuestionLinkKind.SECTION)
             & QuestionLinkModel.to_ref.startswith(f"{target_ref}#", autoescape=True)
         )
     legacy = session.execute(
@@ -239,7 +236,7 @@ def linked_questions(
         .order_by(OpenQuestionModel.question_id)
     )
     if status is not None:
-        stmt = stmt.where(OpenQuestionModel.status == status.value)
+        stmt = stmt.where(OpenQuestionModel.status == status)
     out = [_hint_entry(m, relation_of[m.question_id]) for m in session.scalars(stmt)]
     out.sort(key=lambda e: e["status"] != QuestionStatus.OPEN.value)
     return out
@@ -261,7 +258,7 @@ def _relation_rank(relation: str) -> int:
 
 
 def _graph_questions(
-    session: Session, project_id: int, target_kind: QuestionLinkKind, target_ref: str
+    session: Session, project_id: ProjectId, target_kind: QuestionLinkKind, target_ref: str
 ) -> list[tuple[str, str]]:
     """Вопросы цели из графа: (``question_id``, отношение словарём ``QuestionRelation``)."""
     target = EntityRef(RefKind(target_kind.value), target_ref)
@@ -284,18 +281,18 @@ def _graph_questions(
 
 def open_questions_for_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     target_kind: QuestionLinkKind | None,
     target_ref: str | None,
     limit: int,
-) -> list[dict[str, object]]:
+) -> list[QuestionHintPayload]:
     """Открытые вопросы для ``context_get.hints.open_questions``.
 
     Сначала — связанные с целью (:func:`linked_questions`), затем добор
     срочными (critical/high) по проекту с ``relation=None``.
     """
-    picked: list[dict[str, object]] = []
+    picked: list[QuestionHintPayload] = []
     if target_kind is not None and target_ref is not None:
         picked = linked_questions(
             session,
@@ -310,7 +307,7 @@ def open_questions_for_context(
             select(OpenQuestionModel)
             .where(
                 OpenQuestionModel.project_id == project_id,
-                OpenQuestionModel.status == QuestionStatus.OPEN.value,
+                OpenQuestionModel.status == QuestionStatus.OPEN,
                 OpenQuestionModel.priority.in_(_URGENT_PRIORITIES),
             )
             .order_by(OpenQuestionModel.question_id)
@@ -323,10 +320,12 @@ def open_questions_for_context(
     return picked[:limit]
 
 
-_URGENT_PRIORITIES = ("critical", "high")
+_URGENT_PRIORITIES = (Priority.CRITICAL, Priority.HIGH)
 
 
-def _hint_entry(model: OpenQuestionModel, relation: str | None) -> dict[str, object]:
+def _hint_entry(
+    model: OpenQuestionModel, relation: QuestionRelation | str | None
+) -> QuestionHintPayload:
     return {
         "question_id": model.question_id,
         "title": model.title,
@@ -336,7 +335,7 @@ def _hint_entry(model: OpenQuestionModel, relation: str | None) -> dict[str, obj
     }
 
 
-def answered_by_tasks(session: Session, project_id: int) -> list[dict[str, object]]:
+def answered_by_tasks(session: Session, project_id: ProjectId) -> list[AnsweredQuestionPayload]:
     """Открытые вопросы, все задачи ``addressed_by`` которых сделаны.
 
     Задача, заведённая под вопрос (``task create --addresses``), закрыта —
@@ -351,9 +350,9 @@ def answered_by_tasks(session: Session, project_id: int) -> list[dict[str, objec
         .join(QuestionLinkModel, QuestionLinkModel.question_row_id == OpenQuestionModel.row_id)
         .where(
             OpenQuestionModel.project_id == project_id,
-            OpenQuestionModel.status == QuestionStatus.OPEN.value,
-            QuestionLinkModel.to_kind == QuestionLinkKind.TASK.value,
-            QuestionLinkModel.relation == QuestionRelation.ADDRESSED_BY.value,
+            OpenQuestionModel.status == QuestionStatus.OPEN,
+            QuestionLinkModel.to_kind == QuestionLinkKind.TASK,
+            QuestionLinkModel.relation == QuestionRelation.ADDRESSED_BY,
         )
         .order_by(OpenQuestionModel.question_id, QuestionLinkModel.to_ref)
     )

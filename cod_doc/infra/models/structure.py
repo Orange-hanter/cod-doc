@@ -18,7 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import SuggestionState
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class CodeStructureSnapshotModel(Base):
@@ -32,7 +36,7 @@ class CodeStructureSnapshotModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -74,7 +78,7 @@ class StructureAssessmentModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     snapshot_id: Mapped[int] = mapped_column(
@@ -108,7 +112,7 @@ class StructureCurrentModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     slot: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -210,7 +214,7 @@ class DocCodeClaimModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     claim_id: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -239,7 +243,7 @@ class StructureWaiverModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     finding_fingerprint: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -262,7 +266,7 @@ class StructureFindingModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     # Партиция, внутри которой находка сверяется. Пустая строка — «весь
@@ -303,7 +307,7 @@ class StructureLinkSuggestionModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     obligation_ref: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -311,7 +315,9 @@ class StructureLinkSuggestionModel(Base):
     score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     confidence: Mapped[str] = mapped_column(String(32), nullable=False, default="heuristic")
     reasons_json: Mapped[list[object]] = mapped_column(JSON, nullable=False)
-    state: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    state: Mapped[SuggestionState] = mapped_column(
+        StrEnumType(SuggestionState, 16), nullable=False, default=SuggestionState.PENDING
+    )
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

@@ -66,6 +66,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import RemoteStore
     from cod_doc.services.sync_service.changeset import Changeset
 
@@ -86,7 +87,7 @@ _ROW_LEN: Final = 4
 Key = tuple[str, str]
 
 
-def needed(session: Session, project_id: int, meta: epochs.RemoteMeta | None) -> str | None:
+def needed(session: Session, project_id: ProjectId, meta: epochs.RemoteMeta | None) -> str | None:
     """Эпоха головы реплики, если она старше ``meta.epoch``; иначе ``None``.
 
     Без головы снапшот класть не на что: такую реплику заводит ``clone``, а

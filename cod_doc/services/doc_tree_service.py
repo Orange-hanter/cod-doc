@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class NodeNotFoundError(LookupError):
     """Раздел с таким ключом в проекте не заведён."""
@@ -86,12 +88,12 @@ def _diff(op: str, **fields: object) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def list_nodes(session: Session, project_id: int) -> list[DocNode]:
+def list_nodes(session: Session, project_id: ProjectId) -> list[DocNode]:
     """Разделы проекта в порядке показа."""
     return DocNodeRepository(session).list_for_project(project_id)
 
 
-def doc_keys_in_node(session: Session, project_id: int, node_id: int | None) -> list[str]:
+def doc_keys_in_node(session: Session, project_id: ProjectId, node_id: int | None) -> list[str]:
     """Ключи документов раздела по алфавиту; `node_id=None` — Инбокс.
 
     Соседи документа на его странице (ADO-149): только ключи одного раздела,
@@ -106,7 +108,7 @@ def doc_keys_in_node(session: Session, project_id: int, node_id: int | None) -> 
     return list(session.execute(stmt).scalars())
 
 
-def get_node(session: Session, project_id: int, node_key: str) -> DocNode | None:
+def get_node(session: Session, project_id: ProjectId, node_key: str) -> DocNode | None:
     return DocNodeRepository(session).get_by_key(project_id, node_key)
 
 
@@ -147,12 +149,12 @@ def node_ancestors(nodes: Sequence[DocNode], node_key: str) -> list[DocNode]:
     return chain
 
 
-def inbox_node(session: Session, project_id: int) -> DocNode | None:
+def inbox_node(session: Session, project_id: ProjectId) -> DocNode | None:
     """Раздел-инбокс проекта, если дерево засеяно."""
     return DocNodeRepository(session).inbox(project_id)
 
 
-def node_stats(session: Session, project_id: int) -> list[NodeStat]:
+def node_stats(session: Session, project_id: ProjectId) -> list[NodeStat]:
     """Разделы со счётчиками — один агрегат на весь экран, а не N+1.
 
     Инбокс считается по ``node_id IS NULL``, а не по ссылкам на его строку.
@@ -169,7 +171,7 @@ def node_stats(session: Session, project_id: int) -> list[NodeStat]:
     return out
 
 
-def unplaced_count(session: Session, project_id: int) -> int:
+def unplaced_count(session: Session, project_id: ProjectId) -> int:
     """Сколько документов ещё не разложено.
 
     Считается по ``node_id IS NULL``, а не по содержимому Инбокса: документ
@@ -178,7 +180,7 @@ def unplaced_count(session: Session, project_id: int) -> int:
     return DocNodeRepository(session).counts_by_node(project_id).get(None, 0)
 
 
-def unplaced(session: Session, project_id: int) -> list[str]:
+def unplaced(session: Session, project_id: ProjectId) -> list[str]:
     """Ключи неразложенных документов — то, что показывает Инбокс."""
     docs = DocumentRepository(session).list_for_project(project_id)
     return [d.doc_key for d in docs if d.node_id is None]
@@ -192,7 +194,7 @@ def unplaced(session: Session, project_id: int) -> list[str]:
 def create_node(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     node_key: str,
     title: str,
     author: str,
@@ -272,7 +274,7 @@ def create_node(
 def update_node(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     node_key: str,
     author: str,
     title: str | None = None,
@@ -348,7 +350,7 @@ def update_node(
 def delete_node(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     node_key: str,
     author: str,
     reassign_to: str | None = None,
@@ -418,7 +420,7 @@ def delete_node(
 def init_tree(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
     tree: tuple[doc_taxonomy.NodeSpec, ...] = DEFAULT_TREE,
     reason: str | None = None,
@@ -459,7 +461,7 @@ def init_tree(
 def assign(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     node_key: str | None,
     author: str,
@@ -541,7 +543,7 @@ def assign(
 def classify_project(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
     dry_run: bool = True,
     only_unplaced: bool = True,
@@ -626,7 +628,7 @@ def _node_rank(
     return ordering.rank_between(left, right)
 
 
-def _require_node_model(session: Session, project_id: int, node_key: str) -> DocNodeModel:
+def _require_node_model(session: Session, project_id: ProjectId, node_key: str) -> DocNodeModel:
     model = (
         session.query(DocNodeModel)
         .filter(DocNodeModel.project_id == project_id, DocNodeModel.node_key == node_key)

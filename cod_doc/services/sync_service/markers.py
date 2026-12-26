@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Table
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service._conflict_rows import Signature
     from cod_doc.services.sync_service.changeset import Op
 
@@ -112,7 +113,7 @@ def _payload(signature: Signature) -> dict[str, object]:
     return {"entity_kind": entity_kind, "entity_uid": entity_uid, "field": field, "kind": kind}
 
 
-def record(session: Session, project_id: int, signature: Signature, *, author: str) -> str:
+def record(session: Session, project_id: ProjectId, signature: Signature, *, author: str) -> str:
     """Записать свой маркер в хвост ``sync_op``; вернуть его uid. Уедет следующим push'ем."""
     replica = self_replica(session, project_id)
     marker_uid = str(uuid.uuid7())
@@ -137,7 +138,7 @@ def record(session: Session, project_id: int, signature: Signature, *, author: s
     return marker_uid
 
 
-def latest(session: Session, project_id: int, signature: Signature) -> str | None:
+def latest(session: Session, project_id: ProjectId, signature: Signature) -> str | None:
     """Штамп последнего маркера подписи, который знает реплика (свой хвост и история)."""
     rows = session.execute(
         select(SyncOpModel.hlc, SyncOpModel.fields).where(
@@ -149,7 +150,7 @@ def latest(session: Session, project_id: int, signature: Signature) -> str | Non
     return max(stamps) if stamps else None
 
 
-def covered(session: Session, project_id: int, signature: Signature, hlc: str | None) -> bool:
+def covered(session: Session, project_id: ProjectId, signature: Signature, hlc: str | None) -> bool:
     """Конфликт о записях не новее ``hlc`` уже решён маркером этой подписи.
 
     Штамп записей неизвестен (``None``) — не решён: скрыть новый конфликт хуже,
@@ -200,7 +201,7 @@ def parse(op: Op) -> Marker:
     return Marker(uid=op.entity_uid, hlc=op.hlc, signature=(table, entity_uid, field, kind))
 
 
-def close(session: Session, project_id: int, marker: Marker, *, author: str) -> list[str]:
+def close(session: Session, project_id: ProjectId, marker: Marker, *, author: str) -> list[str]:
     """Закрыть свои открытые конфликты подписи, открытые раньше маркера; вернуть их uid."""
     rows = [
         row

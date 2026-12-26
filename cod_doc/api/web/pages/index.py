@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import TypedDict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -12,6 +13,7 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import TaskStatus, equivalent_task_statuses
 from cod_doc.services import task_service
+from cod_doc.services.task_service import TaskSummary
 
 router = APIRouter()
 
@@ -19,7 +21,7 @@ INDEX_DEFAULT_LIMIT = 20
 INDEX_MAX_LIMIT = 200
 
 
-def _bucket(by_status: dict, status: TaskStatus) -> int:  # type: ignore[type-arg]
+def _bucket(by_status: Mapping[str, int], status: TaskStatus) -> int:
     """Сумма по всему классу эквивалентности статуса.
 
     ``summarize_for_project`` группирует по ХРАНИМОЙ строке, поэтому один
@@ -27,17 +29,28 @@ def _bucket(by_status: dict, status: TaskStatus) -> int:  # type: ignore[type-ar
     бэкфилла ADO-156. Точное чтение одного ключа давало бы KPI «pending» = 0
     на мигрированном проекте.
     """
-    return sum(int(by_status.get(spelling, 0)) for spelling in equivalent_task_statuses(status))
+    return sum(by_status.get(spelling, 0) for spelling in equivalent_task_statuses(status))
 
 
-def _normalize_stats(raw: dict) -> dict:  # type: ignore[type-arg]
+class DbStats(TypedDict):
+    total: int
+    pending: int
+    in_progress: int
+    done: int
+    failed: int
+    pct: int
+    status: None
+    last_run: None
+
+
+def _normalize_stats(raw: TaskSummary) -> DbStats:
     """Convert task_service.summarize_for_project output to the flat shape used in templates."""
-    by_status = raw.get("by_status", {})
+    by_status = raw["by_status"]
     pending = _bucket(by_status, TaskStatus.TODO)
     in_progress = _bucket(by_status, TaskStatus.IN_PROGRESS_NEW)
     done = by_status.get("done", 0)
     failed = by_status.get("failed", 0)
-    total = raw.get("total", pending + in_progress + done + failed)
+    total = raw["total"]
     pct = round(done / total * 100) if total else 0
     return {
         "total": total,
@@ -72,7 +85,7 @@ def index(
     # Разбор этого файла стоит десятки миллисекунд на проект, а на DB-проекте
     # все его счётчики всё равно перекрываются агрегатами из БД (total=0 из БД
     # означает «проект ещё на tasks.yaml» — вот там fallback и нужен).
-    db_stats_by_name: dict[str, dict[str, Any]] = {}
+    db_stats_by_name: dict[str, DbStats] = {}
     for entry in page_entries:
         with try_open_project_db(entry.name) as (session, project_db_id):
             if session is None or project_db_id is None:
@@ -93,16 +106,13 @@ def index(
     projects = []
     for entry in page_entries:
         db_row = db_stats_by_name.get(entry.name)
-        stats: dict[str, Any]
+        stats: dict[str, object]
         if db_row is not None:
             stats = {**db_row, **Project(entry).run_state()}
         else:
-            stats = dict(yaml_stats[entry.name])
-            stats.setdefault(
-                "pct", round(stats["done"] / stats["total"] * 100) if stats.get("total") else 0
-            )
-            stats.setdefault("pending", 0)
-            stats.setdefault("failed", 0)
+            raw = yaml_stats[entry.name]
+            pct = round(raw["done"] / raw["total"] * 100) if raw.get("total") else 0
+            stats = {"pct": pct, "pending": 0, "failed": 0, **raw}
 
         projects.append(
             {

@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, NamedTuple, TypedDict
 
 from sqlalchemy import select
 
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Черновик ещё пишется, отложенная не делается — проверять нечего.
 _NOT_VERIFIABLE: Final = (UserStoryStatus.DRAFT.value, UserStoryStatus.DEFERRED.value)
 
@@ -50,6 +52,101 @@ _ACCEPTED: Final = (UserStoryStatus.ACCEPTED.value, UserStoryStatus.DELIVERED.va
 
 class StoryNotFoundError(LookupError):
     """Истории нет в проекте."""
+
+
+class ScenarioTextPayload(TypedDict):
+    """Разбор строки ``scenario_service.text_of``."""
+
+    title: str
+    preconditions: str
+    steps: list[str]
+    expected: str
+
+
+class RunResultPayload(TypedDict):
+    scenario_id: str
+    verdict: ScenarioRunVerdict
+    seen: str | None
+    by: str
+    at: str
+    app_version: str
+    run: str
+    outdated: bool
+    checked_text: ScenarioTextPayload | None
+
+
+class RunPayload(TypedDict):
+    run: str
+    started_by: str
+    app_version: str
+    started_at: str
+    finished_at: str | None
+    results: list[RunResultPayload]
+
+
+class VerificationSummaryPayload(TypedDict):
+    story_id: str
+    status: str
+    module: str | None
+    verified: bool
+    scenarios: int
+    confirmed: int
+    passed: int
+    failed: int
+    outdated: int
+    unchecked: int
+    criteria_without_scenario: list[int]
+
+
+class ConfirmationPayload(TypedDict):
+    confirmed: bool
+    confirmed_by: str | None
+    confirmed_at: str | None
+    previous_text: ScenarioTextPayload | None
+
+
+class ScenarioCardPayload(TypedDict):
+    confirmation: ConfirmationPayload | None
+    last_result: RunResultPayload | None
+
+
+class VerifiedScenarioPayload(TypedDict):
+    scenario_id: str
+    title: str
+    kind: str
+    status: str
+    criteria: list[int]
+    confirmed: bool
+    confirmed_by: str | None
+    confirmed_at: str | None
+    previous_text: ScenarioTextPayload | None
+    last_result: RunResultPayload | None
+
+
+class VerificationPayload(TypedDict):
+    story_id: str
+    status: str
+    module: str | None
+    verified: bool
+    scenarios: list[VerifiedScenarioPayload]
+    confirmed: int
+    passed: int
+    failed: int
+    outdated: int
+    unchecked: int
+    criteria_without_scenario: list[int]
+    runs: list[RunPayload]
+
+
+class Blocker(NamedTuple):
+    scenario_id: str
+    why: list[str]
+
+
+def stored_text(raw: str) -> ScenarioTextPayload:
+    """Текст, записанный ``scenario_service.text_of``."""
+    text: ScenarioTextPayload = json.loads(raw)
+    return text
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +225,7 @@ class StoryVerification:
             and self.passed == total
         )
 
-    def blockers(self) -> list[tuple[str, list[str]]]:
+    def blockers(self) -> list[Blocker]:
         """Что не даёт принять историю: сценарий и причины по-русски (COR-047).
 
         Критерий без сценария сюда не входит: его показывают, но приёмку он не держит.
@@ -144,7 +241,7 @@ class StoryVerification:
             elif last.verdict is ScenarioRunVerdict.FAILED:
                 why.append("не работает")
             if why:
-                found.append((s.scenario_id, why))
+                found.append(Blocker(s.scenario_id, why))
         return found
 
     def _current(self, verdict: ScenarioRunVerdict) -> int:
@@ -161,7 +258,7 @@ class _Scenario:
     text: str
 
 
-def _live_scenarios(session: Session, project_id: int) -> dict[str, _Scenario]:
+def _live_scenarios(session: Session, project_id: ProjectId) -> dict[str, _Scenario]:
     models = session.scalars(
         select(ScenarioModel).where(
             ScenarioModel.project_id == project_id,
@@ -181,7 +278,7 @@ def _live_scenarios(session: Session, project_id: int) -> dict[str, _Scenario]:
     }
 
 
-def _targets(session: Session, project_id: int) -> dict[str, dict[str, set[int]]]:
+def _targets(session: Session, project_id: ProjectId) -> dict[str, dict[str, set[int]]]:
     """``story_id`` → ``scenario_id`` → позиции критериев (пусто — вся история)."""
     out: dict[str, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
     for source, target in relation_service.edges(
@@ -215,7 +312,7 @@ def _result(
 
 
 def _last_results(
-    session: Session, project_id: int, live: dict[str, _Scenario]
+    session: Session, project_id: ProjectId, live: dict[str, _Scenario]
 ) -> dict[str, RunResult]:
     rows = session.execute(
         select(ScenarioRunResultModel, ScenarioRunModel, ScenarioModel.scenario_id)
@@ -233,7 +330,7 @@ def _last_results(
 
 
 def _verifications(
-    session: Session, project_id: int, stories: Iterable[tuple[UserStoryModel, str | None]]
+    session: Session, project_id: ProjectId, stories: Iterable[tuple[UserStoryModel, str | None]]
 ) -> list[StoryVerification]:
     live = _live_scenarios(session, project_id)
     targets = _targets(session, project_id)
@@ -288,7 +385,7 @@ def _check(scenario: _Scenario, criteria: list[int], last: RunResult | None) -> 
 # --- публичное чтение ---------------------------------------------------------
 
 
-def _story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
+def _story(session: Session, project_id: ProjectId, story_id: str) -> UserStoryModel:
     story = session.scalar(
         select(UserStoryModel).where(
             UserStoryModel.project_id == project_id, UserStoryModel.story_id == story_id
@@ -299,14 +396,14 @@ def _story(session: Session, project_id: int, story_id: str) -> UserStoryModel:
     return story
 
 
-def get(session: Session, *, project_id: int, story_id: str) -> StoryVerification:
+def get(session: Session, *, project_id: ProjectId, story_id: str) -> StoryVerification:
     """Сводка по одной истории, в любом состоянии."""
     story = _story(session, project_id, story_id)
     section = session.get(StorySectionModel, story.section_id) if story.section_id else None
     return _verifications(session, project_id, [(story, section.key if section else None)])[0]
 
 
-def _verifiable(session: Session, project_id: int) -> list[StoryVerification]:
+def _verifiable(session: Session, project_id: ProjectId) -> list[StoryVerification]:
     """Сводки по историям в порядке модулей, без модуля последними."""
     rows = session.execute(
         select(UserStoryModel, StorySectionModel.key, StorySectionModel.rank)
@@ -321,19 +418,19 @@ def _verifiable(session: Session, project_id: int) -> list[StoryVerification]:
     return _verifications(session, project_id, stories)
 
 
-def unverified(session: Session, *, project_id: int) -> list[StoryVerification]:
+def unverified(session: Session, *, project_id: ProjectId) -> list[StoryVerification]:
     """Истории, которые ещё не проверены."""
     return [v for v in _verifiable(session, project_id) if not v.verified]
 
 
-def undecided(session: Session, *, project_id: int) -> list[StoryVerification]:
+def undecided(session: Session, *, project_id: ProjectId) -> list[StoryVerification]:
     """Непроверенные и те, что проверены, но ещё не приняты: решение по ним за человеком."""
     return [
         v for v in _verifiable(session, project_id) if not v.verified or v.status not in _ACCEPTED
     ]
 
 
-def scenario(session: Session, *, project_id: int, scenario_id: str) -> ScenarioCheck | None:
+def scenario(session: Session, *, project_id: ProjectId, scenario_id: str) -> ScenarioCheck | None:
     """Подтверждение и последний результат одного сценария; ``None`` — нет или списан."""
     live = _live_scenarios(session, project_id)
     if scenario_id not in live:
@@ -341,7 +438,7 @@ def scenario(session: Session, *, project_id: int, scenario_id: str) -> Scenario
     return _check(live[scenario_id], [], _last_results(session, project_id, live).get(scenario_id))
 
 
-def runs(session: Session, *, project_id: int, story_id: str) -> list[Run]:
+def runs(session: Session, *, project_id: ProjectId, story_id: str) -> list[Run]:
     """Все прогоны истории, новые первыми, с результатами."""
     story = _story(session, project_id, story_id)
     live = _live_scenarios(session, project_id)
@@ -378,22 +475,22 @@ def runs(session: Session, *, project_id: int, story_id: str) -> list[Run]:
 # --- вид для MCP и CLI --------------------------------------------------------
 
 
-def result_to_dict(result: RunResult) -> dict[str, Any]:
+def result_to_dict(result: RunResult) -> RunResultPayload:
     """``checked_text`` — только у результата с прежнего текста: иначе он равен нынешнему."""
     return {
         "scenario_id": result.scenario_id,
-        "verdict": result.verdict.value,
+        "verdict": result.verdict,
         "seen": result.seen,
         "by": result.by,
         "at": result.recorded_at.isoformat(),
         "app_version": result.app_version,
         "run": result.run_uid,
         "outdated": result.outdated,
-        "checked_text": json.loads(result.checked_text) if result.outdated else None,
+        "checked_text": stored_text(result.checked_text) if result.outdated else None,
     }
 
 
-def run_to_dict(run: Run) -> dict[str, Any]:
+def run_to_dict(run: Run) -> RunPayload:
     return {
         "run": run.uid,
         "started_by": run.started_by,
@@ -404,7 +501,7 @@ def run_to_dict(run: Run) -> dict[str, Any]:
     }
 
 
-def summary_to_dict(v: StoryVerification) -> dict[str, Any]:
+def summary_to_dict(v: StoryVerification) -> VerificationSummaryPayload:
     """Одна строка списка: счётчики без самих сценариев."""
     return {
         "story_id": v.story_id,
@@ -421,20 +518,20 @@ def summary_to_dict(v: StoryVerification) -> dict[str, Any]:
     }
 
 
-def confirmation_to_dict(check: ScenarioCheck) -> dict[str, Any]:
+def confirmation_to_dict(check: ScenarioCheck) -> ConfirmationPayload:
     """Подтверждение сценария; ``previous_text`` — подтверждённый текст, если он уже другой."""
     changed = check.confirmed_text is not None and check.confirmed_text != check.text
     return {
         "confirmed": check.confirmed,
         "confirmed_by": check.confirmed_by,
         "confirmed_at": check.confirmed_at.isoformat() if check.confirmed_at else None,
-        "previous_text": json.loads(check.confirmed_text)
+        "previous_text": stored_text(check.confirmed_text)
         if changed and check.confirmed_text
         else None,
     }
 
 
-def scenario_to_dict(check: ScenarioCheck | None) -> dict[str, Any]:
+def scenario_to_dict(check: ScenarioCheck | None) -> ScenarioCardPayload:
     """Поля карточки одного сценария; у списанного оба пусты."""
     last = check.last_result if check else None
     return {
@@ -443,9 +540,12 @@ def scenario_to_dict(check: ScenarioCheck | None) -> dict[str, Any]:
     }
 
 
-def verification_to_dict(v: StoryVerification, runs: list[Run]) -> dict[str, Any]:
+def verification_to_dict(v: StoryVerification, runs: list[Run]) -> VerificationPayload:
     return {
-        **summary_to_dict(v),
+        "story_id": v.story_id,
+        "status": v.status,
+        "module": v.module,
+        "verified": v.verified,
         "scenarios": [
             {
                 "scenario_id": s.scenario_id,
@@ -458,5 +558,11 @@ def verification_to_dict(v: StoryVerification, runs: list[Run]) -> dict[str, Any
             }
             for s in v.scenarios
         ],
+        "confirmed": v.confirmed,
+        "passed": v.passed,
+        "failed": v.failed,
+        "outdated": v.outdated,
+        "unchecked": v.unchecked,
+        "criteria_without_scenario": v.criteria_without_scenario,
         "runs": [run_to_dict(r) for r in runs],
     }

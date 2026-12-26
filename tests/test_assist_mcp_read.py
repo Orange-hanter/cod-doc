@@ -94,3 +94,22 @@ def test_disabled_level_returns_error_envelope() -> None:
         assert out["ok"] is False
         assert out["error"]["code"] == "assist_disabled"
     assert tool("assist_policy_get")(project="demo")["effective_level"] == "off"
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("assist_get", {"session_id": "as-nope"}),
+        ("assist_context_set", {"session_id": "as-nope"}),
+        ("assist_turn_cancel", {"session_id": "as-nope"}),
+        ("assist_gaps", {"target_kind": "task", "target_ref": "ZZZ-999"}),
+        ("assist_open", {"target_kind": "task", "target_ref": "ZZZ-999", "author": "human:t"}),
+    ],
+)
+async def test_error_envelope_survives_output_validation(name: str, args: dict[str, str]) -> None:
+    """Через FastMCP, а не функцией: конверт не проходил проверку по ``TypedDict`` успеха."""
+    from cod_doc.mcp.server import mcp
+
+    _, structured = await mcp.call_tool(name, {"project": "demo", **args})
+    assert structured["ok"] is False
+    assert structured["error"]["code"]

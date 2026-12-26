@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
-from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -24,7 +23,22 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import (
+    AssistAccessLevel,
+    AssistMessageKind,
+    AssistMessageRole,
+    AssistMode,
+    AssistPayload,
+    AssistSessionStatus,
+    AssistStopped,
+    AssistTargetKind,
+    AssistTurnStatus,
+    ContextChip,
+)
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, _utcnow
+from .types import StrEnumType
 
 _OPEN_TARGET = "status = 'open' AND target_kind <> 'project'"
 _ACTIVE_TURN = "status IN ('queued', 'running')"
@@ -37,11 +51,11 @@ def _counter() -> Mapped[int]:
 class AssistPolicyModel(Base):
     __tablename__ = "assist_policy"
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), primary_key=True
     )
-    access_level: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="read", server_default="read"
+    access_level: Mapped[AssistAccessLevel] = mapped_column(
+        StrEnumType(AssistAccessLevel, 16), nullable=False, default="read", server_default="read"
     )
     tokens_per_turn: Mapped[int | None] = mapped_column(Integer)
     tokens_per_day: Mapped[int | None] = mapped_column(Integer)
@@ -70,19 +84,23 @@ class AssistSessionModel(Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     session_id: Mapped[str] = mapped_column(String(16), nullable=False)
-    target_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_kind: Mapped[AssistTargetKind] = mapped_column(
+        StrEnumType(AssistTargetKind, 16), nullable=False
+    )
     target_ref: Mapped[str] = mapped_column(String(512), nullable=False)
     target_uid: Mapped[str | None] = mapped_column(Text)
     lens: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[AssistSessionStatus] = mapped_column(
+        StrEnumType(AssistSessionStatus, 16), nullable=False
+    )
     author: Mapped[str] = mapped_column(String(128), nullable=False)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     summary: Mapped[str | None] = mapped_column(Text)
-    context_json: Mapped[list[dict[str, Any]]] = mapped_column(
+    context_json: Mapped[list[ContextChip]] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'")
     )
     tokens_in: Mapped[int] = _counter()
@@ -115,9 +133,11 @@ class AssistTurnModel(Base):
         Integer, ForeignKey("assist_session.row_id", ondelete="CASCADE"), nullable=False
     )
     turn_no: Mapped[int] = mapped_column(Integer, nullable=False)
-    mode: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
-    stopped: Mapped[str | None] = mapped_column(String(16))
+    mode: Mapped[AssistMode] = mapped_column(StrEnumType(AssistMode, 16), nullable=False)
+    status: Mapped[AssistTurnStatus] = mapped_column(
+        StrEnumType(AssistTurnStatus, 16), nullable=False
+    )
+    stopped: Mapped[AssistStopped | None] = mapped_column(StrEnumType(AssistStopped, 16))
     requested_by: Mapped[str] = mapped_column(String(128), nullable=False)
     #: Ключ суточной квоты участника в ``llm_spend`` (не автор: у токена их несколько).
     spend_actor: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -160,11 +180,15 @@ class AssistMessageModel(Base):
         Integer, ForeignKey("assist_turn.row_id", ondelete="CASCADE")
     )
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
-    role: Mapped[str] = mapped_column(String(16), nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    role: Mapped[AssistMessageRole] = mapped_column(
+        StrEnumType(AssistMessageRole, 16), nullable=False
+    )
+    kind: Mapped[AssistMessageKind] = mapped_column(
+        StrEnumType(AssistMessageKind, 16), nullable=False
+    )
     author: Mapped[str] = mapped_column(String(128), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    payload_json: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSON)
+    payload_json: Mapped[AssistPayload | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

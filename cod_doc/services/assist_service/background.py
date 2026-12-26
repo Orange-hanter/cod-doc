@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -17,16 +17,16 @@ if TYPE_CHECKING:
 __all__ = ["active", "shutdown", "spawn"]
 
 logger = logging.getLogger(__name__)
-_TASKS: set[asyncio.Task[Any]] = set()
+_TASKS: set[asyncio.Task[object]] = set()
 
 
-def _done(task: asyncio.Task[Any]) -> None:
+def _done(task: asyncio.Task[object]) -> None:
     _TASKS.discard(task)
     if not task.cancelled() and (exc := task.exception()) is not None:
         logger.error("фоновая задача %s упала", task.get_name(), exc_info=exc)
 
 
-def spawn(coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task[Any]:
+def spawn[T](coro: Coroutine[object, None, T], *, name: str) -> asyncio.Task[T]:
     """Запустить корутину в текущем цикле; contextvars вызывающего наследуются."""
     task = asyncio.create_task(coro, name=name)
     _TASKS.add(task)

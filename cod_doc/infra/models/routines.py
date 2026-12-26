@@ -9,7 +9,6 @@ task (per ``on_finding`` policy).
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003
-from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -25,7 +24,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import (
+    OnFinding,
+    RoutineCatchUp,
+    RoutineConcurrency,
+    RoutineRunStatus,
+    RoutineTrigger,
+)
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class RoutineModel(SyncUidMixin, Base):
@@ -44,20 +53,28 @@ class RoutineModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    trigger: Mapped[str] = mapped_column(String(16), nullable=False, default="cron")
+    trigger: Mapped[RoutineTrigger] = mapped_column(
+        StrEnumType(RoutineTrigger, 16), nullable=False, default=RoutineTrigger.CRON
+    )
     cron: Mapped[str | None] = mapped_column(String(64))
     check_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    check_args: Mapped[dict[str, Any]] = mapped_column(
+    check_args: Mapped[dict[str, object]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
-    on_finding: Mapped[str] = mapped_column(String(32), nullable=False, default="comment_only")
-    concurrency: Mapped[str] = mapped_column(String(8), nullable=False, default="skip")
-    catch_up: Mapped[str] = mapped_column(String(16), nullable=False, default="run_latest")
+    on_finding: Mapped[OnFinding] = mapped_column(
+        StrEnumType(OnFinding, 32), nullable=False, default=OnFinding.COMMENT_ONLY
+    )
+    concurrency: Mapped[RoutineConcurrency] = mapped_column(
+        StrEnumType(RoutineConcurrency, 8), nullable=False, default=RoutineConcurrency.SKIP
+    )
+    catch_up: Mapped[RoutineCatchUp] = mapped_column(
+        StrEnumType(RoutineCatchUp, 16), nullable=False, default=RoutineCatchUp.RUN_LATEST
+    )
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -86,7 +103,9 @@ class RoutineRunModel(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    status: Mapped[RoutineRunStatus] = mapped_column(
+        StrEnumType(RoutineRunStatus, 16), nullable=False, default=RoutineRunStatus.RUNNING
+    )
     findings_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_task_id: Mapped[str | None] = mapped_column(String(32))
     error: Mapped[str | None] = mapped_column(Text)

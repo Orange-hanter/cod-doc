@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import actor_kind_for_author
+from cod_doc.domain.entities import FindingStatus, actor_kind_for_author
 from cod_doc.infra.models import FindingModel
 from cod_doc.services import activity_service, search_service
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-#: Словарь статусов — RFC 22 §3.2. ``dismissed`` и ``promoted`` терминальны:
-#: это решения человека, и автоматика их не отменяет.
-FINDING_STATUS_OPEN = "open"
-FINDING_STATUS_RESOLVED = "resolved"
-FINDING_STATUS_DISMISSED = "dismissed"
+    from cod_doc.domain.ids import ProjectId
+
 DEFAULT_LIST_LIMIT = 100
 
 #: Сколько прогонов подряд производитель должен не видеть находку, чтобы её
@@ -27,7 +24,40 @@ DEFAULT_LIST_LIMIT = 100
 DEFAULT_CLOSE_AFTER_MISSES = 1
 
 
-def finding_to_dict(f: FindingModel) -> dict[str, Any]:
+class FindingPayload(TypedDict):
+    """Находка в JSON: MCP ``finding_*``, CLI ``--json``, операции куратора."""
+
+    finding_id: int
+    finding_uid: str
+    source: str
+    source_ref: str | None
+    fingerprint: str
+    severity: str
+    kind: str | None
+    title: str
+    body: str | None
+    path: str | None
+    line: int | None
+    status: str
+    confidence: float | None
+    times_seen: int
+    miss_streak: int
+    first_seen_at: str | None
+    last_seen_at: str | None
+    promoted_task_id: str | None
+    payload: dict[str, object]
+
+
+class ReconcileCounts(TypedDict):
+    """Что сделала ``reconcile_partition``."""
+
+    resolved: int
+    reopened: int
+    missed: int
+    skipped: int
+
+
+def finding_to_dict(f: FindingModel) -> FindingPayload:
     """Render a FindingModel row as a plain dict for MCP/JSON return."""
     return {
         "finding_id": f.row_id,
@@ -55,7 +85,7 @@ def finding_to_dict(f: FindingModel) -> dict[str, Any]:
     }
 
 
-def _get_model(session: Session, project_id: int, finding_uid: str) -> FindingModel | None:
+def _get_model(session: Session, project_id: ProjectId, finding_uid: str) -> FindingModel | None:
     f = session.execute(
         select(FindingModel).where(FindingModel.finding_uid == finding_uid)
     ).scalar_one_or_none()
@@ -66,12 +96,12 @@ def _get_model(session: Session, project_id: int, finding_uid: str) -> FindingMo
 
 def list_findings(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
     source: str | None = None,
     limit: int = DEFAULT_LIST_LIMIT,
-) -> list[dict[str, Any]]:
+) -> list[FindingPayload]:
     """List findings for a project, newest-seen first.
 
     ``status``: open | resolved | dismissed | promoted (RFC 22 §3.2).
@@ -92,9 +122,9 @@ def list_findings(
 
 def get_finding(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
-) -> dict[str, Any] | None:
+) -> FindingPayload | None:
     """Return one finding by its stable ``finding_uid``, or None."""
     f = _get_model(session, project_id, finding_uid)
     return finding_to_dict(f) if f is not None else None
@@ -103,11 +133,11 @@ def get_finding(
 def dismiss_finding(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
     author: str = "mcp",
     reason: str | None = None,
-) -> dict[str, Any]:
+) -> FindingPayload:
     """Mark a finding ``dismissed`` (operator triage: not worth a task).
 
     Emits a ``finding.dismissed`` activity event in the same transaction
@@ -117,10 +147,10 @@ def dismiss_finding(
     f = _get_model(session, project_id, finding_uid)
     if f is None:
         raise ValueError(f"finding '{finding_uid}' not found")
-    if f.status == FINDING_STATUS_DISMISSED:
+    if f.status == FindingStatus.DISMISSED:
         return finding_to_dict(f)
 
-    f.status = FINDING_STATUS_DISMISSED
+    f.status = FindingStatus.DISMISSED
     session.flush()
     activity_service.emit(
         session,
@@ -142,14 +172,14 @@ def dismiss_finding(
 def reconcile_partition(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     source: str,
     source_ref: str,
     seen_fingerprints: set[str],
     author: str,
     close_after_misses: int = DEFAULT_CLOSE_AFTER_MISSES,
     unjudged_fingerprints: set[str] | None = None,
-) -> dict[str, int]:
+) -> ReconcileCounts:
     """Свести находки одной партиции с тем, что производитель видит сейчас.
 
     Партиция — пара ``(source, source_ref)``, а не один ``source``: под
@@ -251,19 +281,19 @@ def reconcile_partition(
             skipped += 1
             continue
         seen = f.fingerprint in seen_fingerprints
-        if f.status == FINDING_STATUS_OPEN and not seen:
+        if f.status == FindingStatus.OPEN and not seen:
             if f.miss_streak + 1 >= close_after_misses:
                 _set_status(
-                    session, f, FINDING_STATUS_RESOLVED, author=author, event="finding.resolved"
+                    session, f, FindingStatus.RESOLVED, author=author, event="finding.resolved"
                 )
                 resolved += 1
             else:
                 f.miss_streak += 1
                 missed += 1
-        elif f.status == FINDING_STATUS_OPEN and seen:
+        elif f.status == FindingStatus.OPEN and seen:
             f.miss_streak = 0
-        elif f.status == FINDING_STATUS_RESOLVED and seen:
-            _set_status(session, f, FINDING_STATUS_OPEN, author=author, event="finding.reopened")
+        elif f.status == FindingStatus.RESOLVED and seen:
+            _set_status(session, f, FindingStatus.OPEN, author=author, event="finding.reopened")
             reopened += 1
 
     return {
@@ -277,7 +307,7 @@ def reconcile_partition(
 def _set_status(
     session: Session,
     f: FindingModel,
-    status: str,
+    status: FindingStatus,
     *,
     author: str,
     event: str,

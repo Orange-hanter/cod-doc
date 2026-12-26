@@ -51,3 +51,18 @@ def test_describe_deprecated_tool_flagged() -> None:
     result = describe(name="adr_deprecate")
     assert result["found"] is True
     assert result["deprecated"] is True
+
+
+def test_describe_reports_the_type_of_enum_params() -> None:
+    """Enum-параметр лежит в схеме за ``$ref``: без разбора ``task_list.status`` был бы ``["null"]``."""
+    describe = _get_tool("tool_describe")
+    broken = [
+        f"{name}.{param['name']}: {param['type']}"
+        for name in live_mcp._tool_manager._tools
+        for param in describe(name=name)["optional_params"]
+        if param["type"] in ([], ["null"], None)
+        and param["name"] in {"status", "priority", "type", "kind", "depth", "scope", "trigger"}
+    ]
+    assert broken == []
+    status = {p["name"]: p["type"] for p in describe(name="task_list")["optional_params"]}["status"]
+    assert status == ["string", "null"]

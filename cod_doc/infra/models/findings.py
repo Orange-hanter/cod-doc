@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
-from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -19,7 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import FindingStatus
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class FindingModel(SyncUidMixin, Base):
@@ -32,7 +35,7 @@ class FindingModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     finding_uid: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
@@ -45,8 +48,11 @@ class FindingModel(SyncUidMixin, Base):
     body: Mapped[str | None] = mapped_column(Text)
     path: Mapped[str | None] = mapped_column(Text)
     line: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="open", server_default=text("'open'")
+    status: Mapped[FindingStatus] = mapped_column(
+        StrEnumType(FindingStatus, 16),
+        nullable=False,
+        default=FindingStatus.OPEN,
+        server_default=text("'open'"),
     )
     confidence: Mapped[float | None] = mapped_column(Float)
     first_seen_at: Mapped[datetime] = mapped_column(
@@ -67,7 +73,7 @@ class FindingModel(SyncUidMixin, Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     promoted_task_id: Mapped[str | None] = mapped_column(String(32))
-    payload: Mapped[dict[str, Any]] = mapped_column(
+    payload: Mapped[dict[str, object]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
     run_id: Mapped[str | None] = mapped_column(String(36))
@@ -84,7 +90,7 @@ class FindingSourceRunModel(Base):
     source_run_id: Mapped[str] = mapped_column(String(128), nullable=False)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     severity_at_run: Mapped[str | None] = mapped_column(String(16))
-    raw: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    raw: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
 class ExternalRefModel(SyncUidMixin, Base):
@@ -97,7 +103,7 @@ class ExternalRefModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     entity_kind: Mapped[str] = mapped_column(String(32), nullable=False)

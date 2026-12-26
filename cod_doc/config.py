@@ -11,7 +11,7 @@ import os
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -43,10 +43,10 @@ def config_file() -> Path:
 # it); without this it re-reads + re-parses YAML on every call. The key is
 # (mtime, size) so an external edit invalidates it; save() pops the entry so an
 # in-process mutation is never served stale.
-_LOAD_CACHE: dict[str, tuple[float, int, dict[str, Any]]] = {}
+_LOAD_CACHE: dict[str, tuple[float, int, dict[str, object]]] = {}
 
 
-def _raw_config() -> dict[str, Any] | None:
+def _raw_config() -> dict[str, object] | None:
     """Разобранный ``config.yaml`` из кэша (mtime, size); ``None`` — файла нет."""
     path = config_file()
     if not path.exists():
@@ -354,7 +354,7 @@ class Config(BaseSettings):
     )
 
     # Проекты
-    projects: list[dict[str, Any]] = Field(default_factory=list)
+    projects: list[dict[str, object]] = Field(default_factory=list)
 
     # API-сервер
     # SYM-003: loopback по умолчанию — auth нет, а POST /settings пишет
@@ -428,7 +428,8 @@ class Config(BaseSettings):
         контейнера). Чтение из кэша разбора (mtime, size) видит правку без
         рестарта и стоит одного ``stat``.
         """
-        for project in (_raw_config() or {}).get("projects") or []:
+        projects = (_raw_config() or {}).get("projects")
+        for project in projects if isinstance(projects, list) else []:
             if isinstance(project, dict) and project.get("name") == name:
                 value = project.get("repo_url")
                 return value if isinstance(value, str) and value else None
@@ -442,8 +443,8 @@ class Config(BaseSettings):
         выдачу (CLO-030), а сборка pydantic-settings читает окружение и
         ``.env`` заново — разобранного YAML из кэша STB-011 хватает.
         """
-        data = _raw_config() or {}
-        for project in data.get("projects") or []:
+        projects = (_raw_config() or {}).get("projects")
+        for project in projects if isinstance(projects, list) else []:
             if isinstance(project, dict) and project.get("name") == name:
                 remotes = project.get("remotes")
                 return isinstance(remotes, dict) and any(
@@ -469,7 +470,7 @@ class Config(BaseSettings):
     def get_project(self, name: str) -> ProjectEntry | None:
         for p in self.projects:
             if p.get("name") == name:
-                return ProjectEntry(**p)
+                return ProjectEntry.model_validate(p)
         return _discover_workspace_project(name)
 
     def discover_workspace_projects(self) -> list[ProjectEntry]:
@@ -504,7 +505,7 @@ class Config(BaseSettings):
             if project.get("name") == name:
                 project["daemon_enabled"] = enabled
                 self.save()
-                return ProjectEntry(**project)
+                return ProjectEntry.model_validate(project)
         raise KeyError(name)
 
     def set_project_repo_url(self, name: str, url: str | None) -> ProjectEntry:
@@ -518,7 +519,7 @@ class Config(BaseSettings):
             if project.get("name") == name:
                 project["repo_url"] = value
                 self.save()
-                return ProjectEntry(**project)
+                return ProjectEntry.model_validate(project)
         raise KeyError(name)
 
     def project_remotes(self, name: str) -> dict[str, dict[str, str]]:
@@ -571,7 +572,7 @@ class Config(BaseSettings):
 
     def list_projects(self, *, include_moved: bool = False) -> list[ProjectEntry]:
         """Проекты реестра (+ workspace); переехавшие (``moved_to``) — только по просьбе."""
-        projects = [ProjectEntry(**p) for p in self.projects]
+        projects = [ProjectEntry.model_validate(p) for p in self.projects]
         if not include_moved:
             projects = [p for p in projects if not p.moved_to]
         seen = {p.name for p in projects}

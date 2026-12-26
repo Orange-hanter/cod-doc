@@ -49,16 +49,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy import or_, select
 
 from cod_doc.domain.entities import (
+    ContextDepth,
+    ContextTargetKind,
     QuestionLinkKind,
     ScenarioStatus,
     TaskStatus,
     equivalent_task_statuses,
 )
+from cod_doc.domain.json_types import without_enums
 from cod_doc.domain.relations import RefKind
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
@@ -93,6 +96,26 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.core.reindex import SearchHit
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.context_types import (
+        ContextCore,
+        ContextHints,
+        ContextPayload,
+        ContextRelated,
+        CriterionCard,
+        OpenQuestionHint,
+        PlanProgress,
+        QuestionRelationCard,
+        RelatedEntry,
+        RelatedSlot,
+        RelationCard,
+        ScenarioCard,
+        SectionExcerpt,
+        StoryModuleHead,
+        TargetSummary,
+        TaskModuleHead,
+        TaskRelationCard,
+    )
 
 _CHARS_PER_TOKEN = 4  # rough approximation
 _MASTER_EXCERPT_CHARS = 1200
@@ -114,12 +137,11 @@ _MAX_STORIES = 3
 _MAX_CHAIN_DEPTH_TASKS = 5
 _MAX_CROSS_DOC_LINKS = 5
 _MAX_SEMANTIC_HITS = 5
-_VALID_DEPTHS = ("L0", "L1", "L2", "L3")
+_VALID_DEPTHS = tuple(depth.value for depth in ContextDepth)
 _ADR_FIELD_CHARS = 1500
-_TARGET_KINDS = ("document", "task", "plan", "module", "question", "adr", "story")
 #: Цели без собственного L2-материала: L2/L3 для них честно деградирует до L1.
 _NO_L2_KINDS = frozenset({"question", "adr", "story"})
-_RELATED_SLOT: Final = {
+_RELATED_SLOT: Final[dict[RefKind, RelatedSlot]] = {
     RefKind.DOCUMENT: "documents",
     RefKind.SECTION: "documents",
     RefKind.TASK: "tasks",
@@ -130,7 +152,7 @@ _RELATED_SLOT: Final = {
     RefKind.CODE: "code",
     RefKind.URL: "code",
 }
-_NEW_SLOTS = ("adrs", "questions", "scenarios", "code")
+_NEW_SLOTS: Final[tuple[RelatedSlot, ...]] = ("adrs", "questions", "scenarios", "code")
 
 
 def _excerpt(text: str, max_chars: int) -> str:
@@ -139,9 +161,9 @@ def _excerpt(text: str, max_chars: int) -> str:
     return text[:max_chars] + "…"
 
 
-def _entries_cost(entries: Iterable[Any]) -> int:
+def _entries_cost(entries: Iterable[Mapping[str, object]]) -> int:
     """Цена списка записей в символах — по значениям, как они уедут в JSON."""
-    return sum(len(str(value)) for entry in entries for value in entry.values())
+    return sum(len(str(without_enums(value))) for entry in entries for value in entry.values())
 
 
 # ---------------------------------------------------------------------------
@@ -201,9 +223,9 @@ class _Budget:
         return excerpt
 
 
-def _affordable(entries: list[dict[str, Any]], budget: _Budget) -> list[dict[str, Any]]:
+def _affordable[E: Mapping[str, object]](entries: Sequence[E], budget: _Budget) -> list[E]:
     """Оставить префикс списка, который влезает в остаток бюджета."""
-    kept: list[dict[str, Any]] = []
+    kept: list[E] = []
     for entry in entries:
         if not budget.afford(_entries_cost((entry,))):
             break
@@ -234,9 +256,9 @@ def _take_bodies(budget: _Budget, bodies: Sequence[tuple[str, str | None]]) -> d
 def _section_excerpts(
     sections: Sequence[SectionModel],
     budget: _Budget,
-) -> list[dict[str, str]]:
+) -> list[SectionExcerpt]:
     """Выдержки из секций документа под бюджет; обрыв — как только место кончилось."""
-    excerpts: list[dict[str, str]] = []
+    excerpts: list[SectionExcerpt] = []
     for sec in sections:
         body_excerpt = budget.take(sec.body, _SECTION_EXCERPT_CHARS)
         if body_excerpt is None:
@@ -245,7 +267,7 @@ def _section_excerpts(
     return excerpts
 
 
-def _hint(hints: dict[str, Any], line: str, budget: _Budget) -> None:
+def _hint(hints: ContextHints, line: str, budget: _Budget) -> None:
     """Добавить подсказку, если она влезает в бюджет."""
     if budget.afford(len(line)):
         hints["next_best_reads"].append(line)
@@ -260,17 +282,17 @@ def _hint(hints: dict[str, Any], line: str, budget: _Budget) -> None:
 class _Packet:
     """L0/L1-пакет плюс отложенный до проверки бюджета L2-материал."""
 
-    target_summary: dict[str, Any]
-    core: dict[str, Any]
-    related: dict[str, Any]
-    hints: dict[str, Any]
+    target_summary: TargetSummary
+    core: ContextCore
+    related: ContextRelated
+    hints: ContextHints
     semantic_query: str = ""
-    l2_slot: str = ""
-    l2_entries: list[dict[str, Any]] | None = None
+    l2_slot: Literal["documents", "dependencies"] = "documents"
+    l2_entries: list[RelatedEntry] | None = None
     #: Сколько связей в слоте всего — только для слотов, урезанных бюджетом (COR-045).
-    related_total: dict[str, int] = field(default_factory=dict)
+    related_total: dict[RelatedSlot, int] = field(default_factory=dict)
 
-    def put_related(self, slot: str, entries: list[dict[str, Any]], budget: _Budget) -> None:
+    def put_related(self, slot: RelatedSlot, entries: list[RelatedEntry], budget: _Budget) -> None:
         """Положить в слот префикс, что влез в бюджет; об урезании сказать общим числом."""
         kept = _affordable(entries, budget)
         self.related[slot] = kept
@@ -281,7 +303,7 @@ class _Packet:
     def start(
         cls,
         budget: _Budget,
-        target_summary: dict[str, Any],
+        target_summary: TargetSummary,
         semantic_query: str,
     ) -> _Packet:
         """Открыть пакет: ``target_summary`` — минимальное ядро, списывается всегда."""
@@ -296,8 +318,8 @@ class _Packet:
 
 
 def _stories_for_target(
-    session: Session, project_id: int, to_kind: str, to_ref: str, budget: _Budget
-) -> list[dict[str, Any]]:
+    session: Session, project_id: ProjectId, to_kind: str, to_ref: str, budget: _Budget
+) -> list[RelatedEntry]:
     """Return up to _MAX_STORIES user stories linked to a target."""
     stmt = (
         select(UserStoryModel)
@@ -311,7 +333,7 @@ def _stories_for_target(
     )
     rows = session.execute(stmt).scalars().all()
     roles = story_service.role_labels(session, project_id=project_id, stories=rows)
-    entries: list[dict[str, Any]] = [
+    entries: list[RelatedEntry] = [
         {"story_id": r.story_id, **roles[r.story_id], "why": "linked"} for r in rows
     ]
     return _affordable(entries, budget)
@@ -342,8 +364,8 @@ def _is_under(path: str, directory: str) -> bool:
 
 
 def _related_documents_for_task(
-    session: Session, project_id: int, task: TaskModel, budget: _Budget
-) -> list[dict[str, Any]]:
+    session: Session, project_id: ProjectId, task: TaskModel, budget: _Budget
+) -> list[RelatedEntry]:
     """Документы, связанные с задачей, для ``related["documents"]`` (RFC 27 F11).
 
     Источники по убыванию силы связи; каждый — один запрос, без N+1:
@@ -365,10 +387,10 @@ def _related_documents_for_task(
     по ключу, поэтому результат детерминирован. Потолок — ``_MAX_RELATED_DOCS``,
     дальше список режется под бюджет, как соседи. Только чтение.
     """
-    entries: list[dict[str, Any]] = []
+    entries: list[RelatedEntry] = []
     seen: set[tuple[str, str]] = set()
 
-    def _add(kind: str, ident: str, entry: dict[str, Any]) -> None:
+    def _add(kind: str, ident: str, entry: RelatedEntry) -> None:
         if (kind, ident) in seen:
             return
         seen.add((kind, ident))
@@ -485,7 +507,7 @@ def _related_documents_for_task(
     return _affordable(entries[:_MAX_RELATED_DOCS], budget)
 
 
-def _open_tasks_for_plan(session: Session, plan_id: int, budget: _Budget) -> list[dict[str, Any]]:
+def _open_tasks_for_plan(session: Session, plan_id: int, budget: _Budget) -> list[RelatedEntry]:
     """Return pending + in_progress tasks for a plan (priority-ordered, capped)."""
     from cod_doc.infra.sql_helpers import priority_sql_order
 
@@ -499,13 +521,13 @@ def _open_tasks_for_plan(session: Session, plan_id: int, budget: _Budget) -> lis
         .limit(_MAX_RELATED_TASKS)
     )
     rows = session.execute(stmt).scalars().all()
-    entries: list[dict[str, Any]] = [
+    entries: list[RelatedEntry] = [
         {"task_id": r.task_id, "title": r.title, "status": r.status, "why": "open"} for r in rows
     ]
     return _affordable(entries, budget)
 
 
-def _plan_progress(session: Session, plan_id: int) -> dict[str, int]:
+def _plan_progress(session: Session, plan_id: int) -> PlanProgress:
     """Return {done, total} counts for a plan."""
     all_tasks = (
         session.execute(select(TaskModel.status).where(TaskModel.plan_id == plan_id))
@@ -521,7 +543,9 @@ def _plan_progress(session: Session, plan_id: int) -> dict[str, int]:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_document(session: Session, project_id: int, doc_key: str) -> DocumentModel | None:
+def _resolve_document(
+    session: Session, project_id: ProjectId, doc_key: str
+) -> DocumentModel | None:
     stmt = select(DocumentModel).where(
         DocumentModel.project_id == project_id,
         DocumentModel.doc_key == doc_key,
@@ -529,7 +553,7 @@ def _resolve_document(session: Session, project_id: int, doc_key: str) -> Docume
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_task(session: Session, project_id: int, task_id: str) -> TaskModel | None:
+def _resolve_task(session: Session, project_id: ProjectId, task_id: str) -> TaskModel | None:
     stmt = select(TaskModel).where(
         TaskModel.project_id == project_id,
         TaskModel.task_id == task_id,
@@ -537,7 +561,7 @@ def _resolve_task(session: Session, project_id: int, task_id: str) -> TaskModel 
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_plan(session: Session, project_id: int, scope: str) -> PlanModel | None:
+def _resolve_plan(session: Session, project_id: ProjectId, scope: str) -> PlanModel | None:
     stmt = select(PlanModel).where(
         PlanModel.project_id == project_id,
         PlanModel.scope == scope,
@@ -545,7 +569,7 @@ def _resolve_plan(session: Session, project_id: int, scope: str) -> PlanModel | 
     return session.execute(stmt).scalar_one_or_none()
 
 
-def _resolve_module(session: Session, project_id: int, module_id: str) -> ModuleModel | None:
+def _resolve_module(session: Session, project_id: ProjectId, module_id: str) -> ModuleModel | None:
     stmt = select(ModuleModel).where(
         ModuleModel.project_id == project_id,
         ModuleModel.module_id == module_id,
@@ -560,7 +584,7 @@ def _resolve_module(session: Session, project_id: int, module_id: str) -> Module
 
 def _build_document_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc: DocumentModel,
     depth: str,
     budget: _Budget,
@@ -618,7 +642,7 @@ def _build_document_context(
 
 def _build_task_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task: TaskModel,
     depth: str,
     budget: _Budget,
@@ -643,16 +667,17 @@ def _build_task_context(
     from cod_doc.infra.sql_helpers import priority_sql_order
 
     # L1: task description + acceptance — под бюджет, а не поверх него.
-    packet.core.update(
-        _take_bodies(
-            budget,
-            (("description", task.description), ("acceptance", task.acceptance)),
-        )
+    bodies = _take_bodies(
+        budget, (("description", task.description), ("acceptance", task.acceptance))
     )
+    if "description" in bodies:
+        packet.core["description"] = bodies["description"]
+    if "acceptance" in bodies:
+        packet.core["acceptance"] = bodies["acceptance"]
     if (module := task.section.module) is not None:
-        entry = {"key": module.key, "title": module.title}
-        if budget.afford(_entries_cost((entry,))):
-            packet.core["module"] = entry
+        head: TaskModuleHead = {"key": module.key, "title": module.title}
+        if budget.afford(_entries_cost((head,))):
+            packet.core["module"] = head
 
     # L1: sibling tasks in the same plan section (context)
     if task.plan_id and budget.remaining:
@@ -689,7 +714,7 @@ def _build_task_context(
 
 def _build_plan_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     plan: PlanModel,
     depth: str,
     budget: _Budget,
@@ -726,7 +751,7 @@ def _build_plan_context(
 
 def _build_module_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     module: ModuleModel,
     depth: str,
     budget: _Budget,
@@ -774,8 +799,8 @@ def _build_module_context(
 
 
 def _live_scenarios(
-    session: Session, project_id: int, views: Iterable[relation_service.RelationView]
-) -> dict[str, dict[str, Any]]:
+    session: Session, project_id: ProjectId, views: Iterable[relation_service.RelationView]
+) -> dict[str, ScenarioCard]:
     """Карточки сценариев из связей, ``scenario_id`` → поля; ``retired`` пропущены."""
     keys = {v.other.key for v in views if v.other and v.other.kind is RefKind.SCENARIO}
     if not keys:
@@ -799,17 +824,17 @@ def _live_scenarios(
 
 
 def _criteria_with_scenarios(
-    session: Session, project_id: int, story: UserStoryModel, budget: _Budget
-) -> list[dict[str, Any]]:
+    session: Session, project_id: ProjectId, story: UserStoryModel, budget: _Budget
+) -> list[CriterionCard]:
     """Критерии истории и сценарии, что их проверяют.
 
     Бюджет сперва получает текст всех критериев, сценарии — остаток: критерий
     без сценария полезен, сценарий без текста критерия — нет.
     """
-    criteria = _affordable(
-        [{"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance],
-        budget,
-    )
+    every: list[CriterionCard] = [
+        {"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance
+    ]
+    criteria = _affordable(every, budget)
     views = {
         c["position"]: relation_service.relations(
             session,
@@ -829,7 +854,7 @@ def _criteria_with_scenarios(
 
 
 def _direct_relations(
-    session: Session, project_id: int, ref: str
+    session: Session, project_id: ProjectId, ref: str
 ) -> list[relation_service.RelationView]:
     """Прямые связи сущности (только чтение графа RFC 39); неизвестный адрес — пусто."""
     try:
@@ -838,14 +863,19 @@ def _direct_relations(
         return []
 
 
+def _related_task_order(entry: RelatedEntry) -> tuple[bool, bool, int, str]:
+    """``story_context.task_order`` по карточке задачи из слота ``related.tasks``."""
+    return story_context.task_order(dict(entry))
+
+
 def _relations_into(
     packet: _Packet,
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     views: Sequence[relation_service.RelationView],
     budget: _Budget,
     *,
-    own: Mapping[str, list[dict[str, Any]]] | None = None,
+    own: Mapping[RelatedSlot, list[RelatedEntry]] | None = None,
 ) -> None:
     """Прямые связи по слотам ``related``; слоты ``own`` вызывающий собрал и упорядочил сам."""
     live = _live_scenarios(session, project_id, views)
@@ -855,41 +885,55 @@ def _relations_into(
         {v.other.key for v in views if v.other and v.other.kind is RefKind.TASK},
     )
     own = own or {}
-    slots: dict[str, list[dict[str, Any]]] = {}
+    slots: dict[RelatedSlot, list[RelatedEntry]] = {}
     for view in views:
         if view.other is None:  # коммит: не сущность
             continue
         slot = _RELATED_SLOT.get(view.other.kind)
         if slot is None or slot in own:
             continue
-        extra: dict[str, Any] = {}
+        base: RelationCard = {
+            "ref": view.other_ref,
+            "title": view.other_title,
+            "why": view.label,
+            "resolved": view.resolved,
+        }
+        entry: RelatedEntry = base
         if view.other.kind is RefKind.SCENARIO:
             sid = view.other.key
             if view.resolved and sid not in live:  # retired
                 continue
+            card = live.get(sid)
             # Оборванная ссылка держит ту же форму записи, значения — None.
-            dangling = {"scenario_id": sid, "kind": None, "status": None, "evidence": None}
-            extra = live.get(sid, dangling)
-        elif view.other.kind is RefKind.TASK:
-            extra = {k: v for k, v in cards[view.other.key].items() if k != "title"}
-        slots.setdefault(slot, []).append(
-            {
+            entry = {
                 "ref": view.other_ref,
-                "title": view.other_title,
+                "title": card["title"] if card else view.other_title,
                 "why": view.label,
                 "resolved": view.resolved,
-                **extra,
+                "scenario_id": sid,
+                "kind": card["kind"] if card else None,
+                "status": card["status"] if card else None,
+                "evidence": None,
             }
-        )
+        elif view.other.kind is RefKind.TASK:
+            found = cards[view.other.key]
+            entry = {
+                **base,
+                "task_id": found["task_id"],
+                "status": found["status"],
+                "type": found["type"],
+                "priority": found["priority"],
+            }
+        slots.setdefault(slot, []).append(entry)
     if "tasks" in slots:
-        slots["tasks"].sort(key=story_context.task_order)
+        slots["tasks"].sort(key=_related_task_order)
     slots |= own
     # Короткие слоты первыми: длинный список не вытесняет остальные, урезан он сам.
     for slot in sorted(slots, key=lambda s: _entries_cost(slots[s])):
         packet.put_related(slot, slots[slot], budget)
 
 
-def _start_new_packet(budget: _Budget, summary: dict[str, Any], query: str) -> _Packet:
+def _start_new_packet(budget: _Budget, summary: TargetSummary, query: str) -> _Packet:
     packet = _Packet.start(budget, summary, query)
     for slot in _NEW_SLOTS:
         packet.related[slot] = []
@@ -897,7 +941,7 @@ def _start_new_packet(budget: _Budget, summary: dict[str, Any], query: str) -> _
 
 
 def _build_question_context(
-    session: Session, project_id: int, qid: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, qid: str, depth: str, budget: _Budget
 ) -> _Packet:
     q = question_service.get(session, project_id, qid)
     if q is None or q.row_id is None:
@@ -914,9 +958,10 @@ def _build_question_context(
     )
     if depth == "L0":
         return packet
-    for key, text in (("question", q.question), ("context", q.context)):
-        if text and (taken := budget.take(text)) is not None:
-            packet.core[key] = taken
+    if q.question and (taken := budget.take(q.question)) is not None:
+        packet.core["question"] = taken
+    if q.context and (taken := budget.take(q.context)) is not None:
+        packet.core["context"] = taken
     packet.core["options"] = _affordable(
         [
             {"label": o.title, "body": o.body or "", "chosen": o.chosen}
@@ -932,7 +977,7 @@ def _build_question_context(
 
 
 def _build_adr_context(
-    session: Session, project_id: int, adr_id: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, adr_id: str, depth: str, budget: _Budget
 ) -> _Packet:
     adr = adr_service.get(session, project_id, adr_id)
     if adr is None:
@@ -950,8 +995,16 @@ def _build_adr_context(
     )
     if depth == "L0":
         return packet
-    for key in ("context", "decision", "alternatives", "consequences"):
-        text = getattr(adr, key)
+    fields: tuple[
+        tuple[Literal["context", "decision", "alternatives", "consequences"], str | None], ...
+    ]
+    fields = (
+        ("context", adr.context),
+        ("decision", adr.decision),
+        ("alternatives", adr.alternatives),
+        ("consequences", adr.consequences),
+    )
+    for key, text in fields:
         if text and (taken := budget.take(text, _ADR_FIELD_CHARS)) is not None:
             packet.core[key] = taken
     views = _direct_relations(session, project_id, f"adr:{adr.adr_id}")
@@ -960,7 +1013,7 @@ def _build_adr_context(
 
 
 def _build_story_context(
-    session: Session, project_id: int, story_id: str, depth: str, budget: _Budget
+    session: Session, project_id: ProjectId, story_id: str, depth: str, budget: _Budget
 ) -> _Packet:
     story = session.execute(
         select(UserStoryModel).where(
@@ -989,12 +1042,9 @@ def _build_story_context(
     if (taken := budget.take(story.narrative)) is not None:
         packet.core["narrative"] = taken
     if section is not None:
-        head = {
-            "key": section.key,
-            "title": section.title,
-            "spec_doc_key": section.spec_doc.doc_key if section.spec_doc else None,
-        }
-        if budget.afford(_entries_cost((head,))):
+        spec_doc_key = section.spec_doc.doc_key if section.spec_doc else None
+        module_head = {"key": section.key, "title": section.title, "spec_doc_key": spec_doc_key}
+        if budget.afford(_entries_cost((module_head,))):
             bounds = _take_bodies(
                 budget,
                 (
@@ -1002,11 +1052,14 @@ def _build_story_context(
                     ("out_of_scope", section.out_of_scope),
                 ),
             )
-            packet.core["module"] = {
-                **head,
+            story_head: StoryModuleHead = {
+                "key": section.key,
+                "title": section.title,
+                "spec_doc_key": spec_doc_key,
                 "responsibility": bounds.get("responsibility"),
                 "out_of_scope": bounds.get("out_of_scope"),
             }
+            packet.core["module"] = story_head
     packet.core["criteria"] = _criteria_with_scenarios(session, project_id, story, budget)
     views = _direct_relations(session, project_id, f"story:{story.story_id}")
     # Вопросы ищутся по всем задачам истории, а не по тем, что влезли в бюджет.
@@ -1014,12 +1067,52 @@ def _build_story_context(
     questions = story_context.story_questions(
         session, project_id, story, [t["task_id"] for t in tasks]
     )
-    own = {"tasks": tasks, "questions": questions}
+    own: dict[RelatedSlot, list[RelatedEntry]] = {
+        "tasks": [_story_task_card(t) for t in tasks],
+        "questions": [_story_question_card(q) for q in questions],
+    }
     _relations_into(packet, session, project_id, views, budget, own=own)
-    packet.hints["open_questions"] = _affordable(
-        story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS), budget
-    )
+    hints = story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS)
+    packet.hints["open_questions"] = _affordable([_question_hint(h) for h in hints], budget)
     return packet
+
+
+def _story_task_card(raw: story_context.StoryTaskEntry) -> TaskRelationCard:
+    return {
+        "ref": raw["ref"],
+        "title": raw["title"],
+        "why": raw["why"],
+        "resolved": raw["resolved"],
+        "task_id": raw["task_id"],
+        "status": raw["status"],
+        "type": raw["type"],
+        "priority": raw["priority"],
+    }
+
+
+def _story_question_card(raw: story_context.QuestionEntry) -> QuestionRelationCard:
+    return {
+        "ref": raw["ref"],
+        "title": raw["title"],
+        "why": raw["why"],
+        "resolved": raw["resolved"],
+        "question_id": raw["question_id"],
+        "status": raw["status"],
+        "priority": raw["priority"],
+        "resolution": raw["resolution"],
+        "resolved_by_adr": raw["resolved_by_adr"],
+    }
+
+
+def _question_hint(raw: Mapping[str, object]) -> OpenQuestionHint:
+    relation = raw["relation"]
+    return {
+        "question_id": str(raw["question_id"]),
+        "title": str(raw["title"]),
+        "status": str(raw["status"]),
+        "priority": str(raw["priority"]),
+        "relation": None if relation is None else str(relation),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1027,7 +1120,7 @@ def _build_story_context(
 # ---------------------------------------------------------------------------
 
 
-def _l2_task_chains(session: Session, task: TaskModel) -> list[dict[str, Any]]:
+def _l2_task_chains(session: Session, task: TaskModel) -> list[RelatedEntry]:
     """Return depends_on / dependents chains for ``related["dependencies"]``."""
     from cod_doc.services import plan_service
 
@@ -1037,7 +1130,7 @@ def _l2_task_chains(session: Session, task: TaskModel) -> list[dict[str, Any]]:
     except plan_service.TaskNotFoundInPlanError:
         return []
 
-    deps: list[dict[str, Any]] = []
+    deps: list[RelatedEntry] = []
     for entry in forward[:_MAX_CHAIN_DEPTH_TASKS]:
         deps.append(
             {
@@ -1061,7 +1154,7 @@ def _l2_task_chains(session: Session, task: TaskModel) -> list[dict[str, Any]]:
     return deps
 
 
-def _l2_document_links(session: Session, doc: DocumentModel) -> list[dict[str, Any]]:
+def _l2_document_links(session: Session, doc: DocumentModel) -> list[RelatedEntry]:
     """Return cross-document outgoing links for ``related["documents"]``."""
     stmt = (
         select(LinkModel, DocumentModel)
@@ -1076,7 +1169,7 @@ def _l2_document_links(session: Session, doc: DocumentModel) -> list[dict[str, A
         .limit(_MAX_CROSS_DOC_LINKS)
     )
     seen: set[str] = set()
-    docs: list[dict[str, Any]] = []
+    docs: list[RelatedEntry] = []
     for _link, target_doc in session.execute(stmt).all():
         if target_doc.doc_key in seen:
             continue
@@ -1136,7 +1229,7 @@ def _semantic_hits(query: str) -> list[SearchHit]:
 
 def _assemble(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     target_kind: str,
     target_id: str,
     depth: str,
@@ -1189,7 +1282,7 @@ def _assemble(
         return _build_story_context(session, project_id, target_id, base_depth, budget)
 
     raise ValueError(
-        f"Unknown target_kind {target_kind!r}. Expected one of: {', '.join(_TARGET_KINDS)}"
+        f"Unknown target_kind {target_kind!r}. Expected one of: {', '.join(ContextTargetKind)}"
     )
 
 
@@ -1200,19 +1293,20 @@ _QUESTION_TARGET_KINDS = {"document": "document", "task": "task"}
 
 
 def _open_questions(
-    session: Session, project_id: int, target_kind: str, target_id: str
-) -> list[dict[str, Any]]:
+    session: Session, project_id: ProjectId, target_kind: str, target_id: str
+) -> list[OpenQuestionHint]:
     link_kind = _QUESTION_TARGET_KINDS.get(target_kind)
-    return question_service.open_questions_for_context(
+    found = question_service.open_questions_for_context(
         session,
         project_id,
         target_kind=QuestionLinkKind(link_kind) if link_kind else None,
         target_ref=target_id if link_kind else None,
         limit=_MAX_OPEN_QUESTIONS,
     )
+    return [_question_hint(entry) for entry in found]
 
 
-def _master_stale(session: Session, project_id: int) -> bool:
+def _master_stale(session: Session, project_id: ProjectId) -> bool:
     """MASTER проекта в ``stale_export``/``edited_in_place``/``conflict`` (RFC 27 F11).
 
     ``master_excerpt`` читается с диска, а не из БД: при дрейфе выдержка
@@ -1257,13 +1351,13 @@ def _master_stale(session: Session, project_id: int) -> bool:
 
 def context_get(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     target_kind: str,
     target_id: str,
     depth: str = "L1",
     token_budget: int = 8000,
     master_content: str | None = None,
-) -> dict[str, Any]:
+) -> ContextPayload:
     """Assemble context for the given target at the requested depth.
 
     Parameters

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_TASKS_LEGACY, SCREEN_TASKS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
@@ -29,10 +29,72 @@ from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.core.project import TaskStatus as LegacyTaskStatus
 from cod_doc.domain.entities import TaskStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service as tasks
+from cod_doc.services.plan_service import ChainNode
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from cod_doc.domain.entities import Plan
 
 router = APIRouter()
+
+
+class TaskRow(TypedDict):
+    """Строка доски; status/type/priority — str у чужого значения колонки."""
+
+    task_id: str
+    title: str
+    status: str
+    type: str
+    type_glyph: str
+    priority: str
+    plan_id: int
+    plan_scope: str
+    section_letter: str
+    section_title: str
+    has_acceptance: bool
+    has_description: bool
+    blocked_reason: str
+    created: datetime | None
+    last_updated: datetime | None
+
+
+class TaskDates(TypedDict):
+    created: datetime | None
+    last_updated: datetime | None
+
+
+class ChainCard(ChainNode):
+    type_glyph: str
+    created: datetime | None
+    last_updated: datetime | None
+
+
+class ChainLane(TypedDict):
+    level: int
+    tasks: list[ChainCard]
+
+
+class ChainView(TypedDict):
+    scope: str
+    levels: list[ChainLane]
+    lanes: list[ChainLane]
+    critical_path: list[str]
+    critical_strip: list[str]
+    ready_ids: set[str]
+    edge_count: int
+    task_count: int
+
+
+class PlanChip(TypedDict):
+    scope: str
+    done: int
+    total: int
+    archived: bool
+
 
 LEGACY_TASK_STATUS_OPTIONS = [s.value for s in LegacyTaskStatus]
 LEGACY_PAGE_SIZE_DEFAULT = 100
@@ -117,8 +179,8 @@ def _board_keys(hide_closed: bool) -> list[str]:
 
 
 def _task_rows(
-    session: Session, project_db_id: int, plans_models: list[Any]
-) -> list[dict[str, Any]]:
+    session: Session, project_db_id: ProjectId, plans_models: list[Plan]
+) -> list[TaskRow]:
     """Все задачи проекта плоскими строками для доски (общий источник страницы и `/tasks/rows`)."""
     scope_by_pid: dict[int, str] = {}
     sections_by_pid: dict[int, dict[int, dict[str, str]]] = {}
@@ -133,20 +195,21 @@ def _task_rows(
             if s.row_id is not None
         }
 
-    rows: list[dict[str, Any]] = []
+    rows: list[TaskRow] = []
     for t in tasks.list_for_project(session, project_db_id):
         plan_scope = scope_by_pid.get(t.plan_id, "")
-        sect = sections_by_pid.get(t.plan_id, {}).get(t.section_id, {})
+        empty: dict[str, str] = {}
+        sect = sections_by_pid.get(t.plan_id, {}).get(t.section_id, empty)
         has_ac = bool(t.acceptance and t.acceptance.strip())
         has_desc = bool(t.description and t.description.strip())
         rows.append(
             {
                 "task_id": t.task_id,
                 "title": t.title,
-                "status": t.status.value,
-                "type": t.type.value,
-                "type_glyph": _TYPE_GLYPHS.get(t.type.value, "?"),
-                "priority": t.priority.value,
+                "status": str(t.status),
+                "type": str(t.type),
+                "type_glyph": _TYPE_GLYPHS.get(str(t.type), "?"),
+                "priority": str(t.priority),
                 "plan_id": t.plan_id,
                 "plan_scope": plan_scope,
                 "section_letter": sect.get("letter", ""),
@@ -161,9 +224,7 @@ def _task_rows(
     return rows
 
 
-def _bucket_rows(
-    rows: list[dict[str, Any]], key: str, plan: str | None, sort: SortState
-) -> list[dict[str, Any]]:
+def _bucket_rows(rows: list[TaskRow], key: str, plan: str | None, sort: SortState) -> list[TaskRow]:
     """Строки одного статусного бакета: фильтр плана, затем `?sort=`.
 
     Единственное место, где собирается порядок группы: страница и `/tasks/rows`
@@ -174,16 +235,16 @@ def _bucket_rows(
     )
 
 
-def _visible_lanes(levels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _visible_lanes(levels: list[ChainLane]) -> list[ChainLane]:
     """Уровни цепочки без закрытых задач и без опустевших колонок.
 
     Чипы ↑/↓ ведут на якоря карточек, поэтому ссылки на скрытые карточки
     убираются вместе с ними.
     """
     closed = {t["task_id"] for lvl in levels for t in lvl["tasks"] if _is_closed(t["status"])}
-    lanes: list[dict[str, Any]] = []
+    lanes: list[ChainLane] = []
     for lvl in levels:
-        open_tasks = [
+        open_tasks: list[ChainCard] = [
             {
                 **t,
                 "prereq_ids": [i for i in t["prereq_ids"] if i not in closed],
@@ -201,12 +262,12 @@ def _enrich_chain(
     session: Session,
     plan_id: int,
     scope: str,
-    project_id: int,
+    project_id: ProjectId,
     sort: SortState,
-    dates: dict[str, dict[str, Any]],
+    dates: dict[str, TaskDates],
     *,
     hide_closed: bool,
-) -> dict[str, Any]:
+) -> ChainView:
     """Wrap ``plan_service.chain_layout`` with display-only fields (scope label,
     type glyphs, dates for ``?sort=``) so the template stays free of computation.
 
@@ -215,17 +276,14 @@ def _enrich_chain(
     ``critical_path`` остаются полными, по ним считает шапка.
     """
     raw = plans.chain_layout(session, plan_id, project_id=project_id)
-    levels: list[dict[str, Any]] = []
+    levels: list[ChainLane] = []
     for lvl_bucket in raw["levels"]:
-        tasks_with_glyph = [
-            {
-                **t,
-                **dates.get(t["task_id"], {}),
-                "type_glyph": _TYPE_GLYPHS.get(t["type"], "?"),
-            }
-            for t in lvl_bucket["tasks"]
-        ]
-        levels.append({"level": lvl_bucket["level"], "tasks": sort.apply(tasks_with_glyph)})
+        cards: list[ChainCard] = []
+        for t in lvl_bucket["tasks"]:
+            seen = dates.get(t["task_id"], {"created": None, "last_updated": None})
+            card: ChainCard = {**t, **seen, "type_glyph": _TYPE_GLYPHS.get(t["type"], "?")}
+            cards.append(card)
+        levels.append({"level": lvl_bucket["level"], "tasks": sort.apply(cards)})
 
     lanes = _visible_lanes(levels) if hide_closed else levels
     drawn = {t["task_id"] for lane in lanes for t in lane["tasks"]}
@@ -242,8 +300,8 @@ def _enrich_chain(
 
 
 def _plan_chip_groups(
-    plan_list: list[dict[str, Any]], rows: list[dict[str, Any]], selected: str | None
-) -> dict[str, list[dict[str, Any]]]:
+    plan_list: list[PlanChip], rows: list[TaskRow], selected: str | None
+) -> dict[str, list[PlanChip]]:
     """TSR-029: чипы планов по группам — ряд, «Ещё», «Архив».
 
     В ряду планы с задачей в работе; нет таких вовсе — все открытые. Выбранный
@@ -301,9 +359,9 @@ def tasks_list(
     show_closed = closed == "1" or (status_filter is not None and _is_closed(status_filter.value))
     hide = not show_closed
 
-    all_rows: list[dict[str, Any]] = []
-    plan_list: list[dict[str, Any]] = []
-    chains: list[dict[str, Any]] = []
+    all_rows: list[TaskRow] = []
+    plan_list: list[PlanChip] = []
+    chains: list[ChainView] = []
     db_available = False
     with try_open_project_db(slug) as (session, project_db_id):
         if session is not None and project_db_id is not None:
@@ -329,7 +387,7 @@ def tasks_list(
             # Compute per-plan chain data only when the chains view is requested
             # (it issues one extra recursive CTE per plan for critical_path).
             if view == "chains":
-                dates = {
+                dates: dict[str, TaskDates] = {
                     r["task_id"]: {"created": r["created"], "last_updated": r["last_updated"]}
                     for r in all_rows
                 }
@@ -376,7 +434,7 @@ def tasks_list(
     # Группы доски в порядке `_BOARD_ORDER`; пустые не показываем. Счётчик —
     # полный размер бакета, строк в странице — не больше BOARD_VISIBLE_ROWS.
     meta = {key: (label, icon, members) for key, label, icon, members in _KANBAN_COLS}
-    columns: list[dict[str, Any]] = []
+    columns: list[dict[str, object]] = []
     shown = 0
     for key in _board_keys(hide):
         label, icon, members = meta[key]
@@ -452,7 +510,7 @@ def tasks_rows(
     offset = max(offset, 0)
     sort = sort_state(request, TASK_SORT)
 
-    rows: list[dict[str, Any]] = []
+    rows: list[TaskRow] = []
     with try_open_project_db(slug) as (session, project_db_id):
         if session is not None and project_db_id is not None:
             rows = _task_rows(
@@ -494,7 +552,7 @@ def tasks_audit(
     proj = get_project(slug)
     cfg = get_config()
 
-    all_tasks_data: list[dict[str, Any]] = []
+    all_tasks_data: list[dict[str, object]] = []
     with try_open_project_db(slug) as (session, project_db_id):
         if session is None or project_db_id is None:
             return templates.TemplateResponse(
@@ -510,9 +568,9 @@ def tasks_audit(
                 {
                     "task_id": t.task_id,
                     "title": t.title,
-                    "status": t.status.value,
-                    "type": t.type.value,
-                    "priority": t.priority.value,
+                    "status": str(t.status),
+                    "type": str(t.type),
+                    "priority": str(t.priority),
                     "plan_id": t.plan_id,
                     "section_id": t.section_id,
                     "has_description": bool(t.description and t.description.strip()),
@@ -622,7 +680,7 @@ def tasks_legacy_list(
     total = len(all_tasks)
     page = all_tasks[offset : offset + limit]
 
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, object]] = []
     for t in page:
         rows.append(
             {
@@ -655,7 +713,7 @@ def tasks_legacy_list(
 async def legacy_tasks_import(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     dry_run: bool = Query(default=False),
 ) -> JSONResponse:
     """PCA-410 / WEB-031: Migrate (or preview) legacy YAML tasks → DB.
@@ -714,8 +772,7 @@ async def legacy_tasks_import(
     else:
         session.commit()
 
-    result = summary.to_dict()
-    result["dry_run"] = dry_run
+    result = {**summary.to_dict(), "dry_run": dry_run}
     await event_bus.publish(slug, "import.completed", result)
     return JSONResponse(result)
 
@@ -748,7 +805,7 @@ def task_show(
     request: Request,
     slug: str,
     task_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Task detail: header + description + acceptance + chains + revisions.
 

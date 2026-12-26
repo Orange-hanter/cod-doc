@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Task, UserStory
+    from cod_doc.domain.ids import ProjectId
 
 _S = UserStoryStatus
 
@@ -70,7 +71,7 @@ def may_send_back(status: UserStoryStatus) -> bool:
     return status in _TO_WORK
 
 
-def open_tasks(session: Session, *, project_id: int, story: UserStory) -> list[Task]:
+def open_tasks(session: Session, *, project_id: ProjectId, story: UserStory) -> list[Task]:
     """Незакрытые задачи, из-за которых историю ещё нельзя вести на приёмку.
 
     Если история уже на приёмке или принята, на приёмку её перевёл исполнитель и задачи
@@ -85,7 +86,7 @@ def open_tasks(session: Session, *, project_id: int, story: UserStory) -> list[T
     ]
 
 
-def accept(session: Session, *, project_id: int, story_id: str, author: str) -> UserStory:
+def accept(session: Session, *, project_id: ProjectId, story_id: str, author: str) -> UserStory:
     """Принять историю и закончить свой прогон.
 
     ``ready`` и ``in_progress`` без открытых задач сначала проходят через приёмку. Уже
@@ -104,7 +105,7 @@ def accept(session: Session, *, project_id: int, story_id: str, author: str) -> 
 
 
 def send_back(
-    session: Session, *, project_id: int, story_id: str, author: str, reason: str
+    session: Session, *, project_id: ProjectId, story_id: str, author: str, reason: str
 ) -> UserStory:
     """Вернуть историю в работу с причиной и закончить свой прогон."""
     require_human(author, "вернуть историю")
@@ -115,7 +116,7 @@ def send_back(
     return _apply(session, project_id, story, _path(_TO_WORK, story, "вернуть"), author, why)
 
 
-def open_bug(session: Session, *, project_id: int, scenario_id: str) -> str | None:
+def open_bug(session: Session, *, project_id: ProjectId, scenario_id: str) -> str | None:
     """Незакрытый баг, который проверяет этот сценарий; ``None`` — не заведён."""
     rows = session.execute(
         select(TaskModel.task_id, TaskModel.status)
@@ -135,7 +136,7 @@ def open_bug(session: Session, *, project_id: int, scenario_id: str) -> str | No
 
 
 def report_bug(
-    session: Session, *, project_id: int, story_id: str, scenario_id: str, author: str
+    session: Session, *, project_id: ProjectId, story_id: str, scenario_id: str, author: str
 ) -> str:
     """Завести на историю баг по сценарию, который не работает; уже заведён — вернуть его.
 
@@ -183,7 +184,7 @@ def report_bug(
     return task.task_id
 
 
-def _story(session: Session, project_id: int, story_id: str) -> UserStory:
+def _story(session: Session, project_id: ProjectId, story_id: str) -> UserStory:
     story = story_service.get(session, story_id, project_id=project_id)
     if story is None:
         raise story_service.StoryNotFoundError(story_id)
@@ -200,7 +201,7 @@ def _path(
 
 def _apply(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     story: UserStory,
     steps: tuple[UserStoryStatus, ...],
     author: str,

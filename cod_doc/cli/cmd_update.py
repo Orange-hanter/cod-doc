@@ -36,7 +36,7 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from cod_doc.config import Config
+    from cod_doc.domain.json_types import JsonObject, JsonValue
     from cod_doc.services.launchd_service import ServiceStatus
     from cod_doc.services.project_service import MigrateResult
     from cod_doc.services.repair_service import RepairResult
@@ -227,7 +228,7 @@ def _render_plan(plan: UpdatePlan, *, service_count: int, out: Console) -> None:
 # ── отчёт ───────────────────────────────────────────────────────────────────
 
 
-def _install_dict(install: InstallReport | dict[str, Any] | None) -> dict[str, Any]:
+def _install_dict(install: InstallReport | JsonObject | None) -> JsonObject:
     """Отчёт фазы A словарём: у родителя это dataclass, у ребёнка — чужой JSON."""
     if install is None:
         return {}
@@ -236,7 +237,11 @@ def _install_dict(install: InstallReport | dict[str, Any] | None) -> dict[str, A
     return asdict(install)
 
 
-def _render_version_rows(rows: Sequence[dict[str, Any]], out: Console) -> None:
+def _obj(value: JsonValue) -> JsonObject:
+    return value if isinstance(value, dict) else {}
+
+
+def _render_version_rows(rows: Sequence[JsonValue], out: Console) -> None:
     """Версии установок из словарей — в отчёте ребёнка dataclass'ов уже нет."""
     if not rows:
         return
@@ -244,7 +249,7 @@ def _render_version_rows(rows: Sequence[dict[str, Any]], out: Console) -> None:
     table.add_column("Установка", style="cyan", no_wrap=True)
     table.add_column("Версия", overflow="fold")
     table.add_column("Бинарь", style="dim", overflow="fold")
-    for row in rows:
+    for row in map(_obj, rows):
         reported = row.get("version")
         shown = short_version(str(reported)) if reported else (row.get("error") or _NOT_APPLICABLE)
         table.add_row(str(row.get("name", "?")), str(shown), str(row.get("binary", "")))
@@ -254,8 +259,8 @@ def _render_version_rows(rows: Sequence[dict[str, Any]], out: Console) -> None:
 def _render_install(report: UpdateReport, out: Console) -> None:
     """Что сделала фаза A: сборка, судьба свапа, версии установок."""
     install = _install_dict(report.install)
-    build = install.get("build") or {}
-    swap = install.get("swap") or {}
+    build = _obj(install.get("build"))
+    swap = _obj(install.get("swap"))
     if build:
         sha = str(build.get("sha") or "?")[:SHA_SHOWN]
         out.print(f"Сборка: {build.get('version') or '?'} ({build.get('ref') or '?'} · {sha})")
@@ -266,7 +271,7 @@ def _render_install(report: UpdateReport, out: Console) -> None:
     _render_version_rows(_install_rows(install), out)
 
 
-def _install_rows(install: dict[str, Any]) -> list[dict[str, Any]]:
+def _install_rows(install: JsonObject) -> list[JsonValue]:
     """Строки таблицы установок: свежая версия PATH заменяет снятую в фазе A.
 
     `versions` уже содержит строку с этим именем — её кладёт
@@ -275,14 +280,15 @@ def _install_rows(install: dict[str, Any]) -> list[dict[str, Any]]:
     `uv tool install --force`. Дописать вторую строку значит показать одну
     установку дважды, причём протухшая стоит первой.
     """
-    rows = list(install.get("versions") or [])
-    fresh = install.get("path_tool")
+    versions = install.get("versions")
+    rows = list(versions) if isinstance(versions, list) else []
+    fresh = _obj(install.get("path_tool"))
     if not fresh:
         return rows
-    merged: list[dict[str, Any]] = []
+    merged: list[JsonValue] = []
     replaced = False
     for row in rows:
-        if row.get("name") == fresh.get("name"):
+        if _obj(row).get("name") == fresh.get("name"):
             merged.append(fresh)
             replaced = True
         else:
@@ -394,7 +400,7 @@ def _require_known_projects(cfg: Config, slugs: Sequence[str]) -> None:
         )
 
 
-def _read_payload(source: str) -> dict[str, Any]:
+def _read_payload(source: str) -> JsonObject:
     """Payload родителя: ``-`` — stdin, иначе файл."""
     from cod_doc.services import update_service
 

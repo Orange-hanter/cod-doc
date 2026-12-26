@@ -203,6 +203,10 @@ runtime-evaluated-decorators = [
 "cod_doc/api/webhooks.py" = ["TC001", "TC002", "TC003"]
 "cod_doc/api/deps.py" = ["TC001", "TC002", "TC003"]
 "cod_doc/api/web/*.py" = ["TC001", "TC002", "TC003"]
+# FastMCP строит схемы тулов из аннотаций в рантайме — их типы нужны вне TYPE_CHECKING.
+"cod_doc/mcp/tools/*.py" = ["TC001", "TC002", "TC003"]
+# SQLAlchemy читает `Mapped[...]` в рантайме: доменные типы колонок импортируются по-настоящему.
+"cod_doc/infra/models/*.py" = ["TC001"]
 # cod_doc contains intentional Russian text, complex docstrings, and UI labels.
 # RUF001/002/003 are false positives on Cyrillic text.
 # E501 violations are primarily unavoidable long docstrings/signatures.
@@ -221,25 +225,11 @@ runtime-evaluated-decorators = [
 # Список может только уменьшаться. Починил файл — удали строку. Новые файлы
 # в список НЕ добавляются: новая запись здесь = отклонение политики, а не фикс.
 # Burn-down трекается docs/system/standards/code-quality.md §3.
-# ANN401 — bare `Any` в сигнатурах (40 мест на момент включения):
-"cod_doc/agent/adapters/anthropic.py" = ["ANN401"]
-"cod_doc/agent/adapters/openai_compat.py" = ["ANN401"]
-"cod_doc/agent/adapters/registry.py" = ["ANN401"]
-"cod_doc/agent/tools.py" = ["ANN401"]
-"cod_doc/api/web/fragments/_shared.py" = ["ANN401"]
-"cod_doc/api/web/fragments/sections.py" = ["ANN401"]
-"cod_doc/api/web/fragments/tasks_fields.py" = ["ANN401"]
-"cod_doc/cli/cmd_audit.py" = ["ANN401", "PERF401"]
-"cod_doc/core/reindex.py" = ["ANN401", "PERF401"]
-"cod_doc/infra/sql_helpers.py" = ["ANN401"]
-"cod_doc/mcp/tools/_db.py" = ["ANN401"]
-"cod_doc/mcp/tools/link_tools.py" = ["ANN401"]
-"cod_doc/mcp/tools/revision_tools.py" = ["ANN401"]
-"cod_doc/mcp/tools/routine_tools.py" = ["ANN401"]
-"cod_doc/mcp/tools/task_doc_tools.py" = ["ANN401"]
-"cod_doc/services/ai_generate.py" = ["ANN401"]
-"cod_doc/services/import_service.py" = ["ANN401"]
-"cod_doc/services/plan_service/export.py" = ["ANN401", "PERF401"]
+# ANN401 — список пуст с 2026-12-26 (DEBT-083); стережёт test_explicit_any_ceiling.py.
+# PERF401:
+"cod_doc/cli/cmd_audit.py" = ["PERF401"]
+"cod_doc/core/reindex.py" = ["PERF401"]
+"cod_doc/services/plan_service/export.py" = ["PERF401"]
 # PLR2004 — магические числа (39 мест на момент включения):
 "cod_doc/agent/retry.py" = ["PLR2004"]
 "cod_doc/agent/skill_matcher.py" = ["PLR2004"]
@@ -282,10 +272,10 @@ runtime-evaluated-decorators = [
 "cod_doc/services/context_service.py" = ["PERF401"]
 "cod_doc/services/repo_index_service.py" = ["PERF401"]
 # Файлы сразу в нескольких списках:
-"cod_doc/agent/orchestrator.py" = ["ANN401", "PLR2004", "C901"]
+"cod_doc/agent/orchestrator.py" = ["PLR2004", "C901"]
 "cod_doc/mcp/tools/context_tools.py" = ["PLR2004", "C901"]
-"cod_doc/mcp/tools/plan_tools.py" = ["ANN401", "C901"]
-"cod_doc/mcp/tools/task_tools.py" = ["ANN401", "C901"]
+"cod_doc/mcp/tools/plan_tools.py" = ["C901"]
+"cod_doc/mcp/tools/task_tools.py" = ["C901"]
 
 [tool.mypy]
 # ADO-097: одна поддерживаемая версия — с 2026-10-05 это 3.14 (`requires-python >=3.14`),

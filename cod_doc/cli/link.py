@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json as _json
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 console = Console()
 
@@ -31,7 +32,7 @@ def _make_session(project_name: str, cfg: Config) -> sessionmaker[Session]:
     return factory
 
 
-def _resolve_section_id(session: Session, project_id: int, doc_key: str, anchor: str) -> int:
+def _resolve_section_id(session: Session, project_id: ProjectId, doc_key: str, anchor: str) -> int:
     """Look up section row_id by (project_id, doc_key, anchor); exit on failure."""
     from sqlalchemy import select
 
@@ -350,10 +351,9 @@ def link_suggest(
                     dry_run=dry_run,
                 )
                 total_suggestions += len(suggs)
-            result_summary: dict[str, Any] = {
-                "sections_processed": len(sec_ids),
-                "suggestions_created": total_suggestions,
-            }
+            result_summary = semantic.SuggestionResult(
+                sections_processed=len(sec_ids), suggestions_created=total_suggestions
+            ).to_dict()
         else:
             result = semantic.backfill_project(
                 session,

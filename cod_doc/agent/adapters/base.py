@@ -13,11 +13,21 @@ adapter converts Anthropic's response INTO this format.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import AsyncGenerator, Iterable
     from decimal import Decimal
+
+    from openai.types.chat import (
+        ChatCompletionAssistantMessageParam,
+        ChatCompletionMessageParam,
+        ChatCompletionToolParam,
+    )
+
+# Нейтральный формат сообщений и схем тулов — OpenAI-совместимый (см. докстринг модуля).
+type MessageParam = ChatCompletionMessageParam
+type ToolParam = ChatCompletionToolParam
 
 # --------------------------------------------------------------------------- #
 # Neutral response types                                                        #
@@ -33,7 +43,7 @@ class FunctionCall:
 @dataclass
 class ToolCall:
     id: str
-    type: str  # always "function"
+    type: Literal["function"]
     function: FunctionCall
 
 
@@ -41,11 +51,11 @@ class ToolCall:
 class ChatMessage:
     content: str | None = None
     tool_calls: list[ToolCall] | None = None
-    role: str = "assistant"
+    role: Literal["assistant"] = "assistant"
 
-    def model_dump(self, *, exclude_none: bool = True) -> dict[str, Any]:
+    def model_dump(self, *, exclude_none: bool = True) -> ChatCompletionAssistantMessageParam:
         """Serialise to a dict compatible with the OpenAI messages list."""
-        d: dict[str, Any] = {"role": self.role}
+        d: ChatCompletionAssistantMessageParam = {"role": self.role}
         if self.content is not None or not exclude_none:
             d["content"] = self.content
         if self.tool_calls:
@@ -61,7 +71,8 @@ class ChatMessage:
                 for tc in self.tool_calls
             ]
         elif not exclude_none:
-            d["tool_calls"] = None
+            # SDK не разрешает None, а exclude_none=False ключ всё же показывает.
+            d["tool_calls"] = None  # type: ignore[typeddict-item]
         return d
 
 
@@ -159,8 +170,8 @@ class LLMAdapter(Protocol):
 
     async def chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
@@ -178,6 +189,21 @@ class LLMAdapter(Protocol):
     def cost_estimate(self, input_tokens: int, output_tokens: int, *, model: str) -> Decimal:
         """Estimated cost in USD (may be zero if unknown)."""
         ...
+
+
+class StreamingAdapter(LLMAdapter, Protocol):
+    """Адаптер с ``stream_chat`` (PCA-924); наличие проверяет ``supports_streaming``."""
+
+    def stream_chat(
+        self,
+        messages: list[MessageParam],
+        tools: list[ToolParam],
+        *,
+        model: str,
+        max_tokens: int,
+        temperature: float | None = None,
+        reasoning: Reasoning | None = None,
+    ) -> AsyncGenerator[ChatChunk]: ...
 
 
 def supports_streaming(adapter: LLMAdapter) -> bool:

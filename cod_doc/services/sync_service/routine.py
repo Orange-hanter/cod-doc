@@ -29,30 +29,32 @@ check_args={"author": "human:dakh"})`` (RFC: по умолчанию раз в 1
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from cod_doc.infra.remote.errors import RemoteUnavailableError, SyncError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = ["DEFAULT_AUTHOR", "check_sync"]
 
 DEFAULT_AUTHOR: Final = "routine:sync"
 
 
-def _finding(kind: str, message: str, **details: object) -> dict[str, Any]:
+def _finding(kind: str, message: str, **details: object) -> dict[str, object]:
     return {"kind": kind, "message": message, **details}
 
 
 def check_sync(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     remote: str = "origin",
     author: str = DEFAULT_AUTHOR,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> dict[str, object]:
     """``pull``, затем ``push``; итог — для ``routine_run``, находки — по докстрингу модуля."""
     from cod_doc.config import Config
     from cod_doc.infra.db import make_session_factory
@@ -83,18 +85,19 @@ def check_sync(
 
     with sf() as s:
         local_head = _local.local_head(s, project_id)
-    result: dict[str, Any] = {
+    findings: list[dict[str, object]] = []
+    result: dict[str, object] = {
         "pulled": len(pulled.applied),
         "pushed": len(pushed.changesets),
         "conflicts": len(pulled.conflicts),
         "rebased": pulled.rebased,
         "head": local_head,
         "digest_equal": verified.equal,
-        "findings": [],
+        "findings": findings,
     }
     same_head = remote_ref is not None and remote_ref.sha == local_head
     if same_head and not verified.equal:
-        result["findings"].append(
+        findings.append(
             _finding(
                 "digest_mismatch",
                 "голова реплики совпадает с remote, а дайджест состояния — нет",
@@ -103,5 +106,5 @@ def check_sync(
                 head=local_head,
             )
         )
-    result["findings_count"] = len(result["findings"])
+    result["findings_count"] = len(findings)
     return result

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json as _json
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -23,6 +23,7 @@ from rich.text import Text
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.serializers import RoadmapPayload
 
 console = Console()
 
@@ -117,7 +118,7 @@ def roadmap_show(
     _print(payload)
 
 
-def _print(payload: dict[str, Any]) -> None:
+def _print(payload: RoadmapPayload) -> None:
     forecast = payload["forecast"]
     console.print(
         f"Дорожная карта на {forecast['asof']} — даты ≈ прогноз по пропускной "
@@ -130,16 +131,16 @@ def _print(payload: dict[str, Any]) -> None:
         plans.add_column(col)
     dates = {p["scope"]: p for p in forecast["plans"]}
     for bar in payload["queue"]["plans"]:
-        when = dates.get(bar["scope"], {})
+        when = dates.get(bar["scope"])
         # Данные проекта — в Text, а не строкой: ячейка Table читает строку
         # как rich-разметку, и заголовок с «[…]» ломал бы вывод.
         plans.add_row(
             Text(bar["scope"]),
             f"{bar['first_position']}–{bar['last_position']}",
             str(bar["open_count"]),
-            when.get("p50_start") or "—",
-            when.get("p50_finish") or "—",
-            when.get("p85_finish") or "—",
+            (when and when["p50_start"]) or "—",
+            (when and when["p50_finish"]) or "—",
+            (when and when["p85_finish"]) or "—",
         )
     console.print(plans)
 

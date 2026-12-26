@@ -23,13 +23,17 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
+
+from cod_doc.domain.entities import SuggestionState
 
 if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
     from cod_doc.infra.models.documents import DocumentModel
 
 log = logging.getLogger("cod_doc.services.link_service.semantic")
@@ -41,6 +45,47 @@ DEFAULT_TOP_N = 5  # suggestions stored per section
 AUTO_ACCEPT_AUTHOR = "system:link-suggest"
 
 
+class Evidence(TypedDict):
+    base_score: float
+    final_score: float
+    path: str
+
+
+class SuggestionPayload(TypedDict):
+    """Подсказка, как её вернул расчёт: строки в БД может ещё не быть."""
+
+    from_section_id: int
+    to_doc_key: str
+    to_section_id: int | None
+    score: float
+    evidence: Evidence
+
+
+class SuggestionRow(TypedDict):
+    row_id: int
+    from_section_id: int
+    to_doc_key: str
+    to_section_id: int | None
+    score: float
+
+
+class SuggestionStateRow(SuggestionRow):
+    state: str
+
+
+class SuggestionListRow(SuggestionRow):
+    evidence: JsonObject
+    state: str
+    created_at: str | None
+
+
+class BackfillCounts(TypedDict):
+    sections_processed: int
+    suggestions_created: int
+    suggestions_skipped: int
+    errors: list[str]
+
+
 @dataclass
 class SuggestionResult:
     """Summary returned by backfill_project."""
@@ -50,7 +95,7 @@ class SuggestionResult:
     suggestions_skipped: int = 0
     errors: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> BackfillCounts:
         return {
             "sections_processed": self.sections_processed,
             "suggestions_created": self.suggestions_created,
@@ -85,7 +130,7 @@ def _upsert_suggestion(
     to_doc_key: str,
     to_section_id: int | None,
     score: float,
-    evidence: dict[str, Any],
+    evidence: Evidence,
 ) -> bool:
     """Insert or update a suggestion row.  Returns True if created, False if updated."""
     from sqlalchemy import select
@@ -144,7 +189,9 @@ def _rejected_keys(session: Session, from_section_id: int) -> set[tuple[str, int
     return {(doc_key, target) for doc_key, target in rows}
 
 
-def _document_for_path(session: Session, project_id: int, rel_path: str) -> DocumentModel | None:
+def _document_for_path(
+    session: Session, project_id: ProjectId, rel_path: str
+) -> DocumentModel | None:
     """Документ файла: по пути, затем по ключу — нынешнему и прежнему, без ``docs/`` (WRK-005)."""
     from sqlalchemy import or_, select
 
@@ -170,12 +217,12 @@ def suggest_for_section(
     section_id: int,
     config: Config,
     *,
-    project_id: int,
+    project_id: ProjectId,
     k: int = DEFAULT_K,
     threshold: float = DEFAULT_THRESHOLD,
     top_n: int = DEFAULT_TOP_N,
     dry_run: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[SuggestionPayload]:
     """Generate semantic link suggestions for one section.
 
     Секция документа чужого проекта — пустой результат, ничего не пишется
@@ -224,7 +271,7 @@ def suggest_for_section(
     hits_distances = (results.get("distances") or [[]])[0]
 
     # 3. Resolve file paths → Document in DB, rerank, filter
-    suggestions: list[dict[str, Any]] = []
+    suggestions: list[SuggestionPayload] = []
     seen_doc_keys: set[str] = set()
 
     for _snippet, meta, dist in zip(hits_docs, hits_metas, hits_distances, strict=False):
@@ -232,7 +279,7 @@ def suggest_for_section(
         if base_score < threshold:
             continue
 
-        rel_path: str = meta.get("path", "")
+        rel_path = str(meta.get("path") or "")
         if not rel_path:
             continue
 
@@ -248,7 +295,7 @@ def suggest_for_section(
         if reranked < threshold:
             continue
 
-        evidence = {
+        evidence: Evidence = {
             "base_score": base_score,
             "final_score": reranked,
             "path": rel_path,
@@ -290,7 +337,7 @@ def suggest_for_section(
 
 def backfill_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     config: Config,
     *,
     apply_above: float | None = None,
@@ -369,11 +416,11 @@ def _auto_accept_above(session: Session, from_section_id: int, threshold: float)
     sync_capture.set_author(session, AUTO_ACCEPT_AUTHOR)
     now = datetime.now(UTC)
     for row in rows:
-        row.state = "accepted"
+        row.state = SuggestionState.ACCEPTED
         row.updated_at = now
 
 
-def _in_project(project_id: int) -> ColumnElement[bool]:
+def _in_project(project_id: ProjectId) -> ColumnElement[bool]:
     """Условие «предложение принадлежит проекту»: через секцию-источник и её документ.
 
     У ``link_suggestion`` нет своего ``project_id``, а ``row_id`` сквозной на
@@ -396,11 +443,11 @@ def _in_project(project_id: int) -> ColumnElement[bool]:
 def list_suggestions(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_section_id: int | None = None,
     state: str = "pending",
     limit: int = 100,
-) -> list[dict[str, Any]]:
+) -> list[SuggestionListRow]:
     """Return suggestion rows of the project as plain dicts (AFT-024: скоуп обязателен)."""
     from sqlalchemy import select
 
@@ -432,10 +479,10 @@ def list_suggestions(
 def list_suggestions_for_document(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     state: str = "pending",
-) -> list[dict[str, Any]]:
+) -> list[SuggestionRow]:
     """Return suggestion rows grouped per section for a single document.
 
     Each row carries ``section_id`` so the caller can group by section.
@@ -485,7 +532,9 @@ def list_suggestions_for_document(
     ]
 
 
-def get_suggestion(session: Session, row_id: int, *, project_id: int) -> dict[str, Any] | None:
+def get_suggestion(
+    session: Session, row_id: int, *, project_id: ProjectId
+) -> SuggestionStateRow | None:
     """Return a single suggestion row as a plain dict, or None.
 
     Предложение чужого проекта — None, как несуществующее (AFT-024).
@@ -516,7 +565,7 @@ def update_suggestion_state(
     row_id: int,
     new_state: str,
     *,
-    project_id: int,
+    project_id: ProjectId,
     author: str,
 ) -> bool:
     """Change state of a suggestion (pending → accepted | rejected).  Returns True if found.
@@ -545,6 +594,6 @@ def update_suggestion_state(
     if row is None:
         return False
     sync_capture.set_author(session, author)
-    row.state = new_state
+    row.state = SuggestionState(new_state)
     row.updated_at = datetime.now(UTC)
     return True

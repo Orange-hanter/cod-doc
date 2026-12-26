@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 import tests.services.test_assist_turn_start as base
-from cod_doc.domain.entities import AssistMode, AssistStopped
+from cod_doc.domain.entities import AssistMode, AssistStopped, ContextChip
 from cod_doc.infra.models import AssistTurnModel
 from cod_doc.services import llm_spend
 from cod_doc.services.assist_service import (
@@ -70,6 +70,23 @@ def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
         "payload",
         "created_at",
     }
+    shapes = {
+        "session": ser.SessionPayload,
+        "turn": ser.TurnPayload,
+        "message": ser.MessagePayload,
+        "view": ser.SessionViewPayload,
+        "context_item": ContextChip,
+        "gap_card": ser.GapCardPayload,
+        "policy": ser.PolicyPayload,
+        "result": ser.TurnResultPayload,
+        "ticket": ser.TicketPayload,
+    }
+    for name, shape in shapes.items():
+        keys = set(dicts[name])
+        hints = shape.__annotations__
+        # под `from __future__ import annotations` NotRequired не виден в __required_keys__
+        required = {k for k in shape.__required_keys__ if "NotRequired" not in str(hints[k])}
+        assert required <= keys <= set(hints), name
     assert "body" not in dicts["context_item"]
     assert dicts["session"]["target_kind"] == "question"
     assert dicts["gap_card"]["gaps"], "у Q-001 без источников есть пробелы"

@@ -16,6 +16,7 @@ from ._group import story
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.serializers import StoryDetailPayload
     from cod_doc.services.story_service import StoryRoles
 
 
@@ -60,38 +61,33 @@ def story_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -
         sys.exit(1)
 
     if as_json:
-        click.echo(
-            _json.dumps(
+        payload: StoryDetailPayload = {
+            "story_id": s.story_id,
+            "narrative": s.narrative,
+            "status": s.status,
+            "priority": s.priority,
+            "section": section_key,
+            "tags": tags,
+            **roles,
+            "acceptance": [
                 {
-                    "story_id": s.story_id,
-                    "narrative": s.narrative,
-                    "status": s.status.value,
-                    "priority": s.priority.value,
-                    "section": section_key,
-                    "tags": tags,
-                    **roles,
-                    "acceptance": [
-                        {
-                            "position": a.position,
-                            "criterion": a.criterion,
-                            "met": a.met,
-                            "superseded_by": a.superseded_by,
-                        }
-                        for a in acceptance
-                    ],
-                    "links": [
-                        {
-                            "to_kind": lk.to_kind.value,
-                            "to_ref": lk.to_ref,
-                            "relation": lk.relation.value,
-                        }
-                        for lk in links
-                    ],
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
+                    "position": a.position,
+                    "criterion": a.criterion,
+                    "met": a.met,
+                    "superseded_by": a.superseded_by,
+                }
+                for a in acceptance
+            ],
+            "links": [
+                {
+                    "to_kind": lk.to_kind,
+                    "to_ref": lk.to_ref,
+                    "relation": lk.relation,
+                }
+                for lk in links
+            ],
+        }
+        click.echo(_json.dumps(payload, indent=2, ensure_ascii=False))
         return
 
     icon = _STATUS_ICON.get(s.status.value, "⚪")

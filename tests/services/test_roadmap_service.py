@@ -145,7 +145,7 @@ def _row(queue: Queue, task_id: str) -> QueueRow:
 
 def test_signatures() -> None:
     assert str(inspect.signature(roadmap_service.sequence)) == (
-        "(session: 'Session', *, project_id: 'int', include_backlog: 'bool' = False) -> 'Queue'"
+        "(session: 'Session', *, project_id: 'ProjectId', include_backlog: 'bool' = False) -> 'Queue'"
     )
     assert list(inspect.signature(roadmap_service.throughput).parameters) == [
         "session",

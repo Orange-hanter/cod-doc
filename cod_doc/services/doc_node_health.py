@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import collections
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from cod_doc.services import activity_service, finding_service
 from cod_doc.services.activity_service import _uuid7
@@ -30,6 +30,7 @@ from cod_doc.services.finding_service import FindingSeed
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.doc_tree_service import NodeStat
 
 #: Доля самого частого типа, выше которой корпус считается нетипизированным.
@@ -62,6 +63,15 @@ SCOPE_NODE = "doc_node"
 SCOPE_PROJECT = "project"
 
 
+class HealthIssuePayload(TypedDict):
+    code: str
+    scope_kind: str
+    scope_id: str
+    title: str
+    body: str
+    severity: str
+
+
 @dataclass(frozen=True, slots=True)
 class HealthIssue:
     """Один пробел. ``scope_id`` — ключ раздела либо слаг проекта.
@@ -76,6 +86,16 @@ class HealthIssue:
     title: str
     body: str
     severity: str = "minor"
+
+    def as_payload(self) -> HealthIssuePayload:
+        return {
+            "code": self.code,
+            "scope_kind": self.scope_kind,
+            "scope_id": self.scope_id,
+            "title": self.title,
+            "body": self.body,
+            "severity": self.severity,
+        }
 
 
 def assess_nodes(stats: list[NodeStat]) -> list[HealthIssue]:
@@ -171,7 +191,7 @@ def assess_corpus(
     return issues
 
 
-def assess(session: Session, project_id: int, *, project_slug: str) -> list[HealthIssue]:
+def assess(session: Session, project_id: ProjectId, *, project_slug: str) -> list[HealthIssue]:
     """Собрать данные и посчитать все детерминированные пробелы.
 
     Пустой список означает две разные вещи — «всё хорошо» и «дерева нет»; их
@@ -208,7 +228,7 @@ def assess(session: Session, project_id: int, *, project_slug: str) -> list[Heal
     )
 
 
-def tree_is_seeded(session: Session, project_id: int) -> bool:
+def tree_is_seeded(session: Session, project_id: ProjectId) -> bool:
     """Заведены ли разделы вообще. Без них любой вердикт бессмыслен."""
     from cod_doc.services import doc_tree_service
 
@@ -229,6 +249,17 @@ FINDING_SOURCE_REF = "doc_node_health"
 DEFAULT_AUTHOR = "routine:doc_node_health"
 
 
+class SyncCounts(TypedDict):
+    seeded: bool
+    issues: int
+    created: int
+    updated: int
+    resolved: int
+    reopened: int
+    #: Дописывает тул ``doc_node_health_sync``.
+    dry_run: NotRequired[bool]
+
+
 class SyncResult(NamedTuple):
     """Итог прогона. ``seeded=False`` — дерева нет, сверка не выполнялась."""
 
@@ -239,8 +270,15 @@ class SyncResult(NamedTuple):
     resolved: int = 0
     reopened: int = 0
 
-    def as_dict(self) -> dict[str, int | bool]:
-        return dict(self._asdict())
+    def as_dict(self) -> SyncCounts:
+        return {
+            "seeded": self.seeded,
+            "issues": self.issues,
+            "created": self.created,
+            "updated": self.updated,
+            "resolved": self.resolved,
+            "reopened": self.reopened,
+        }
 
 
 def _seed_for(issue: HealthIssue) -> FindingSeed:
@@ -265,7 +303,7 @@ def _seed_for(issue: HealthIssue) -> FindingSeed:
 def sync(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     project_slug: str,
     author: str = DEFAULT_AUTHOR,
 ) -> SyncResult:

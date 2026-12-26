@@ -29,7 +29,8 @@ class CheckoutStatusError(RuntimeError):
     """Raised when the current task status is not in ``expected_statuses``."""
 
     def __init__(self, *, task_id: str, current: str, expected: list[str]) -> None:
-        super().__init__(f"Task {task_id!r} is in {current!r}, not in expected {expected!r}")
+        # ``str()``: из колонки приходит член enum, а ``!r`` напечатал бы его repr.
+        self.current = str(current)
+        super().__init__(f"Task {task_id!r} is in {self.current!r}, not in expected {expected!r}")
         self.task_id = task_id
-        self.current = current
         self.expected = expected

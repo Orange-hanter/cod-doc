@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from .links import list_links
 from .options import list_options
@@ -15,6 +15,13 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.entities import OpenQuestion, QuestionLink, QuestionOption
 
+    from ._types import (
+        ImportResultPayload,
+        OptionPayload,
+        QuestionLinkPayload,
+        QuestionPayload,
+        QuestionSummaryPayload,
+    )
     from .import_doc import ImportResult
 
 
@@ -29,15 +36,15 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat()
 
 
-def option_to_dict(opt: QuestionOption) -> dict[str, Any]:
+def option_to_dict(opt: QuestionOption) -> OptionPayload:
     return {"position": opt.position, "title": opt.title, "body": opt.body, "chosen": opt.chosen}
 
 
-def link_to_dict(edge: QuestionLink) -> dict[str, Any]:
+def link_to_dict(edge: QuestionLink) -> QuestionLinkPayload:
     return {
-        "to_kind": edge.to_kind.value,
+        "to_kind": edge.to_kind,
         "to_ref": edge.to_ref,
-        "relation": edge.relation.value,
+        "relation": edge.relation,
         "note": edge.note,
         "resolved": edge.resolved,
         "broken_reason": edge.broken_reason,
@@ -45,13 +52,13 @@ def link_to_dict(edge: QuestionLink) -> dict[str, Any]:
     }
 
 
-def question_summary(q: OpenQuestion) -> dict[str, Any]:
+def question_summary(q: OpenQuestion) -> QuestionSummaryPayload:
     """Строка списка: без контекста, вариантов и ссылок."""
     return {
         "question_id": q.question_id,
         "title": q.title,
-        "status": q.status.value,
-        "priority": q.priority.value,
+        "status": q.status,
+        "priority": q.priority,
         "owner": q.owner,
         "resolved_by_adr": q.resolved_by_adr,
         "created": _iso(q.created),
@@ -59,7 +66,7 @@ def question_summary(q: OpenQuestion) -> dict[str, Any]:
     }
 
 
-def question_to_dict(session: Session, q: OpenQuestion) -> dict[str, Any]:
+def question_to_dict(session: Session, q: OpenQuestion) -> QuestionPayload:
     """Полная карточка вопроса: поля + варианты + ссылки."""
     assert q.row_id is not None
     return {
@@ -75,7 +82,7 @@ def question_to_dict(session: Session, q: OpenQuestion) -> dict[str, Any]:
     }
 
 
-def import_result_to_dict(result: ImportResult) -> dict[str, Any]:
+def import_result_to_dict(result: ImportResult) -> ImportResultPayload:
     """План импорта и что с ним сделано — одна форма для MCP и CLI ``--json``."""
     plan = result.plan
     return {
@@ -87,7 +94,7 @@ def import_result_to_dict(result: ImportResult) -> dict[str, Any]:
         "questions": [
             {
                 "title": q.title,
-                "status": q.status.value,
+                "status": q.status,
                 "owner": q.owner,
                 "options": [title for title, _ in q.options],
                 "links": [f"{r.value} → {k.value}:{ref}" for k, ref, r in q.links],

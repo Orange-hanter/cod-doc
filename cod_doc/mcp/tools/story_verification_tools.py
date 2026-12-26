@@ -7,19 +7,28 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.story_verification_service import (
+    VerificationPayload,
+    VerificationSummaryPayload,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class UnverifiedPayload(TypedDict):
+    total: int
+    stories: list[VerificationSummaryPayload]
 
 
 def register(mcp: FastMCP) -> None:
     """Register story_verification.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="story_verification_get")
-    def story_verification_get(project: str, story_id: str) -> dict[str, Any]:
+    def story_verification_get(project: str, story_id: str) -> VerificationPayload:
         """How far a human has verified a story through its scenarios (read-only).
 
         Counters: ``confirmed`` (a human stands behind the current text), then the
@@ -45,7 +54,7 @@ def register(mcp: FastMCP) -> None:
             )
 
     @mcp.tool(name="story_verification_list")
-    def story_verification_list(project: str, limit: int = 50) -> dict[str, Any]:
+    def story_verification_list(project: str, limit: int = 50) -> UnverifiedPayload:
         """Stories a human has not verified yet, grouped by module order.
 
         Drafts and deferred stories are left out. ``total`` counts all of them,

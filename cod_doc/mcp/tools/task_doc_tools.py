@@ -15,15 +15,24 @@ Tools
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.task_doc_service import (
+    TaskDocPayload,
+    TaskDocRevisionPayload,
+    TaskDocSummaryPayload,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.task_doc_service import TaskDocument
 
 
-def _resolve_task_row_id(session: Any, project_id: int, task_id: str) -> int:
+def _resolve_task_row_id(session: Session, project_id: ProjectId, task_id: str) -> int:
     from sqlalchemy import select
 
     from cod_doc.infra.models import TaskModel
@@ -39,7 +48,7 @@ def _resolve_task_row_id(session: Any, project_id: int, task_id: str) -> int:
     return int(row)
 
 
-def _doc_to_dict(doc: Any) -> dict[str, Any]:
+def _doc_to_dict(doc: TaskDocument) -> TaskDocPayload:
     return {
         "task_row_id": doc.task_id,
         "key": doc.key,
@@ -56,7 +65,7 @@ def register(mcp: FastMCP) -> None:
     """Register task_doc.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="task_doc_get")
-    def task_doc_get(project: str, task_id: str, key: str) -> dict[str, Any] | None:
+    def task_doc_get(project: str, task_id: str, key: str) -> TaskDocPayload | None:
         """Get a task-bound document by task_id and key. Returns null if not found."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_doc_service
@@ -79,7 +88,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         format: str = "markdown",
-    ) -> dict[str, Any]:
+    ) -> TaskDocPayload:
         """Create or update a task-bound document.
 
         Canonical keys: 'plan', 'design', 'verification', 'acceptance', or custom.
@@ -113,7 +122,7 @@ def register(mcp: FastMCP) -> None:
         return _doc_to_dict(doc)
 
     @mcp.tool(name="task_doc_list")
-    def task_doc_list(project: str, task_id: str) -> list[dict[str, Any]]:
+    def task_doc_list(project: str, task_id: str) -> list[TaskDocSummaryPayload]:
         """List all documents pinned to a task (body omitted for compactness)."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_doc_service
@@ -137,7 +146,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="task_doc_revisions")
     def task_doc_revisions(
         project: str, task_id: str, key: str, limit: int = 20
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskDocRevisionPayload]:
         """Return revision history for a task document (oldest first)."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_doc_service
@@ -157,7 +166,7 @@ def register(mcp: FastMCP) -> None:
         key: str,
         revision_id: str,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> TaskDocPayload:
         """Restore a task document to the body recorded in a specific revision."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import task_doc_service

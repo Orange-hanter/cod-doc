@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import uuid
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -36,7 +36,21 @@ from cod_doc.agent.adapters.base import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
+
+    from cod_doc.agent.adapters.base import MessageParam, ToolParam
+    from cod_doc.domain.json_types import JsonObject
+
+
+class MockCall(TypedDict):
+    """Что получил мок за один вызов."""
+
+    messages: list[MessageParam]
+    tools: list[ToolParam]
+    model: str
+    reasoning: NotRequired[Reasoning | None]
+    response_format: NotRequired[Literal["json"] | None]
+    _streaming: NotRequired[bool]
 
 
 class MockAdapter:
@@ -61,12 +75,12 @@ class MockAdapter:
 
     def __init__(self, responses: list[ChatResponse] | None = None) -> None:
         self._queue: list[ChatResponse] = list(responses or [])
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[MockCall] = []
 
     async def chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
@@ -89,14 +103,14 @@ class MockAdapter:
 
     async def stream_chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
         temperature: float | None = None,
         reasoning: Reasoning | None = None,
-    ) -> AsyncIterator[ChatChunk]:
+    ) -> AsyncGenerator[ChatChunk]:
         """PCA-924: yield the next queued response as a sequence of chunks.
 
         For text responses, splits content into ~5-char chunks so tests
@@ -144,7 +158,7 @@ class MockAdapter:
 
     @staticmethod
     def tool_call_response(
-        tool_name: str, arguments: dict[str, Any], *, call_id: str | None = None
+        tool_name: str, arguments: JsonObject, *, call_id: str | None = None
     ) -> ChatResponse:
         """Return a response containing a single tool call."""
         return ChatResponse(

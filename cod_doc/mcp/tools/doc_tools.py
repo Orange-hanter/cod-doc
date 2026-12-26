@@ -2,20 +2,187 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
-from cod_doc.domain.entities import actor_kind_for_author
-from cod_doc.mcp.tools._db import doc_to_dict, require_project_id, session_factory
+from pydantic import TypeAdapter
+
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    SearchScope,
+    Sensitivity,
+    actor_kind_for_author,
+)
+from cod_doc.mcp.tools._db import (
+    DocPayload,
+    doc_to_dict,
+    require_project_id,
+    session_factory,
+)
+from cod_doc.services.doc_service import FieldChange, SectionMiss, SectionRead
+from cod_doc.services.drift_gate_service import GatePayload
+from cod_doc.services.projection_service import DriftIssuePayload
+from cod_doc.services.search_service import IndexState, SearchResult
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class DocUpdatePayload(DocPayload):
+    changes: dict[str, FieldChange]
+    warnings: list[str]
+
+
+_StatusMove = TypedDict("_StatusMove", {"from": str, "to": str, "changed": bool})
+
+
+class DocStatusPayload(DocPayload, _StatusMove):
+    pass
+
+
+class SectionPatchPayload(TypedDict):
+    doc_key: str
+    anchor: str
+    revision_id: str | None
+    changed: bool
+    content_hash: str
+    diff: NotRequired[str]
+    dry_run: NotRequired[bool]
+
+
+class SectionAddPayload(TypedDict):
+    doc_key: str
+    anchor: str
+    heading: str
+    level: int
+    position: int
+    revision_id: str | None
+    content_hash: str
+    created: bool
+    diff: NotRequired[str]
+    dry_run: NotRequired[bool]
+
+
+class SectionDeletePayload(TypedDict):
+    doc_key: str
+    anchor: str
+    heading: str
+    position: int
+    revision_id: str | None
+    deleted: bool
+    remaining_sections: int
+    diff: NotRequired[str]
+    dry_run: NotRequired[bool]
+
+
+SectionMovePayload = TypedDict(
+    "SectionMovePayload",
+    {
+        "doc_key": str,
+        "anchor": str,
+        "from": int,
+        "to": int,
+        "changed": bool,
+        "order": list[str],
+        "dry_run": NotRequired[bool],
+    },
+)
+
+
+class SectionName(TypedDict):
+    anchor: str
+    heading: str
+
+
+SectionRenamePayload = TypedDict(
+    "SectionRenamePayload",
+    {
+        "doc_key": str,
+        "from": SectionName,
+        "to": SectionName,
+        "rewritten": list[str],
+        "links": int,
+        "dry_run": NotRequired[bool],
+    },
+)
+
+
+class IncomingLinkPayload(TypedDict):
+    source_doc_key: str
+    section_anchor: str
+    label: str | None
+
+
+class DocDeletePayload(TypedDict):
+    doc_key: str
+    title: str
+    section_count: int
+    incoming_links: list[IncomingLinkPayload]
+    deleted: bool
+    dry_run: bool
+
+
+class ExportPayload(TypedDict):
+    path: str
+    written: bool
+    content_hash: str
+    diff: str | None
+
+
+class BackfillItemPayload(TypedDict):
+    doc_key: str
+    path: str
+    action: str
+
+
+class BackfillPayload(TypedDict):
+    project: str
+    dry_run: bool
+    scanned: int
+    filled: int
+    file_missing: int
+    skipped: int
+    items: list[BackfillItemPayload]
+
+
+class DocDriftPayload(TypedDict):
+    doc_key: str
+    status: str
+    projection_hash: str | None
+    db_content_hash: str | None
+    file_hash: str | None
+    metadata_mismatch: list[str]
+    orphan_sections: list[str]
+
+
+class ProjectDriftPayload(TypedDict):
+    project: str
+    total_docs: int
+    problem_count: int
+    counts: dict[str, int]
+    issues: list[DriftIssuePayload]
+    truncated: bool
+
+
+class SearchMeta(TypedDict):
+    index: IndexState
+    projects: NotRequired[list[str]]
+    index_by_project: NotRequired[dict[str, IndexState]]
+
+
+class CtxSearchPayload(SearchResult):
+    meta: SearchMeta
+
+
+#: Повтор по idempotency_key приходит из кэша нетипизированным.
+_REPLAY: TypeAdapter[DocPayload] = TypeAdapter(DocPayload)
 
 
 def register(mcp: FastMCP) -> None:
     """Register doc.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="doc_list")
-    def doc_list(project: str) -> list[dict[str, Any]]:
+    def doc_list(project: str) -> list[DocPayload]:
         """List all documents for a project."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_service
@@ -31,7 +198,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         doc_key: str,
         include_sections: bool = False,
-    ) -> dict[str, Any] | None:
+    ) -> DocPayload | None:
         """Get document metadata.
 
         Set include_sections=true to also return the section list: each item is
@@ -50,7 +217,7 @@ def register(mcp: FastMCP) -> None:
             d = doc_service.get(session, project_id, doc_key)
             if d is None:
                 return None
-            result = doc_to_dict(d)
+            result: DocPayload = {**doc_to_dict(d)}
             if include_sections and d.row_id is not None:
                 sections = doc_service.get_sections(session, d.row_id, project_id=project_id)
                 heads = revision_service.heads_for_entities(
@@ -76,18 +243,18 @@ def register(mcp: FastMCP) -> None:
     def doc_create(
         project: str,
         doc_key: str,
-        type: str,
-        status: str,
+        type: DocumentType,
+        status: DocumentStatus,
         title: str,
         owner: str | None = None,
-        sensitivity: str = "internal",
+        sensitivity: Sensitivity = Sensitivity.INTERNAL,
         path: str | None = None,
         preamble: str = "",
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> DocPayload:
         """Create a new document record.
 
         type: module-spec | module-subdoc | execution-plan | task-section |
@@ -98,7 +265,6 @@ def register(mcp: FastMCP) -> None:
         status: draft | review | active | authoritative | resolved | done | deprecated.
         sensitivity: public | internal | confidential | restricted.
         """
-        from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
         from cod_doc.infra.db import transactional
         from cod_doc.mcp.tools import _idempotency
         from cod_doc.services import doc_service
@@ -106,7 +272,7 @@ def register(mcp: FastMCP) -> None:
 
         cached = _idempotency.check("doc_create", idempotency_key)
         if cached is not None:
-            return dict(cached, idempotent_replay=True)
+            return _REPLAY.validate_python({**cached, "idempotent_replay": True})
 
         sf, _ = session_factory(project)
         try:
@@ -141,11 +307,11 @@ def register(mcp: FastMCP) -> None:
                 )
         except ValidationError as exc:
             raise ValueError(str(exc)) from exc
-        out = doc_to_dict(d)
+        out: DocPayload = {**doc_to_dict(d)}
         if dry_run:
             out["dry_run"] = True
         else:
-            _idempotency.store("doc_create", idempotency_key, out)
+            _idempotency.store("doc_create", idempotency_key, {**out})
         from cod_doc.services.skill_service import recommend_for_tool
 
         recs = recommend_for_tool("doc_create")
@@ -162,7 +328,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         cascade_links: bool = True,
-    ) -> dict[str, Any]:
+    ) -> DocPayload:
         """Rename a document (doc_key and optionally path). Cascades link updates by default."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_service
@@ -203,14 +369,14 @@ def register(mcp: FastMCP) -> None:
         project: str,
         doc_key: str,
         title: str | None = None,
-        type: str | None = None,
+        type: DocumentType | None = None,
         owner: str | None = None,
-        sensitivity: str | None = None,
+        sensitivity: Sensitivity | None = None,
         preamble: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> DocUpdatePayload:
         """DEBT-004: change a document's metadata in the DB — no markdown, no doc import.
 
         Partial update: omitted (None) fields stay as they are; ``owner=""``
@@ -227,7 +393,6 @@ def register(mcp: FastMCP) -> None:
         remote (CLO-046); the warning says so.
         ``dry_run=True`` validates and reports ``changes`` without writing.
         """
-        from cod_doc.domain.entities import DocumentType, Sensitivity
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_service
         from cod_doc.services.validation import ValidationError
@@ -253,9 +418,11 @@ def register(mcp: FastMCP) -> None:
                 )
         except ValidationError as exc:
             raise ValueError(str(exc)) from exc
-        out = doc_to_dict(result.document)
-        out["changes"] = result.changes
-        out["warnings"] = list(result.warnings)
+        out: DocUpdatePayload = {
+            **doc_to_dict(result.document),
+            "changes": result.changes,
+            "warnings": list(result.warnings),
+        }
         if dry_run:
             out["dry_run"] = True
         return out
@@ -276,7 +443,9 @@ def register(mcp: FastMCP) -> None:
         return body or ""
 
     @mcp.tool(name="doc_section_get")
-    def doc_section_get(project: str, doc_key: str, anchors: list[str]) -> list[dict[str, Any]]:
+    def doc_section_get(
+        project: str, doc_key: str, anchors: list[str]
+    ) -> list[SectionRead | SectionMiss]:
         """Return one or several sections by anchor in one call (RFC 27 F10, AFT-009).
 
         Reads only the requested sections — never the body of the whole
@@ -312,7 +481,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SectionPatchPayload:
         """Replace a section's body in the DB — no markdown file required.
 
         Mirrors the web inline editor's optimistic-concurrency contract
@@ -379,7 +548,7 @@ def register(mcp: FastMCP) -> None:
         except RevisionConflictError as exc:
             raise ValueError(str(exc)) from exc
 
-        out: dict[str, Any] = {
+        out: SectionPatchPayload = {
             "doc_key": doc_key,
             "anchor": anchor,
             "revision_id": revision_id,
@@ -407,7 +576,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SectionAddPayload:
         """Append a new section to a document in the DB — no markdown file required.
 
         Completes the file-free authoring cycle `doc_create` → `doc_add_section`
@@ -479,7 +648,7 @@ def register(mcp: FastMCP) -> None:
                 f"use doc_patch_section to change it."
             ) from exc
 
-        out: dict[str, Any] = {
+        out: SectionAddPayload = {
             "doc_key": doc_key,
             "anchor": anchor,
             "heading": heading,
@@ -502,7 +671,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SectionDeletePayload:
         """Remove one section from a document in the DB.
 
         The missing third of the section cycle (`doc_add_section` →
@@ -565,7 +734,7 @@ def register(mcp: FastMCP) -> None:
                     project_id=project_id,
                 )
 
-        out: dict[str, Any] = {
+        out: SectionDeletePayload = {
             "doc_key": doc_key,
             "anchor": anchor,
             "heading": heading,
@@ -588,7 +757,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SectionMovePayload:
         """DEBT-007: move a section to index ``position`` (0-based) in its document.
 
         The section keeps its row, body and revision history — unlike delete +
@@ -622,7 +791,7 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(f"Section '{anchor}' not found in document '{doc_key}'.") from exc
         except ValidationError as exc:
             raise ValueError(str(exc)) from exc
-        out: dict[str, Any] = {
+        out: SectionMovePayload = {
             "doc_key": doc_key,
             "anchor": anchor,
             "from": move.from_position,
@@ -644,7 +813,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SectionRenamePayload:
         """DEBT-008: rename a section's heading and anchor; links follow.
 
         ``new_anchor`` defaults to the slug of ``heading`` (what ``doc import``
@@ -683,7 +852,7 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(f"Section '{anchor}' not found in document '{doc_key}'.") from exc
         except (SectionAlreadyExistsError, ValidationError) as exc:
             raise ValueError(str(exc)) from exc
-        out: dict[str, Any] = {
+        out: SectionRenamePayload = {
             "doc_key": doc_key,
             "from": {"anchor": result.old_anchor, "heading": result.old_heading},
             "to": {"anchor": result.section.anchor, "heading": result.section.heading},
@@ -700,7 +869,7 @@ def register(mcp: FastMCP) -> None:
         doc_key: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> DocPayload:
         """COD-052: promote a DRAFT/REVIEW document to ACTIVE (the 'accept' step).
 
         Writes a DOCUMENT revision and emits a ``doc.accepted`` activity event.
@@ -738,7 +907,7 @@ def register(mcp: FastMCP) -> None:
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = True,
-    ) -> dict[str, Any]:
+    ) -> DocDeletePayload:
         """DEBT-006: delete a document from the DB — irreversible; dry run by default.
 
         Removes the document, its sections and their outgoing links; revisions
@@ -788,11 +957,11 @@ def register(mcp: FastMCP) -> None:
     def doc_update_status(
         project: str,
         doc_key: str,
-        status: str,
+        status: DocumentStatus,
         author: str = "mcp",
         reason: str | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> DocStatusPayload:
         """DEBT-005: set a document's lifecycle status — any value, not only accept.
 
         status: draft | review | active | authoritative | resolved | done | deprecated.
@@ -802,7 +971,6 @@ def register(mcp: FastMCP) -> None:
         Returns the document plus ``from`` / ``to`` / ``changed``.
         ``dry_run=True`` reports the transition without writing.
         """
-        from cod_doc.domain.entities import DocumentStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_service
 
@@ -822,10 +990,12 @@ def register(mcp: FastMCP) -> None:
                 author=author,
                 reason=reason,
             )
-        out = doc_to_dict(updated)
-        out["from"] = old_status
-        out["to"] = new_status.value
-        out["changed"] = old_status != new_status.value
+        out: DocStatusPayload = {
+            **doc_to_dict(updated),
+            "from": old_status,
+            "to": new_status.value,
+            "changed": old_status != new_status.value,
+        }
         if dry_run:
             out["dry_run"] = True
         return out
@@ -838,7 +1008,7 @@ def register(mcp: FastMCP) -> None:
         dry_run: bool = False,
         force_write: bool = False,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ExportPayload:
         """Export a document projection to disk. Returns {path, written, content_hash, diff}.
         Skips if projection_hash already matches current DB content (unless force=true).
         Refuses (ADO-010) to overwrite a file that does not match the last export/import,
@@ -881,7 +1051,7 @@ def register(mcp: FastMCP) -> None:
         }
 
     @mcp.tool(name="doc_backfill_projection")
-    def doc_backfill_projection(project: str, dry_run: bool = False) -> dict[str, Any]:
+    def doc_backfill_projection(project: str, dry_run: bool = False) -> BackfillPayload:
         """ADO-022: recover projection-fidelity columns from the files on disk.
 
         Databases created before migration 0025_projection_fidelity do not remember
@@ -917,7 +1087,7 @@ def register(mcp: FastMCP) -> None:
         }
 
     @mcp.tool(name="doc_drift")
-    def doc_drift(project: str, doc_key: str) -> dict[str, Any]:
+    def doc_drift(project: str, doc_key: str) -> DocDriftPayload:
         """Detect drift between DB content, projection_hash, and the on-disk file.
         status: in_sync | stale_export | edited_in_place | missing | conflict.
         """
@@ -937,7 +1107,7 @@ def register(mcp: FastMCP) -> None:
         return {"doc_key": doc_key, **report.as_payload()}
 
     @mcp.tool(name="doc_drift_all")
-    def doc_drift_all(project: str, limit: int | None = None) -> dict[str, Any]:
+    def doc_drift_all(project: str, limit: int | None = None) -> ProjectDriftPayload:
         """Project-wide DB↔markdown drift summary.
 
         Returns counts by status plus issue rows for non-in-sync documents.
@@ -980,7 +1150,7 @@ def register(mcp: FastMCP) -> None:
     # ------------------------------------------------------------------- #
 
     @mcp.tool(name="ctx_docs")
-    def ctx_docs(project: str) -> list[dict[str, Any]]:
+    def ctx_docs(project: str) -> list[DocPayload]:
         """RFC 22 (SYM-006D): document listing for external context consumers.
 
         Thin alias of ``doc_list`` — same shape, same data. The RFC's
@@ -1000,10 +1170,10 @@ def register(mcp: FastMCP) -> None:
     def ctx_search(
         project: str,
         query: str,
-        scope: str | None = None,
+        scope: SearchScope | None = None,
         limit: int = 20,
         projects: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> CtxSearchPayload:
         """RFC 25 §3.2 (CUR-007): FTS5 search for external context consumers.
 
         Thin wrapper over ``search_service.search`` — same shape, same data.
@@ -1055,14 +1225,14 @@ def register(mcp: FastMCP) -> None:
                 limit=limit,
                 project_ids=list(extra.values()),
             )
-        meta: dict[str, Any] = {"index": meta_index}
+        meta: SearchMeta = {"index": meta_index}
         if extra:
             meta["projects"] = [project, *extra]
             meta["index_by_project"] = index_by_project
-        return result | {"meta": meta}
+        return {**result, "meta": meta}
 
     @mcp.tool(name="ctx_drift")
-    def ctx_drift(project: str, limit: int | None = None) -> dict[str, Any]:
+    def ctx_drift(project: str, limit: int | None = None) -> ProjectDriftPayload:
         """RFC 22 (SYM-006D): project-wide DB↔markdown drift for external consumers.
 
         Calls ``doc_drift_all`` — same shape, same data. Narrowing to the
@@ -1073,7 +1243,7 @@ def register(mcp: FastMCP) -> None:
         ``counts`` always cover the whole project, and ``truncated=true`` means
         there are more issue rows than shown (AFT-003).
         """
-        report: dict[str, Any] = doc_drift_all(project=project, limit=limit)
+        report: ProjectDriftPayload = doc_drift_all(project=project, limit=limit)
         return report
 
     @mcp.tool(name="ctx_drift_gate")
@@ -1083,7 +1253,7 @@ def register(mcp: FastMCP) -> None:
         pr: int | None = None,
         repo: str | None = None,
         post_comment: bool = False,
-    ) -> dict[str, Any]:
+    ) -> GatePayload:
         """RFC 22 §3.5 (SYM-010): deterministic documentation gate for a PR.
 
         Same engine as ``cod-doc ctx drift --changed-files``. Collects three

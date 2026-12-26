@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json as _json
 from contextlib import contextmanager
-from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 import click
@@ -21,13 +20,15 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 console = Console()
 
 _KINDS = {"story": "история", "plan": "RFC", "task": "поддержка"}
 
 
 @contextmanager
-def _open(ctx: click.Context, project: str) -> Iterator[tuple[Session, int]]:
+def _open(ctx: click.Context, project: str) -> Iterator[tuple[Session, ProjectId]]:
     from cod_doc.cli._common import require_project_id_click
     from cod_doc.infra.db import db_for_entry, transactional
 
@@ -60,7 +61,9 @@ def queue_list(ctx: click.Context, project: str, as_json: bool) -> None:
     with _open(ctx, project) as (session, project_id):
         items = queue_service.items(session, project_id=project_id)
     if as_json:
-        click.echo(_json.dumps([asdict(i) for i in items], ensure_ascii=False))
+        click.echo(
+            _json.dumps([queue_service.item_to_payload(i) for i in items], ensure_ascii=False)
+        )
         return
     table = Table(show_header=True, header_style="bold")
     for col in ("#", "Вид", "Место", "Модуль", "Состояние", "Открыто"):
@@ -125,7 +128,7 @@ def queue_move(
     except queue_service.QueueError as exc:
         raise click.ClickException(str(exc)) from None
     if as_json:
-        click.echo(_json.dumps(asdict(moved), ensure_ascii=False))
+        click.echo(_json.dumps(queue_service.item_to_payload(moved), ensure_ascii=False))
         return
     console.print(f"✅ {item} — позиция {moved.position}", style="green", markup=False)
 
@@ -141,7 +144,9 @@ def queue_hints(ctx: click.Context, project: str, as_json: bool) -> None:
     with _open(ctx, project) as (session, project_id):
         hints = queue_service.transfer_hints(session, project_id=project_id)
     if as_json:
-        click.echo(_json.dumps([asdict(h) for h in hints], ensure_ascii=False))
+        click.echo(
+            _json.dumps([queue_service.hint_to_payload(h) for h in hints], ensure_ascii=False)
+        )
         return
     for hint in hints:
         console.print(hint.text, markup=False)

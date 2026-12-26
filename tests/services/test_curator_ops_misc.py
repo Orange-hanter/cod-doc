@@ -178,3 +178,16 @@ def test_story_add_criterion_appends(engine_with_schema: Engine) -> None:
 
 def test_registry_has_twenty_ops() -> None:
     assert len(CURATOR_OPS) == 20
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("notes", ["a"]), ("notes", {}), ("notes", 1), ("group_key", 1)]
+)
+def test_scenario_create_rejects_non_string_text(
+    engine_with_schema: Engine, key: str, value: object
+) -> None:
+    """Список от модели не записывается в сценарий как ``"['a']"``."""
+    with transactional(make_session_factory(engine_with_schema)) as session:
+        pid = _project(session)
+        with pytest.raises(CuratorOpError, match=f"{key} — строка"):
+            CURATOR_OPS["scenario_create"].preview(session, pid, {**_SCENARIO, key: value})

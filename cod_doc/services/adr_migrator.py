@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from cod_doc.services import adr_service
 from cod_doc.services.adr_service import ADRAlreadyExistsError
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 _HEADING_RE = re.compile(r"^###\s+(ADR-\d{3}):\s+(.+?)\s*$", re.MULTILINE)
 _TABLE_CELL_RE = re.compile(
@@ -37,7 +39,10 @@ _TABLE_CELL_RE = re.compile(
 )
 
 # Map legacy table-row labels → adr_service.create keyword.
-_LABEL_MAP = {
+_LABEL_MAP: dict[
+    str,
+    Literal["status_raw", "decided_at_raw", "context", "decision", "alternatives", "consequences"],
+] = {
     "Статус": "status_raw",
     "Status": "status_raw",
     "Дата": "decided_at_raw",
@@ -98,7 +103,25 @@ def _parse_decided_at(raw: str) -> date | None:
         return None
 
 
-def parse_adrs_from_markdown(text: str) -> list[dict[str, Any]]:
+class LegacyAdr(TypedDict):
+    """ADR, разобранный из legacy-markdown."""
+
+    adr_id: str
+    title: str
+    status: str
+    decided_at: date | None
+    context: str | None
+    decision: str | None
+    alternatives: str | None
+    consequences: str | None
+
+
+class AdrImportPayload(TypedDict):
+    created: list[str]
+    skipped: list[str]
+
+
+def parse_adrs_from_markdown(text: str) -> list[LegacyAdr]:
     """Extract ADR records from a legacy ``arch/architecture.md``-style file.
 
     Returns a list of dicts with keys ``adr_id``, ``title``, ``status``,
@@ -106,7 +129,7 @@ def parse_adrs_from_markdown(text: str) -> list[dict[str, Any]]:
     ``consequences``. Skips ADRs that lack at least a title.
     """
     headings = list(_HEADING_RE.finditer(text))
-    out: list[dict[str, Any]] = []
+    out: list[LegacyAdr] = []
     for idx, m in enumerate(headings):
         adr_id, title = m.group(1), m.group(2).strip()
         start = m.end()
@@ -117,7 +140,7 @@ def parse_adrs_from_markdown(text: str) -> list[dict[str, Any]]:
         if stop:
             body = body[: stop.start()]
 
-        fields: dict[str, Any] = {
+        fields: LegacyAdr = {
             "adr_id": adr_id,
             "title": title,
             "status": "proposed",
@@ -146,10 +169,10 @@ def parse_adrs_from_markdown(text: str) -> list[dict[str, Any]]:
 def migrate_from_file(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     md_path: Path,
     author: str = "human:migration",
-) -> dict[str, list[str]]:
+) -> AdrImportPayload:
     """Parse ``md_path`` and create any not-yet-existing ADRs in ``project_id``.
 
     Returns ``{created: [adr_id, ...], skipped: [adr_id, ...]}``.

@@ -30,13 +30,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Plan, PlanSection
+    from cod_doc.domain.ids import ProjectId
 
 STREAM_SCOPE = "stream"
 STREAM_PRINCIPLE = "stream: работы без RFC"
 STREAM_ID_PREFIX = "WRK"
 
 
-def require_module(session: Session, project_id: int, key: str) -> StorySectionModel:
+def require_module(session: Session, project_id: ProjectId, key: str) -> StorySectionModel:
     """Модуль проекта по ключу; иначе ``UnknownModuleError``."""
     model = session.scalars(
         select(StorySectionModel).where(
@@ -48,7 +49,7 @@ def require_module(session: Session, project_id: int, key: str) -> StorySectionM
     return model
 
 
-def ensure_stream_plan(session: Session, *, project_id: int, author: str) -> Plan:
+def ensure_stream_plan(session: Session, *, project_id: ProjectId, author: str) -> Plan:
     """План ``stream`` проекта; заведённый пользователем берётся как есть."""
     plan = PlanRepository(session).get_by_scope(STREAM_SCOPE, project_id=project_id)
     return plan or create_plan(
@@ -62,7 +63,7 @@ def ensure_stream_plan(session: Session, *, project_id: int, author: str) -> Pla
 
 
 def ensure_module_section(
-    session: Session, *, project_id: int, module_key: str, author: str
+    session: Session, *, project_id: ProjectId, module_key: str, author: str
 ) -> PlanSection:
     """Секция модуля в потоковом плане; нет плана или секции — завести."""
     module = require_module(session, project_id, module_key)
@@ -89,7 +90,7 @@ def ensure_module_section(
 def remove_module_sections(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     module_key: str,
     author: str,
     reason: str,

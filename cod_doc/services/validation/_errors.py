@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 
 class ValidationError(ValueError):
@@ -15,7 +14,7 @@ class ValidationError(ValueError):
     re-export from there.
     """
 
-    def __init__(self, code: str, message: str, **details: Any) -> None:
+    def __init__(self, code: str, message: str, **details: object) -> None:
         super().__init__(message)
         self.code = code
         self.details = details
@@ -32,4 +31,4 @@ class ValidationIssue:
     code: str
     severity: str
     message: str
-    details: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, object] = field(default_factory=dict)

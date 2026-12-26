@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 
@@ -12,9 +12,10 @@ from ._group import question
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.question_service import ImportResultPayload
 
 
-def _print_plan(payload: dict[str, Any], *, applied: bool) -> None:
+def _print_plan(payload: ImportResultPayload, *, applied: bool) -> None:
     verb = "created" if applied else "would create"
     console.print(
         f"[bold]{payload['doc_key']}[/bold] — {payload['mode']}: "

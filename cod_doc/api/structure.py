@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project_db
+from cod_doc.api.deps import ProjectDb
 from cod_doc.services.structure_protocol import (
     StructureProtocolError,
     as_object,
@@ -38,7 +35,7 @@ class SnapshotIngest(BaseModel):
 @router.get("/obligations")
 def get_obligations(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     head_sha: str = "unknown",
 ) -> dict[str, object]:
     from cod_doc.services.structure_obligations import export_obligations
@@ -51,7 +48,7 @@ def get_obligations(
 def post_snapshot(
     slug: str,
     body: SnapshotIngest,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> dict[str, object]:
     from cod_doc.services.structure_service import ingest_structure
 
@@ -75,7 +72,7 @@ def post_snapshot(
 @router.get("/structure/latest")
 def get_latest(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     branch_ref: str | None = None,
     head_sha: str | None = None,
     pr_number: int | None = Query(default=None),
@@ -97,7 +94,7 @@ def get_latest(
 @router.get("/structure/context")
 def get_context(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     head_sha: str | None = None,
     snapshot_fingerprint: str | None = None,
     scope: str | None = None,
@@ -124,7 +121,7 @@ def get_context(
 @router.get("/structure/drift")
 def get_drift(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     head_sha: str | None = None,
     snapshot_fingerprint: str | None = None,
     cursor: str | None = None,
@@ -179,7 +176,7 @@ def get_drift(
 @router.get("/structure/scenarios")
 def get_scenarios(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     head_sha: str | None = None,
     snapshot_fingerprint: str | None = None,
     cursor: str | None = None,

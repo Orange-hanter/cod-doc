@@ -10,12 +10,10 @@ import io
 import json
 import logging
 from datetime import UTC, date, datetime
-from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, HTTPException, Query
 
-from cod_doc.api.deps import get_project_db
+from cod_doc.api.deps import ProjectDb
 from cod_doc.api.v1.schemas import (
     ContextDepth,
     ContextResponse,
@@ -31,13 +29,12 @@ from cod_doc.services.context_service import context_get
 from cod_doc.services.finding_service import ingest_findings
 from cod_doc.services.ingest_service import INGEST_ADAPTERS, lookup_adapter
 from cod_doc.services.search_service import SearchIndexMissing, search
-from cod_doc.services.serializers import roadmap_to_dict
+from cod_doc.services.serializers import RoadmapPayload, roadmap_to_dict
 
 logger = logging.getLogger("cod_doc.api")
 
 router = APIRouter(prefix="/api/v1")
 
-ProjectDb = Annotated[tuple[Session, int], Depends(get_project_db)]
 
 _TOKEN_BUDGET_MIN = 100
 _TOKEN_BUDGET_MAX = 100_000
@@ -130,7 +127,7 @@ def get_context(
     db: ProjectDb,
     target_kind: ContextTargetKind,
     target_id: str,
-    depth: ContextDepth = "L1",
+    depth: ContextDepth = ContextDepth.L1,
     token_budget: int = Query(
         default=_TOKEN_BUDGET_DEFAULT, ge=_TOKEN_BUDGET_MIN, le=_TOKEN_BUDGET_MAX
     ),
@@ -150,7 +147,7 @@ def get_context(
     except ValueError as exc:
         # target_kind/depth провалидированы pydantic — ValueError здесь = target не найден
         raise HTTPException(404, str(exc)) from exc
-    return ContextResponse(**result)
+    return ContextResponse.model_validate(result)
 
 
 @router.get("/projects/{slug}/search")
@@ -168,7 +165,7 @@ def search_v1(
         result = search(session, project_id=project_id, query=q, scope=scope, limit=limit)
     except SearchIndexMissing as exc:
         raise HTTPException(503, str(exc)) from exc
-    return SearchResponse(**result)
+    return SearchResponse.model_validate(result)
 
 
 @router.get("/projects/{slug}/roadmap")
@@ -182,7 +179,7 @@ def get_roadmap(
     plan_scope: str | None = None,
     seed: int = 0,
     asof: date | None = None,
-) -> dict[str, Any]:
+) -> RoadmapPayload:
     """Порядок работ и прогноз (RFC 36, ROAD-006) — та же форма, что у MCP ``roadmap_get``.
 
     Даты — прогноз по пропускной способности, не сроки. Цикл в графе — 409.

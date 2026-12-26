@@ -15,6 +15,8 @@ from cod_doc.infra.repositories import ProjectRepository
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class ProjectNotFoundError(LookupError, ValueError):
     """Проекта со слагом нет в БД.
@@ -25,7 +27,7 @@ class ProjectNotFoundError(LookupError, ValueError):
     """
 
 
-def find_project_id(session: Session, slug: str) -> int | None:
+def find_project_id(session: Session, slug: str) -> ProjectId | None:
     """``row_id`` проекта по слагу или ``None``, если его нет в БД.
 
     Единственное место, где поверхности читают проект по слагу (SVC-008): CLI,
@@ -38,7 +40,7 @@ def find_project_id(session: Session, slug: str) -> int | None:
     return proj.row_id
 
 
-def require_project_id(session: Session, slug: str) -> int:
+def require_project_id(session: Session, slug: str) -> ProjectId:
     """``row_id`` проекта по слагу; нет в БД — ``ProjectNotFoundError`` с подсказкой."""
     project_id = find_project_id(session, slug)
     if project_id is None:

@@ -35,6 +35,8 @@ from cod_doc.services.structure_protocol import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _MUST_RE = re.compile(r"\b(MUST|SHOULD|MAY)\b")
 _ERROR_RE = re.compile(r"\b(error|invalid|reject|fail|forbidden)\b", re.I)
 _BOUNDARY_RE = re.compile(r"\b(range|boundary|minimum|maximum|at least|at most)\b", re.I)
@@ -74,7 +76,7 @@ def _code_refs_for_section(session: Session, section_id: int) -> list[str]:
 
 def export_obligations(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     project_slug: str,
     head_sha: str = "unknown",

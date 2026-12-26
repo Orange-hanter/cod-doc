@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, TypedDict, cast
 from urllib.parse import parse_qsl
 
 from sqlalchemy import or_, select
@@ -68,7 +68,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Link, Revision, Task
+    from cod_doc.domain.entities import ContextChip, ContextSource, Link, Revision, Task
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.context_types import StoryModuleHead
 
     from .lenses import Lens, TargetInfo, TargetRef
 
@@ -170,14 +172,15 @@ _READABLE: Final = frozenset({"document", "task", "plan", "module", "question", 
 _REVISIONED: Final = _READABLE | {"section", "scenario"}
 _ID_KEYS: Final = (("task_id", "task"), ("story_id", "story"), ("doc_key", "document"))
 
-Source = Literal["target", "lens", "attached"]
 Refusal = Literal["llm-ignore", "restricted", "not-found"]
 
 
 @dataclass(frozen=True, slots=True)
 class ContextItem:
-    ref: str  # 'question:Q-012', 'document:KEY', 'section:KEY#anchor', 'adr:ADR-021'
-    source: Source
+    ref: (
+        str | None
+    )  # None — чип предмета project до первого хода; 'question:Q-012', 'document:KEY', 'section:KEY#anchor', 'adr:ADR-021'
+    source: ContextSource
     by: str  # 'agent:assist' для target/lens, автор чипа для attached
     excluded: bool = False
     revision: str | None = None
@@ -206,7 +209,7 @@ class PacketResult:
 @dataclass(frozen=True, slots=True)
 class _Cand:
     ref: str
-    source: Source
+    source: ContextSource
     by: str
     title: str | None = None
     why: str = ""
@@ -219,18 +222,22 @@ def _tokens(text: str) -> int:
     return max(1, len(text) // _CHARS_PER_TOKEN)
 
 
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def _inline(value: object) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{k}: {v}" for k, v in value.items() if v not in (None, "", [], {}))
     return str(value)
 
 
-def render_data(data: Mapping[str, Any]) -> str:
+def render_data(data: GatedContext) -> str:
     """``target_summary`` + ``core`` ответа ``context_get`` в компактный текст."""
     return render_fields({**data["target_summary"], **data["core"]})
 
 
-def render_fields(fields: Mapping[str, Any]) -> str:
+def render_fields(fields: Mapping[str, object]) -> str:
     """Словарь полей в строки ``key: value``; списки — маркированными строками."""
     lines: list[str] = []
     for key, value in fields.items():
@@ -244,7 +251,7 @@ def render_fields(fields: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _doc_row(session: Session, project_id: int, doc_key: str) -> DocumentModel | None:
+def _doc_row(session: Session, project_id: ProjectId, doc_key: str) -> DocumentModel | None:
     return session.scalars(
         select(DocumentModel).where(
             DocumentModel.project_id == project_id, DocumentModel.doc_key == doc_key
@@ -253,7 +260,7 @@ def _doc_row(session: Session, project_id: int, doc_key: str) -> DocumentModel |
 
 
 def doc_refusal(
-    session: Session, project_id: int, doc_key: str, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, doc_key: str, policy: llm_privacy.PrivacyPolicy
 ) -> Refusal | None:
     """Причина, по которой документ нельзя читать: llm-ignore, restricted, not-found."""
     if llm_privacy.is_ignored(policy, f"document:{doc_key}"):
@@ -265,7 +272,7 @@ def doc_refusal(
 
 
 def _refusal(
-    session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, cand: _Cand, policy: llm_privacy.PrivacyPolicy
 ) -> str | None:
     """Причина отказа до чтения источника; ``None`` — читать можно.
 
@@ -282,16 +289,25 @@ def _refusal(
     return None
 
 
+class GatedContext(TypedDict):
+    """Части ответа ``context_get``, которые идут в пакет, и источники его ``core``."""
+
+    target_summary: Mapping[str, object]
+    core: Mapping[str, object]
+    related: Mapping[str, Sequence[Mapping[str, object]]]
+    sources: tuple[str, ...]
+
+
 def gated_context_get(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     key: str,
     *,
     depth: str,
     token_budget: int,
     policy: llm_privacy.PrivacyPolicy,
-) -> dict[str, Any]:
+) -> GatedContext:
     """``context_get`` без закрытых документов, которые он вкладывает в ``core`` сам.
 
     Таких два: ``core.spec_sections`` у ``module`` (выдержки ``module.spec_doc_id``) и
@@ -314,18 +330,23 @@ def gated_context_get(
             del data["core"]["spec_sections"]
             spec = None
     elif kind == "story" and "module" in data["core"]:
-        module = data["core"]["module"]
+        module = cast("StoryModuleHead", data["core"]["module"])
         spec = module["spec_doc_key"]
         if spec is not None and doc_refusal(session, project_id, spec, policy) is not None:
             module["spec_doc_key"] = spec = None
     else:
         spec = None
-    data["sources"] = (f"{kind}:{key}", *([f"document:{spec}"] if spec else []))
-    return data
+    return {
+        "target_summary": data["target_summary"],
+        "core": data["core"],
+        # Слоты нужны ниже единообразно: перебором, без разбора вида карточки.
+        "related": cast("Mapping[str, Sequence[Mapping[str, object]]]", data["related"]),
+        "sources": (f"{kind}:{key}", *([f"document:{spec}"] if spec else [])),
+    }
 
 
 def _read(
-    session: Session, project_id: int, cand: _Cand, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, cand: _Cand, policy: llm_privacy.PrivacyPolicy
 ) -> tuple[str, tuple[str, ...] | None] | None:
     """Тело кандидата и его источники; ``None`` — источника нет."""
     if cand.body is not None:
@@ -344,17 +365,20 @@ def _read(
     return (f"связь: {cand.why}\n{text}" if cand.why else text), sources
 
 
-def related_cands(data: Mapping[str, Any]) -> list[_Cand]:
+def related_cands(data: GatedContext) -> list[_Cand]:
     out: list[_Cand] = []
     for entries in data["related"].values():
         for e in entries:
-            ref = e.get("ref") or next((f"{kind}:{e[k]}" for k, kind in _ID_KEYS if e.get(k)), None)
+            ref = _str_or_none(e.get("ref")) or next(
+                (f"{kind}:{e[k]}" for k, kind in _ID_KEYS if e.get(k)), None
+            )
             if ref and e.get("resolved") is not False:
-                out.append(_Cand(ref, "lens", AGENT, e.get("title"), e.get("why", "")))
+                why = _str_or_none(e.get("why")) or ""
+                out.append(_Cand(ref, "lens", AGENT, _str_or_none(e.get("title")), why))
     return out
 
 
-def _relation_cands(session: Session, project_id: int, graph_ref: str) -> list[_Cand]:
+def _relation_cands(session: Session, project_id: ProjectId, graph_ref: str) -> list[_Cand]:
     try:
         views = relation_service.relations(
             session, project_id=project_id, ref=graph_ref, include_derived=False
@@ -369,7 +393,7 @@ def _relation_cands(session: Session, project_id: int, graph_ref: str) -> list[_
 
 
 def replay_gate(
-    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, policy: llm_privacy.PrivacyPolicy
 ) -> Callable[[object], bool]:
     """Проверка ``payload.sources`` реплики в момент повтора: не список или закрыт любой — False."""
     seen: dict[str, bool] = {}
@@ -409,7 +433,7 @@ def replayable(
 
 
 def _thread_cand(
-    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
 ) -> _Cand | None:
     """Хвост реплик прошлых (закрытых) сессий предмета одним элементом.
 
@@ -449,7 +473,7 @@ def _thread_cand(
     )  # fmt: skip
 
 
-def _comment_cands(session: Session, project_id: int, doc_key: str) -> list[_Cand]:
+def _comment_cands(session: Session, project_id: ProjectId, doc_key: str) -> list[_Cand]:
     """Открытые комментарии документа: ``comment:<id>`` — идентификатор чипа, не ref RFC 39."""
     doc = _doc_row(session, project_id, doc_key)
     if doc is None:
@@ -492,7 +516,7 @@ def _link_ref(link: Link) -> str | None:
 
 
 def _section_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Шапка документа, соседние секции, исходящие ссылки секции, входящие на документ."""
     found = find_section(session, project_id, info.ref)
@@ -524,7 +548,7 @@ def _section_cands(
 
 
 def _task_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Документы задачи, вопросы со связью на неё, журнал прогресса."""
     task = task_service.get(session, info.ref, project_id=project_id)
@@ -561,7 +585,7 @@ def _task_cands(
 
 
 def _plan_cands(
-    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Родительский документ плана (RFC 30): заголовок и начало текста."""
     plan = plan_service.get_by_scope(session, info.ref, project_id=project_id)
@@ -577,7 +601,7 @@ def _plan_cands(
     return [replace(cand, body=text[:PARENT_DOC_CHARS])]
 
 
-def _plan_hint(session: Session, project_id: int, tasks: Sequence[Task]) -> str:
+def _plan_hint(session: Session, project_id: ProjectId, tasks: Sequence[Task]) -> str:
     """Куда ставить новые задачи истории: план и секция большинства её задач, иначе — планы."""
     if tasks:
         (plan_id, section_id), _ = Counter((t.plan_id, t.section_id) for t in tasks).most_common(1)[
@@ -590,7 +614,7 @@ def _plan_hint(session: Session, project_id: int, tasks: Sequence[Task]) -> str:
 
 
 def _story_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Покрытие, критерии с отметкой, задачи и сценарии истории, план для новых задач."""
     f = story_facts(session, project_id, info.ref)
@@ -613,7 +637,7 @@ def _story_cands(
 
 
 def _adr_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Кто ссылается на ADR: секции документов, задачи и ADR, упоминающие его в тексте."""
     back = adr_service.backlinks(session, project_id, info.ref)
@@ -626,12 +650,12 @@ def _adr_cands(
     ]  # fmt: skip
 
 
-def _section_text(session: Session, project_id: int, info: TargetInfo) -> str:
+def _section_text(session: Session, project_id: ProjectId, info: TargetInfo) -> str:
     found = find_section(session, project_id, info.ref)
     return found[1].body if found is not None else ""
 
 
-def _plan_text(session: Session, project_id: int, info: TargetInfo) -> str:
+def _plan_text(session: Session, project_id: ProjectId, info: TargetInfo) -> str:
     """Секции с прогрессом, критический путь, очередь, аудит, задачи без acceptance — без тел."""
     f = plan_facts(session, project_id, info.ref)
     pr = f.progress
@@ -655,7 +679,7 @@ def _plan_text(session: Session, project_id: int, info: TargetInfo) -> str:
     return "\n".join(lines)
 
 
-def file_refs(session: Session, project_id: int, path: str) -> tuple[str, ...]:
+def file_refs(session: Session, project_id: ProjectId, path: str) -> tuple[str, ...]:
     """Файл проекта в грамматике RFC 39: ``code:`` и документ, если он лежит по этому пути."""
     key = session.scalar(
         select(DocumentModel.doc_key).where(
@@ -676,7 +700,7 @@ def gate_refs(info: TargetInfo) -> tuple[str, ...]:
 
 
 def source_closed(
-    session: Session, project_id: int, ref: str, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, ref: str, policy: llm_privacy.PrivacyPolicy
 ) -> Literal["llm-ignore", "restricted"] | None:
     """Источник закрыт от LLM; ``not-found`` — не отказ (битая ссылка пункта законна)."""
     kind, _, key = ref.partition(":")
@@ -686,7 +710,7 @@ def source_closed(
     return "llm-ignore" if llm_privacy.is_ignored(policy, ref) else None
 
 
-def _named_docs(session: Session, project_id: int, text: str) -> list[str]:
+def _named_docs(session: Session, project_id: ProjectId, text: str) -> list[str]:
     """Документы проекта, чей ключ или путь стоит в тексте отдельным словом."""
     rows = session.execute(
         select(DocumentModel.doc_key, DocumentModel.path).where(
@@ -725,7 +749,9 @@ def _path_tokens(text: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def finding_refs(session: Session, project_id: int, f: Mapping[str, Any]) -> tuple[str, ...]:
+def finding_refs(
+    session: Session, project_id: ProjectId, f: Mapping[str, object]
+) -> tuple[str, ...]:
     """Источники находки для гейта: файл ``path``, документы и пути из payload, документы и
     пути, названные в заголовке и тексте (у находок рутин ``path`` пуст, а текст их называет).
 
@@ -758,14 +784,14 @@ def finding_refs(session: Session, project_id: int, f: Mapping[str, Any]) -> tup
     return tuple(dict.fromkeys(refs))
 
 
-def _finding_text(session: Session, project_id: int, info: TargetInfo) -> str:
+def _finding_text(session: Session, project_id: ProjectId, info: TargetInfo) -> str:
     f = finding_service.get_finding(session, project_id, info.ref)
     assert f is not None
     return render_fields({k: f[k] for k in _FINDING_FIELDS})
 
 
 def _finding_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Документ, к которому относится находка; фрагмент кода — read-тулом ``code_excerpt``."""
     f = finding_service.get_finding(session, project_id, info.ref)
@@ -777,7 +803,7 @@ def _finding_cands(
     ]
 
 
-def _curator_item_text(session: Session, project_id: int, info: TargetInfo) -> str:
+def _curator_item_text(session: Session, project_id: ProjectId, info: TargetInfo) -> str:
     item = curator_items.find_item(session, project_id, info.ref)
     return render_fields(
         {
@@ -790,7 +816,7 @@ def _curator_item_text(session: Session, project_id: int, info: TargetInfo) -> s
 
 
 def _curator_item_cands(
-    session: Session, project_id: int, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Предмет пункта, дифф его последней ревизии, связанные задачи.
 
@@ -839,7 +865,7 @@ def _curator_item_cands(
     return out
 
 
-def revision_owner(session: Session, project_id: int, rev: Revision) -> str | None:
+def revision_owner(session: Session, project_id: ProjectId, rev: Revision) -> str | None:
     """Сущность ревизии в грамматике RFC 39; ``None`` — удалена или вид без ключа."""
     try:
         kind = RefKind(rev.entity_kind.value)
@@ -868,7 +894,9 @@ def _json_refs(value: object) -> list[str]:
     return out
 
 
-def _owner_refs(session: Session, project_id: int, rev: Revision, owner: str | None) -> list[str]:
+def _owner_refs(
+    session: Session, project_id: ProjectId, rev: Revision, owner: str | None
+) -> list[str]:
     """Владелец ревизии: сущность с ключом, задача документа задачи, секция ссылки."""
     if owner:
         return [owner]
@@ -891,7 +919,7 @@ def _owner_refs(session: Session, project_id: int, rev: Revision, owner: str | N
 
 
 def revision_refs(
-    session: Session, project_id: int, rev: Revision, owner: str | None
+    session: Session, project_id: ProjectId, rev: Revision, owner: str | None
 ) -> tuple[str, ...]:
     """Источники диффа для гейта: владелец, метки unified diff, ключи и пути JSON-диффа,
     и для каждого документа — его файл, для каждого файла — документ по нему.
@@ -942,7 +970,7 @@ def touched_anchors(owner: str | None, diff: str) -> list[str]:
 
 
 def _revision_text(
-    session: Session, project_id: int, info: TargetInfo, budget: ContextBudget
+    session: Session, project_id: ProjectId, info: TargetInfo, budget: ContextBudget
 ) -> str:
     """Метаданные ревизии и её дифф; дифф — не больше доли бюджета, с пометкой."""
     rev = revision_service.get(session, info.ref, project_id=project_id)
@@ -976,7 +1004,7 @@ def _revision_text(
 
 
 def _revision_cands(
-    session: Session, project_id: int, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """События сущности между предыдущей ревизией и этой; входящие ссылки на документ."""
     rev = revision_service.get(session, info.ref, project_id=project_id)
@@ -1010,12 +1038,12 @@ def _revision_cands(
 
 
 def _no_budget(
-    fn: Callable[[Session, int, TargetInfo], str],
-) -> Callable[[Session, int, TargetInfo, ContextBudget], str]:
+    fn: Callable[[Session, ProjectId, TargetInfo], str],
+) -> Callable[[Session, ProjectId, TargetInfo, ContextBudget], str]:
     return lambda s, p, i, _b: fn(s, p, i)
 
 
-def mentioned_sources(session: Session, project_id: int, key: str) -> tuple[str, ...]:
+def mentioned_sources(session: Session, project_id: ProjectId, key: str) -> tuple[str, ...]:
     """Источники пункта очереди куратора: предмет, цель ссылки; файл — и документ по нему."""
     return tuple(
         r
@@ -1029,7 +1057,7 @@ def mentioned_sources(session: Session, project_id: int, key: str) -> tuple[str,
 
 
 def _item_sources(
-    session: Session, project_id: int, item: Mapping[str, Any]
+    session: Session, project_id: ProjectId, item: Mapping[str, object]
 ) -> tuple[str, ...] | None:
     """Источники пункта очереди; ``None`` — не установить (агрегат), пункт не показывается."""
     if (key := curator_items.curator_item_key(item)) is not None:
@@ -1042,12 +1070,12 @@ def _item_sources(
 
 
 def _open(
-    session: Session, project_id: int, refs: Sequence[str], policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, refs: Sequence[str], policy: llm_privacy.PrivacyPolicy
 ) -> bool:
     return not any(source_closed(session, project_id, r, policy) for r in refs)
 
 
-def _project_text(session: Session, project_id: int, target: TargetRef) -> str:
+def _project_text(session: Session, project_id: ProjectId, target: TargetRef) -> str:
     """Предмет линзы project: проект и экран, с которого спросили (ввод — ``TargetRef``)."""
     project = session.get(ProjectModel, project_id)
     assert project is not None
@@ -1062,7 +1090,7 @@ def _project_text(session: Session, project_id: int, target: TargetRef) -> str:
 
 
 def _master_cand(
-    session: Session, project_id: int, root: Path, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, root: Path, policy: llm_privacy.PrivacyPolicy
 ) -> _Cand | None:
     """Начало MASTER.md с диска (L0); закрыт, вне корня или нет файла — без выдержки."""
     refs = file_refs(session, project_id, _MASTER)
@@ -1086,7 +1114,7 @@ def _master_cand(
 
 
 def _queue_cand(
-    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, policy: llm_privacy.PrivacyPolicy
 ) -> _Cand | None:
     """Первые пункты очереди куратора; пункт о закрытом источнике не показывается."""
     lines: list[str] = []
@@ -1105,7 +1133,7 @@ def _queue_cand(
 
 
 def _search_cand(
-    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy, utterance: str
+    session: Session, project_id: ProjectId, policy: llm_privacy.PrivacyPolicy, utterance: str
 ) -> _Cand | None:
     """Хиты FTS по реплике; документ — только существующий и открытый, находка — по файлу."""
     try:
@@ -1144,7 +1172,10 @@ def _search_cand(
 
 
 def _project_cands(
-    session: Session, project_id: int, policy: llm_privacy.PrivacyPolicy, utterance: str | None
+    session: Session,
+    project_id: ProjectId,
+    policy: llm_privacy.PrivacyPolicy,
+    utterance: str | None,
 ) -> list[_Cand]:
     project = session.get(ProjectModel, project_id)
     assert project is not None
@@ -1159,7 +1190,7 @@ def _project_cands(
 
 
 #: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
-_TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo, ContextBudget], str]]] = {
+_TARGET_TEXT: Final[dict[str, Callable[[Session, ProjectId, TargetInfo, ContextBudget], str]]] = {
     "section": _no_budget(_section_text),
     "plan": _no_budget(_plan_text),
     "finding": _no_budget(_finding_text),
@@ -1168,7 +1199,7 @@ _TARGET_TEXT: Final[dict[str, Callable[[Session, int, TargetInfo, ContextBudget]
 }
 #: Кандидаты линз раздела F; у них предмет и кандидаты делят один бюджет.
 _LENS_CANDS: Final[
-    dict[str, Callable[[Session, int, TargetInfo, llm_privacy.PrivacyPolicy], list[_Cand]]]
+    dict[str, Callable[[Session, ProjectId, TargetInfo, llm_privacy.PrivacyPolicy], list[_Cand]]]
 ] = {
     "section": _section_cands,
     "task": _task_cands,
@@ -1187,20 +1218,20 @@ _TARGET_DEPTH: Final = {"task": "L2"}
 
 def _target_items(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     lens: Lens,
     info: TargetInfo,
     target: TargetRef,
     policy: llm_privacy.PrivacyPolicy,
     budget: ContextBudget,
-) -> tuple[list[ContextItem], int, dict[str, Any]]:
+) -> tuple[list[ContextItem], int, GatedContext]:
     """Предмет (всегда в пакете) и, у документа, выделение; тела замаскированы."""
     # Предмет исключить из пакета нельзя: закрыт любой его источник — отказ хода целиком
     for ref in gate_refs(info):
         if (closed := source_closed(session, project_id, ref, policy)) is not None:
             raise AssistPrivacyError(ref, closed)  # выделение — часть того же документа
     cap = int(budget.tokens * TARGET_SHARE) if lens.name in _SHARED else budget.tokens
-    data: dict[str, Any] = {"related": {}, "sources": ()}
+    data: GatedContext = {"target_summary": {}, "core": {}, "related": {}, "sources": ()}
     if info.kind == "project":
         body = _project_text(session, project_id, target)
     elif (own := _TARGET_TEXT.get(info.kind)) is not None:
@@ -1247,7 +1278,7 @@ def _target_items(
     return items, masked, data
 
 
-def heads(session: Session, project_id: int, refs: Sequence[str]) -> dict[str, str | None]:
+def heads(session: Session, project_id: ProjectId, refs: Sequence[str]) -> dict[str, str | None]:
     """Головные ревизии пакета: один запрос на вид ссылки."""
     parsed: dict[str, EntityRef] = {}
     for r in refs:
@@ -1278,12 +1309,12 @@ def heads(session: Session, project_id: int, refs: Sequence[str]) -> dict[str, s
 
 def build(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     lens: Lens,
     info: TargetInfo,
     target: TargetRef,
     *,
-    chips: Sequence[Mapping[str, Any]],
+    chips: Sequence[ContextChip],
     policy: llm_privacy.PrivacyPolicy,
     budget: ContextBudget,
     utterance: str | None = None,
@@ -1294,9 +1325,9 @@ def build(
     dropped = [c for c in chips if c.get("excluded") and c.get("source") != "target"]
     off = {c["ref"] for c in dropped}
     cands = [
-        _Cand(c["ref"], "attached", c.get("by") or AGENT, c.get("title"))
+        _Cand(ref, "attached", c.get("by") or AGENT, c.get("title"))
         for c in chips
-        if c.get("source") == "attached" and not c.get("excluded")
+        if c.get("source") == "attached" and not c.get("excluded") and (ref := c["ref"])
     ]
     if lens.name == "document":
         cands += _comment_cands(session, project_id, info.ref)
@@ -1350,9 +1381,9 @@ def build(
             )
         )
 
-    head_of = heads(session, project_id, [i.ref for i in kept])
+    head_of = heads(session, project_id, [i.ref for i in kept if i.ref])
     return PacketResult(
-        items=(*items, *(replace(i, revision=head_of.get(i.ref)) for i in kept)),
+        items=(*items, *(replace(i, revision=head_of.get(i.ref or "")) for i in kept)),
         refused=tuple(refused),
         truncated=truncated,
         masked=masked,
@@ -1377,7 +1408,7 @@ def render(packet: PacketResult) -> str:
     )
 
 
-def chips_for_storage(packet: PacketResult) -> list[dict[str, Any]]:
+def chips_for_storage(packet: PacketResult) -> list[ContextChip]:
     """Форма ``assist_session.context_json``: без тел; снятые чипы остаются."""
     return [
         {

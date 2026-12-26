@@ -19,7 +19,7 @@ import re
 import time
 import traceback
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, TypedDict, cast
 
 from cod_doc.agent.adapters.base import supports_streaming
 from cod_doc.domain.entities import (
@@ -54,15 +54,27 @@ from .errors import AssistError
 from .lenses import TargetRef, ops_for, resolve_target
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
     from sqlalchemy.orm import Session, sessionmaker
 
-    from cod_doc.agent.adapters.base import ChatChunk, ChatMessage, LLMAdapter, Reasoning
+    from cod_doc.agent.adapters.base import (
+        ChatChunk,
+        ChatMessage,
+        LLMAdapter,
+        MessageParam,
+        Reasoning,
+        ToolParam,
+    )
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonMapping, JsonObject, JsonValue
+    from cod_doc.infra.models import AssistMessageModel
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
+    from .checks import Severity
+    from .gaps import Gap
     from .lenses import TargetInfo
     from .policy import Limits
 
@@ -114,7 +126,7 @@ class TurnState:
     target: TargetInfo | None = None
     proposed: tuple[proposals.ProposalOutcome, ...] = ()
     system: str = ""
-    messages: list[dict[str, Any]] = field(default_factory=list)  # без системного
+    messages: list[MessageParam] = field(default_factory=list)  # без системного
     steps: int = 0
     llm_calls: int = 0
     tokens_in: int = 0
@@ -137,7 +149,7 @@ class TurnState:
 @dataclass(frozen=True, slots=True)
 class LoopDeps:
     session_factory: sessionmaker[Session]
-    project_id: int
+    project_id: ProjectId
     adapter: LLMAdapter
     cfg: Config
     policy: PrivacyPolicy
@@ -165,7 +177,7 @@ class _End:
     #: Текст исключения после маски: только в ``error_detail``, в реплику не попадает.
     private: str | None = None
     #: Поля payload реплики ``error`` сверх кода (область и сброс лимита).
-    extra: Mapping[str, Any] = field(default_factory=dict)
+    extra: JsonMapping = field(default_factory=dict)
 
 
 _CANCELLED: Final = _End(AssistStopped.CANCELLED, code="cancelled", detail="Ход отменён.")
@@ -292,43 +304,62 @@ def _evidence(
 # --- промпт ------------------------------------------------------------------------------
 
 
+class _CallParams(TypedDict):
+    model: str
+    max_tokens: int
+    tools: list[ToolParam] | None
+    temperature: float
+    reasoning: Reasoning | None
+
+
+def _object(value: JsonValue) -> JsonObject:
+    return value if isinstance(value, dict) else {}
+
+
+def _str_or_none(value: JsonValue) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 _HIDDEN: Final = "[реплика скрыта: её источники закрыты от LLM или не записаны]"
 
 
 def _history(
-    thread: Sequence[Any],
+    thread: Sequence[AssistMessageModel],
     before_seq: int,
     limit: int,
     is_open: Callable[[object], bool],
     sources: list[str],
-) -> list[dict[str, Any]]:
+) -> list[MessageParam]:
     """Прошлые реплики; реплика с закрытыми или неизвестными источниками — заглушкой."""
     by_seq = {m.seq: m for m in thread}
     prior = [m for m in thread if m.seq < before_seq and m.kind in _HISTORY_KINDS]
-    out = []
+    out: list[MessageParam] = []
     for m in prior[-limit:] if limit > 0 else ():
         body = m.body
         options = m.payload_json.get("options") if isinstance(m.payload_json, dict) else None
-        if m.kind == AssistMessageKind.CLARIFY.value and options:
+        if m.kind == AssistMessageKind.CLARIFY.value and isinstance(options, list) and options:
             body += "\nВарианты: " + "; ".join(map(str, options))
         if (src := lens_context.replayable(m, by_seq, is_open)) is None:
             body = _HIDDEN
         else:
             sources += src
-        out.append({"role": "user" if m.role == "user" else "assistant", "content": body})
+        if m.role == "user":
+            out.append({"role": "user", "content": body})
+        else:
+            out.append({"role": "assistant", "content": body})
     return out
 
 
 def build_messages(
     *,
     packet: lens_context.PacketResult,
-    gaps: Sequence[Any],
+    gaps: Sequence[Gap],
     remarks: Sequence[checks.Remark],
     index: str,
-    history: Sequence[dict[str, Any]],
+    history: Sequence[MessageParam],
     user_text: str,
-    selection: dict[str, Any] | None,
-) -> list[dict[str, Any]]:
+    selection: JsonObject | None,
+) -> list[MessageParam]:
     """Сообщения после системного; порядок фиксирован (RFC 37 §13.4), стабильное впереди."""
     parts = [lens_context.render(packet)]
     if gaps:
@@ -358,7 +389,8 @@ def _system(state: TurnState, allowed: protocol.Allowed, transport: protocol.Tra
     parts = [state.system]
     if "read" in allowed.actions:
         tools = "\n".join(
-            f"- {d['function']['name']}({', '.join(d['function']['parameters']['properties'])})"
+            f"- {d['function']['name']}"
+            f"({', '.join(read_tools.READ_TOOLS[d['function']['name']].params['properties'])})"
             f" — {d['function']['description']}"
             for d in read_tools.function_defs(allowed.tools)
         )
@@ -384,7 +416,7 @@ def _prompt_remarks(
 
 
 def _replied_remark(
-    s: Session, state: TurnState, deps: LoopDeps, thread: Sequence[Any], seq: object
+    s: Session, state: TurnState, deps: LoopDeps, thread: Sequence[AssistMessageModel], seq: object
 ) -> str:
     """Замечание, на которое ссылается ход (ASI-080): в историю ``remark`` не входит.
 
@@ -396,12 +428,13 @@ def _replied_remark(
     if m is None:
         return ""
     p = m.payload_json if isinstance(m.payload_json, dict) else {}
-    if not isinstance(p.get("sources"), list):
+    sources = p.get("sources")
+    if not isinstance(sources, list):
         rule = f" (правило {p['rule']})" if p.get("rule") else ""
         return f"\n\nЗамечание №{seq}{rule}: текст не передан, источники неизвестны"
     remark = checks.Remark(
-        str(p.get("rule") or "model"), p.get("severity") or "info", m.body, p.get("ref"),
-        sources=tuple(map(str, p["sources"])),
+        str(p.get("rule") or "model"), cast("Severity", p.get("severity") or "info"), m.body,
+        _str_or_none(p.get("ref")), sources=tuple(map(str, sources)),
     )  # fmt: skip
     shown = _prompt_remarks(s, state, deps, [remark])
     if not shown:
@@ -416,12 +449,13 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
     thread = store.messages(s, row)
     user = next(m for m in thread if m.turn_id == turn.row_id and m.role == "user")
     payload = user.payload_json if isinstance(user.payload_json, dict) else {}
-    selection = payload.get("selection") or {}
-    screen = payload.get("screen") or {}
+    selection = _object(payload.get("selection"))
+    screen = _object(payload.get("screen"))
     # Без parse: у section якорь предмета остаётся в ref, якорь выделения его не подменит.
     target = TargetRef(
-        row.target_kind, row.target_ref, selection=selection.get("text"),
-        anchor=selection.get("anchor"), screen=screen.get("name"), filters=screen.get("filters"),
+        row.target_kind, row.target_ref, selection=_str_or_none(selection.get("text")),
+        anchor=_str_or_none(selection.get("anchor")), screen=_str_or_none(screen.get("name")),
+        filters=_str_or_none(screen.get("filters")),
     )  # fmt: skip
     lens, info = resolve_target(s, deps.project_id, target)
     packet = lens.context(
@@ -439,10 +473,11 @@ def _prepare(s: Session, state: TurnState, deps: LoopDeps) -> int | None:
     mark = state.registry.mark()
     ids = []
     for item in packet.items:
-        kind = item.ref.partition(":")[0]
-        ids.append(state.registry.register(kind, item.ref, item.revision, item.tokens).id)
-        state.read.append(read_tools.SourceRef(kind, item.ref, item.revision))
-        state.sources += item.sources if item.sources is not None else (item.ref,)
+        ref = item.ref or ""  # в пакете ref есть всегда: None бывает лишь у чипа до хода
+        kind = ref.partition(":")[0]
+        ids.append(state.registry.register(kind, ref, item.revision, item.tokens).id)
+        state.read.append(read_tools.SourceRef(kind, ref, item.revision))
+        state.sources += item.sources if item.sources is not None else (ref,)
     is_open = lens_context.replay_gate(s, deps.project_id, deps.policy)
     # Текущая реплика — вариант уточнения, которое с тех пор закрыто: вариант писала модель.
     user_src = lens_context.replayable(user, {m.seq: m for m in thread}, is_open)
@@ -517,7 +552,7 @@ def _step(
         state.read.extend(res.refs)
         state.masked += res.masked
         state.refused += bool(res.refused) + res.refused_count
-        payload: dict[str, Any] = {
+        payload: JsonObject = {
             "tool": res.tool,
             "args": dict(res.args),
             "result_tokens": res.tokens,
@@ -539,7 +574,7 @@ def _step(
     return texts, store.messages(s, row)[-1].seq
 
 
-def _feedback(message: ChatMessage, texts: Sequence[str], fill: str) -> list[dict[str, Any]]:
+def _feedback(message: ChatMessage, texts: Sequence[str], fill: str) -> list[MessageParam]:
     """Ответ модели и реакция на него: ``role=tool`` на каждый вызов либо одно ``user``."""
     calls = message.tool_calls or []
     if calls:
@@ -614,11 +649,11 @@ async def _call(
         use_tools = transport.protocol == "tools"
         # один ответ не выводит ход за лимит больше чем на размер промпта
         sent = min(ceiling, left)
-        messages = [
+        messages: list[MessageParam] = [
             {"role": "system", "content": _system(state, allowed, transport.protocol)},
             *state.messages,
         ]
-        call: dict[str, Any] = {
+        call: _CallParams = {
             "model": tier.model,
             "max_tokens": sent,
             "tools": protocol.function_defs(allowed) if use_tools else None,
@@ -698,8 +733,8 @@ async def _stream(
     state: TurnState,
     deps: LoopDeps,
     transport: protocol.Transport,
-    messages: list[dict[str, Any]],
-    call: dict[str, Any],
+    messages: list[MessageParam],
+    call: _CallParams,
 ) -> llm_gateway.LLMReply:
     """Вызов потоком: проверенные блоки — в концентратор хода, итог — как у ``chat``."""
     key = (deps.project_id, state.turn_id)
@@ -816,7 +851,7 @@ def _write_result(
 ) -> tuple[int, int]:
     """Реплики итога; вернуть (замечаний, неподтверждённых блоков)."""
 
-    def say(kind: str, body: str, payload: dict[str, Any]) -> None:
+    def say(kind: str, body: str, payload: JsonObject) -> None:
         store.append_message(
             s, row, turn=turn, role="agent", kind=kind, author=ASSIST_AUTHOR, body=body,
             payload=payload, now=now,
@@ -827,7 +862,7 @@ def _write_result(
     if isinstance(action, protocol.Ask):
         say(
             "clarify", action.ask,
-            {"ask": action.ask, "why": action.why, "options": action.options, "sources": sources},
+            {"ask": action.ask, "why": action.why, "options": list(action.options), "sources": list(sources)},
         )  # fmt: skip
         return 0, 0
     if action is None:
@@ -839,15 +874,15 @@ def _write_result(
         citations.render_blocks(blocks),
         {
             "blocks": [{"text": b.text, "cites": list(b.cites), "confirmed": b.confirmed} for b in blocks],
-            "assumptions": action.assumptions,
-            "sources": sources,
+            "assumptions": list(action.assumptions),
+            "sources": list(sources),
         },
     )  # fmt: skip
     for r in action.remarks:  # protocol.check оставляет их только в режиме check
         cites = list(citations.validate_ids(state.registry, r.cites))
-        payload = {
-            "severity": r.severity, "ref": r.ref, "cites": cites, "confirmed": bool(cites),
-            "sources": sources,
+        payload: JsonObject = {
+            "severity": r.severity, "ref": r.ref, "cites": list(cites), "confirmed": bool(cites),
+            "sources": list(sources),
         }  # fmt: skip
         say("remark", r.text, payload)
     return len(action.remarks), sum(1 for b in blocks if not b.confirmed)
@@ -866,8 +901,8 @@ def _finish(s: Session, state: TurnState, deps: LoopDeps, end: _End) -> tuple[in
     remarks += state.remarks  # §15.5: всего замечаний хода, с детерминированными
     unconfirmed += sum(len(o.dropped_blocks) for o in state.proposed)  # и не вошедшие в тело
     _counters(turn, state, now)
-    turn.status = AssistTurnStatus.DONE.value
-    turn.stopped = end.stopped.value
+    turn.status = AssistTurnStatus.DONE
+    turn.stopped = end.stopped
     turn.finished_at = now
     if end.stopped is AssistStopped.ERROR:
         turn.error_code = end.code

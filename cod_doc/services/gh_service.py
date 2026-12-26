@@ -17,15 +17,16 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 __all__ = [
     "CommentRef",
+    "GhComment",
     "GhError",
     "PullRequestRef",
     "ensure_draft_pr",
@@ -55,6 +56,38 @@ class PullRequestRef:
 
     url: str
     action: str
+
+
+class GhComment(BaseModel):
+    """Комментарий issue из REST API GitHub (прочие поля не читаем)."""
+
+    id: int
+    body: str | None = None
+    html_url: str | None = None
+
+
+class _GhFile(BaseModel):
+    path: str | None = None
+
+
+class _GhPrFiles(BaseModel):
+    files: list[_GhFile] | None = None
+
+
+class _GhListedPr(BaseModel):
+    url: str | None = None
+    body: str | None = None
+
+
+_COMMENTS = TypeAdapter(list[GhComment])
+_PULLS = TypeAdapter(list[_GhListedPr])
+
+
+def _parse[T](adapter: TypeAdapter[T], out: str, command: str) -> T:
+    try:
+        return adapter.validate_json(out)
+    except ValidationError as exc:
+        raise GhError(f"неожиданный ответ GitHub на {command}: {out[:200]!r}") from exc
 
 
 def _run_gh(args: list[str], *, cwd: Path | None = None) -> str:
@@ -94,11 +127,8 @@ def resolve_repo(*, repo: str | None = None, cwd: Path | None = None) -> str:
 def pr_changed_files(pr: int, *, repo: str | None = None, cwd: Path | None = None) -> list[str]:
     """Список repo-относительных путей, затронутых pull request'ом."""
     out = _run_gh(["pr", "view", str(pr), *_repo_args(repo), "--json", "files"], cwd=cwd)
-    payload: Any = json.loads(out or "{}")
-    files = payload.get("files") if isinstance(payload, dict) else None
-    if not isinstance(files, list):
-        return []
-    return [str(item["path"]) for item in files if isinstance(item, dict) and item.get("path")]
+    listing = _parse(TypeAdapter(_GhPrFiles), out or "{}", "pr view")
+    return [item.path for item in listing.files or [] if item.path]
 
 
 def find_marker_comment(
@@ -107,10 +137,10 @@ def find_marker_comment(
     *,
     repo: str | None = None,
     cwd: Path | None = None,
-) -> dict[str, Any] | None:
+) -> GhComment | None:
     """Найти собственный комментарий PR по маркеру.
 
-    Возвращает сырой объект комментария GitHub или ``None``. Если маркеров
+    Возвращает комментарий GitHub или ``None``. Если маркеров
     почему-то несколько (гонка двух прогонов), берётся самый старый — тогда
     последующие прогоны сходятся к одному комментарию, а не мигают между ними.
     """
@@ -119,14 +149,9 @@ def find_marker_comment(
         ["api", "--paginate", f"repos/{repo_name}/issues/{pr}/comments"],
         cwd=cwd,
     )
-    payload: Any = json.loads(out or "[]")
-    if not isinstance(payload, list):
-        return None
-    matches = [c for c in payload if isinstance(c, dict) and marker in str(c.get("body") or "")]
-    if not matches:
-        return None
-    matches.sort(key=lambda c: int(c.get("id") or 0))
-    return matches[0]
+    comments = _parse(_COMMENTS, out or "[]", "api issues/comments")
+    matches = [c for c in comments if marker in (c.body or "")]
+    return min(matches, key=lambda c: c.id, default=None)
 
 
 def upsert_marker_comment(
@@ -149,10 +174,10 @@ def upsert_marker_comment(
     repo_name = resolve_repo(repo=repo, cwd=cwd)
     existing = find_marker_comment(pr, marker, repo=repo_name, cwd=cwd)
 
-    if existing is not None and str(existing.get("body") or "") == body:
+    if existing is not None and (existing.body or "") == body:
         return CommentRef(
-            comment_id=int(existing["id"]),
-            url=str(existing.get("html_url") or ""),
+            comment_id=existing.id,
+            url=existing.html_url or "",
             action="unchanged",
         )
 
@@ -166,7 +191,7 @@ def upsert_marker_comment(
             method = "POST"
             action = "created"
         else:
-            endpoint = f"repos/{repo_name}/issues/comments/{int(existing['id'])}"
+            endpoint = f"repos/{repo_name}/issues/comments/{existing.id}"
             method = "PATCH"
             action = "updated"
         out = _run_gh(
@@ -174,14 +199,8 @@ def upsert_marker_comment(
             cwd=cwd,
         )
 
-    payload: Any = json.loads(out or "{}")
-    if not isinstance(payload, dict) or "id" not in payload:
-        raise GhError(f"неожиданный ответ GitHub на {method} {endpoint}: {out[:200]!r}")
-    return CommentRef(
-        comment_id=int(payload["id"]),
-        url=str(payload.get("html_url") or ""),
-        action=action,
-    )
+    written = _parse(TypeAdapter(GhComment), out or "{}", f"{method} {endpoint}")
+    return CommentRef(comment_id=written.id, url=written.html_url or "", action=action)
 
 
 def ensure_draft_pr(
@@ -202,8 +221,8 @@ def ensure_draft_pr(
     repo_name = resolve_repo(repo=repo, cwd=cwd)
     list_args = ["pr", "list", "--repo", repo_name, "--head", head, "--state", "open"]
     listed = _run_gh([*list_args, "--json", "url,body"], cwd=cwd)
-    found: Any = json.loads(listed or "[]")
-    existing = found[0] if isinstance(found, list) and found else None
+    found = _parse(_PULLS, listed or "[]", "pr list")
+    existing = found[0] if found else None
     with tempfile.TemporaryDirectory(prefix="cod-doc-curator-pr-") as td:
         body_file = Path(td) / "body.md"
         body_file.write_text(body, encoding="utf-8")
@@ -214,8 +233,8 @@ def ensure_draft_pr(
                 cwd=cwd,
             )
             return PullRequestRef(url=created.strip().splitlines()[-1], action="created")
-        url = str(existing.get("url") or "")
-        if str(existing.get("body") or "") == body:
+        url = existing.url or ""
+        if (existing.body or "") == body:
             return PullRequestRef(url=url, action="unchanged")
         _run_gh(["pr", "edit", url, "--repo", repo_name, "--body-file", str(body_file)], cwd=cwd)
     return PullRequestRef(url=url, action="updated")

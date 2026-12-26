@@ -16,12 +16,29 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.core.hash_calc import HashFinding
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.curator_payloads import (
+        CuratorMeta,
+        CuratorQueue,
+        DocCard,
+        DriftCard,
+        LinkRow,
+        PriorityItem,
+        QuestionsCard,
+        SkillRef,
+        StaleQuestion,
+        UnplacedCard,
+    )
+    from cod_doc.services.finding_service import FindingPayload
 
 #: Потолок скиллов в карточке — тот же бюджет контекста, что у task card.
 _SKILL_CAP = 4
@@ -111,15 +128,6 @@ _SLUG_PLACEHOLDER = "<project>"
 #: корпуса, и только он умеет не собираться (``skip_links``).
 _SECTION_LINKS = "links"
 
-#: Поля находки-ссылки, которых нет в строке ``card.links``: ``title``
-#: дословно уходит в ``priority[].reason``, ``path`` выводится из ``doc_key``,
-#: ``severity`` у ``LINK-BROKEN`` всегда ``major`` (``drift_gate_service``),
-#: ``anchor`` стоит в начале ``body`` и в ``priority[].ref``. Остаются
-#: ``doc_key``/``code`` и ``body`` — единственное место, где сказано, ЧЕМ
-#: ссылка битая. На живом cod-doc пять битых ссылок стоили 2.1 КБ карточки
-#: (AFT-002); кириллический якорь — до 90 байт на строку.
-_LINK_ROW_DROPPED = frozenset({"title", "path", "severity", "anchor"})
-
 _NEXT_ACTIONS: tuple[str, ...] = (
     "Правила скиллов — curator_next(project=..., include_skill_bodies=true); прочти до работы.",
     "Бери priority[0]: в нём уже лежит готовая команда (suggested_action).",
@@ -138,7 +146,7 @@ _SUCCESS_CRITERIA: tuple[str, ...] = (
 )
 
 
-def _curator_skills(*, include_bodies: bool) -> list[dict[str, Any]]:
+def _curator_skills(*, include_bodies: bool) -> list[SkillRef]:
     """Скиллы куратора: имя и описание, тела — только по запросу.
 
     Тела четырёх скиллов были основной массой ответа ``curator_next``
@@ -152,14 +160,14 @@ def _curator_skills(*, include_bodies: bool) -> list[dict[str, Any]]:
     from cod_doc.services.skill_service import get_skill_body, list_skills, one_liner
 
     by_name = {s["name"]: s for s in list_skills()}
-    out: list[dict[str, Any]] = []
+    out: list[SkillRef] = []
     for name in _CURATOR_SKILLS[:_SKILL_CAP]:
         record = by_name.get(name)
         if record is None:
             continue
         # Описание — строкой меню, как в agent_capabilities: полное с
         # триггерами стоило ~0.5 КБ на скилл, а правила всё равно в теле.
-        skill: dict[str, Any] = {
+        skill: SkillRef = {
             "name": name,
             "description": one_liner(record.get("description")),
         }
@@ -171,9 +179,9 @@ def _curator_skills(*, include_bodies: bool) -> list[dict[str, Any]]:
 
 def _drift_card(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
-) -> dict[str, Any]:
+) -> DriftCard:
     """Дрейф проекта в форме MCP-тула ``ctx_drift`` (минус ``project``, плюс ``advisory``).
 
     Слаг сюда не приезжает — сервис знает только ``project_id``; поверхности
@@ -210,7 +218,7 @@ def _drift_card(
     }
 
 
-def _link_card(session: Session, project_id: int) -> list[dict[str, Any]]:
+def _link_card(session: Session, project_id: ProjectId) -> list[LinkRow]:
     """Нерезолвящиеся ссылки/якоря — тот же сборщик, что у drift-гейта PR."""
     from cod_doc.services import doc_service, drift_gate_service
 
@@ -230,8 +238,8 @@ def _link_card(session: Session, project_id: int) -> list[dict[str, Any]]:
 
 
 def _master_card(
-    session: Session, project_id: int, master_path: Path, root_path: Path
-) -> list[dict[str, str]]:
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
+) -> list[HashFinding]:
     """Реестр гибридных ссылок MASTER.md: находки ``BROKEN`` / ``STALE``.
 
     DEBT-009: реестр читается из БД, если ``MASTER.md`` — документ проекта:
@@ -242,7 +250,7 @@ def _master_card(
     return hash_service.stale_refs(session, project_id, master_path, root_path)
 
 
-def _unplaced_card(session: Session, project_id: int) -> dict[str, Any]:
+def _unplaced_card(session: Session, project_id: ProjectId) -> UnplacedCard:
     """Сколько документов не разложено по разделам дерева (ADO-116).
 
     Ключи не перечисляем: их бывает сотня после хаотичного импорта, а
@@ -257,14 +265,14 @@ def _unplaced_card(session: Session, project_id: int) -> dict[str, Any]:
     }
 
 
-def _findings_card(session: Session, project_id: int) -> list[dict[str, Any]]:
+def _findings_card(session: Session, project_id: ProjectId) -> list[FindingPayload]:
     """Открытые внешние находки (RFC 22): ai_review / zairgrush / routines."""
     from cod_doc.services.finding_service import list_findings
 
     return list_findings(session, project_id, status="open", limit=_FINDINGS_CAP)
 
 
-def _questions_card(session: Session, project_id: int) -> dict[str, Any]:
+def _questions_card(session: Session, project_id: ProjectId) -> QuestionsCard:
     """Открытые вопросы, требующие внимания: битые ссылки и застоявшиеся.
 
     Битость — по последнему ``question verify``: карточка только читает и сама
@@ -275,8 +283,8 @@ def _questions_card(session: Session, project_id: int) -> dict[str, Any]:
 
     broken = question_service.broken_links(session, project_id=project_id)
     cutoff = datetime.now(UTC) - timedelta(days=_QUESTION_STALE_DAYS)
-    stale = [
-        {"question_id": q.question_id, "title": q.title, "priority": q.priority.value}
+    stale: list[StaleQuestion] = [
+        {"question_id": q.question_id, "title": q.title, "priority": str(q.priority)}
         for q in question_service.list_for_project(session, project_id, status=QuestionStatus.OPEN)
         if q.last_updated is not None and _as_utc(q.last_updated) < cutoff
     ]
@@ -300,9 +308,9 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-def _question_priorities(card: dict[str, Any], slug: str) -> list[tuple[int, dict[str, str]]]:
+def _question_priorities(card: QuestionsCard, slug: str) -> list[tuple[int, PriorityItem]]:
     """Пункты очереди по вопросам: по одному на битую ссылку и на застоявшийся вопрос."""
-    items: list[tuple[int, dict[str, str]]] = []
+    items: list[tuple[int, PriorityItem]] = []
     for b in card["broken_links"]:
         qid = b["question_id"]
         items.append(
@@ -332,8 +340,8 @@ def _question_priorities(card: dict[str, Any], slug: str) -> list[tuple[int, dic
                 },
             )
         )
-    for q in card["stale"]:
-        qid = q["question_id"]
+    for old in card["stale"]:
+        qid = old["question_id"]
         items.append(
             (
                 _RANK_QUESTION_STALE,
@@ -341,8 +349,8 @@ def _question_priorities(card: dict[str, Any], slug: str) -> list[tuple[int, dic
                     "kind": "question",
                     "ref": qid,
                     "reason": (
-                        f"{q['priority']}: открыт больше {_QUESTION_STALE_DAYS} дней "
-                        f"без правок — {q['title']}"
+                        f"{old['priority']}: открыт больше {_QUESTION_STALE_DAYS} дней "
+                        f"без правок — {old['title']}"
                     ),
                     "suggested_action": f"cod-doc question show {qid} -p {slug}",
                 },
@@ -351,7 +359,7 @@ def _question_priorities(card: dict[str, Any], slug: str) -> list[tuple[int, dic
     return items
 
 
-def _drift_priority(issue: dict[str, Any], slug: str) -> tuple[int, dict[str, str]] | None:
+def _drift_priority(issue: Mapping[str, object], slug: str) -> tuple[int, PriorityItem] | None:
     """Пункт очереди по одной drift-находке, или ``None`` для ``in_sync``.
 
     ``in_sync`` попадает в ``issues`` только из-за расхождения frontmatter
@@ -386,7 +394,7 @@ def _drift_priority(issue: dict[str, Any], slug: str) -> tuple[int, dict[str, st
     }
 
 
-def _link_priority(link: dict[str, Any], slug: str) -> tuple[int, dict[str, str]]:
+def _link_priority(link: LinkRow, slug: str) -> tuple[int, PriorityItem]:
     """Пункт очереди по одной нерезолвящейся ссылке."""
     doc_key = str(link["doc_key"])
     anchor = link.get("anchor")
@@ -394,7 +402,7 @@ def _link_priority(link: dict[str, Any], slug: str) -> tuple[int, dict[str, str]
     return _RANK_LINK_BROKEN, {
         "kind": "link",
         "ref": ref,
-        "reason": str(link["title"]),
+        "reason": str(link.get("title", "")),
         "suggested_action": (
             f'link_verify(project="{slug}", doc_key="{doc_key}", anchor="{anchor}")'
         ),
@@ -402,9 +410,9 @@ def _link_priority(link: dict[str, Any], slug: str) -> tuple[int, dict[str, str]
 
 
 def _master_priority(
-    finding: dict[str, str],
+    finding: HashFinding,
     master_rel: str,
-) -> tuple[int, dict[str, str]] | None:
+) -> tuple[int, PriorityItem] | None:
     """Пункт очереди по одной записи реестра хэшей MASTER.md.
 
     ``STALE`` лечится пересчётом реестра. ``BROKEN`` — нет: пересчёт только
@@ -431,7 +439,7 @@ def _master_priority(
     }
 
 
-def _finding_priority(finding: dict[str, Any], slug: str) -> tuple[int, dict[str, str]]:
+def _finding_priority(finding: FindingPayload, slug: str) -> tuple[int, PriorityItem]:
     """Пункт очереди по одной открытой внешней находке."""
     uid = str(finding["finding_uid"])
     return _RANK_FINDING, {
@@ -442,7 +450,7 @@ def _finding_priority(finding: dict[str, Any], slug: str) -> tuple[int, dict[str
     }
 
 
-def _unplaced_priority(card: dict[str, Any], slug: str) -> tuple[int, dict[str, str]] | None:
+def _unplaced_priority(card: UnplacedCard, slug: str) -> tuple[int, PriorityItem] | None:
     """Один пункт на весь Инбокс: действие на всех неразложенных — одно.
 
     Пока дерево не засеяно, «не разложено» означает лишь «разделов нет» —
@@ -466,7 +474,7 @@ def _unplaced_priority(card: dict[str, Any], slug: str) -> tuple[int, dict[str, 
     }
 
 
-def _pending_proposals(session: Session, project_id: int) -> int:
+def _pending_proposals(session: Session, project_id: ProjectId) -> int:
     """Сколько решений ждёт человек от куратора: approval + открытые вопросы."""
     from sqlalchemy import func, select
 
@@ -490,7 +498,7 @@ def _pending_proposals(session: Session, project_id: int) -> int:
     return int(approvals) + int(questions)
 
 
-def _proposals_priority(count: int, slug: str) -> tuple[int, dict[str, str]] | None:
+def _proposals_priority(count: int, slug: str) -> tuple[int, PriorityItem] | None:
     if not count:
         return None
     return _RANK_PROPOSALS, {
@@ -503,7 +511,7 @@ def _proposals_priority(count: int, slug: str) -> tuple[int, dict[str, str]] | N
     }
 
 
-def _sync_conflicts(session: Session, project_id: int) -> list[dict[str, object]]:
+def _sync_conflicts(session: Session, project_id: ProjectId) -> list[dict[str, object]]:
     """Открытые конфликты синхронизации проекта (RFC 29 §3.7, CLO-026)."""
     from cod_doc.services.sync_service import conflicts
 
@@ -512,7 +520,7 @@ def _sync_conflicts(session: Session, project_id: int) -> list[dict[str, object]
 
 def _sync_conflicts_priority(
     open_conflicts: list[dict[str, object]], slug: str
-) -> tuple[int, dict[str, str]] | None:
+) -> tuple[int, PriorityItem] | None:
     """Один пункт на все открытые конфликты: команда — разрешить самый старый.
 
     Пункт один, как у Инбокса: решение по каждому конфликту — человека, и
@@ -540,13 +548,13 @@ def _sync_conflicts_priority(
 
 
 def _build_priority(
-    card: dict[str, Any],
+    card: DocCard,
     *,
     slug: str,
     master_rel: str,
     pending_proposals: int = 0,
     sync_conflicts: list[dict[str, object]] | None = None,
-) -> list[dict[str, str]]:
+) -> list[PriorityItem]:
     """Свести четыре источника в одну очередь и отсортировать по рангу.
 
     Сортировка стабильная: внутри одного ранга порядок остаётся тем, в
@@ -555,7 +563,7 @@ def _build_priority(
     """
     drift_items = (_drift_priority(issue, slug) for issue in card["drift"]["issues"])
     master_items = (_master_priority(entry, master_rel) for entry in card["master"])
-    ranked: list[tuple[int, dict[str, str]]] = [item for item in drift_items if item is not None]
+    ranked: list[tuple[int, PriorityItem]] = [item for item in drift_items if item is not None]
     ranked.extend(_link_priority(link, slug) for link in card["links"])
     ranked.extend(item for item in master_items if item is not None)
     ranked.extend(_finding_priority(f, slug) for f in card["findings"])
@@ -578,14 +586,14 @@ def _build_priority(
 def next(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     master_path: Path,
     limit: int = 10,
     project_slug: str | None = None,
     skip_links: bool = False,
     include_skill_bodies: bool = False,
-) -> dict[str, Any]:
+) -> CuratorQueue:
     """Собрать «doc card» куратора: что протухло и за что браться первым.
 
     Args:
@@ -635,7 +643,7 @@ def next(
     except ValueError:
         master_rel = str(master_path)
 
-    card: dict[str, Any] = {
+    card: DocCard = {
         "drift": _drift_card(session, project_id, root_path),
         "links": [] if skip_links else _link_card(session, project_id),
         "master": _master_card(session, project_id, master_path, root_path),
@@ -652,13 +660,20 @@ def next(
         pending_proposals=pending,
         sync_conflicts=open_conflicts,
     )
-    # Очередь собрана по полным находкам (reason берётся из title); в самой
-    # карточке title и path — повтор priority[].reason и doc_key.
+    # Очередь собрана по полным находкам (reason берётся из title).
+    # Поля находки-ссылки, которых нет в строке ``card.links``: ``title``
+    # дословно уходит в ``priority[].reason``, ``path`` выводится из ``doc_key``,
+    # ``severity`` у ``LINK-BROKEN`` всегда ``major`` (``drift_gate_service``),
+    # ``anchor`` стоит в начале ``body`` и в ``priority[].ref``. Остаются
+    # ``doc_key``/``code`` и ``body`` — единственное место, где сказано, ЧЕМ
+    # ссылка битая. На живом cod-doc пять битых ссылок стоили 2.1 КБ карточки
+    # (AFT-002); кириллический якорь — до 90 байт на строку.
     card["links"] = [
-        {k: v for k, v in link.items() if k not in _LINK_ROW_DROPPED} for link in card["links"]
+        {"doc_key": link["doc_key"], "code": link["code"], "body": link["body"]}
+        for link in card["links"]
     ]
 
-    meta: dict[str, Any] = {
+    meta: CuratorMeta = {
         "generated_at": datetime.now(UTC).isoformat(),
         "truncated": len(priority) > limit,
         "counts": {

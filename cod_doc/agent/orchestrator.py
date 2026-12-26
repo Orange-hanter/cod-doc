@@ -20,7 +20,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from cod_doc.agent.prompts import SYSTEM_PROMPT
 from cod_doc.agent.retry import (
@@ -32,7 +32,7 @@ from cod_doc.core.embeddings import settings_from_config
 from cod_doc.core.project import Project, Task, TaskStatus
 
 if TYPE_CHECKING:
-    from cod_doc.agent.adapters.base import LLMAdapter
+    from cod_doc.agent.adapters.base import LLMAdapter, MessageParam
     from cod_doc.agent.wake_context import WakeContext
     from cod_doc.config import Config, ProjectEntry
 
@@ -45,16 +45,37 @@ logger = logging.getLogger("cod_doc.agent")
 _MAX_CONTEXT_RETRIES = 3
 
 
+type AgentEventType = Literal[
+    "thinking", "tool_call", "tool_result", "message", "done", "error", "blocked"
+]
+
+
+class ToolCallData(TypedDict):
+    name: str
+    args: str
+
+
+class ToolResultData(TypedDict):
+    name: str
+    result: str
+
+
+type AgentEventData = str | ToolCallData | ToolResultData | None
+
+
+class AgentEventPayload(TypedDict):
+    type: AgentEventType
+    data: AgentEventData
+
+
 class AgentEvent:
     """Событие агента для стриминга в TUI/API."""
 
-    def __init__(self, event_type: str, data: Any) -> None:
-        self.type = (
-            event_type  # thinking | tool_call | tool_result | message | done | error | blocked
-        )
+    def __init__(self, event_type: AgentEventType, data: AgentEventData) -> None:
+        self.type = event_type
         self.data = data
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> AgentEventPayload:
         return {"type": self.type, "data": self.data}
 
 
@@ -407,7 +428,7 @@ class Orchestrator:
 
     # ── Message builder ───────────────────────────────────────────────────────
 
-    def _build_messages(self, task: Task, context_mode: str = "full") -> list[dict[str, Any]]:
+    def _build_messages(self, task: Task, context_mode: str = "full") -> list[MessageParam]:
         """Построить начальные сообщения для задачи.
 
         context_mode:
@@ -464,7 +485,7 @@ class Orchestrator:
         ]
 
     async def _agent_loop(
-        self, messages: list[dict[str, Any]], task: Task
+        self, messages: list[MessageParam], task: Task
     ) -> AsyncGenerator[AgentEvent]:
         """Основной цикл агент ↔ LLM ↔ инструменты.
 
@@ -490,7 +511,10 @@ class Orchestrator:
                 )
 
                 _system_text = compose_system_prompt(SYSTEM_PROMPT, select_skills(task))
-                llm_messages = [{"role": "system", "content": _system_text}, *messages]
+                llm_messages: list[MessageParam] = [
+                    {"role": "system", "content": _system_text},
+                    *messages,
+                ]
                 # G1: log token budget before sending
                 approx_tokens = sum(len(str(m.get("content", ""))) for m in llm_messages) // 4
                 logger.debug(
@@ -582,9 +606,10 @@ class Orchestrator:
                 return
 
             # Обработка вызовов инструментов
-            tool_results = []
+            tool_results: list[MessageParam] = []
             for tc in msg.tool_calls:
-                if tc.type != "function":
+                # str(): внешний адаптер из adapters.json может прислать и другой тип.
+                if str(tc.type) != "function":
                     continue
                 fn_name = tc.function.name
                 fn_args = tc.function.arguments
@@ -593,7 +618,7 @@ class Orchestrator:
 
                 # ask_human — единственный инструмент с async-путём
                 if fn_name == "ask_human" and self._async_on_ask_human is not None:
-                    args: dict[str, Any] = (
+                    args: dict[str, str] = (
                         json.loads(fn_args) if isinstance(fn_args, str) else fn_args
                     )
                     question = args.get("question", "")

@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 from cod_doc.api.web.repo_links import file_url, issue_url
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import entity_ref_service, repo_index_service
 
 if TYPE_CHECKING:
@@ -158,7 +159,7 @@ class ProseLinks:
     def build(
         cls,
         session: Session,
-        project_id: int,
+        project_id: ProjectId,
         *,
         slug: str,
         repo_url: str | None,

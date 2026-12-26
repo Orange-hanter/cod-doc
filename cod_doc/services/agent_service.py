@@ -8,16 +8,137 @@ skill_get — one call gives it everything.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import actor_kind_for_author
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sqlalchemy.orm import Session
 
-    from cod_doc.domain.entities import Task
+    from cod_doc.domain.entities import Priority, Task, UserStoryStatus
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.serializers import (
+        CriterionPayload,
+        PersonaRefPayload,
+        StoryRoles,
+        TaskPayload,
+    )
+
+
+class SkillCardPayload(TypedDict):
+    name: str
+    description: str
+    body: str
+
+
+class StoryCardPayload(TypedDict):
+    story_id: str
+    persona: str
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
+    narrative: str
+    status: UserStoryStatus
+    priority: Priority
+    acceptance_criteria: list[CriterionPayload]
+
+
+class CardPlanPayload(TypedDict):
+    scope: str | None
+    section_letter: str | None
+    section_title: str | None
+    section_position: int | None
+
+
+class CardContextPayload(TypedDict):
+    plan: CardPlanPayload
+    story: StoryCardPayload | None
+    related_docs: Sequence[object]  # форма — context_service
+    siblings: Sequence[object]
+    affected_files: list[str]
+    recent_history: Sequence[object]  # форма — activity_service
+
+
+class NavigationPayload(TypedDict):
+    applicable_skills: list[SkillCardPayload]
+    next_actions: list[str]
+    success_criteria: list[str]
+    legal_status_transitions: list[str]
+
+
+class TaskCardPayload(TypedDict):
+    task: TaskPayload
+    context: CardContextPayload
+    navigation: NavigationPayload
+    idempotent_replay: NotRequired[bool]
+    skipped_foreign: NotRequired[int]
+
+
+class PickEmptyPayload(TypedDict):
+    task: None
+    reason: Literal["no_ready_tasks", "checkout_failed", "task_disappeared"]
+    detail: NotRequired[str]
+    skipped_foreign: NotRequired[int]
+
+
+class SectionCountsPayload(TypedDict):
+    letter: str
+    title: str
+    total: int
+    done: int
+    cancelled: int
+
+
+class PlanCountsPayload(TypedDict):
+    scope: str
+    total: int
+    done: int
+    cancelled: int
+    remaining: int
+    sections: list[SectionCountsPayload]
+
+
+class DocBodyPayload(TypedDict):
+    doc_key: str
+    body: str
+
+
+class DeepFetchPayload(TypedDict):
+    """Ответ ``agent_get``: ``payload`` при находке, ``hint`` при промахе."""
+
+    found: bool
+    what: str
+    ref: str | None
+    payload: NotRequired[DocBodyPayload | TaskPayload | StoryCardPayload | PlanCountsPayload]
+    hint: NotRequired[str]
+    legal_what: NotRequired[list[str]]
+
+
+class ReportPayload(TypedDict):
+    ok: bool
+    kind: str
+    hint: NotRequired[str]
+    legal_kinds: NotRequired[list[str]]
+    legal_approval_types: NotRequired[list[str]]
+    task_id: NotRequired[str]
+    status: NotRequired[str]
+    approval_id: NotRequired[str]
+    next_actions: NotRequired[list[str]]
+
+
+class OutcomePayload(TypedDict):
+    """Ответ ``agent_complete`` / ``agent_release``."""
+
+    ok: bool
+    task_id: NotRequired[str]
+    status: NotRequired[str]
+    commit_sha: NotRequired[str | None]
+    hint: NotRequired[str]
+    code: NotRequired[str]
+    next_actions: NotRequired[list[str]]
 
 
 # ----------------------------------------------------------------- #
@@ -38,7 +159,7 @@ def _legal_post_checkout_transitions() -> list[str]:
 _EXCLUDED_FROM_TASK_CARD = frozenset({"orchestrator"})
 
 
-def _matching_skills_with_bodies(task_title: str, task_type: str) -> list[dict[str, Any]]:
+def _matching_skills_with_bodies(task_title: str, task_type: str) -> list[SkillCardPayload]:
     """Return applicable skills WITH FULL BODIES (not just descriptions).
 
     Inlining skill bodies is core to the agent_pick value proposition —
@@ -75,7 +196,7 @@ def _matching_skills_with_bodies(task_title: str, task_type: str) -> list[dict[s
 
     # Limit to top-4 to stay under context budget. Inline bodies.
     by_name = {s["name"]: s for s in list_skills()}
-    out: list[dict[str, Any]] = []
+    out: list[SkillCardPayload] = []
     for name in ordered[:4]:
         if name not in by_name:
             continue
@@ -132,7 +253,9 @@ def _parse_acceptance_checklist(acceptance: str | None) -> list[str]:
 # ----------------------------------------------------------------- #
 
 
-def _story_full_payload(session: Session, project_id: int, story_id: str) -> dict[str, Any] | None:
+def _story_full_payload(
+    session: Session, project_id: ProjectId, story_id: str
+) -> StoryCardPayload | None:
     """История проекта с критериями приёмки — для карточки и ``agent_get``.
 
     Одна форма на оба места; резолв идёт через ``story_service.get``, а не
@@ -145,12 +268,13 @@ def _story_full_payload(session: Session, project_id: int, story_id: str) -> dic
         return None
     acceptance = story_service.list_acceptance(session, story_id, project_id=project_id)
     roles = story_service.role_labels(session, project_id=project_id, stories=[story])
+    role: StoryRoles = roles[story.story_id]
     return {
         "story_id": story.story_id,
-        **roles[story.story_id],
+        **role,
         "narrative": story.narrative,
-        "status": story.status.value,
-        "priority": story.priority.value,
+        "status": story.status,
+        "priority": story.priority,
         "acceptance_criteria": [
             {"position": a.position, "criterion": a.criterion, "met": a.met} for a in acceptance
         ],
@@ -159,9 +283,9 @@ def _story_full_payload(session: Session, project_id: int, story_id: str) -> dic
 
 def _build_task_card(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task: Task,
-) -> dict[str, Any]:
+) -> TaskCardPayload:
     """Assemble the agent_pick payload for an already-checked-out task."""
     from cod_doc.infra.models import PlanModel, PlanSectionModel
     from cod_doc.services import activity_service, context_service
@@ -258,11 +382,11 @@ def _build_task_card(
 def get(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     what: str,
     ref: str | None = None,
-) -> dict[str, Any]:
+) -> DeepFetchPayload:
     """AGT-004: opt-in deep fetch when the pick-card didn't include something.
 
     ``what`` values:
@@ -377,16 +501,20 @@ def get(
     return {"found": False, "what": what, "ref": ref}
 
 
+#: Исходы, о которых сообщает ``report``; закрытие задачи — ``complete``.
+REPORT_KINDS = ("progress", "blocker", "approval_request", "needs_context")
+
+
 def report(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     kind: str,
     message: str,
-    payload: dict[str, Any] | None = None,
+    payload: Mapping[str, object] | None = None,
     agent_id: str = "agent",
-) -> dict[str, Any]:
+) -> ReportPayload:
     """AGT-005: unified dispatcher for non-done outcomes.
 
     ``kind`` values:
@@ -397,13 +525,12 @@ def report(
       doesn't mutate task state. Useful for "I'm exploring, hold off
       on auto-release".
     """
-    LEGAL = ["progress", "blocker", "approval_request", "needs_context"]
-    if kind not in LEGAL:
+    if kind not in REPORT_KINDS:
         return {
             "ok": False,
             "kind": kind,
-            "hint": f"unknown kind. Legal values: {LEGAL}",
-            "legal_kinds": LEGAL,
+            "hint": f"unknown kind. Legal values: {list(REPORT_KINDS)}",
+            "legal_kinds": list(REPORT_KINDS),
         }
 
     from cod_doc.services import activity_service, task_service
@@ -540,13 +667,13 @@ def report(
 def complete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     agent_id: str,
     commit_sha: str | None = None,
     summary: str | None = None,
     pr: int | None = None,
-) -> dict[str, Any]:
+) -> OutcomePayload:
     """AGT-006: validate blockers, mark done, release lock in one transaction.
 
     ADO-148: `pr` — номер PR/MR закрытия, ложится в закрывающую ревизию.
@@ -623,11 +750,11 @@ def complete(
 def release(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
     agent_id: str,
     reason: str | None = None,
-) -> dict[str, Any]:
+) -> OutcomePayload:
     """AGT-007: release checkout lock without transitioning to done.
 
     ``in_progress`` откатывается в ``todo`` через ``task_service.update_status``
@@ -683,11 +810,11 @@ def release(
 def pick(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     agent_id: str,
     plan_scope: str | None = None,
     local_only: bool = True,
-) -> dict[str, Any]:
+) -> TaskCardPayload | PickEmptyPayload:
     """AGT-003: atomic pick + checkout + task-card assembly.
 
     Behaviours:
@@ -749,7 +876,7 @@ def pick(
 
         plan = PlanRepository(session).get_by_scope(plan_scope, project_id=project_id)
         plan_id = plan.row_id if plan is not None else -1
-        ready = [t for t in ready if getattr(t, "plan_id", None) == plan_id]
+        ready = [t for t in ready if t.plan_id == plan_id]
     if ready:
         ready_ids = [t.row_id for t in ready if t.row_id is not None]
         locked = set(

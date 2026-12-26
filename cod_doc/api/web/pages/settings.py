@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -20,9 +20,16 @@ from ._helpers import _masked_api_key, ensure_loopback_client
 router = APIRouter()
 
 
+class _ModelLists(TypedDict):
+    main: list[dict[str, object]]
+    lite: list[dict[str, object]]
+    fetched: str
+    total: int
+
+
 def _model_lists(
     provider: model_catalog.ChatProvider, snapshot: model_catalog_live.Snapshot | None
-) -> dict[str, Any]:
+) -> _ModelLists:
     """Списки выпадашек провайдера — одни и те же для шаблона и для JSON обновления."""
     return {
         "main": [asdict(g) for g in model_catalog_live.groups(provider, snapshot)],
@@ -52,10 +59,15 @@ def settings_show(request: Request) -> HTMLResponse:
         p.provider_id: _model_lists(p, snapshots.get(p.provider_id))
         for p in model_catalog.PROVIDERS
     }
-    active_lists = model_lists[provider.provider_id]
-    main_ids = {m["model_id"] for g in active_lists["main"] for m in g["models"]}
-    lite_ids = {m["model_id"] for g in active_lists["lite"] for m in g["models"]}
     snapshot = snapshots.get(provider.provider_id)
+    main_ids, lite_ids = (
+        {
+            m.model_id
+            for g in model_catalog_live.groups(provider, snapshot, lite=lite)
+            for m in g.models
+        }
+        for lite in (False, True)
+    )
     gone = [m for m in (cfg.model, cfg.lite_model) if m and snapshot and not snapshot.has(m)]
     embedding_presets = [
         {

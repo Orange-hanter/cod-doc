@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, TypedDict
 
 from sqlalchemy import select
 from sqlalchemy.orm import aliased
@@ -50,6 +50,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 Address = tuple[QueueItemKind, str]
 #: (без ранга, ранг | приоритет, uid | ref, вид, ref) — порядок, одинаковый на любой реплике.
 QueueKey = tuple[int, str, str, str, str]
@@ -64,11 +66,51 @@ _WORKING: Final = (TaskStatus.IN_PROGRESS_NEW.value, TaskStatus.IN_REVIEW.value)
 _PRIORITY_ORDER: Final = {p.value: i for i, p in enumerate(Priority)}
 
 #: Где лежит ранг места: вид сущности, модель, колонка ref, колонка ранга.
-_OWNERS: Final[Mapping[QueueItemKind, tuple[EntityKind, Any, str, str]]] = {
+_QueueModel = UserStoryModel | PlanModel | TaskModel
+_OWNERS: Final[Mapping[QueueItemKind, tuple[EntityKind, type[_QueueModel], str, str]]] = {
     QueueItemKind.STORY: (EntityKind.STORY, UserStoryModel, "story_id", "queue_rank"),
     QueueItemKind.PLAN: (EntityKind.PLAN, PlanModel, "scope", "rank"),
     QueueItemKind.TASK: (EntityKind.TASK, TaskModel, "task_id", "queue_rank"),
 }
+
+
+class QueueItemPayload(TypedDict):
+    position: int
+    kind: QueueItemKind
+    ref: str
+    title: str
+    status: str
+    module: str | None
+    priority: Priority | None
+    open_tasks: int
+    total_tasks: int
+    blocked: bool
+
+
+class TransferHintPayload(TypedDict):
+    task: str
+    owner: str
+    waiting: str
+    text: str
+
+
+def item_to_payload(i: QueueItem) -> QueueItemPayload:
+    return {
+        "position": i.position,
+        "kind": i.kind,
+        "ref": i.ref,
+        "title": i.title,
+        "status": i.status,
+        "module": i.module,
+        "priority": i.priority,
+        "open_tasks": i.open_tasks,
+        "total_tasks": i.total_tasks,
+        "blocked": i.blocked,
+    }
+
+
+def hint_to_payload(h: TransferHint) -> TransferHintPayload:
+    return {"task": h.task, "owner": h.owner, "waiting": h.waiting, "text": h.text}
 
 
 class QueueError(ValueError):
@@ -117,7 +159,7 @@ def _address(kind: str, ref: str) -> Address:
 # --- чтение --------------------------------------------------------------------------
 
 
-def story_owners(session: Session, project_id: int) -> dict[str, dict[str, QueueKey | None]]:
+def story_owners(session: Session, project_id: ProjectId) -> dict[str, dict[str, QueueKey | None]]:
     """task_id → истории, которые задача реализует; ключ — ``None``, если история не в очереди."""
     owners: dict[str, dict[str, QueueKey | None]] = defaultdict(dict)
     rows = session.execute(
@@ -145,7 +187,7 @@ def story_owners(session: Session, project_id: int) -> dict[str, dict[str, Queue
     return owners
 
 
-def _load(session: Session, project_id: int) -> dict[Address, _Entry]:
+def _load(session: Session, project_id: ProjectId) -> dict[Address, _Entry]:
     """Истории в очереди и все планы RFC, ещё без счётчиков задач."""
     entries: dict[Address, _Entry] = {}
     for ref, title, status, priority, rank, uid, module in session.execute(
@@ -177,7 +219,7 @@ def _load(session: Session, project_id: int) -> dict[Address, _Entry]:
     return entries
 
 
-def _entries(session: Session, project_id: int) -> list[_Entry]:
+def _entries(session: Session, project_id: ProjectId) -> list[_Entry]:
     """Очередь по порядку. Число запросов от размера проекта не зависит."""
     session.flush()  # autoflush выключен, а колонки читаются мимо identity map
     entries = _load(session, project_id)
@@ -256,7 +298,7 @@ def _item(entries: list[_Entry], index: int) -> QueueItem:
     )
 
 
-def items(session: Session, *, project_id: int) -> tuple[QueueItem, ...]:
+def items(session: Session, *, project_id: ProjectId) -> tuple[QueueItem, ...]:
     """Очередь работ проекта по порядку."""
     entries = _entries(session, project_id)
     return tuple(_item(entries, i) for i in range(len(entries)))
@@ -285,7 +327,7 @@ def item_of_task(
     return (QueueItemKind.STORY, ref), key
 
 
-def transfer_hints(session: Session, *, project_id: int) -> tuple[TransferHint, ...]:
+def transfer_hints(session: Session, *, project_id: ProjectId) -> tuple[TransferHint, ...]:
     """Задачи, которые стоит передать истории, стоящей раньше владельца. Ничего не двигает."""
     position = {e.ref: i for i, e in enumerate(_entries(session, project_id)) if _is_story(e)}
     owners = story_owners(session, project_id)
@@ -353,7 +395,7 @@ def enter(session: Session, model: UserStoryModel | TaskModel) -> dict[str, str]
 def move(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     ref: str,
     author: str,
@@ -407,7 +449,7 @@ def move(
     session.flush()
     entries = _entries(session, project_id)
     moved = next(i for i, e in enumerate(entries) if (e.kind, e.ref) == address)
-    fields: dict[str, Any] = {
+    fields: dict[str, object] = {
         "item": f"{kind}:{ref}",
         "position": {"from": old_index + 1, "to": moved + 1},
         "rank": {"from": old_rank, "to": target.rank},
@@ -444,17 +486,20 @@ def _rank_at(rest: list[_Entry], index: int, *, behind: bool) -> str:
     return ordering.rank_between(left, right)
 
 
-def _write_rank(session: Session, project_id: int, entry: _Entry, rank: str) -> Any:  # noqa: ANN401 — строка одной из трёх моделей
+def _write_rank(session: Session, project_id: ProjectId, entry: _Entry, rank: str) -> _QueueModel:
     _, model, ref_column, rank_column = _OWNERS[entry.kind]
     row = session.scalars(
         select(model).filter_by(project_id=project_id, **{ref_column: entry.ref})
     ).one()
+    assert isinstance(row, _QueueModel)
     setattr(row, rank_column, rank)
     entry.rank = rank
     return row
 
 
-def _require(session: Session, project_id: int, entries: list[_Entry], address: Address) -> _Entry:
+def _require(
+    session: Session, project_id: ProjectId, entries: list[_Entry], address: Address
+) -> _Entry:
     found = next((e for e in entries if (e.kind, e.ref) == address), None)
     if found is None:
         kind, ref = address
@@ -462,7 +507,7 @@ def _require(session: Session, project_id: int, entries: list[_Entry], address: 
     return found
 
 
-def _why_absent(session: Session, project_id: int, kind: QueueItemKind, ref: str) -> str:
+def _why_absent(session: Session, project_id: ProjectId, kind: QueueItemKind, ref: str) -> str:
     if kind is QueueItemKind.PLAN and ref == STREAM_SCOPE:
         return "потоковый план представлен своими историями и задачами поддержки"
     _, model, ref_column, _ = _OWNERS[kind]
@@ -471,9 +516,9 @@ def _why_absent(session: Session, project_id: int, kind: QueueItemKind, ref: str
     ).first()
     if row is None:
         return "в проекте такого нет"
-    if kind is QueueItemKind.STORY:
+    if isinstance(row, UserStoryModel):
         return f"история в состоянии `{row.status}`, а в очереди — {', '.join(STORY_STATES)}"
-    if kind is QueueItemKind.PLAN:
+    if not isinstance(row, TaskModel):
         return "в плане нет открытых задач"
     plan = session.get_one(PlanModel, row.plan_id).scope
     if plan != STREAM_SCOPE:

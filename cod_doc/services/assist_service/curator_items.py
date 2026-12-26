@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import curator_service, project_root
@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.curator_payloads import PriorityItem
 
 __all__ = [
     "SUPPORTED_KINDS",
@@ -40,7 +43,7 @@ _ARROW: Final = " → "
 _SPACE: Final = "%20"
 
 
-def curator_item_key(item: Mapping[str, Any]) -> str | None:
+def curator_item_key(item: Mapping[str, object]) -> str | None:
     """``'<kind>:<ref>'`` без пробелов; ``None`` у ``finding`` и агрегатов."""
     kind, ref = str(item["kind"]), str(item["ref"])
     if kind not in SUPPORTED_KINDS:
@@ -49,8 +52,8 @@ def curator_item_key(item: Mapping[str, Any]) -> str | None:
 
 
 def queue(
-    session: Session, project_id: int, *, skip_links: bool, limit: int = QUEUE_LIMIT
-) -> list[dict[str, str]]:
+    session: Session, project_id: ProjectId, *, skip_links: bool, limit: int = QUEUE_LIMIT
+) -> list[PriorityItem]:
     """Очередь ``curator_service.next`` (по умолчанию вся); корень — ``project_root``."""
     slug, root = paths_for(session, project_id)
     card = curator_service.next(
@@ -60,14 +63,14 @@ def queue(
     return list(card["priority"])
 
 
-def paths_for(session: Session, project_id: int) -> tuple[str, Path]:
+def paths_for(session: Session, project_id: ProjectId) -> tuple[str, Path]:
     """``(слаг, корень рабочей копии)``; ``MASTER.md`` лежит в корне."""
     project = session.get(ProjectModel, project_id)
     assert project is not None
     return project.slug, project_root.resolve(project)
 
 
-def find_item(session: Session, project_id: int, key: str) -> dict[str, str]:
+def find_item(session: Session, project_id: ProjectId, key: str) -> PriorityItem:
     """Пункт текущей очереди по ключу; нет — ``AssistTargetError``.
 
     Обход секций корпуса (``skip_links=False``) нужен только пункту ``link``.

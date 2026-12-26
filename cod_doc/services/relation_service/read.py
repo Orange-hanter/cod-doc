@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import and_, literal, or_, select
 
@@ -54,7 +54,9 @@ from ._vocab import Loaded, load
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from sqlalchemy.orm import Session
+    from sqlalchemy.orm import InstrumentedAttribute, Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _K = RefKind
 _OUT: Literal["out"] = "out"
@@ -103,7 +105,7 @@ def _types_of(loaded: Loaded, token: str, f: RefKind, t: RefKind) -> tuple[str, 
     return rt.name, rt.inverse, rt.symmetric
 
 
-def _authored(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _authored(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     rows = session.scalars(
         select(RelationModel)
         .where(
@@ -209,7 +211,7 @@ def _adr_edges(session: Session, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     return out
 
 
-def _adr_task(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _adr_task(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     out: list[_Raw] = []
     if me.kind is _K.ADR:
         for task_key, relation in session.execute(
@@ -233,7 +235,11 @@ def _adr_task(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> li
 
 
 #: (имя источника, модель ребра, колонка владельца, модель владельца, вид владельца).
-_LEGACY: tuple[tuple[str, Any, Any, Any, RefKind], ...] = (
+_LegacyLink = type[StoryLinkModel] | type[ScenarioLinkModel] | type[QuestionLinkModel]
+_LegacyOwner = type[UserStoryModel] | type[ScenarioModel] | type[OpenQuestionModel]
+_LEGACY: tuple[
+    tuple[str, _LegacyLink, InstrumentedAttribute[int], _LegacyOwner, RefKind], ...
+] = (
     ("story_link", StoryLinkModel, StoryLinkModel.story_id, UserStoryModel, _K.STORY),
     (
         "scenario_link", ScenarioLinkModel, ScenarioLinkModel.scenario_row_id, ScenarioModel,
@@ -246,7 +252,7 @@ _LEGACY: tuple[tuple[str, Any, Any, Any, RefKind], ...] = (
 )  # fmt: skip
 
 
-def _legacy(session: Session, pid: int, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
+def _legacy(session: Session, pid: ProjectId, me: ResolvedRef, loaded: Loaded) -> list[_Raw]:
     out: list[_Raw] = []
     for source, link, fk, owner, owner_kind in _LEGACY:
         note = link.note if hasattr(link, "note") else literal(None)
@@ -288,7 +294,7 @@ def _link_target(link: LinkModel) -> tuple[RefKind, str] | None:
     return None
 
 
-def _prose(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
+def _prose(session: Session, pid: ProjectId, me: ResolvedRef) -> list[_Raw]:
     out: list[_Raw] = []
     base = select(LinkModel).where(LinkModel.project_id == pid)
     if me.kind in {_K.DOCUMENT, _K.SECTION}:
@@ -329,7 +335,7 @@ def _prose(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
     return out
 
 
-def _commits(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
+def _commits(session: Session, pid: ProjectId, me: ResolvedRef) -> list[_Raw]:
     if me.kind is not _K.TASK:
         return []
     return [
@@ -350,7 +356,7 @@ def _commits(session: Session, pid: int, me: ResolvedRef) -> list[_Raw]:
     ]
 
 
-def _views(session: Session, pid: int, raws: list[_Raw]) -> list[RelationView]:
+def _views(session: Session, pid: ProjectId, raws: list[_Raw]) -> list[RelationView]:
     by_uid = describe(session, pid, {(r.kind, r.uid) for r in raws if r.uid})
     keyed = [
         EntityRef(r.kind, r.key)
@@ -391,7 +397,7 @@ def _views(session: Session, pid: int, raws: list[_Raw]) -> list[RelationView]:
 def edges(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     type_name: str,
     from_kind: RefKind,
     to_kinds: frozenset[RefKind],
@@ -429,17 +435,17 @@ def edges(
             .where(owner.project_id == project_id, link.to_kind.in_(kinds))
         ).all()
         owners = describe(session, project_id, {(from_kind, r.uid) for r in found})
-        for r in found:
-            kind = RefKind(r.to_kind)
-            if _types_of(loaded, r.relation, from_kind, kind)[0] == type_name:
-                pairs[EntityRef(from_kind, owners[r.uid].key), EntityRef(kind, r.to_ref)] = None
+        for row in found:
+            kind = RefKind(row.to_kind)
+            if _types_of(loaded, row.relation, from_kind, kind)[0] == type_name:
+                pairs[EntityRef(from_kind, owners[row.uid].key), EntityRef(kind, row.to_ref)] = None
     return list(pairs)
 
 
 def neighbours(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     refs: Iterable[EntityRef],
     kind: RefKind,
 ) -> list[tuple[str, str]]:
@@ -471,7 +477,7 @@ def neighbours(
 def relations(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     ref: str,
     direction: str = "both",
     types: Sequence[str] | None = None,

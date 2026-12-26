@@ -12,12 +12,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @dataclass(frozen=True, slots=True)
 class TaskCheckedOut:
     """Задача перешла ``todo → in_progress`` через checkout; ``author`` — взявший её."""
 
     session: Session
-    project_id: int
+    project_id: ProjectId
     task_id: str
     author: str

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TypedDict
 
 
 class ScenarioNotFoundError(LookupError):
@@ -28,6 +29,16 @@ class CoverageStatusNotOwnedError(ValueError):
     """
 
 
+class ScenarioCoveragePayload(TypedDict):
+    group_key: str
+    total: int
+    draft: int
+    confirmed: int
+    retired: int
+    by_kind: dict[str, int]
+    missing_kinds: list[str]
+
+
 @dataclass(slots=True)
 class ScenarioCoverage:
     """Authoring coverage of one group — how well the group is *described*.
@@ -43,3 +54,15 @@ class ScenarioCoverage:
     confirmed: int = 0
     draft: int = 0
     retired: int = 0
+
+    def to_payload(self) -> ScenarioCoveragePayload:
+        """Одна форма на MCP и CLI."""
+        return {
+            "group_key": self.group_key,
+            "total": self.total,
+            "draft": self.draft,
+            "confirmed": self.confirmed,
+            "retired": self.retired,
+            "by_kind": self.by_kind,
+            "missing_kinds": self.missing_kinds,
+        }

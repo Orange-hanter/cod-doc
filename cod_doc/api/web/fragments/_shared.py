@@ -8,7 +8,7 @@ redirect with cookie-flash (form post).
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse
@@ -16,9 +16,12 @@ from sqlalchemy.exc import IntegrityError
 
 from cod_doc.api.web.task_detail import task_changed_header, task_head_context
 from cod_doc.api.web.templates_env import templates
+from cod_doc.domain.ids import ProjectId
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.entities import Task
 
 
 def _log_write_failure(logger: logging.Logger, what: str, task_id: str, exc: Exception) -> None:
@@ -55,7 +58,7 @@ def _render_task_row(
     request: Request,
     *,
     project_name: str,
-    task: Any,
+    task: Task,
     inline_alert: tuple[str, str] | None = None,
 ) -> HTMLResponse:
     """Render the task row, optionally followed by an OOB alert fragment.
@@ -87,7 +90,7 @@ _READY_ROW_CALL = (
 def _render_overview_ready_row(
     *,
     project_name: str,
-    task: Any,
+    task: Task,
     inline_alert: tuple[str, str] | None = None,
 ) -> HTMLResponse:
     """Строка «Готовы к старту» Overview (WUI-014) плюс OOB-алерт, как у `_render_task_row`."""
@@ -116,9 +119,9 @@ def _render_task_head(
     request: Request,
     *,
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     project_name: str,
-    task: Any,
+    task: Task,
     inline_alert: tuple[str, str] | None = None,
     ask_block: dict[str, str] | None = None,
     repo_url: str | None = None,

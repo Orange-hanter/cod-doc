@@ -2,9 +2,14 @@
 Определения инструментов агента (OpenAI function calling формат).
 """
 
-from typing import Any
+from __future__ import annotations
 
-TOOL_DEFINITIONS: list[dict[str, Any]] = [
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cod_doc.agent.adapters.base import ToolParam
+
+TOOL_DEFINITIONS: list[ToolParam] = [
     {
         "type": "function",
         "function": {

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 __all__ = [
     "UNSET",
@@ -147,7 +148,7 @@ def _effective(row: AssistAccessLevel, cfg: Config) -> AssistAccessLevel:
     return min(row, node, key=_level_index)
 
 
-def policy_get(session: Session, project_id: int, *, cfg: Config) -> AssistPolicy:
+def policy_get(session: Session, project_id: ProjectId, *, cfg: Config) -> AssistPolicy:
     """Политика проекта; строки нет — ``read`` (RFC 37 §15.2)."""
     model = session.get(AssistPolicyModel, project_id)
     policy = (
@@ -222,7 +223,7 @@ def allowed_ops(lens: _LensLike | None, mode: AssistMode | None, role: str) -> t
 
 def authorize(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     caller: Caller,
     action: Action,
@@ -276,7 +277,7 @@ def _snapshot(policy: AssistPolicy) -> dict[str, str | int | None]:
 
 def policy_set(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     caller: Caller,
     access_level: AssistAccessLevel | None = None,
@@ -293,11 +294,11 @@ def policy_set(
         "tokens_per_day": tokens_per_day,
         "tokens_per_member_day": tokens_per_member_day,
     }
-    values: dict[str, str | int | None] = {
+    values: dict[str, AssistAccessLevel | int | None] = {
         k: _limit(k, v) for k, v in given.items() if not isinstance(v, Unset)
     }
     if access_level is not None:
-        values["access_level"] = AssistAccessLevel(access_level).value
+        values["access_level"] = AssistAccessLevel(access_level)
     old = _snapshot(before)
     values = {k: v for k, v in values.items() if v != old[k]}
     if not values:
@@ -327,6 +328,6 @@ def policy_set(
         search_service.reindex_assist_project(
             session, project_id, assist_level=after.effective_level
         )
-    if values.get("access_level") == AssistAccessLevel.OFF.value:
+    if values.get("access_level") == AssistAccessLevel.OFF:
         store.request_cancel_active(session, project_id)
     return after

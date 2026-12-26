@@ -55,6 +55,8 @@ Caller owns the transaction.
 from __future__ import annotations
 
 from ._types import (
+    DriftIssuePayload,
+    DriftPayload,
     DriftReport,
     DriftStatus,
     ExportGuardError,
@@ -73,6 +75,8 @@ from .import_doc import import_document
 from .render import render_markdown
 
 __all__ = [
+    "DriftIssuePayload",
+    "DriftPayload",
     "DriftReport",
     "DriftStatus",
     "ExportGuardError",

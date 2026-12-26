@@ -51,9 +51,9 @@ from __future__ import annotations
 import os
 import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 
 from cod_doc.domain.entities import actor_kind_for_author
 from cod_doc.infra.models import ActivityEventModel
@@ -63,12 +63,56 @@ from cod_doc.services import revision_service as rev
 from cod_doc.services.run_id import get_current_run_id
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy import Label
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from cod_doc.domain.entities import EntityKind, Revision
+    from cod_doc.domain.ids import ProjectId
+
+
+class ActivityEventPayload(TypedDict):
+    """Событие в JSON; ``payload`` у каждого ``kind`` свой."""
+
+    id: str
+    ts: str | None
+    actor_kind: str
+    actor_id: str | None
+    run_id: str | None
+    kind: str
+    scope_kind: str | None
+    scope_id: str | None
+    payload: dict[str, object]
+    summary: str | None
+
+
+class ActivityPagePayload(TypedDict):
+    items: list[ActivityEventPayload]
+    total: int
+    limit: int
+    offset: int
+
+
+class _ActivityDimensions(TypedDict, total=False):
+    day: str
+    actor_kind: str
+    kind: str
+    scope_kind: str | None
+
+
+class ActivitySummaryPayload(_ActivityDimensions):
+    """Строка ``summarize``: заполнены только ключи из ``group_by``, в его порядке."""
+
+    n: int
+
+
+class RevisionAnnotatedPayload(TypedDict):
+    """``payload`` события ``revision.annotated``: пишет куратор, читает лента ревизий."""
+
+    revision_id: str
+    summary: str
+    questions: list[str]
 
 
 def _uuid7() -> str:
@@ -96,7 +140,7 @@ def _make_id() -> str:
 
 def emit(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     *,
     actor_kind: str = "system",
@@ -104,7 +148,7 @@ def emit(
     run_id: str | None = None,
     scope_kind: str | None = None,
     scope_id: str | None = None,
-    payload: dict[str, Any] | None = None,
+    payload: Mapping[str, object] | None = None,
     summary: str | None = None,
     ts: datetime | None = None,
     preauthorized: bool = False,
@@ -148,7 +192,7 @@ def emit(
         kind=kind,
         scope_kind=scope_kind,
         scope_id=scope_id,
-        payload=payload or {},
+        payload=dict(payload or {}),
         summary=summary,
     )
     session.add(event)
@@ -167,13 +211,13 @@ def _actor_kind_for_author(author: str) -> str:
 
 def emit_for_write(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: str,
     author: str,
     *,
     scope_kind: str | None = None,
     scope_id: str | None = None,
-    payload: dict[str, Any] | None = None,
+    payload: Mapping[str, object] | None = None,
     summary: str | None = None,
     preauthorized: bool = False,
 ) -> ActivityEventModel:
@@ -200,7 +244,7 @@ def emit_for_write(
 def write_revision_and_emit_event(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -211,7 +255,7 @@ def write_revision_and_emit_event(
     activity_kind: str,
     activity_scope_kind: str | None = None,
     activity_scope_id: str | None = None,
-    activity_payload: dict[str, Any] | None = None,
+    activity_payload: Mapping[str, object] | None = None,
     activity_summary: str | None = None,
     preauthorized: bool = False,
 ) -> tuple[Revision, ActivityEventModel]:
@@ -248,7 +292,7 @@ def write_revision_and_emit_event(
 
 def list_events(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     scope_kind: str | None = None,
     scope_id: str | None = None,
@@ -259,7 +303,7 @@ def list_events(
     until: datetime | None = None,
     limit: int = 50,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> ActivityPagePayload:
     """Paginated event list, newest first."""
     base = select(ActivityEventModel).where(ActivityEventModel.project_id == project_id)
     count_q = (
@@ -318,12 +362,12 @@ _SIMPLE_GROUP_COLUMNS: dict[str, InstrumentedAttribute[str] | InstrumentedAttrib
 
 def summarize(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     since: datetime,
     until: datetime | None = None,
     group_by: Sequence[str],
-) -> list[dict[str, Any]]:
+) -> list[ActivitySummaryPayload]:
     """Aggregate activity events with a single GROUP BY query (RFC 27 F9).
 
     Заменяет прямой SQL «события за N дней по дням и actor_kind»: один
@@ -339,10 +383,10 @@ def summarize(
         allowed = ", ".join(SUMMARY_GROUP_BY)
         raise ValueError(f"invalid group_by {list(group_by)!r}; допустимые ключи: {allowed}")
 
-    columns: list[Label[Any] | InstrumentedAttribute[str] | InstrumentedAttribute[str | None]] = []
+    columns: list[Label[str] | InstrumentedAttribute[str] | InstrumentedAttribute[str | None]] = []
     for key in group_by:
         if key == "day":
-            columns.append(func.date(ActivityEventModel.ts).label("day"))
+            columns.append(func.date(ActivityEventModel.ts, type_=String).label("day"))
         else:
             columns.append(_SIMPLE_GROUP_COLUMNS[key])
 
@@ -355,23 +399,29 @@ def summarize(
         stmt = stmt.where(ActivityEventModel.ts <= until)
     stmt = stmt.group_by(*columns).order_by(*columns)
 
-    result: list[dict[str, Any]] = []
+    result: list[ActivitySummaryPayload] = []
     for row in session.execute(stmt).mappings():
-        item: dict[str, Any] = {}
+        item: _ActivityDimensions = {}
         for key in group_by:
-            value = row[key]
-            item[key] = str(value) if key == "day" else value
-        item["n"] = int(row["n"])
-        result.append(item)
+            match key:
+                case "day":
+                    item["day"] = str(row[key])
+                case "actor_kind":
+                    item["actor_kind"] = row[key]
+                case "kind":
+                    item["kind"] = row[key]
+                case "scope_kind":
+                    item["scope_kind"] = row[key]
+        result.append({**item, "n": int(row["n"])})
     return result
 
 
 def events_for_run(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     run_id: str,
     limit: int = 200,
-) -> list[dict[str, Any]]:
+) -> list[ActivityEventPayload]:
     """All activity events for a single agent run, oldest first."""
     rows = session.execute(
         select(ActivityEventModel)
@@ -385,7 +435,7 @@ def events_for_run(
     return [_event_to_dict(e) for e in rows]
 
 
-def _event_to_dict(e: ActivityEventModel) -> dict[str, Any]:
+def _event_to_dict(e: ActivityEventModel) -> ActivityEventPayload:
     return {
         "id": e.id,
         "ts": e.ts.isoformat() if e.ts else None,

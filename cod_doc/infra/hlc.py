@@ -44,6 +44,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Connection
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Счётчик — четыре десятичных знака формата §10.1.
 MAX_COUNTER = 9999
 #: Миллисекунды — тринадцать знаков: хватает до 2286 года.
@@ -184,7 +186,7 @@ _INSERT_SELF = text(
 
 
 def self_replica(
-    session: Session | Connection, project_id: int, *, label: str | None = None
+    session: Session | Connection, project_id: ProjectId, *, label: str | None = None
 ) -> str:
     """uid своей реплики проекта; создаёт её (``is_self = 1``) при первом вызове.
 

@@ -13,15 +13,54 @@ Tools
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
+from cod_doc.domain.entities import (
+    OnFinding,
+    RoutineCatchUp,
+    RoutineConcurrency,
+    RoutineRunStatus,
+    RoutineTrigger,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
+    from cod_doc.services.routine_service import Routine, RoutineRun
 
-def _routine_to_dict(r: Any) -> dict[str, Any]:
+
+class RoutinePayload(TypedDict):
+    name: str
+    enabled: bool
+    trigger: RoutineTrigger | str
+    cron: str | None
+    check_name: str
+    check_args: dict[str, object]
+    on_finding: OnFinding | str
+    concurrency: RoutineConcurrency | str
+    catch_up: RoutineCatchUp | str
+    created: str | None
+    last_updated: str | None
+
+
+class RoutineRunPayload(TypedDict):
+    row_id: int
+    routine_id: int
+    started_at: str | None
+    finished_at: str | None
+    status: RoutineRunStatus | str
+    findings_count: int
+    created_task_id: str | None
+    error: str | None
+    run_id: str | None
+
+
+class RoutineDeletedPayload(TypedDict):
+    deleted: str
+
+
+def _routine_to_dict(r: Routine) -> RoutinePayload:
     return {
         "name": r.name,
         "enabled": r.enabled,
@@ -37,7 +76,7 @@ def _routine_to_dict(r: Any) -> dict[str, Any]:
     }
 
 
-def _run_to_dict(r: Any) -> dict[str, Any]:
+def _run_to_dict(r: RoutineRun) -> RoutineRunPayload:
     return {
         "row_id": r.row_id,
         "routine_id": r.routine_id,
@@ -57,14 +96,14 @@ def register(mcp: FastMCP) -> None:
         project: str,
         name: str,
         check_name: str,
-        trigger: str = "cron",
+        trigger: RoutineTrigger = RoutineTrigger.CRON,
         cron: str | None = None,
-        check_args: dict[str, Any] | None = None,
-        on_finding: str = "comment_only",
-        concurrency: str = "skip",
-        catch_up: str = "run_latest",
+        check_args: dict[str, object] | None = None,
+        on_finding: OnFinding = OnFinding.COMMENT_ONLY,
+        concurrency: RoutineConcurrency = RoutineConcurrency.SKIP,
+        catch_up: RoutineCatchUp = RoutineCatchUp.RUN_LATEST,
         enabled: bool = True,
-    ) -> dict[str, Any]:
+    ) -> RoutinePayload:
         """Register a new routine.
 
         check_name: one of {approval_stale, stale_refs, link_integrity,
@@ -102,7 +141,7 @@ def register(mcp: FastMCP) -> None:
         return _routine_to_dict(r)
 
     @mcp.tool(name="routine_list")
-    def routine_list(project: str, enabled_only: bool = False) -> list[dict[str, Any]]:
+    def routine_list(project: str, enabled_only: bool = False) -> list[RoutinePayload]:
         """List all routines in a project."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import routine_service
@@ -114,7 +153,7 @@ def register(mcp: FastMCP) -> None:
         return [_routine_to_dict(r) for r in rows]
 
     @mcp.tool(name="routine_get")
-    def routine_get(project: str, name: str) -> dict[str, Any] | None:
+    def routine_get(project: str, name: str) -> RoutinePayload | None:
         """Get a single routine by name (returns null if not found)."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import routine_service
@@ -130,7 +169,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         name: str,
         enabled: bool,
-    ) -> dict[str, Any]:
+    ) -> RoutinePayload:
         """Enable or disable a routine without removing it."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import routine_service
@@ -151,7 +190,7 @@ def register(mcp: FastMCP) -> None:
         return _routine_to_dict(r)
 
     @mcp.tool(name="routine_delete")
-    def routine_delete(project: str, name: str) -> dict[str, Any]:
+    def routine_delete(project: str, name: str) -> RoutineDeletedPayload:
         """Delete a routine (cascades to routine_run history)."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import routine_service
@@ -167,7 +206,7 @@ def register(mcp: FastMCP) -> None:
         return {"deleted": name}
 
     @mcp.tool(name="routine_run_now")
-    def routine_run_now(project: str, name: str) -> dict[str, Any]:
+    def routine_run_now(project: str, name: str) -> RoutineRunPayload:
         """Manually fire a routine; returns the RoutineRun row.
 
         Concurrency 'skip': returns the existing 'running' row if any,
@@ -191,7 +230,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         name: str,
         limit: int = 20,
-    ) -> list[dict[str, Any]]:
+    ) -> list[RoutineRunPayload]:
         """Recent RoutineRun rows for a routine, newest first."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import routine_service

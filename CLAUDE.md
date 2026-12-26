@@ -253,6 +253,15 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
   `update_status` падает, если не передан `via_checkout=True`. `complete()`
   сам делает checkout-ногу (ADO-038), так что закрывать задачу из `todo`
   по-прежнему можно.
+- **Типы вместо `Any`** (DEBT-079…083). Ответ, который собираем мы, —
+  `TypedDict` с именем `<Понятие>Payload` рядом с сервисом-владельцем; чужой ввод —
+  pydantic; произвольный JSON — `domain/json_types.py`; идентификаторы —
+  `NewType` из `domain/ids.py` (`ProjectId` не перепутать с `row_id` задачи).
+  Колонка с закрытым словарём — `StrEnumType` (`infra/models/types.py`):
+  неизвестное значение читается строкой с предупреждением в лог, поэтому
+  сравнивай `==`, а не `is`, и в JSON отдавай `str(x)`, а не `.value`.
+  Параметр тула со своей подсказкой или алиасом — `Annotated[str, one_of(Enum)]`
+  (`mcp/tools/_params.py`).
 - **Write-path обязан оставлять след (ADO-040).** Мутирующие сервисы пишут
   revision и activity event одним атомарным вызовом
   `activity_service.write_revision_and_emit_event` (или `emit_for_write` там,
@@ -375,6 +384,9 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
 | `infra/test_task_status_canonicalisation_migration.py` | бэкфилл 0037 сводит легаси-написания в канон, ready-множество при этом не гаснет |
 | `services/test_task_status_write_canonicalisation.py` | ни один write-путь не пишет легаси-написание статуса в `task.status` |
 | `services/test_services_layering.py`, `api/test_web_layer_imports.py` | слои не импортируют вверх |
+| `services/test_explicit_any_ceiling.py` | явных `Any` в `cod_doc/` не больше `CEILING` по файлам, потолок плотный, исключений ANN401 в `pyproject.toml` нет (DEBT-083) |
+| `test_mcp_closed_params_have_enum.py` | параметр MCP-тула с закрытым словарём несёт `enum` в схеме, открытые — в `OPEN` с причиной; у каждой схемы ответа корень `type: object`, без него клиент отвергает весь `tools/list` (DEBT-079) |
+| `conftest.py::mcp_payload_parity` | у каждого вызванного в тестах MCP-тула `structuredContent` равен ответу: ключ, забытый в `TypedDict`, FastMCP молча выбрасывает (DEBT-082) |
 | `services/test_services_import_cycles.py` | самая большая компонента циклов импортов в `services` (с импортами в телах функций) не больше `MAX_SCC_SIZE`, и потолок плотный (SVC-006) |
 | `services/test_doc_events.py` | точки входа (CLI, MCP, web) зовут `event_wiring.install()`; `doc_service` не импортирует `link_service`; событие без подписчика падает (SVC-007) |
 | `services/test_project_lookup_single_source.py` | `cod_doc/{cli,api,mcp}` не ищут проект по слагу сами: только `services.project_lookup` (в CLI — `cli/_common.require_project_id[_click]`) (SVC-008) |

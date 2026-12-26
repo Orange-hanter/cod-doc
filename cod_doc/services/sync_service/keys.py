@@ -88,6 +88,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service.changeset import Op
     from cod_doc.services.sync_service.merge import Context, KeyClash
 
@@ -109,7 +110,7 @@ type Stamp = tuple[str, str]
 # --- общее ------------------------------------------------------------------------
 
 
-def _project(session: Session, project_id: int) -> _local.ProjectRef:
+def _project(session: Session, project_id: ProjectId) -> _local.ProjectRef:
     proj = session.get_one(ProjectModel, project_id)
     return _local.ProjectRef(row_id=proj.row_id, uid=str(proj.uid), slug=proj.slug)
 
@@ -122,7 +123,7 @@ def _equal(a: object, b: object) -> bool:
     return canonical_json(cast("FieldValue", a)) == canonical_json(cast("FieldValue", b))
 
 
-def _ops(session: Session, project_id: int, table: str, uid: str) -> list[SyncOpModel]:
+def _ops(session: Session, project_id: ProjectId, table: str, uid: str) -> list[SyncOpModel]:
     return list(
         session.scalars(
             select(SyncOpModel)
@@ -397,7 +398,9 @@ def _points_to(
     return any(str(k.value) == kind and t == target for k, t in reg.ENTITY_KIND_TABLES.items())
 
 
-def _rekey_tail(session: Session, project_id: int, table: str, loser: str, survivor: str) -> None:
+def _rekey_tail(
+    session: Session, project_id: ProjectId, table: str, loser: str, survivor: str
+) -> None:
     """Свой хвост — на выжившего: ``entity_uid`` и ссылки; история — только ``entity_uid``.
 
     История (упакованные операции) больше не уезжает; переписать её

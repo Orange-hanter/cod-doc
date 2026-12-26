@@ -32,14 +32,16 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.core.hash_calc import HashFinding
     from cod_doc.domain.entities import Document
+    from cod_doc.domain.ids import ProjectId
 
 #: Вид события в ``activity_event`` — рядом с ``doc.exported``.
 EVENT_KIND = "master.hashes_updated"
 
 
 def _master_document(
-    session: Session, project_id: int, master_path: Path, root_path: Path
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
 ) -> Document | None:
     """Документ проекта, чья проекция — ``master_path``; None, если не заведён."""
     if not master_path.is_relative_to(root_path):
@@ -48,12 +50,16 @@ def _master_document(
     return doc_service.get_by_path(session, project_id, rel)
 
 
-def registry_in_db(session: Session, project_id: int, master_path: Path, root_path: Path) -> bool:
+def registry_in_db(
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
+) -> bool:
     """Заведён ли ``MASTER.md`` документом проекта — то есть пишет ли пересчёт в БД."""
     return _master_document(session, project_id, master_path, root_path) is not None
 
 
-def registry_text(session: Session, project_id: int, master_path: Path, root_path: Path) -> str:
+def registry_text(
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
+) -> str:
     """Текст реестра: тело документа из БД, иначе файл; нет ни того ни другого — ``""``."""
     doc = _master_document(session, project_id, master_path, root_path)
     if doc is not None and doc.row_id is not None:
@@ -62,15 +68,15 @@ def registry_text(session: Session, project_id: int, master_path: Path, root_pat
 
 
 def stale_refs(
-    session: Session, project_id: int, master_path: Path, root_path: Path
-) -> list[dict[str, str]]:
+    session: Session, project_id: ProjectId, master_path: Path, root_path: Path
+) -> list[HashFinding]:
     """Находки реестра ``BROKEN`` / ``STALE`` — по тому реестру, что авторитетен."""
     return stale_refs_in(registry_text(session, project_id, master_path, root_path), root_path)
 
 
 def update_master_hashes(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     master_path: Path,
     *,
     author: str,

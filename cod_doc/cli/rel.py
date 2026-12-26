@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 
@@ -48,7 +48,7 @@ def _guard() -> Iterator[None]:
         raise click.ClickException(str(exc)) from None
 
 
-def _emit(payload: Any) -> None:  # noqa: ANN401 — любая JSON-сериализуемая структура
+def _emit(payload: object) -> None:
     """``--json`` идёт через click.echo: rich перенёс бы и разметил значения (ADO-176)."""
     click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 

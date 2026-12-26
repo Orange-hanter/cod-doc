@@ -5,19 +5,25 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
+
+from cod_doc.api.deps import ProjectDb
+from cod_doc.domain.ids import ProjectId
+from cod_doc.services.serializers import PersonaRefPayload
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
+    from cod_doc.domain.entities import StorySection
+
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_STORIES_LIST, assist_target
 from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
@@ -258,7 +264,63 @@ STORY_SORT = SortSpec(
 )
 
 
-def _status_meta(items: list[dict[str, Any]]) -> str:
+class PersonaChip(PersonaRefPayload):
+    hue: str
+
+
+class StoryCard(TypedDict):
+    story_id: str
+    persona: str
+    persona_hue: str
+    acted_by: list[PersonaChip]
+    concerns: list[PersonaChip]
+    tags: list[str]
+    narrative: str
+    parsed: dict[str, str]
+    section: str
+    status: str
+    status_label: str
+    priority: str
+    tasks_total: int
+    tasks_done: int
+    plan_scopes: list[str]
+    last_updated: str
+    mark: NotRequired[str]
+
+
+class StoryGroup(TypedDict):
+    key: str
+    label: str
+    hue: str
+    stories: list[StoryCard]
+    summary: dict[str, object] | None
+    collapsed: NotRequired[bool]
+    module: NotRequired[StorySection | None]
+    analyzable: NotRequired[bool]
+    meta: NotRequired[str]
+
+
+class GroupMeta(TypedDict):
+    label: str
+    hue: str
+    kind: str
+
+
+class StatusCount(TypedDict):
+    status: str
+    label: str
+    count: int
+
+
+class ContextDoc(TypedDict):
+    doc_key: str
+    type: str
+    status: str
+    updated_at: datetime | None
+    is_fresh: bool
+
+
+def _status_meta(items: list[StoryCard]) -> str:
     """Сводка статусов группы для свёрнутого заголовка: «черновик 4 · готова к работе 18».
 
     Правило масштаба 1 (доска «Ledger · Масштаб»): у Restate до 55 историй в
@@ -269,7 +331,7 @@ def _status_meta(items: list[dict[str, Any]]) -> str:
     return " · ".join(f"{c['label']} {c['count']}" for c in _status_counts(items))
 
 
-def _status_counts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _status_counts(items: list[StoryCard]) -> list[StatusCount]:
     """Встретившиеся состояния историй со счётчиком, по порядку пути истории."""
     counts = Counter(item["status"] for item in items)
     return [
@@ -295,9 +357,9 @@ _RETURN_LABELS = {
 }
 
 
-def _transitions(status: UserStoryStatus) -> list[dict[str, Any]]:
+def _transitions(status: UserStoryStatus) -> list[dict[str, object]]:
     """Кнопки страницы истории: все переходы из ``status``."""
-    out = []
+    out: list[dict[str, object]] = []
     for target in ALLOWED_TRANSITIONS[status]:
         needs_reason = (status, target) in REASON_REQUIRED
         out.append(
@@ -318,8 +380,8 @@ _NO_ROLE = "Без роли"
 
 
 def _persona_groups(
-    enriched: list[dict[str, Any]], *, actors_only: bool, by_title: bool
-) -> list[dict[str, Any]]:
+    enriched: list[StoryCard], *, actors_only: bool, by_title: bool
+) -> list[StoryGroup]:
     """Группы ``?group_by=persona`` по рёбрам acted_by/concerns (RFC 42 §3.5).
 
     История — в группе каждого исполнителя и (без ``actors_only``) каждого
@@ -330,11 +392,11 @@ def _persona_groups(
     Порядок: ``everyone`` первой, ``system`` последней; между ними по числу
     историй-исполнителей или по алфавиту при ``by_title``.
     """
-    buckets: dict[str, list[dict[str, Any]]] = {}
-    meta: dict[str, dict[str, Any]] = {}
+    buckets: dict[str, list[StoryCard]] = {}
+    meta: dict[str, GroupMeta] = {}
     actors: dict[str, int] = {}
 
-    def place(label: str, hue_key: str, kind: str, story: dict[str, Any]) -> str:
+    def place(label: str, hue_key: str, kind: str, story: StoryCard) -> str:
         key = label.casefold()
         if kind or key not in meta:  # роль справочника перекрывает одноимённую строку
             meta[key] = {"label": label, "hue": _persona_hue(hue_key), "kind": kind}
@@ -378,7 +440,7 @@ def _persona_groups(
 def stories_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     group_by: str = "section",
     group_order: str = "count",
     actors_only: bool = False,
@@ -407,7 +469,7 @@ def stories_list(
     # last generation, so the user can spot stale / missing context BEFORE
     # spending tokens.
     last_gen = _read_last_gen(slug)
-    context_docs: list[dict[str, Any]] = []
+    context_docs: list[ContextDoc] = []
     context_docs_fresh = 0
     for d in docs_svc.list_for_project(session, project_db_id):
         is_fresh = bool(last_gen and d.last_updated and d.last_updated > last_gen)
@@ -416,8 +478,8 @@ def stories_list(
         context_docs.append(
             {
                 "doc_key": d.doc_key,
-                "type": d.type.value,
-                "status": d.status.value,
+                "type": str(d.type),
+                "status": str(d.status),
                 "updated_at": d.last_updated,
                 "is_fresh": is_fresh,
             }
@@ -477,16 +539,18 @@ def stories_list(
         "audit-report": "Close-out of an audit or a plan section.",
         "journal": "Dated running log kept by a person or an agent.",
     }
-    by_type: dict[str, list[dict[str, Any]]] = {}
+    by_type: dict[str, list[ContextDoc]] = {}
     for context_doc in context_docs:
         by_type.setdefault(context_doc["type"], []).append(context_doc)
     # Sort docs within each type bucket by recency, then put fresh ones first.
     # Two-pass with a stable sort: the second pass becomes the primary key.
     for type_docs in by_type.values():
-        type_docs.sort(key=lambda x: x["updated_at"] or "", reverse=True)
+        type_docs.sort(
+            key=lambda x: x["updated_at"].isoformat() if x["updated_at"] else "", reverse=True
+        )
         type_docs.sort(key=lambda x: not x["is_fresh"])
 
-    context_types: list[dict[str, Any]] = [
+    context_types: list[dict[str, object]] = [
         {
             "type": t,
             "role": _type_roles.get(t, ""),
@@ -499,7 +563,7 @@ def stories_list(
     # Coverage cache — populated by POST /stories/coverage/analyze, displayed
     # inline so the user can see prior recommendations without re-running.
     coverage_path = proj.entry.cod_doc_dir / "context_coverage.json"
-    coverage: dict[str, Any] | None = None
+    coverage: object = None
     if coverage_path.exists():
         try:
             coverage = json.loads(coverage_path.read_text())
@@ -509,10 +573,8 @@ def stories_list(
     # ADO-143: реестр секций проекта. Один запрос, дальше только словари —
     # раскладка по бакетам и порядок групп берутся отсюда, а не из прозы.
     section_rows = stories.list_sections(session, project_db_id)
-    section_titles: dict[int, dict[str, Any]] = {
-        sec.row_id: {"key": sec.key, "title": sec.title, "position": sec.position}
-        for sec in section_rows
-        if sec.row_id is not None
+    section_keys: dict[int, str] = {
+        sec.row_id: sec.key for sec in section_rows if sec.row_id is not None
     }
     section_order: dict[str, int] = {sec.key: sec.position for sec in section_rows}
     section_by_key = {sec.key: sec for sec in section_rows}
@@ -523,7 +585,7 @@ def stories_list(
 
     # Lookups for task counts + the set of plans linked tasks live in.
     # One pass per story — N+1, but story counts in real projects are small.
-    enriched: list[dict[str, Any]] = []
+    enriched: list[StoryCard] = []
     for s in rows:
         story_tags = tags_of.get(s.story_id, [])
         if tag and tag not in story_tags:
@@ -533,7 +595,7 @@ def stories_list(
             stories.list_tasks(session, s.story_id, project_id=project_db_id) if s.row_id else []
         )
         tasks_total = len(linked)
-        tasks_done = sum(1 for t in linked if t.status.value == "done")
+        tasks_done = sum(1 for t in linked if t.status == "done")
         plan_ids_seen: set[int] = set()
         plan_scopes: list[str] = []
         for t in linked:
@@ -547,7 +609,7 @@ def stories_list(
         parsed = _parse_narrative(s.narrative)
         # ADO-143: хранимая секция — источник истины. Вывод из прозы остаётся
         # только для историй, которым секцию ещё не проставили.
-        section = section_titles.get(s.section_id, {}).get("key") if s.section_id else None
+        section = section_keys.get(s.section_id) if s.section_id else None
         if section is None:
             legacy = _section_of(parsed.get("id_hint", ""))
             section = legacy or NO_SECTION
@@ -563,9 +625,9 @@ def stories_list(
                 "narrative": s.narrative,
                 "parsed": parsed,
                 "section": section,
-                "status": s.status.value,
+                "status": str(s.status),
                 "status_label": STATUS_LABELS[s.status],
-                "priority": s.priority.value,
+                "priority": str(s.priority),
                 "tasks_total": tasks_total,
                 "tasks_done": tasks_done,
                 "plan_scopes": plan_scopes,
@@ -585,7 +647,7 @@ def stories_list(
 
     summary_path = proj.entry.cod_doc_dir / "section_summaries.json"
     sort = sort_state(request, STORY_SORT)
-    groups: list[dict[str, Any]] = []
+    groups: list[StoryGroup] = []
     if group_by == "persona":
         groups = _persona_groups(enriched, actors_only=actors_only, by_title=group_order == "title")
         for grp in groups:
@@ -601,7 +663,7 @@ def stories_list(
             }
         ]
     else:  # section (default)
-        section_bucket: dict[str, list[dict[str, Any]]] = {}
+        section_bucket: dict[str, list[StoryCard]] = {}
         for st in enriched:
             section_bucket.setdefault(st["section"], []).append(st)
 
@@ -691,7 +753,7 @@ def stories_list(
 def stories_generate(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     intent: str = Form(""),
 ) -> Response:
     """Run the AI generator over MASTER.md, return a draft-preview fragment."""
@@ -729,7 +791,7 @@ def stories_generate(
     return _drafts_fragment(request, proj.entry.name, catalog, drafts, notice)
 
 
-def _persona_catalog(session: Session, project_id: int) -> list[tuple[str, str, str]]:
+def _persona_catalog(session: Session, project_id: ProjectId) -> list[tuple[str, str, str]]:
     """Справочник ролей ``(key, title, kind)`` по названию — для промпта и выбора в форме."""
     personas = persona_lookup.all_for_project(session, project_id)
     return sorted(((p.key, p.title, p.kind) for p in personas), key=lambda p: p[1].casefold())
@@ -758,7 +820,7 @@ def _drafts_fragment(
 async def stories_save(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Persist the selected story drafts."""
     proj = get_project(slug)
@@ -836,7 +898,7 @@ def story_show(
     request: Request,
     slug: str,
     story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     proj = get_project(slug)
     session, project_db_id = db
@@ -934,7 +996,7 @@ def story_show(
 def stories_coverage_analyze(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Run AI coverage analysis over the project's doc inventory.
 
@@ -1018,7 +1080,7 @@ def stories_section_analyze(
     request: Request,
     slug: str,
     section_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Run AI summary for a single section and persist it.
 
@@ -1093,7 +1155,7 @@ def story_update_status(
     request: Request,
     slug: str,
     story_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     new_status: str = Form(...),
     reason: str = Form(""),
 ) -> Response:

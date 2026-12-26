@@ -27,6 +27,8 @@ from .parser import _MD_LINK_RE
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _rewrite_canonical_refs(body: str, old_doc_key: str, new_doc_key: str) -> str:
     """Rewrite `[[doc:OLD]]` / `[[doc:OLD#anchor]]` → `[[doc:NEW…]]`."""
@@ -97,7 +99,7 @@ def _rewrite_markdown_relative_refs(
 def rename_cascade(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     old_doc_key: str,
     new_doc_key: str,
     author: str,
@@ -156,7 +158,7 @@ def rename_cascade(
 def _rename_cascade_locked(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     old_doc_key: str,
     new_doc_key: str,
     author: str,

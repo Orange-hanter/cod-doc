@@ -42,7 +42,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -58,6 +58,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config, ProjectEntry
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
 
 __all__ = [
     "KIND_AGENT",
@@ -245,7 +247,7 @@ def upgrade_store(url: str | None = None) -> str | None:
     return init_store(final)
 
 
-def _store_project_id(session: Session, *, create: bool = True) -> int | None:
+def _store_project_id(session: Session, *, create: bool = True) -> ProjectId | None:
     row_id = session.scalar(select(ProjectModel.row_id).where(ProjectModel.slug == STORE_SLUG))
     if row_id is None and create:
         msg = "хранилище доступа не инициализировано: cod-doc access init"
@@ -260,7 +262,7 @@ def _emit(
     *,
     scope_kind: str,
     scope_id: str,
-    payload: dict[str, Any],
+    payload: JsonObject,
 ) -> None:
     project_id = _store_project_id(session)
     assert project_id is not None  # create=True бросает раньше

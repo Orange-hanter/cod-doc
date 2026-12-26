@@ -18,8 +18,10 @@ from cod_doc.infra.models import StoryLinkModel, UserStoryModel
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def story_id_for_task(session: Session, *, project_id: int, task_id: str) -> str | None:
+
+def story_id_for_task(session: Session, *, project_id: ProjectId, task_id: str) -> str | None:
     """``story_id`` истории проекта со ссылкой ``story_link`` на ``task_id``, или None.
 
     Ссылок может быть несколько — берётся первая строка, как и раньше во всех

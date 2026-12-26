@@ -6,18 +6,26 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
+from cod_doc.domain.roadmap import QueueItemKind
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import one_of
+from cod_doc.services.queue_service import QueueItemPayload, TransferHintPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 
+class QueueListPayload(TypedDict):
+    total: int
+    items: list[QueueItemPayload]
+    transfer_hints: list[TransferHintPayload]
+
+
 def register(mcp: FastMCP) -> None:
     @mcp.tool(name="queue_list")
-    def queue_list(project: str, limit: int = 50) -> dict[str, Any]:
+    def queue_list(project: str, limit: int = 50) -> QueueListPayload:
         """The project's single work queue: stories, RFC plans and support tasks.
 
         ``kind`` is ``story`` (status ready / in_progress / in_review), ``plan``
@@ -42,21 +50,21 @@ def register(mcp: FastMCP) -> None:
             hints = queue_service.transfer_hints(session, project_id=project_id)
         return {
             "total": len(items),
-            "items": [asdict(i) for i in items[: max(limit, 0)]],
-            "transfer_hints": [asdict(h) for h in hints],
+            "items": [queue_service.item_to_payload(i) for i in items[: max(limit, 0)]],
+            "transfer_hints": [queue_service.hint_to_payload(h) for h in hints],
         }
 
     @mcp.tool(name="queue_move")
     def queue_move(
         project: str,
-        kind: str,
+        kind: Annotated[str, one_of(QueueItemKind)],
         ref: str,
         before: str | None = None,
         after: str | None = None,
         position: int | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> QueueItemPayload:
         """Move one item of the work queue (see ``queue_list``).
 
         Pass exactly one target: ``before`` / ``after`` — another item as
@@ -72,7 +80,7 @@ def register(mcp: FastMCP) -> None:
 
         sf, _ = session_factory(project)
         with transactional(sf) as session:
-            return asdict(
+            return queue_service.item_to_payload(
                 queue_service.move(
                     session,
                     project_id=require_project_id(session, project),

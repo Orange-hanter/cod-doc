@@ -5,9 +5,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-import json
 import logging
-from typing import Any
+from typing import TypedDict
 
 from fastapi import (
     APIRouter,
@@ -18,6 +17,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from pydantic import BaseModel, ValidationError
 
 from cod_doc.agent.orchestrator import Orchestrator
 from cod_doc.api.deps import get_config, get_project, webhook_registry
@@ -28,11 +28,41 @@ logger = logging.getLogger("cod_doc.api")
 router = APIRouter(prefix="/api")
 
 
+class _GithubRepository(BaseModel):
+    html_url: str | None = None
+    url: str | None = None
+    ssh_url: str | None = None
+    clone_url: str | None = None
+    git_url: str | None = None
+
+
+class _GithubPush(BaseModel):
+    """Читаемая часть push-события GitHub; прочие поля игнорируются."""
+
+    ref: str | None = None
+    repository: _GithubRepository | None = None
+
+
+class WebhookRegisteredPayload(TypedDict):
+    registered: str
+    project: str
+
+
+class WebhookPayload(TypedDict):
+    repo_url: str
+    project: str
+    has_secret: bool
+
+
+class WebhookDeletedPayload(TypedDict):
+    deleted: str
+
+
 # ── Webhook management ────────────────────────────────────────────────────────
 
 
 @router.post("/webhooks", status_code=201)
-def register_webhook(data: WebhookRegister) -> dict[str, Any]:
+def register_webhook(data: WebhookRegister) -> WebhookRegisteredPayload:
     cfg = get_config()
     if not cfg.get_project(data.project_name):
         raise HTTPException(404, f"Проект не найден: {data.project_name}")
@@ -44,7 +74,7 @@ def register_webhook(data: WebhookRegister) -> dict[str, Any]:
 
 
 @router.get("/webhooks")
-def list_webhooks() -> list[dict[str, Any]]:
+def list_webhooks() -> list[WebhookPayload]:
     return [
         {"repo_url": url, "project": info["project"], "has_secret": bool(info["secret"])}
         for url, info in webhook_registry.items()
@@ -52,7 +82,7 @@ def list_webhooks() -> list[dict[str, Any]]:
 
 
 @router.delete("/webhooks")
-def delete_webhook(repo_url: str) -> dict[str, Any]:
+def delete_webhook(repo_url: str) -> WebhookDeletedPayload:
     if repo_url not in webhook_registry:
         raise HTTPException(404, f"Webhook не найден: {repo_url}")
     del webhook_registry[repo_url]
@@ -68,23 +98,21 @@ async def github_webhook(
     background_tasks: BackgroundTasks,
     x_hub_signature_256: str | None = Header(default=None),
     x_github_event: str = Header(default="push"),
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Принять GitHub push webhook и запустить агента для соответствующего проекта."""
     body = await request.body()
 
     try:
-        payload = json.loads(body)
-    except json.JSONDecodeError as exc:
+        payload = _GithubPush.model_validate_json(body)
+    except ValidationError as exc:
         raise HTTPException(400, "Невалидный JSON payload") from exc
 
-    repo_url: str = payload.get("repository", {}).get("html_url", "") or payload.get(
-        "repository", {}
-    ).get("url", "")
+    repository = payload.repository or _GithubRepository()
+    repo_url = repository.html_url or repository.url or ""
 
     entry = webhook_registry.get(repo_url)
     if not entry:
-        for alt_key in ("ssh_url", "clone_url", "git_url"):
-            alt = payload.get("repository", {}).get(alt_key, "")
+        for alt in (repository.ssh_url, repository.clone_url, repository.git_url):
             if alt and alt in webhook_registry:
                 entry = webhook_registry[alt]
                 break
@@ -105,7 +133,7 @@ async def github_webhook(
         return {"skipped": True, "event": x_github_event}
 
     project_name: str = entry["project"]
-    branch = payload.get("ref", "").replace("refs/heads/", "")
+    branch = (payload.ref or "").replace("refs/heads/", "")
     logger.info(
         "Webhook push получен",
         extra={"project": project_name, "event_type": "webhook", "tool": branch},

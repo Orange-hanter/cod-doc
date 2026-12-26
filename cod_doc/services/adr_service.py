@@ -29,12 +29,17 @@ import json
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict, overload
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import func, select
 
-from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.entities import (
+    ADRRelationKind,
+    ADRStatus,
+    ADRTaskRelation,
+    EntityKind,
+)
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     ADRDiagramModel,
@@ -55,6 +60,8 @@ from cod_doc.services.sync_service import leases
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import InstrumentedAttribute, Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 def _diff(op: str, **fields: object) -> str:
@@ -94,9 +101,110 @@ class ADRImmutableError(ValueError):
 # ----------------------------------------------------------------- #
 
 
+class AdrRelationPayload(TypedDict):
+    """Другая сторона связи ADR→ADR."""
+
+    adr_id: str
+    title: str
+    status: ADRStatus
+    kind: ADRRelationKind
+    reason: str | None
+
+
+class AdrRelationsPayload(TypedDict):
+    outgoing: list[AdrRelationPayload]
+    incoming: list[AdrRelationPayload]
+
+
+class AdrNodePayload(TypedDict):
+    adr_id: str
+    title: str
+    status: ADRStatus
+
+
+# Функциональная форма: ``from`` — ключевое слово.
+AdrEdgePayload = TypedDict("AdrEdgePayload", {"from": str, "to": str, "reason": str | None})
+AdrRelationEdgePayload = TypedDict(
+    "AdrRelationEdgePayload",
+    {"from": str, "to": str, "kind": ADRRelationKind, "reason": str | None},
+)
+
+
+class AdrGraphPayload(TypedDict):
+    nodes: list[AdrNodePayload]
+    edges: list[AdrEdgePayload]
+    relations: list[AdrRelationEdgePayload]
+
+
+class AdrDocRefPayload(TypedDict):
+    doc_key: str
+    title: str
+    heading: str
+    anchor: str
+
+
+class AdrTaskRefPayload(TypedDict):
+    task_id: str
+    title: str
+    status: str
+
+
+class AdrBacklinksPayload(TypedDict):
+    docs: list[AdrDocRefPayload]
+    tasks: list[AdrTaskRefPayload]
+    adrs: list[AdrNodePayload]
+
+
+class AdrReferenceCounts(TypedDict):
+    docs: int
+    tasks: int
+
+
+class AdrDiagramPayload(TypedDict):
+    position: int
+    title: str | None
+    mermaid: str
+
+
+class AdrTaskLinkPayload(TypedDict):
+    task_id: str
+    relation: ADRTaskRelation
+
+
+class AdrFieldsPayload(TypedDict):
+    """Поля самого решения."""
+
+    adr_id: str
+    title: str
+    status: ADRStatus
+    decided_at: str | None
+    context: str | None
+    decision: str | None
+    alternatives: str | None
+    consequences: str | None
+    author: str
+    topic: str | None
+    created: str | None
+    last_updated: str | None
+
+
+class AdrDetailPayload(AdrFieldsPayload):
+    """Решение с диаграммами и связями — ответ пишущих тулов ``adr_*``."""
+
+    diagrams: list[AdrDiagramPayload]
+    task_links: list[AdrTaskLinkPayload]
+    relations: AdrRelationsPayload
+
+
+class AdrCardPayload(AdrDetailPayload):
+    """Карточка: плюс кто ссылается на решение."""
+
+    referenced_by: AdrBacklinksPayload
+
+
 _ADR_ID_RE = re.compile(r"^ADR-\d{3}$")
-_LEGAL_STATUSES = {"proposed", "accepted", "superseded", "deprecated", "rejected"}
-_LEGAL_RELATIONS = {"implements", "invalidates", "discovers", "relates"}
+_LEGAL_STATUSES = {s.value for s in ADRStatus}
+_LEGAL_RELATIONS = {r.value for r in ADRTaskRelation}
 
 
 def _validate_adr_id(adr_id: str) -> None:
@@ -107,7 +215,7 @@ def _validate_adr_id(adr_id: str) -> None:
 _ADR_PREFIX = "ADR"
 
 
-def _next_adr_id(session: Session, project_id: int, *, consume: bool = False) -> str:
+def _next_adr_id(session: Session, project_id: ProjectId, *, consume: bool = False) -> str:
     """Assign ``ADR-NNN`` as max-existing-N + 1, zero-padded to 3.
 
     CLO-030: с настроенным remote — номер из аренды (``consume=True``) или
@@ -132,7 +240,7 @@ def _next_adr_id(session: Session, project_id: int, *, consume: bool = False) ->
     return f"ADR-{max_n + 1:03d}"
 
 
-def next_adr_id(session: Session, project_id: int) -> str:
+def next_adr_id(session: Session, project_id: ProjectId) -> str:
     """Какой ``ADR-NNN`` получит следующий ``create`` без явного id (ADO-235).
 
     Только подсказка для формы: между показом и сохранением номер может
@@ -141,7 +249,7 @@ def next_adr_id(session: Session, project_id: int) -> str:
     return _next_adr_id(session, project_id)
 
 
-def _require(session: Session, project_id: int, adr_id: str) -> ADRModel:
+def _require(session: Session, project_id: ProjectId, adr_id: str) -> ADRModel:
     row = get(session, project_id, adr_id)
     if row is None:
         raise ADRNotFoundError(f"ADR not found: {adr_id} (project_id={project_id})")
@@ -156,7 +264,7 @@ def _require(session: Session, project_id: int, adr_id: str) -> ADRModel:
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     status: str = "proposed",
     decided_at: date | None = None,
@@ -187,7 +295,7 @@ def create(
         project_id=project_id,
         adr_id=adr_id,
         title=title,
-        status=status,
+        status=ADRStatus(status),
         decided_at=decided_at,
         context=context,
         decision=decision,
@@ -223,7 +331,7 @@ def create(
     return row
 
 
-def get(session: Session, project_id: int, adr_id: str) -> ADRModel | None:
+def get(session: Session, project_id: ProjectId, adr_id: str) -> ADRModel | None:
     """ADR проекта; закреплённый провизорный ``ADR-~xxxx`` — по алиасу (CLO-030)."""
 
     def _by_id(value: str) -> ADRModel | None:
@@ -241,7 +349,7 @@ def get(session: Session, project_id: int, adr_id: str) -> ADRModel | None:
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     status: str | None = None,
 ) -> list[ADRModel]:
@@ -259,7 +367,7 @@ _TERMINAL_STATUSES = {"superseded", "deprecated", "rejected"}
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     title: str | None = None,
     status: str | None = None,
@@ -282,11 +390,13 @@ def update(
       raises ``ADRImmutableError``.
     """
     row = _require(session, project_id, adr_id)
-    changed: dict[str, Any] = {}
+    changed: dict[str, object] = {}
+    new_status: ADRStatus | None = None
     # Tentatively collect every requested change (no-op fields are dropped).
     if status is not None and status != row.status:
         if status not in _LEGAL_STATUSES:
             raise ValueError(f"invalid status {status!r}")
+        new_status = ADRStatus(status)
         changed["status"] = {"old": row.status, "new": status}
         # ARG-002 (RFC 34 F1): принятие без даты оставляло decided_at пустым —
         # так ADR-015 пролежал accepted без даты две недели. Дату ставит сервис,
@@ -316,7 +426,9 @@ def update(
     # Immutability gate: terminal states reject everything; ACCEPTED rejects
     # body/title/decided_at and any status change (use supersede/deprecate).
     if row.status in _TERMINAL_STATUSES:
-        raise ADRImmutableError(f"ADR {adr_id} is in terminal status {row.status!r}; cannot update")
+        raise ADRImmutableError(
+            f"ADR {adr_id} is in terminal status {str(row.status)!r}; cannot update"
+        )
     if row.status == "accepted":
         body_fields = set(changed) - {"status"}
         # An ACCEPTED ADR may not change any body/title field via update().
@@ -332,14 +444,14 @@ def update(
             raise ADRImmutableError(
                 f"ADR {adr_id} is ACCEPTED; use supersede() or deprecate() "
                 f"to leave this state (attempted status change to "
-                f"{changed['status']['new']!r})."
+                f"{str(status)!r})."
             )
 
     # All gates passed — apply changes.
-    if "status" in changed:
-        row.status = changed["status"]["new"]
-    if "title" in changed:
-        row.title = changed["title"]["new"]
+    if new_status is not None:
+        row.status = new_status
+    if title is not None and "title" in changed:
+        row.title = title
     if "decided_at" in changed:
         row.decided_at = decided_at
     if "context" in changed:
@@ -381,7 +493,7 @@ _SYNCABLE_FIELDS = ("title", "decided_at", "context", "decision", "alternatives"
 def sync_body(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     title: str | None = None,
     decided_at: date | None = None,
@@ -427,7 +539,7 @@ def sync_body(
         raise ValueError("clear_decided_at and decided_at are mutually exclusive")
     row = _require(session, project_id, adr_id)
 
-    incoming: dict[str, Any] = {
+    incoming: dict[str, object] = {
         "title": title,
         "decided_at": decided_at,
         "context": context,
@@ -435,7 +547,7 @@ def sync_body(
         "alternatives": alternatives,
         "consequences": consequences,
     }
-    changed: dict[str, Any] = {}
+    changed: dict[str, object] = {}
     for field in _SYNCABLE_FIELDS:
         value = incoming[field]
         if value is None or value == getattr(row, field):
@@ -486,7 +598,7 @@ def sync_body(
 def deprecate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     reason: str | None = None,
     author: str = "human",
@@ -502,10 +614,10 @@ def deprecate(
         return row
     if row.status in _TERMINAL_STATUSES:
         raise ADRImmutableError(
-            f"ADR {adr_id} is in terminal status {row.status!r}; cannot deprecate"
+            f"ADR {adr_id} is in terminal status {str(row.status)!r}; cannot deprecate"
         )
     old_status = row.status
-    row.status = "deprecated"
+    row.status = ADRStatus.DEPRECATED
     row.last_updated = datetime.now(UTC)
     session.flush()
     rev.write(
@@ -534,7 +646,7 @@ def deprecate(
 def add_diagram(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     mermaid: str,
     title: str | None = None,
@@ -544,7 +656,7 @@ def add_diagram(
     adr = _require(session, project_id, adr_id)
     if adr.status in _TERMINAL_STATUSES:
         raise ADRImmutableError(
-            f"ADR {adr_id} is in terminal status {adr.status!r}; "
+            f"ADR {adr_id} is in terminal status {str(adr.status)!r}; "
             f"diagrams can only be added to PROPOSED or ACCEPTED ADRs"
         )
     if position is None:
@@ -597,7 +709,7 @@ def add_diagram(
 def supersede(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     superseding_adr_id: str,
     superseded_adr_id: str,
     reason: str | None = None,
@@ -646,7 +758,7 @@ def supersede(
     # Flip old status.
     flipped = False
     if old.status != "superseded":
-        old.status = "superseded"
+        old.status = ADRStatus.SUPERSEDED
         old.last_updated = datetime.now(UTC)
         flipped = True
     session.flush()
@@ -716,7 +828,7 @@ def _has_path(session: Session, *, start_id: int, target_id: int) -> bool:
 def set_topic(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     topic: str | None,
     author: str = "human",
@@ -767,7 +879,7 @@ def topic_name(session: Session, adr: ADRModel) -> str | None:
 def link_task(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     task_id: str,
     relation: str = "implements",
@@ -788,7 +900,7 @@ def link_task(
     ).scalar_one_or_none()
     if existing is not None:
         return existing
-    row = ADRTaskModel(adr_row_id=adr.row_id, task_id=task_id, relation=relation)
+    row = ADRTaskModel(adr_row_id=adr.row_id, task_id=task_id, relation=ADRTaskRelation(relation))
     session.add(row)
     session.flush()
     rev.write(
@@ -851,7 +963,7 @@ def _has_relation_path(session: Session, *, start_id: int, target_id: int, kind:
 def relate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_adr_id: str,
     to_adr_id: str,
     kind: str,
@@ -896,7 +1008,7 @@ def relate(
     edge = ADRRelationModel(
         from_id=src.row_id,
         to_id=dst.row_id,
-        kind=kind,
+        kind=ADRRelationKind(kind),
         reason=reason,
         at=datetime.now(UTC),
     )
@@ -927,7 +1039,7 @@ def relate(
 def unrelate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_adr_id: str,
     to_adr_id: str,
     kind: str,
@@ -971,7 +1083,7 @@ def unrelate(
     )
 
 
-def relations(session: Session, adr: ADRModel) -> dict[str, list[dict[str, Any]]]:
+def relations(session: Session, adr: ADRModel) -> AdrRelationsPayload:
     """Связи ADR в обе стороны: ``outgoing`` — что он заявляет, ``incoming`` — кто о нём.
 
     Каждая запись несёт заголовок и статус другой стороны: карточке и
@@ -981,7 +1093,7 @@ def relations(session: Session, adr: ADRModel) -> dict[str, list[dict[str, Any]]
 
     def _side(
         own_col: InstrumentedAttribute[int], other_col: InstrumentedAttribute[int]
-    ) -> list[dict[str, Any]]:
+    ) -> list[AdrRelationPayload]:
         rows = session.execute(
             select(
                 other.c.adr_id,
@@ -1012,7 +1124,7 @@ def relations(session: Session, adr: ADRModel) -> dict[str, list[dict[str, Any]]
     }
 
 
-def graph(session: Session, project_id: int) -> dict[str, Any]:
+def graph(session: Session, project_id: ProjectId) -> AdrGraphPayload:
     """Return the supersede DAG for ``project_id``:
 
     {
@@ -1072,7 +1184,7 @@ def graph(session: Session, project_id: int) -> dict[str, Any]:
 # ----------------------------------------------------------------- #
 
 
-def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[dict[str, Any]]]:
+def backlinks(session: Session, project_id: ProjectId, adr_id: str) -> AdrBacklinksPayload:
     """ADO-230: кто ссылается на ``adr_id`` — секции документов, задачи, ADR.
 
     Документы — по таблице ``link``: парсер ссылок уже ловит голое
@@ -1095,7 +1207,7 @@ def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[
         .where(LinkModel.project_id == project_id, LinkModel.to_adr_id == adr_id)
         .order_by(DocumentModel.doc_key, *ordering.order_by(SectionModel))
     ).all()
-    docs: list[dict[str, Any]] = []
+    docs: list[AdrDocRefPayload] = []
     seen: set[tuple[str, str]] = set()
     for r in doc_rows:
         if (r.doc_key, r.anchor) in seen:
@@ -1119,7 +1231,7 @@ def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[
         )
         .order_by(TaskModel.task_id)
     ).all()
-    tasks = [
+    tasks: list[AdrTaskRefPayload] = [
         {"task_id": r.task_id, "title": r.title, "status": r.status}
         for r in task_rows
         if word.search(r.description or "") or word.search(r.acceptance or "")
@@ -1138,7 +1250,7 @@ def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[
         )
         .order_by(ADRModel.adr_id)
     ).all()
-    adrs = [
+    adrs: list[AdrNodePayload] = [
         {"adr_id": r.adr_id, "title": r.title, "status": r.status}
         for r in adr_rows
         if any(word.search(text or "") for text in (r[3], r[4], r[5], r[6]))
@@ -1146,7 +1258,7 @@ def backlinks(session: Session, project_id: int, adr_id: str) -> dict[str, list[
     return {"docs": docs, "tasks": tasks, "adrs": adrs}
 
 
-def reference_counts(session: Session, project_id: int) -> dict[str, dict[str, int]]:
+def reference_counts(session: Session, project_id: ProjectId) -> dict[str, AdrReferenceCounts]:
     """ARG-004: сколько секций документов и задач ссылается на каждый ADR.
 
     Для строки фактов в списке: «на него ссылаются 6 секций, задач нет».
@@ -1155,7 +1267,7 @@ def reference_counts(session: Session, project_id: int) -> dict[str, dict[str, i
     Два агрегирующих запроса на весь проект, а не :func:`backlinks` на
     каждую строку со сканом текста.
     """
-    out: dict[str, dict[str, int]] = {}
+    out: dict[str, AdrReferenceCounts] = {}
     for adr_id, n in session.execute(
         select(LinkModel.to_adr_id, func.count(func.distinct(LinkModel.from_section_id)))
         .where(LinkModel.project_id == project_id, LinkModel.to_adr_id.is_not(None))
@@ -1173,15 +1285,8 @@ def reference_counts(session: Session, project_id: int) -> dict[str, dict[str, i
     return out
 
 
-def adr_to_dict(
-    session: Session,
-    adr: ADRModel,
-    *,
-    include_diagrams: bool = True,
-    include_links: bool = True,
-    include_backlinks: bool = False,
-) -> dict[str, Any]:
-    out: dict[str, Any] = {
+def _fields(session: Session, adr: ADRModel) -> AdrFieldsPayload:
+    return {
         "adr_id": adr.adr_id,
         "title": adr.title,
         "status": adr.status,
@@ -1195,32 +1300,52 @@ def adr_to_dict(
         "created": adr.created.isoformat() if adr.created else None,
         "last_updated": adr.last_updated.isoformat() if adr.last_updated else None,
     }
-    if include_diagrams:
-        diagrams = (
-            session.execute(
-                select(ADRDiagramModel)
-                .where(ADRDiagramModel.adr_id == adr.row_id)
-                .order_by(*ordering.order_by(ADRDiagramModel))
-            )
-            .scalars()
-            .all()
+
+
+def _diagrams(session: Session, adr: ADRModel) -> list[AdrDiagramPayload]:
+    diagrams = (
+        session.execute(
+            select(ADRDiagramModel)
+            .where(ADRDiagramModel.adr_id == adr.row_id)
+            .order_by(*ordering.order_by(ADRDiagramModel))
         )
-        out["diagrams"] = [
-            {"position": d.position, "title": d.title, "mermaid": d.mermaid} for d in diagrams
-        ]
-    if include_links:
-        links = (
-            session.execute(select(ADRTaskModel).where(ADRTaskModel.adr_row_id == adr.row_id))
-            .scalars()
-            .all()
-        )
-        out["task_links"] = [{"task_id": link.task_id, "relation": link.relation} for link in links]
-        out["relations"] = relations(session, adr)
-    if include_backlinks:
-        # Три запроса со сканом текста — только по явной просьбе (карточка,
-        # adr_get, adr show), а не в каждом списочном вызове.
-        out["referenced_by"] = backlinks(session, adr.project_id, adr.adr_id)
-    return out
+        .scalars()
+        .all()
+    )
+    return [{"position": d.position, "title": d.title, "mermaid": d.mermaid} for d in diagrams]
+
+
+def _task_links(session: Session, adr: ADRModel) -> list[AdrTaskLinkPayload]:
+    links = (
+        session.execute(select(ADRTaskModel).where(ADRTaskModel.adr_row_id == adr.row_id))
+        .scalars()
+        .all()
+    )
+    return [{"task_id": link.task_id, "relation": link.relation} for link in links]
+
+
+@overload
+def adr_to_dict(
+    session: Session, adr: ADRModel, *, include_backlinks: Literal[False] = False
+) -> AdrDetailPayload: ...
+@overload
+def adr_to_dict(
+    session: Session, adr: ADRModel, *, include_backlinks: Literal[True]
+) -> AdrCardPayload: ...
+def adr_to_dict(
+    session: Session, adr: ADRModel, *, include_backlinks: bool = False
+) -> AdrDetailPayload | AdrCardPayload:
+    detail: AdrDetailPayload = {
+        **_fields(session, adr),
+        "diagrams": _diagrams(session, adr),
+        "task_links": _task_links(session, adr),
+        "relations": relations(session, adr),
+    }
+    if not include_backlinks:
+        return detail
+    # Три запроса со сканом текста — только по явной просьбе (карточка,
+    # adr_get, adr show), а не в каждом списочном вызове.
+    return {**detail, "referenced_by": backlinks(session, adr.project_id, adr.adr_id)}
 
 
 # ----------------------------------------------------------------- #
@@ -1251,7 +1376,7 @@ _jinja_env = Environment(
 def render_markdown(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     adr_id: str,
     template: str = "adr_default.md.j2",
 ) -> str:
@@ -1261,26 +1386,26 @@ def render_markdown(
     is used only to fetch the ADR + diagrams + task-links.
     """
     row = _require(session, project_id, adr_id)
-    payload = adr_to_dict(session, row)
-    payload["status_icon"] = _STATUS_ICON.get(payload["status"], "•")
+    context: dict[str, object] = {**adr_to_dict(session, row)}
+    context["status_icon"] = _STATUS_ICON.get(row.status, "•")
     # Resolve the supersedes chain: list of ADR-NNN ids that THIS one replaces.
     superseded_rows = session.execute(
         select(ADRSupersedeModel, ADRModel.adr_id)
         .join(ADRModel, ADRModel.row_id == ADRSupersedeModel.superseded_id)
         .where(ADRSupersedeModel.superseding_id == row.row_id)
     ).all()
-    payload["supersedes"] = [
+    context["supersedes"] = [
         {"adr_id": adr_id_str, "reason": edge.reason} for edge, adr_id_str in superseded_rows
     ]
-    payload["adr_id"] = row.adr_id
+    context["adr_id"] = row.adr_id
     tmpl = _jinja_env.get_template(template)
-    return tmpl.render(**payload)
+    return tmpl.render(**context)
 
 
 def export_to_disk(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     out_dir: Path | str | None = None,
 ) -> list[Path]:
     """Project every ADR of ``project_id`` into ``<out_dir>/ADR-NNN.md``.

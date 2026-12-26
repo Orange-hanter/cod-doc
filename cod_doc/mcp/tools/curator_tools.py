@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.curator_payloads import CuratorQueue
+from cod_doc.services.curator_sweep_service import SweepPayload
+from cod_doc.services.curator_sync_service import SyncPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -16,6 +19,23 @@ DEFAULT_LIMIT = 10
 DEFAULT_MAX_AUTO = 50
 
 
+class _ProjectKey(TypedDict):
+    project: str
+
+
+# ``_ProjectKey`` первой базой: порядок ключей ответа — порядок полей.
+class CuratorNextPayload(_ProjectKey, CuratorQueue):
+    pass
+
+
+class CuratorSweepPayload(_ProjectKey, SweepPayload):
+    pass
+
+
+class CuratorSyncPayload(_ProjectKey, SyncPayload):
+    pass
+
+
 def register(mcp: FastMCP) -> None:
     """Register curator tools."""
 
@@ -25,7 +45,7 @@ def register(mcp: FastMCP) -> None:
         limit: int = DEFAULT_LIMIT,
         include_skill_bodies: bool = False,
         skip_links: bool = False,
-    ) -> dict[str, Any]:
+    ) -> CuratorNextPayload:
         """RFC 25 §3.5 (CUR-016): «doc card» куратора — за что браться первым.
 
         Один вызов вместо четырёх: собирает дрейф проекции (``ctx_drift``),
@@ -105,7 +125,7 @@ def register(mcp: FastMCP) -> None:
         propose: bool = False,
         max_auto: int = DEFAULT_MAX_AUTO,
         author: str = "agent:curator",
-    ) -> dict[str, Any]:
+    ) -> CuratorSweepPayload:
         """RFC 28 (ACU-004): прогон куратора по очереди ``curator_next``.
 
         Три уровня, заданные видом пункта, а не решением модели:
@@ -146,7 +166,7 @@ def register(mcp: FastMCP) -> None:
         return {"project": project, **report.to_dict()}
 
     @mcp.tool(name="curator_sync")
-    def curator_sync(project: str, author: str = "agent:curator") -> dict[str, Any]:
+    def curator_sync(project: str, author: str = "agent:curator") -> CuratorSyncPayload:
         """RFC 28 §3.8 (ACU-003): выгрузка проекций в клон куратора и PR.
 
         Пишет только в клон ``<COD_DOC_HOME>/curator/<slug>`` и в ветку

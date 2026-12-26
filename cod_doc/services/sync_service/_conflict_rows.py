@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = ["OPEN", "RESOLVED", "Signature", "close", "open_rows", "signature_of"]
 
 OPEN: Final = "open"
@@ -35,7 +37,9 @@ def signature_of(row: SyncConflictModel) -> Signature:
     return (row.entity_kind, row.entity_uid, row.field, row.kind)
 
 
-def open_rows(session: Session, project_id: int, signature: Signature) -> list[SyncConflictModel]:
+def open_rows(
+    session: Session, project_id: ProjectId, signature: Signature
+) -> list[SyncConflictModel]:
     """Открытые конфликты проекта с этой подписью, старые раньше."""
     entity_kind, entity_uid, field, kind = signature
     stmt = select(SyncConflictModel).where(
@@ -53,7 +57,7 @@ def open_rows(session: Session, project_id: int, signature: Signature) -> list[S
 
 def close(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     rows: Sequence[SyncConflictModel],
     *,
     resolved_by: str,

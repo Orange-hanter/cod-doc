@@ -30,7 +30,7 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypedDict, final
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -57,9 +57,12 @@ from cod_doc.services.doc_errors import SectionNotFoundError as SectionNotFoundE
 from cod_doc.services.markdown_parse import slugify
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import YamlValue
 
 
 class DeleteResult(NamedTuple):
@@ -146,7 +149,7 @@ def section_delete_diff(body: str, *, doc_key: str, anchor: str) -> str:
     return _delete_diff(body, label=section_label(doc_key, anchor))
 
 
-def _require_doc(session: Session, document_id: int, project_id: int) -> DocumentModel:
+def _require_doc(session: Session, document_id: int, project_id: ProjectId) -> DocumentModel:
     """Документ по row_id — только документ проекта ``project_id`` (AFT-024).
 
     ``document_id`` — row_id на всю hub-БД: без сверки проекта мутация по
@@ -164,7 +167,7 @@ def _gate_frontmatter(
     type: DocumentType,
     status: DocumentStatus,
     owner: str | None,
-    frontmatter: dict[str, Any] | None,
+    frontmatter: Mapping[str, YamlValue] | None,
 ) -> None:
     """Escalate `severity=error` advisory frontmatter issues to ValidationError.
 
@@ -189,7 +192,7 @@ def _gate_frontmatter(
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     type: DocumentType,
     status: DocumentStatus,
@@ -200,7 +203,7 @@ def create(
     owner: str | None = None,
     source_of_truth: bool | None = None,
     preamble: str = "",
-    frontmatter: dict[str, Any] | None = None,
+    frontmatter: Mapping[str, YamlValue] | None = None,
     reason: str | None = None,
     reindex: bool = True,
 ) -> Document:
@@ -235,7 +238,7 @@ def create(
             sensitivity=sensitivity,
             owner=owner,
             preamble=preamble,
-            frontmatter=frontmatter or {},
+            frontmatter=dict(frontmatter or {}),
             created=now,
             last_updated=now,
         )
@@ -266,26 +269,28 @@ def create(
     return doc
 
 
-def get(session: Session, project_id: int, doc_key: str) -> Document | None:
+def get(session: Session, project_id: ProjectId, doc_key: str) -> Document | None:
     return DocumentRepository(session).get_by_key(project_id, doc_key)
 
 
-def get_by_path(session: Session, project_id: int, path: str) -> Document | None:
+def get_by_path(session: Session, project_id: ProjectId, path: str) -> Document | None:
     """Документ по пути его markdown-проекции. См. ADO-109."""
     return DocumentRepository(session).get_by_path(project_id, path)
 
 
-def list_for_project(session: Session, project_id: int) -> list[Document]:
+def list_for_project(session: Session, project_id: ProjectId) -> list[Document]:
     return DocumentRepository(session).list_for_project(project_id)
 
 
-def _owned_doc(session: Session, document_id: int, project_id: int) -> DocumentModel | None:
+def _owned_doc(session: Session, document_id: int, project_id: ProjectId) -> DocumentModel | None:
     """Документ ``document_id``, если он принадлежит проекту; иначе None (AFT-024)."""
     doc = session.get(DocumentModel, document_id)
     return doc if doc is not None and doc.project_id == project_id else None
 
 
-def get_section_by_id(session: Session, section_id: int, *, project_id: int) -> Section | None:
+def get_section_by_id(
+    session: Session, section_id: int, *, project_id: ProjectId
+) -> Section | None:
     """Return one Section domain object by its row_id, or None.
 
     ``project_id`` обязателен (AFT-024): ``section_id`` — row_id на всю hub-БД;
@@ -297,7 +302,7 @@ def get_section_by_id(session: Session, section_id: int, *, project_id: int) -> 
     return SectionRepository(session).get(sec_model.row_id)
 
 
-def get_doc_by_id(session: Session, document_id: int, *, project_id: int) -> Document | None:
+def get_doc_by_id(session: Session, document_id: int, *, project_id: ProjectId) -> Document | None:
     """Return one Document domain object by its row_id, or None.
 
     Документ чужого проекта — None (AFT-024), как и несуществующий.
@@ -307,7 +312,7 @@ def get_doc_by_id(session: Session, document_id: int, *, project_id: int) -> Doc
     return DocumentRepository(session).get(document_id)
 
 
-def get_sections(session: Session, document_id: int, *, project_id: int) -> list[Section]:
+def get_sections(session: Session, document_id: int, *, project_id: ProjectId) -> list[Section]:
     """Секции документа по порядку; у документа чужого проекта — пусто (AFT-024)."""
     if _owned_doc(session, document_id, project_id) is None:
         return []
@@ -315,8 +320,8 @@ def get_sections(session: Session, document_id: int, *, project_id: int) -> list
 
 
 def read_sections(
-    session: Session, document_id: int, anchors: Sequence[str], *, project_id: int
-) -> list[dict[str, Any]]:
+    session: Session, document_id: int, anchors: Sequence[str], *, project_id: ProjectId
+) -> list[SectionRead | SectionMiss]:
     """Тела секций документа по якорям — AFT-009 (RFC 27 F10).
 
     Контракт: результат в порядке запроса, повторы якорей схлопнуты (первое
@@ -360,7 +365,7 @@ def read_sections(
     )
 
     available: list[str] | None = None
-    result: list[dict[str, Any]] = []
+    result: list[SectionRead | SectionMiss] = []
     for anchor in requested:
         row = by_anchor.get(anchor)
         if row is not None:
@@ -398,7 +403,7 @@ def read_sections(
     return result
 
 
-def render_body(session: Session, document_id: int, *, project_id: int) -> str | None:
+def render_body(session: Session, document_id: int, *, project_id: ProjectId) -> str | None:
     """Full body via the `document_body` view; None if document is absent.
 
     Returns preamble + concatenated section bodies (with markdown headings),
@@ -416,7 +421,7 @@ def render_body(session: Session, document_id: int, *, project_id: int) -> str |
 def add_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     anchor: str,
     heading: str,
@@ -528,7 +533,7 @@ def _sync_section_links_safe(session: Session, section_id: int) -> None:
 def patch_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     anchor: str,
     new_body: str,
@@ -625,7 +630,7 @@ def _renumber_positions(session: Session, document_id: int) -> None:
 def delete_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     anchor: str,
     author: str,
@@ -741,7 +746,7 @@ class SectionMove(NamedTuple):
 def move_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     anchor: str,
     position: int,
@@ -837,7 +842,7 @@ class SectionRename(NamedTuple):
 def rename_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     anchor: str,
     heading: str,
@@ -957,7 +962,7 @@ def rename_section(
 def update_status(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     new_status: DocumentStatus,
     author: str,
@@ -1009,7 +1014,7 @@ def update_status(
 def accept(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     author: str,
     reason: str | None = None,
@@ -1034,6 +1039,30 @@ _SENSITIVITY_RANK: dict[str, int] = {
 }
 
 
+FieldChange = TypedDict("FieldChange", {"from": str | None, "to": str | None})
+
+
+@final
+class SectionRead(TypedDict):
+    anchor: str
+    heading: str
+    level: int
+    body: str
+    content_hash: str
+    head_revision_id: str | None
+
+
+@final
+class SectionMiss(TypedDict):
+    """Структурный miss по PCA-938."""
+
+    anchor: str
+    found: bool
+    hint: str
+    available_anchors: list[str]
+    related_tools: list[str]
+
+
 class MetadataUpdate(NamedTuple):
     """Result of :func:`update_metadata`: the refreshed document and what moved.
 
@@ -1042,7 +1071,7 @@ class MetadataUpdate(NamedTuple):
     """
 
     document: Document
-    changes: dict[str, dict[str, str | None]]
+    changes: dict[str, FieldChange]
     #: Предупреждения для поверхности (CLO-046: «история остаётся на remote»).
     warnings: tuple[str, ...] = ()
 
@@ -1050,7 +1079,7 @@ class MetadataUpdate(NamedTuple):
 def update_metadata(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     author: str,
     title: str | None = None,
@@ -1117,7 +1146,7 @@ def update_metadata(
     if preamble is not None:
         wanted["preamble"] = preamble
 
-    changes: dict[str, dict[str, str | None]] = {
+    changes: dict[str, FieldChange] = {
         field: {"from": getattr(doc, field), "to": value}
         for field, value in wanted.items()
         if getattr(doc, field) != value
@@ -1177,7 +1206,7 @@ REMOTE_HISTORY_WARNING = (
 
 
 def _withdraw_warnings(
-    session: Session, doc: DocumentModel, changes: dict[str, dict[str, str | None]]
+    session: Session, doc: DocumentModel, changes: dict[str, FieldChange]
 ) -> tuple[str, ...]:
     """Предупреждение, если правка отзывает уже уехавший документ (решение 20 реестра)."""
     change = changes.get("sensitivity")
@@ -1193,7 +1222,7 @@ def _withdraw_warnings(
 def rename(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     new_doc_key: str,
     author: str,
@@ -1296,7 +1325,7 @@ def _section_count(session: Session, document_id: int) -> int:
 def delete(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     author: str,
     reason: str | None = None,
@@ -1371,7 +1400,7 @@ def delete(
 def list_delete_candidates(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     path_glob: str | None = None,
     doc_type: str | None = None,
 ) -> list[DeleteResult]:

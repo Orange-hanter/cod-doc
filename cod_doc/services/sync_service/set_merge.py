@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service.changeset import FieldValue, Op
 
 __all__ = ["resolve_entity"]
@@ -55,7 +56,7 @@ __all__ = ["resolve_entity"]
 _DELETE: Final = "delete"
 
 
-def _project(session: Session, project_id: int) -> _local.ProjectRef:
+def _project(session: Session, project_id: ProjectId) -> _local.ProjectRef:
     proj = session.get_one(ProjectModel, project_id)
     return _local.ProjectRef(row_id=proj.row_id, uid=str(proj.uid), slug=proj.slug)
 

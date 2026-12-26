@@ -14,16 +14,18 @@ checked against directory traversal. Anything outside the root → 400.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_CODE_REFS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import link_service
+
+if TYPE_CHECKING:
+    from cod_doc.services.link_service import CodeRef
 
 router = APIRouter()
 
@@ -47,7 +49,7 @@ def _safe_resolve(root: Path, rel: str) -> Path:
 def code_refs_index(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """Standalone page listing all parsed code-refs in the project."""
     proj = get_project(slug)
@@ -56,14 +58,11 @@ def code_refs_index(
     items = link_service.list_code_refs(session, project_id)
 
     # Group by file_path for cleaner display.
-    by_file: dict[str, list[dict[str, Any]]] = {}
+    by_file: dict[str, list[CodeRef]] = {}
     for it in items:
-        file_path = str(it.get("file_path") or "(missing path)")
+        file_path = it["file_path"] or "(missing path)"
         by_file.setdefault(file_path, []).append(it)
-    grouped: list[dict[str, Any]] = sorted(
-        ({"file_path": fp, "refs": refs} for fp, refs in by_file.items()),
-        key=lambda x: str(x["file_path"]),
-    )
+    grouped = [{"file_path": fp, "refs": refs} for fp, refs in sorted(by_file.items())]
 
     return templates.TemplateResponse(
         request,
@@ -83,7 +82,7 @@ def code_refs_index(
 def code_refs_preview(
     slug: str,
     path: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """Return the first ``_PREVIEW_LINES`` lines of ``path`` (relative to project root).
 
