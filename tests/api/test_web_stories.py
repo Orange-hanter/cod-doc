@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import (
     AssistAccessLevel,
+    DocumentStatus,
+    DocumentType,
     Plan,
     PlanSection,
     Priority,
@@ -29,7 +32,7 @@ from cod_doc.infra.repositories import (
     PlanSectionRepository,
     ProjectRepository,
 )
-from cod_doc.services import plan_service, story_service
+from cod_doc.services import doc_service, plan_service, story_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 from tests._roles import role
@@ -108,6 +111,42 @@ def test_stories_list_renders_empty(stories_client) -> None:
     assert "ещё не создан" in r.text.lower() or "stories" in r.text.lower()
     # Tab strip — Stories active
     assert 'class="active" href="/p/demo/stories"' in r.text
+
+
+def test_stories_list_marks_docs_newer_than_last_generation(stories_client) -> None:
+    """DEBT-092: ``last_at`` со смещением, ``last_updated`` из SQLite без — страница отвечала 500."""
+    client, entry, project_db_id, _ = stories_client
+    db_path = entry.cod_doc_dir / "state.db"
+    engine = make_engine(f"sqlite:///{db_path}")
+    with transactional(make_session_factory(engine)) as session:
+        for key in ("docs/old", "docs/new"):
+            doc_service.create(
+                session,
+                project_id=project_db_id,
+                doc_key=key,
+                type=DocumentType.GUIDE,
+                status=DocumentStatus.DRAFT,
+                title=key,
+                author="human:test",
+            )
+    engine.dispose()
+    with sqlite3.connect(db_path) as db:
+        for key, stamp in (
+            ("docs/old", "2026-05-01 09:00:00"),
+            ("docs/new", "2026-05-01 11:00:00"),
+        ):
+            db.execute("UPDATE document SET last_updated = ? WHERE doc_key = ?", (stamp, key))
+    (entry.cod_doc_dir / "story_last_gen.json").write_text(
+        '{"last_at": "2026-05-01T10:00:00+00:00"}', encoding="utf-8"
+    )
+
+    r = client.get(f"/p/{entry.name}/stories")
+    assert r.status_code == 200
+    rows = re.findall(r'<li class="stories-context-row.*?</li>', r.text, re.DOTALL)
+    fresh = {
+        key for key in ("docs/old", "docs/new") for row in rows if key in row and "⚡ fresh" in row
+    }
+    assert fresh == {"docs/new"}
 
 
 def test_stories_list_shows_existing(stories_client) -> None:

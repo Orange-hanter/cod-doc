@@ -27,6 +27,7 @@ from cod_doc.api.deps import get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_STORIES_LIST, assist_target
 from cod_doc.api.web.assist_view import page_action, subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels, natural_key
+from cod_doc.api.web.dates import coerce
 from cod_doc.api.web.markdown import render_inline
 from cod_doc.api.web.prose_links import ProseLinks
 from cod_doc.api.web.relations import relations_panel
@@ -77,7 +78,7 @@ def _read_last_gen(slug: str) -> datetime | None:
         return None
     try:
         data = json.loads(path.read_text())
-        return datetime.fromisoformat(data["last_at"])
+        return coerce(datetime.fromisoformat(data["last_at"]))
     except Exception:
         return None
 
@@ -472,7 +473,8 @@ def stories_list(
     context_docs: list[ContextDoc] = []
     context_docs_fresh = 0
     for d in docs_svc.list_for_project(session, project_db_id):
-        is_fresh = bool(last_gen and d.last_updated and d.last_updated > last_gen)
+        updated = coerce(d.last_updated)
+        is_fresh = bool(last_gen and updated and updated > last_gen)
         if is_fresh:
             context_docs_fresh += 1
         context_docs.append(
