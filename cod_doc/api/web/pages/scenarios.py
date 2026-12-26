@@ -19,19 +19,20 @@ table, and the producer keys its scenarios on `obligationRef`, not on
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_SCENARIO_SHOW, SCREEN_SCENARIOS_LIST, assist_target
 from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, sort_state
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import projection_service, scenario_service
 
 if TYPE_CHECKING:
@@ -77,7 +78,41 @@ _DRIFT_HEALTH = {
     "missing": "error",
     "conflict": "error",
 }
-_DRIFT_UNAVAILABLE: dict[str, Any] = {
+
+
+class DriftCard(TypedDict):
+    level: str
+    label: str
+    badge: str
+    total: int
+
+
+class ScenarioRow(TypedDict):
+    scenario_id: str
+    title: str
+    kind: str
+    kind_icon: str
+    status: str
+    status_icon: str
+    group_key: str
+    doc_key: str | None
+
+
+class OrderedScenarioRow(ScenarioRow):
+    pos: int
+
+
+class ScenarioBlock(TypedDict):
+    group_key: str
+    rows: list[OrderedScenarioRow]
+    kind_chips: list[dict[str, object]]
+    missing_kinds: list[str]
+    drift_badge: str
+    doc_key: str
+    capability_doc_key: str
+
+
+_DRIFT_UNAVAILABLE: DriftCard = {
     "level": "muted",
     "label": "недоступно",
     "badge": "",
@@ -85,14 +120,14 @@ _DRIFT_UNAVAILABLE: dict[str, Any] = {
 }
 
 
-def _row(scenario: Scenario) -> dict[str, Any]:
+def _row(scenario: Scenario) -> ScenarioRow:
     return {
         "scenario_id": scenario.scenario_id,
         "title": scenario.title,
-        "kind": scenario.kind.value,
-        "kind_icon": _KIND_ICON.get(scenario.kind.value, "•"),
-        "status": scenario.status.value,
-        "status_icon": _STATUS_ICON.get(scenario.status.value, "•"),
+        "kind": str(scenario.kind),
+        "kind_icon": _KIND_ICON.get(scenario.kind, "•"),
+        "status": str(scenario.status),
+        "status_icon": _STATUS_ICON.get(scenario.status, "•"),
         "group_key": scenario.group_key,
         "doc_key": scenario.doc_key,
     }
@@ -108,7 +143,7 @@ def _keep(scenario: Scenario, *, kind: str | None, status: str) -> bool:
     return scenario.status.value == status
 
 
-def _kind_chips(coverage: ScenarioCoverage) -> list[dict[str, Any]]:
+def _kind_chips(coverage: ScenarioCoverage) -> list[dict[str, object]]:
     """Kind histogram in RFC order, so the same kind sits in the same place."""
     return [
         {"kind": k, "icon": _KIND_ICON.get(k, "•"), "count": coverage.by_kind.get(k, 0)}
@@ -141,10 +176,10 @@ def _link_href(slug: str, to_kind: str, to_ref: str) -> str:
 
 def _drift_by_group(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     root: Path,
     group_keys: list[str],
-) -> tuple[dict[str, str], dict[str, Any]]:
+) -> tuple[dict[str, str], DriftCard]:
     """Projection drift for the scenario documents, in one service call.
 
     Returns ``(per-group badge modifier, summary card)``. Only groups with a
@@ -153,7 +188,7 @@ def _drift_by_group(
     carries the number.
     """
     if not group_keys:
-        return {}, dict(_DRIFT_UNAVAILABLE)
+        return {}, _DRIFT_UNAVAILABLE.copy()
 
     paths = [f"{scenario_service.doc_key_for(g)}.md" for g in group_keys]
     try:
@@ -162,10 +197,10 @@ def _drift_by_group(
         )
     except OSError, ValueError:
         # A project without a docs/ tree must not 500 the list.
-        return {}, dict(_DRIFT_UNAVAILABLE)
+        return {}, _DRIFT_UNAVAILABLE.copy()
 
     if not report.total_docs:
-        return {}, dict(_DRIFT_UNAVAILABLE)
+        return {}, _DRIFT_UNAVAILABLE.copy()
 
     per_group: dict[str, str] = {}
     for issue in report.issues:
@@ -175,7 +210,7 @@ def _drift_by_group(
     worst = "in_sync"
     if per_group:
         worst = "missing" if "badge-error" in per_group.values() else "edited_in_place"
-    card = {
+    card: DriftCard = {
         "level": _DRIFT_HEALTH[worst],
         "label": "в синхроне" if worst == "in_sync" else f"расхождений: {len(per_group)}",
         "badge": _DRIFT_BADGE[worst],
@@ -219,9 +254,9 @@ def scenarios_list(
         status = "live"
     sort = sort_state(request, SCENARIO_SORT)
 
-    blocks: list[dict[str, Any]] = []
+    blocks: list[ScenarioBlock] = []
     totals = {"scenarios": 0, "groups": 0, "confirmed": 0, "draft": 0}
-    drift_card: dict[str, Any] = dict(_DRIFT_UNAVAILABLE)
+    drift_card = _DRIFT_UNAVAILABLE.copy()
     group_options: list[str] = []
     db_available = False
 
@@ -234,7 +269,7 @@ def scenarios_list(
             coverage = scenario_service.project_coverage(session, project_db_id)
             group_options = [c.group_key for c in coverage]
 
-            by_group: dict[str, list[dict[str, Any]]] = {}
+            by_group: dict[str, list[OrderedScenarioRow]] = {}
             for pos, scenario in enumerate(scenarios):
                 if _keep(scenario, kind=kind, status=status):
                     by_group.setdefault(scenario.group_key, []).append(
@@ -298,7 +333,7 @@ def scenario_show(
     request: Request,
     slug: str,
     scenario_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """One scenario: preconditions, ordered steps, expected result, links."""
     proj = get_project(slug)

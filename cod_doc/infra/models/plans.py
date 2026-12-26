@@ -18,7 +18,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import AffectedFileKind, Priority, TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, RankMixin, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 if TYPE_CHECKING:
     from .stories import StorySectionModel
@@ -30,7 +34,7 @@ class PlanModel(RankMixin, SyncUidMixin, Base):
     __table_args__ = (UniqueConstraint("project_id", "scope", name="uq_plan_project_scope"),)
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     scope: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -101,7 +105,7 @@ class TaskModel(SyncUidMixin, Base):
     )
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
     task_id: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -112,9 +116,9 @@ class TaskModel(SyncUidMixin, Base):
         Integer, ForeignKey("plan_section.row_id", ondelete="CASCADE"), nullable=False
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
-    type: Mapped[str] = mapped_column(String(16), nullable=False)
-    priority: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[TaskStatus] = mapped_column(StrEnumType(TaskStatus, 16), nullable=False)
+    type: Mapped[TaskType] = mapped_column(StrEnumType(TaskType, 16), nullable=False)
+    priority: Mapped[Priority] = mapped_column(StrEnumType(Priority, 16), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     acceptance: Mapped[str | None] = mapped_column(Text)
     created: Mapped[datetime] = mapped_column(
@@ -187,6 +191,8 @@ class AffectedFileModel(SyncUidMixin, Base):
         Integer, ForeignKey("task.row_id", ondelete="CASCADE"), nullable=False
     )
     path: Mapped[str] = mapped_column(Text, nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="source")
+    kind: Mapped[AffectedFileKind] = mapped_column(
+        StrEnumType(AffectedFileKind, 16), nullable=False, default=AffectedFileKind.SOURCE
+    )
 
     task: Mapped[TaskModel] = relationship(back_populates="affected_files")

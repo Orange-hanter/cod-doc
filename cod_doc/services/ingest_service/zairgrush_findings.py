@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 from typing import TextIO
 
+from cod_doc.domain.entities import FindingSeverity
 from cod_doc.services.ingest_service.models import RawFinding
 
 _TITLE_MAX = 200
@@ -69,9 +70,9 @@ class ZairgrushFindingsAdapter:
         )
 
     @staticmethod
-    def _kind_to_severity(kind: str) -> str:
-        mapping = {"defect": "major", "surprise": "minor"}
-        return mapping.get(kind, "info")
+    def _kind_to_severity(kind: str) -> FindingSeverity:
+        mapping = {"defect": FindingSeverity.MAJOR, "surprise": FindingSeverity.MINOR}
+        return mapping.get(kind, FindingSeverity.INFO)
 
     @staticmethod
     def _as_text(value: object) -> str:

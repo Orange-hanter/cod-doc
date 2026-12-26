@@ -20,7 +20,7 @@ import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
@@ -29,6 +29,8 @@ from cod_doc.services import activity_service
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 # Task-id token: 2-5 capital letters, dash, 3 digits, optional trailing capital
@@ -50,7 +52,7 @@ def parse_task_refs(message: str) -> list[str]:
     return out
 
 
-def _known_task_ids(session: Session, project_id: int) -> set[str]:
+def _known_task_ids(session: Session, project_id: ProjectId) -> set[str]:
     rows = (
         session.execute(select(TaskModel.task_id).where(TaskModel.project_id == project_id))
         .scalars()
@@ -59,9 +61,16 @@ def _known_task_ids(session: Session, project_id: int) -> set[str]:
     return {r for r in rows if r}
 
 
-def _parse_git_log(output: str) -> list[dict[str, Any]]:
+class _ParsedCommit(TypedDict):
+    sha: str
+    author: str
+    ts: datetime | None
+    message: str
+
+
+def _parse_git_log(output: str) -> list[_ParsedCommit]:
     """Parse ``git log --pretty='%H|%an|%aI|%s'`` output into dicts."""
-    out: list[dict[str, Any]] = []
+    out: list[_ParsedCommit] = []
     for line in output.splitlines():
         if not line.strip():
             continue
@@ -87,7 +96,7 @@ def _parse_git_log(output: str) -> list[dict[str, Any]]:
 def import_from_git_log(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     repo_path: Path | str,
     since: str | None = None,
     limit: int = 500,
@@ -177,7 +186,7 @@ def import_from_git_log(
 
 def _refresh_commit_counts(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task_ids: set[str],
 ) -> None:
     """Update ``task_metrics.commit_count`` for the given tasks."""
@@ -213,7 +222,7 @@ def _refresh_commit_counts(
 
 def list_for_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task_id: str,
 ) -> list[CommitLinkModel]:
     """All commit_link rows referencing ``task_id`` in this project."""
@@ -231,7 +240,7 @@ def list_for_task(
 
 def list_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 200,
 ) -> list[CommitLinkModel]:

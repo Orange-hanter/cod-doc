@@ -133,3 +133,12 @@ def test_missing_gh_binary_raises_gh_error(monkeypatch) -> None:
     monkeypatch.setattr(gh_service.subprocess, "run", _boom)
     with pytest.raises(gh_service.GhError, match="gh"):
         gh_service.pr_changed_files(1, repo="a/b")
+
+
+@pytest.mark.parametrize("out", ["not json", "{}", '[{"body": "без id"}]'])
+def test_find_marker_comment_rejects_unexpected_shape(
+    monkeypatch: pytest.MonkeyPatch, out: str
+) -> None:
+    monkeypatch.setattr(gh_service, "_run_gh", lambda args, *, cwd=None: out)
+    with pytest.raises(gh_service.GhError, match="неожиданный ответ"):
+        gh_service.find_marker_comment(1, "<!-- m -->", repo="owner/repo")

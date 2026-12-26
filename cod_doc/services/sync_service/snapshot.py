@@ -116,6 +116,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Table
     from sqlalchemy.orm import Mapper, Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import JsonValue, RemoteStore
 
 __all__ = [
@@ -738,7 +739,7 @@ def _pointer_of(
         raise _bad(f"meta.json: {exc}") from None
 
 
-def _settled(session: Session, project_id: int) -> int:
+def _settled(session: Session, project_id: ProjectId) -> int:
     stmt = (
         select(func.count())
         .select_from(SyncOpModel)

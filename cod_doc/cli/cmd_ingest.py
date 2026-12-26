@@ -8,7 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, TextIO
 
 import click
 from rich.console import Console
@@ -18,7 +18,7 @@ from cod_doc.logging_config import get_logger
 from cod_doc.services.ingest_service.registry import INGEST_ADAPTERS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Iterator, Sequence
 
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session, sessionmaker
@@ -46,11 +46,9 @@ def _download_pr_artifact(pr: int, dest: Path, repo: Path | None = None) -> None
     """
     artifact_name = f"pr-review-export-{pr}"
     cmd = ["gh", "run", "download", "--name", artifact_name, "--dir", str(dest)]
-    run_kwargs: dict[str, Any] = {}
-    if repo is not None:
-        run_kwargs["cwd"] = str(repo)
+    cwd = str(repo) if repo is not None else None
     try:
-        result = subprocess.run(cmd, check=True, capture_output=True, text=True, **run_kwargs)
+        result = subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=cwd)
     except FileNotFoundError as exc:
         raise click.ClickException(
             "`gh` CLI not found. Install GitHub CLI to use --from-pr."
@@ -67,7 +65,7 @@ def _download_pr_artifact(pr: int, dest: Path, repo: Path | None = None) -> None
 _AI_REVIEW_VERSIONS = frozenset({1, 2})
 
 
-def _load_json_object(path: Path) -> dict[str, Any] | None:
+def _load_json_object(path: Path) -> dict[str, object] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError, json.JSONDecodeError, UnicodeDecodeError:
@@ -75,7 +73,7 @@ def _load_json_object(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _is_ai_review_export(payload: dict[str, Any]) -> bool:
+def _is_ai_review_export(payload: dict[str, object]) -> bool:
     return payload.get("version") in _AI_REVIEW_VERSIONS and "findings" in payload
 
 
@@ -108,7 +106,7 @@ def select_ai_review_artifact(dest: Path) -> Path:
     )
 
 
-def review_failure_message(payload: dict[str, Any]) -> str | None:
+def review_failure_message(payload: dict[str, object]) -> str | None:
     """Return an error if the export is a failed LLM review, not a clean PR (ADO-095)."""
     llm_failed = payload.get("llmFailed") is True
     would_block = payload.get("wouldBlock") is True
@@ -126,7 +124,7 @@ def _emit_review_failed(
     ctx: click.Context,
     project: str,
     reason: str,
-    payload: dict[str, Any],
+    payload: dict[str, object],
 ) -> None:
     from cod_doc.infra.db import transactional
     from cod_doc.services.activity_service import emit
@@ -390,7 +388,7 @@ for _adapter_name in INGEST_ADAPTERS:
     if _adapter_name == "ai_review":
         continue
 
-    def _make_cmd(name: str) -> Callable[..., Any]:
+    def _make_cmd(name: str) -> click.Command:
         @ingest.command(name)
         @_project_option
         @_input_option

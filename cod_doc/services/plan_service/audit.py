@@ -16,6 +16,8 @@ from .graph import critical_path
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _find_cycles(adjacency: dict[int, list[int]]) -> list[list[int]]:
     """Return all simple cycles in the directed graph using iterative DFS.
@@ -68,7 +70,7 @@ def _find_cycles(adjacency: dict[int, list[int]]) -> list[list[int]]:
     return result
 
 
-def audit(session: Session, plan_id: int, *, project_id: int) -> PlanAuditReport:
+def audit(session: Session, plan_id: int, *, project_id: ProjectId) -> PlanAuditReport:
     """Integrity checks for the plan: cycle detection + done-drift.
 
     ``project_id`` обязателен (AFT-023): ``plan_id`` — row_id на всю hub-БД.

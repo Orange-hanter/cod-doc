@@ -9,13 +9,10 @@ section (Google-Docs-style) or to the whole doc. «Применить комме
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.services import comment_service as comments
 from cod_doc.services import doc_service as docs
 
@@ -30,7 +27,7 @@ async def comment_create(
     request: Request,
     slug: str,
     doc_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -86,7 +83,7 @@ def comment_resolve(
     slug: str,
     doc_key: str,
     comment_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -115,7 +112,7 @@ def comment_reopen(
     slug: str,
     doc_key: str,
     comment_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -144,7 +141,7 @@ def comment_delete(
     slug: str,
     doc_key: str,
     comment_id: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
@@ -170,7 +167,7 @@ def comments_json(
     request: Request,
     slug: str,
     doc_key: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """Read-only JSON dump — handy for the bubble click-popovers."""
     session, project_db_id = db

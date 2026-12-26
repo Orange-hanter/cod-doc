@@ -19,12 +19,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.import_service import ImportReport
 
 
 def import_document(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     file_path: Path,
     *,
     author: str,

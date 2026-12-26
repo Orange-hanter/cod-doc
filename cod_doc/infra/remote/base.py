@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 from urllib.parse import urlparse
 
+from cod_doc.domain.json_types import JsonValue
 from cod_doc.infra.remote.errors import RemoteConfigError
 
 __all__ = [
@@ -50,7 +51,6 @@ __all__ = [
     "snapshot_key",
 ]
 
-type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 #: Креды remote из ``~/.cod-doc/credentials`` (§10.12); file:// их не читает.
 type Credentials = Mapping[str, str]
 

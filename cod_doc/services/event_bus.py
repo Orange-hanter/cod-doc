@@ -26,13 +26,31 @@ import contextlib
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 _QUEUE_MAXSIZE = 256
 _PENDING_KEY = "_cod_doc_pending_events"
+
+
+class EventWire(TypedDict):
+    """Событие в том виде, в каком его получает браузер."""
+
+    project: str
+    kind: str
+    payload: dict[str, object]
+    ts: float
+
+
+class _Pending(NamedTuple):
+    project: str
+    kind: str
+    payload: dict[str, object]
 
 
 @dataclass(slots=True)
@@ -46,19 +64,19 @@ class Event:
 
     project: str
     kind: str
-    payload: dict[str, Any] = field(default_factory=dict)
+    payload: dict[str, object] = field(default_factory=dict)
     ts: float = 0.0
 
-    def to_wire(self) -> dict[str, Any]:
+    def to_wire(self) -> EventWire:
         return {"project": self.project, "kind": self.kind, "payload": self.payload, "ts": self.ts}
 
 
 _subscribers: dict[str, set[asyncio.Queue[Event]]] = defaultdict(set)
 _lock = asyncio.Lock()
-_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+_BACKGROUND_TASKS: set[asyncio.Task[Event]] = set()
 
 
-async def publish(project: str, kind: str, payload: dict[str, Any] | None = None) -> Event:
+async def publish(project: str, kind: str, payload: Mapping[str, object] | None = None) -> Event:
     """Broadcast an event to every active subscriber of ``project``.
 
     COD-073: dispatch happens under ``_lock`` so a subscriber that just
@@ -66,7 +84,7 @@ async def publish(project: str, kind: str, payload: dict[str, Any] | None = None
     is non-blocking, so holding the lock for the duration of the loop is
     O(subscribers) of microseconds — fine for in-process pub/sub.
     """
-    event = Event(project=project, kind=kind, payload=payload or {}, ts=time.time())
+    event = Event(project=project, kind=kind, payload=dict(payload or {}), ts=time.time())
     async with _lock:
         targets = tuple(_subscribers.get(project, ()))
         for q in targets:
@@ -86,7 +104,7 @@ async def publish(project: str, kind: str, payload: dict[str, Any] | None = None
     return event
 
 
-def publish_sync(project: str, kind: str, payload: dict[str, Any] | None = None) -> None:
+def publish_sync(project: str, kind: str, payload: Mapping[str, object] | None = None) -> None:
     """Best-effort sync emit — used from sync FastAPI handlers and services.
 
     Schedules the publish on the running asyncio loop; silently no-ops if
@@ -103,12 +121,12 @@ def publish_sync(project: str, kind: str, payload: dict[str, Any] | None = None)
     task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
-def emit(project: str, kind: str, **payload: Any) -> None:
+def emit(project: str, kind: str, **payload: object) -> None:
     """Convenience wrapper preferred by service callers."""
     publish_sync(project, kind, payload or None)
 
 
-def queue_emit(session: Session, project: str, kind: str, **payload: Any) -> None:
+def queue_emit(session: Session, project: str, kind: str, **payload: object) -> None:
     """Defer ``emit`` until ``session`` commits successfully.
 
     Events accumulate on ``session.info[_PENDING_KEY]`` and are flushed by
@@ -117,8 +135,8 @@ def queue_emit(session: Session, project: str, kind: str, **payload: Any) -> Non
     Use this from any service-layer write path so browsers never see state
     that didn't actually persist.
     """
-    pending: list[tuple[str, str, dict[str, Any]]] = session.info.setdefault(_PENDING_KEY, [])
-    pending.append((project, kind, dict(payload)))
+    pending: list[_Pending] = session.info.setdefault(_PENDING_KEY, [])
+    pending.append(_Pending(project, kind, dict(payload)))
 
 
 @event.listens_for(Session, "after_commit")
@@ -154,7 +172,7 @@ class Subscription:
             _subscribers[self.project].add(self._queue)
         return self
 
-    async def __aexit__(self, *exc_info: Any) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
         async with _lock:
             subs = _subscribers.get(self.project)
             if subs is not None:

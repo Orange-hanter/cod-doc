@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @dataclass(frozen=True, slots=True)
 class SectionWritten:
@@ -44,7 +46,7 @@ class SectionAnchorChanged:
     публикации уже несёт новый якорь."""
 
     session: Session
-    project_id: int
+    project_id: ProjectId
     document_id: int
     old_anchor: str
     new_anchor: str
@@ -59,7 +61,7 @@ class DocumentRenamed:
     публикации уже несёт новые значения."""
 
     session: Session
-    project_id: int
+    project_id: ProjectId
     old_doc_key: str
     new_doc_key: str
     author: str

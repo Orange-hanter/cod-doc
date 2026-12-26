@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import SuggestionState
 from cod_doc.infra.models.structure import (
     DocCodeClaimModel,
     StructureFindingModel,
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 _PATH_TOKEN_MIN = 3
@@ -448,7 +451,7 @@ def _finding(
 
 def persist_link_suggestions(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     suggestions: Sequence[object],
 ) -> int:
     count = 0
@@ -497,7 +500,7 @@ def persist_link_suggestions(
 
 def confirm_obligation_link(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     obligation_ref: str,
     contract_ref: str,
@@ -512,7 +515,7 @@ def confirm_obligation_link(
         )
     ).scalar_one_or_none()
     if suggestion is not None:
-        suggestion.state = "accepted"
+        suggestion.state = SuggestionState.ACCEPTED
         suggestion.updated = now
     # Срез строки схлопывал ссылки с общим длинным префиксом в один id.
     claim_id = stable_id("claim", obligation_ref, contract_ref)
@@ -557,7 +560,7 @@ def confirm_obligation_link(
 
 def reconcile_findings(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     drift: dict[str, object],
     *,
     snapshot_id: int,
@@ -665,7 +668,7 @@ def reconcile_findings(
 
 def apply_waivers(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     findings: Sequence[object],
     *,
     now: datetime | None = None,
@@ -703,7 +706,7 @@ def apply_waivers(
 
 def upsert_waiver(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     finding_fingerprint: str,
     owner: str,

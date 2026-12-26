@@ -68,6 +68,5 @@ def story_personas(
         return
     for label in ("acted_by", "concerns"):
         items = result[label]
-        assert isinstance(items, list)
         names = ", ".join(r["title"] for r in items) or "—"
         console.print(f"[green]{story_id} {label}: {escape(names)}[/green]")

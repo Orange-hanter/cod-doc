@@ -9,7 +9,7 @@ adapters portable across export-format versions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from cod_doc.services.finding_service import FindingSeed
@@ -36,8 +36,8 @@ class RawFinding:
     fp: str | None = None
     exp: str | None = None
     variant: str | None = None
-    payload: dict[str, Any] | None = None
-    raw: dict[str, Any] | None = None
+    payload: dict[str, object] | None = None
+    raw: dict[str, object] | None = None
 
     def to_seed(self) -> FindingSeed:
         """Convert to a fingerprinted ``FindingSeed`` ready for dedup ingest."""
@@ -68,7 +68,7 @@ class RawFinding:
         else:
             raise ValueError(f"Cannot compute fingerprint for unsupported source: {self.source!r}")
 
-        merged_payload: dict[str, Any] = {**(self.payload or {}), **basis}
+        merged_payload: dict[str, object] = {**(self.payload or {}), **basis}
         return FindingSeed(
             fingerprint=fingerprint,
             source=self.source,

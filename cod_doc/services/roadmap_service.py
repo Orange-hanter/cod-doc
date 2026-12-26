@@ -67,6 +67,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = [
     "RoadmapCycleError",
     "build",
@@ -134,7 +136,7 @@ def _key(node: _Node) -> _Key:
     )
 
 
-def _load_nodes(session: Session, project_id: int, *, include_backlog: bool) -> list[_Node]:
+def _load_nodes(session: Session, project_id: ProjectId, *, include_backlog: bool) -> list[_Node]:
     """Открытые задачи проекта списком; словарь по row_id строит sequence()."""
     rows = session.execute(
         select(
@@ -237,7 +239,7 @@ class _WeightModel:
 _TASKS_MODEL: Final = _WeightModel(QueueUnit.TASKS, {}, 1.0)
 
 
-def _weight_model(session: Session, project_id: int) -> _WeightModel:
+def _weight_model(session: Session, project_id: ProjectId) -> _WeightModel:
     """Единица очереди и эмпирика (RFC 36 §4 V2).
 
     Очередь в чел·ч, если в проекте есть хоть какие-то часы: эмпирика
@@ -357,7 +359,7 @@ def _topological(nodes: Iterable[int], dependents: dict[int, list[int]]) -> list
     return out
 
 
-def sequence(session: Session, *, project_id: int, include_backlog: bool = False) -> Queue:
+def sequence(session: Session, *, project_id: ProjectId, include_backlog: bool = False) -> Queue:
     """Очередь работ всего проекта (RFC 36 §3.3; контракты C-01, C-07, C-11, C-15).
 
     Место задачи — место её истории, плана или самой задачи поддержки в очереди
@@ -442,7 +444,7 @@ def sequence(session: Session, *, project_id: int, include_backlog: bool = False
     return Queue(rows=tuple(rows), plans=_plan_bars(nodes, rows), unit=weights.unit)
 
 
-def task_order(session: Session, *, project_id: int) -> list[str]:
+def task_order(session: Session, *, project_id: ProjectId) -> list[str]:
     """task_id открытых задач в порядке :func:`sequence`.
 
     Цикл не оставляет агента без работы: тогда порядок — тот же ключ (место, секция,
@@ -488,7 +490,7 @@ def _as_date(value: datetime) -> date:
 def throughput(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     asof: date,
     weeks: int = FORECAST_WINDOW_WEEKS,
 ) -> tuple[ThroughputWeek, ...]:
@@ -653,7 +655,7 @@ def forecast(
 def history(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     asof: date,
     since: date | None = None,
     plan_id: int | None = None,
@@ -711,7 +713,7 @@ def history(
 def build(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     asof: date,
     include_backlog: bool = False,
     weeks: int = FORECAST_WINDOW_WEEKS,

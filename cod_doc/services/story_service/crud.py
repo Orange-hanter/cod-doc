@@ -57,11 +57,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     narrative: str,
     priority: Priority,
@@ -214,7 +216,7 @@ def _is_story_id_conflict(exc: IntegrityError) -> bool:
     )
 
 
-def get(session: Session, story_id: str, *, project_id: int) -> UserStory | None:
+def get(session: Session, story_id: str, *, project_id: ProjectId) -> UserStory | None:
     """История проекта; закреплённый провизорный ``US-~xxxx`` — по алиасу (CLO-030)."""
     repo = UserStoryRepository(session)
     found = repo.get_by_story_id(story_id, project_id=project_id)
@@ -226,7 +228,7 @@ def get(session: Session, story_id: str, *, project_id: int) -> UserStory | None
 
 
 def list_for_project(
-    session: Session, project_id: int, *, persona: str | None = None
+    session: Session, project_id: ProjectId, *, persona: str | None = None
 ) -> list[UserStory]:
     """Истории проекта; ``persona`` (ключ, название или алиас) — только те, где роль
     исполнитель или адресат. Неизвестная роль — ``StoryPersonasError`` с похожими."""
@@ -249,7 +251,7 @@ def list_for_project(
     return [s for s in stories if s.story_id in hits]
 
 
-def next_story_id(session: Session, project_id: int, prefix: str = "US") -> str:
+def next_story_id(session: Session, project_id: ProjectId, prefix: str = "US") -> str:
     """Auto-numbered story_id (e.g. ``US-007``) for a project + prefix.
 
     Used by AI-driven story generation flows where the LLM proposes drafts
@@ -277,17 +279,19 @@ def next_story_id(session: Session, project_id: int, prefix: str = "US") -> str:
     return f"{prefix}-{max_n + 1:03d}"
 
 
-def list_acceptance(session: Session, story_id: str, *, project_id: int) -> list[StoryAcceptance]:
+def list_acceptance(
+    session: Session, story_id: str, *, project_id: ProjectId
+) -> list[StoryAcceptance]:
     model = _require_story(session, story_id, project_id=project_id)
     return StoryAcceptanceRepository(session).list_for_story(model.row_id)
 
 
-def list_links(session: Session, story_id: str, *, project_id: int) -> list[StoryLink]:
+def list_links(session: Session, story_id: str, *, project_id: ProjectId) -> list[StoryLink]:
     model = _require_story(session, story_id, project_id=project_id)
     return StoryLinkRepository(session).list_for_story(model.row_id)
 
 
-def list_tasks(session: Session, story_id: str, *, project_id: int) -> list[Task]:
+def list_tasks(session: Session, story_id: str, *, project_id: ProjectId) -> list[Task]:
     """Tasks linked to the story via `implemented_by` relation."""
     model = _require_story(session, story_id, project_id=project_id)
     stmt = (
@@ -305,7 +309,7 @@ def list_tasks(session: Session, story_id: str, *, project_id: int) -> list[Task
     return [repo.to_domain(m) for m in session.execute(stmt).scalars()]
 
 
-def require_scenarios_pass(session: Session, project_id: int, story_id: str) -> None:
+def require_scenarios_pass(session: Session, project_id: ProjectId, story_id: str) -> None:
     """COR-047: каждый сценарий истории подтверждён и пройден на нынешнем тексте."""
     found = story_verification_service.get(
         session, project_id=project_id, story_id=story_id
@@ -318,7 +322,7 @@ def require_scenarios_pass(session: Session, project_id: int, story_id: str) -> 
 def update_status(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     new_status: UserStoryStatus,
     author: str,
@@ -338,7 +342,7 @@ def update_status(
     if (old_status, new_status) == (UserStoryStatus.IN_REVIEW, UserStoryStatus.ACCEPTED):
         require_scenarios_pass(session, project_id, story_id)
 
-    model.status = new_status.value
+    model.status = new_status
     model.last_updated = datetime.now(UTC)
     entered = queue_service.enter(session, model)
     session.flush()
@@ -375,7 +379,7 @@ def update_status(
 
 
 def set_narrative(
-    session: Session, *, project_id: int, story_id: str, narrative: str, author: str
+    session: Session, *, project_id: ProjectId, story_id: str, narrative: str, author: str
 ) -> bool:
     """Заменить нарратив истории; тот же текст ничего не пишет. ``True`` — нарратив изменён.
 

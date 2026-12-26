@@ -7,9 +7,11 @@ go through ``task_checkout`` (the state machine refuses the direct path).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from cod_doc.domain.entities import TaskStatus
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.checkout_service import CheckoutPayload, ReleasePayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -21,9 +23,9 @@ def register(mcp: FastMCP) -> None:
         project: str,
         task_id: str,
         agent: str,
-        expected_statuses: list[str] | None = None,
+        expected_statuses: list[TaskStatus] | None = None,
         offline: bool = False,
-    ) -> dict[str, Any]:
+    ) -> CheckoutPayload:
         """Atomically lock a task and transition it to ``in_progress``.
 
         This is the ONLY legal path for the ``todo → in_progress`` transition
@@ -96,7 +98,7 @@ def register(mcp: FastMCP) -> None:
         task_id: str,
         agent: str,
         force: bool = False,
-    ) -> dict[str, Any]:
+    ) -> ReleasePayload:
         """Release the lock held by ``agent``.
 
         force=True: release regardless of who holds the lock (admin).

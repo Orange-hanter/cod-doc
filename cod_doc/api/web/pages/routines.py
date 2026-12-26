@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_ROUTINES, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import routine_service
+
+if TYPE_CHECKING:
+    from cod_doc.domain.entities import OnFinding, RoutineRunStatus, RoutineTrigger
 
 router = APIRouter()
 
@@ -27,18 +29,39 @@ def _next_fire(last_run_at: datetime | None, cron: str | None) -> datetime | Non
     return routine_service._cron_next_fire(cron, base) or base + timedelta(minutes=60)
 
 
+class _HistoryRow(TypedDict):
+    started_at: datetime
+    status: RoutineRunStatus
+    findings_count: int
+
+
+class _RoutineRow(TypedDict):
+    next_fire_pct: int | None
+    name: str
+    check_name: str
+    trigger: RoutineTrigger
+    cron: str
+    on_finding: OnFinding
+    enabled: bool
+    last_run_at: datetime | None
+    last_run_status: RoutineRunStatus | None
+    last_findings: int | None
+    next_fire_at: datetime | None
+    history: list[_HistoryRow]
+
+
 @router.get("/p/{slug}/routines", response_class=HTMLResponse)
 def routines_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """List all routines + recent runs for a project."""
     proj = get_project(slug)
     session, project_db_id = db
 
     routines = routine_service.list_routines(session, project_db_id)
-    rows: list[dict[str, Any]] = []
+    rows: list[_RoutineRow] = []
     for r in routines:
         try:
             history = routine_service.history(session, project_db_id, r.name, limit=5)
@@ -99,7 +122,7 @@ def routines_list(
 def routine_create(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     name: str = Form(...),
     check_name: str = Form(...),
     cron: str = Form("*/15 * * * *"),
@@ -129,7 +152,7 @@ def routine_toggle(
     request: Request,
     slug: str,
     name: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """Flip enabled state."""
     session, project_db_id = db
@@ -146,7 +169,7 @@ def routine_run(
     request: Request,
     slug: str,
     name: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> JSONResponse:
     """Fire a routine immediately (manual trigger)."""
     session, project_db_id = db
@@ -170,7 +193,7 @@ def routine_delete(
     request: Request,
     slug: str,
     name: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db

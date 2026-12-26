@@ -19,10 +19,12 @@ from cod_doc.services.plan_service import ReadyBatch, foreign_row_ids, project_r
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def ready_batch_for_project(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int | None = None,
     local_only: bool = True,

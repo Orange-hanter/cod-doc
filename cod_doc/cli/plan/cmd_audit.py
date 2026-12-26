@@ -35,13 +35,7 @@ def plan_audit(ctx: click.Context, plan_scope: str, project: str, as_json: bool)
     if as_json:
         click.echo(
             _json.dumps(
-                {
-                    "plan_id": report.plan_id,
-                    "issues_total": report.issues_total,
-                    "cycles": report.cycles,
-                    "done_with_unfinished_blocks": report.done_with_unfinished_blocks,
-                    "critical_path_length": report.critical_path_length,
-                },
+                {"plan_id": report.plan_id, **report.to_payload()},
                 indent=2,
             )
         )

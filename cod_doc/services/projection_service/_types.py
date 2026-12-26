@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from cod_doc.domain.ids import ProjectId
 
 
 class DriftStatus(StrEnum):
@@ -36,6 +38,30 @@ ORPHAN_SECTION_COUNT_KEY = "orphan_sections"
 # AFT-002: hash prefix length in `as_payload(hashes="short")` — the curator's
 # budget card needs a recognisable prefix, not the 64-char SHA-256.
 SHORT_HASH_LEN = 12
+
+
+class DriftPayload(TypedDict):
+    """``DriftReport`` в JSON — без ``doc_key``/``path``."""
+
+    status: str
+    projection_hash: str | None
+    db_content_hash: str | None
+    file_hash: str | None
+    metadata_mismatch: list[str]
+    orphan_sections: list[str]
+
+
+class DriftIssuePayload(TypedDict):
+    """Строка ``issues`` проектного отчёта о дрейфе."""
+
+    doc_key: str
+    path: str
+    status: str
+    projection_hash: str | None
+    db_content_hash: str | None
+    file_hash: str | None
+    metadata_mismatch: list[str]
+    orphan_sections: list[str]
 
 
 @dataclass(slots=True)
@@ -68,7 +94,7 @@ class DriftReport:
     # sections in the DB against five in the file.
     orphan_sections: tuple[str, ...] = ()
 
-    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> dict[str, object]:
+    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> DriftPayload:
         """The report as the JSON every surface returns (without doc_key/path).
 
         ADO-216: this dict used to be spelled out by hand in six places — MCP
@@ -111,7 +137,7 @@ class ProjectDriftItem:
     path: str
     report: DriftReport
 
-    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> dict[str, object]:
+    def as_payload(self, *, hashes: Literal["full", "short"] = "full") -> DriftIssuePayload:
         """One `issues` row: the document's identity plus its report."""
         return {
             "doc_key": self.doc_key,
@@ -130,7 +156,7 @@ class ProjectDriftReport:
     `problem_count`.
     """
 
-    project_id: int
+    project_id: ProjectId
     total_docs: int
     counts: dict[str, int]
     issues: list[ProjectDriftItem]
@@ -155,7 +181,7 @@ class FidelityBackfillItem:
 
 @dataclass(slots=True)
 class FidelityBackfillReport:
-    project_id: int
+    project_id: ProjectId
     scanned: int  # rows with a NULL in either fidelity column
     filled: int
     file_missing: int

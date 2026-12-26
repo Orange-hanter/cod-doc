@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
-from cod_doc.domain.entities import Priority, TaskType, actor_kind_for_author
+from cod_doc.domain.entities import (
+    FindingSeverity,
+    FindingStatus,
+    OnFinding,
+    Priority,
+    TaskType,
+    actor_kind_for_author,
+)
 from cod_doc.infra.models import FindingModel
 from cod_doc.services import activity_service, plan_service, search_service, task_service
 from cod_doc.services.finding_service.queries import get_finding
@@ -12,17 +19,25 @@ from cod_doc.services.finding_service.queries import get_finding
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-FINDING_STATUS_PROMOTED = "promoted"
+
+class PromotePayload(TypedDict):
+    """Итог продвижения; ``comment_only`` не несёт ни задачи, ни политики."""
+
+    promoted: bool
+    finding_id: int
+    task_id: NotRequired[str | None]
+    on_finding: NotRequired[str]
 
 
 def _severity_to_priority(severity: str) -> Priority:
     """Map external severity to a cod-doc task priority."""
-    mapping = {
-        "critical": Priority.CRITICAL,
-        "major": Priority.HIGH,
-        "minor": Priority.MEDIUM,
-        "info": Priority.LOW,
+    mapping: dict[str, Priority] = {
+        FindingSeverity.CRITICAL: Priority.CRITICAL,
+        FindingSeverity.MAJOR: Priority.HIGH,
+        FindingSeverity.MINOR: Priority.MEDIUM,
+        FindingSeverity.INFO: Priority.LOW,
     }
     return mapping.get(severity.lower(), Priority.MEDIUM)
 
@@ -30,14 +45,14 @@ def _severity_to_priority(severity: str) -> Priority:
 def promote_finding(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_id: int,
     on_finding: str,
     plan_id: int,
     section_id: int,
     author: str = "system:finding_service",
     id_prefix: str = "FND",
-) -> dict[str, Any]:
+) -> PromotePayload:
     """Promote a finding to a task based on ``on_finding`` policy.
 
     Policies (from :data:`cod_doc.services.routine_service.VALID_ON_FINDING`):
@@ -60,10 +75,10 @@ def promote_finding(
     if finding.project_id != project_id:
         raise ValueError("finding does not belong to the given project")
 
-    if on_finding == "comment_only":
+    if on_finding == OnFinding.COMMENT_ONLY:
         return {"promoted": False, "finding_id": finding_id}
 
-    if on_finding == "create_task":
+    if on_finding == OnFinding.CREATE_TASK:
         task = task_service.create(
             session,
             project_id=project_id,
@@ -78,7 +93,7 @@ def promote_finding(
             allow_duplicate=True,
         )
         finding.promoted_task_id = task.task_id
-        finding.status = FINDING_STATUS_PROMOTED
+        finding.status = FindingStatus.PROMOTED
         session.flush()
 
         activity_service.emit(
@@ -105,7 +120,7 @@ def promote_finding(
             "on_finding": on_finding,
         }
 
-    if on_finding == "update_existing_task":
+    if on_finding == OnFinding.UPDATE_EXISTING_TASK:
         if not finding.promoted_task_id:
             raise ValueError(f"finding #{finding_id} has no promoted_task_id to update")
         task_service.update_description(
@@ -116,7 +131,7 @@ def promote_finding(
             author=author,
             reason="finding_promote_update",
         )
-        finding.status = FINDING_STATUS_PROMOTED
+        finding.status = FindingStatus.PROMOTED
         session.flush()
 
         activity_service.emit(
@@ -151,14 +166,14 @@ def promote_finding(
 def promote_finding_by_ref(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     finding_uid: str,
     plan_scope: str,
     section_letter: str,
     on_finding: str,
     author: str = "system:finding_service",
     id_prefix: str = "FND",
-) -> dict[str, Any]:
+) -> PromotePayload:
     """:func:`promote_finding` по внешним ключам: ``finding_uid``, scope плана, буква секции.
 
     Резолв и проверка существования живут здесь, а не в поверхности: план

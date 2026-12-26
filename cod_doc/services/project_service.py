@@ -37,13 +37,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config, ProjectEntry
+    from cod_doc.domain.ids import ProjectId
 
 
 class ProjectNotFoundError(LookupError):
     """Проекта с таким слагом нет в БД (подкласс ``LookupError`` — совместимость)."""
 
 
-def row_id_for_slug(session: Session, slug: str) -> int:
+def row_id_for_slug(session: Session, slug: str) -> ProjectId:
     """``project.row_id`` по слагу; нет проекта в БД — `ProjectNotFoundError`.
 
     Для вызывающих вне MCP-слоя (встроенный оркестратор, легаси agent-тулы),
@@ -118,7 +119,7 @@ def migrate_registered_projects(cfg: Config) -> list[MigrateResult]:
     return [migrate_entry(entry) for entry in cfg.list_projects()]
 
 
-def _bootstrap_doc_tree(session: Session, project_id: int) -> None:
+def _bootstrap_doc_tree(session: Session, project_id: ProjectId) -> None:
     """ADO-116: засеять дерево разделов документации при инициализации проекта.
 
     Идемпотентно (``init_tree`` пропускает существующие ключи), поэтому
@@ -131,7 +132,7 @@ def _bootstrap_doc_tree(session: Session, project_id: int) -> None:
     doc_tree_service.init_tree(session, project_id=project_id, author="system:init")
 
 
-def _bootstrap_default_routines(session: Session, project_id: int) -> None:
+def _bootstrap_default_routines(session: Session, project_id: ProjectId) -> None:
     """PCA-914: Idempotently create default routines for a project.
 
     Default routines:

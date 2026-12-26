@@ -472,7 +472,7 @@ def _held_finding(row: Mapping[str, object]) -> bool:
 
 def _undecided_suggestion(row: Mapping[str, object]) -> bool:
     state = row.get("state")
-    return type(state) is not str or state not in _DECIDED_STATES
+    return not isinstance(state, str) or state not in _DECIDED_STATES
 
 
 #: Ключ гейт-строки ревизии: сущность ревизии уезжает целиком (решение 19).

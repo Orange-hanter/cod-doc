@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service.changeset import Op
 
 __all__ = [
@@ -66,13 +67,13 @@ class Restricted:
     uids: frozenset[str]
 
 
-def restricted(session: Session, project_id: int) -> Restricted:
+def restricted(session: Session, project_id: ProjectId) -> Restricted:
     """Restricted-документы проекта и строки их тела по текущему состоянию."""
     uids, rows, documents = sync_withdraw.restricted_uids(session, project_id)
     return Restricted(documents=documents, rows=rows, uids=uids)
 
 
-def shippable_tail(session: Session, project_id: int) -> list[Op]:
+def shippable_tail(session: Session, project_id: ProjectId) -> list[Op]:
     """Неотправленные операции проекта, пересмотренные по текущим меткам.
 
     Пишет в журнал: удаляет операции, которые держит restricted-документ, и
@@ -115,7 +116,11 @@ def _is_withdraw(op: Op) -> bool:
 
 
 def check_ops(
-    session: Session, project_id: int, ops: Iterable[Op], *, uids: frozenset[str] | None = None
+    session: Session,
+    project_id: ProjectId,
+    ops: Iterable[Op],
+    *,
+    uids: frozenset[str] | None = None,
 ) -> None:
     """Растяжка changeset'а: ни одна операция не называет restricted-строку.
 

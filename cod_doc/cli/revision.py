@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 console = Console()
 log = get_logger("cli.revision")
@@ -36,7 +37,7 @@ def _make_session(project_name: str, cfg: Config) -> sessionmaker[Session]:
     return factory
 
 
-def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: int) -> int:
+def _resolve_entity_id(session: Session, kind: str, ref: str, project_id: ProjectId) -> int:
     """Resolve a user-supplied ref string to an entity row_id.
 
     Ref conventions by kind:
@@ -220,23 +221,8 @@ def revision_list(
             )
 
         if as_json:
-            click.echo(
-                _json.dumps(
-                    [
-                        {
-                            "revision_id": r.revision_id,
-                            "entity_kind": r.entity_kind.value,
-                            "entity_id": r.entity_id,
-                            "author": r.author,
-                            "at": r.at.isoformat() if r.at else None,
-                            "reason": r.reason,
-                        }
-                        for r in feed
-                    ],
-                    indent=2,
-                    ensure_ascii=False,
-                )
-            )
+            rows_json = [revision_service.feed_to_dict(r) for r in feed]
+            click.echo(_json.dumps(rows_json, indent=2, ensure_ascii=False))
             return
 
         if not feed:
@@ -272,23 +258,8 @@ def revision_list(
         )
 
     if as_json:
-        click.echo(
-            _json.dumps(
-                [
-                    {
-                        "revision_id": r.revision_id,
-                        "author": r.author,
-                        "at": r.at.isoformat() if r.at else None,
-                        "reason": r.reason,
-                        "parent_revision_id": r.parent_revision_id,
-                        "diff": r.diff,
-                    }
-                    for r in revisions
-                ],
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
+        history = [revision_service.history_to_dict(r) for r in revisions]
+        click.echo(_json.dumps(history, indent=2, ensure_ascii=False))
         return
 
     if not revisions:
@@ -418,23 +389,7 @@ def revision_show(ctx: click.Context, revision_id: str, project: str, as_json: b
             sys.exit(1)
 
     if as_json:
-        click.echo(
-            _json.dumps(
-                {
-                    "revision_id": r.revision_id,
-                    "entity_kind": r.entity_kind.value,
-                    "entity_id": r.entity_id,
-                    "author": r.author,
-                    "at": r.at.isoformat() if r.at else None,
-                    "reason": r.reason,
-                    "parent_revision_id": r.parent_revision_id,
-                    "commit_sha": r.commit_sha,
-                    "diff": r.diff,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
+        click.echo(_json.dumps(revision_service.revision_to_dict(r), indent=2, ensure_ascii=False))
         return
 
     console.rule(f"[bold cyan]Revision {r.revision_id}[/bold cyan]")

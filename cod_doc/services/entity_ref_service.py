@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Нарратив истории длинный; в подпись идёт начало.
 _STORY_TITLE_CHARS = 80
 
@@ -53,7 +55,7 @@ class EntityRef:
     anchor: str | None = None
 
 
-def _tasks(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _tasks(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     rows = session.execute(
         select(TaskModel.row_id, TaskModel.task_id, TaskModel.title).where(
             TaskModel.project_id == project_id, TaskModel.row_id.in_(ids)
@@ -62,7 +64,7 @@ def _tasks(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
     return [EntityRef(EntityKind.TASK, r.row_id, r.task_id, r.title) for r in rows]
 
 
-def _documents(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _documents(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     rows = session.execute(
         select(DocumentModel.row_id, DocumentModel.doc_key, DocumentModel.title).where(
             DocumentModel.project_id == project_id, DocumentModel.row_id.in_(ids)
@@ -71,7 +73,7 @@ def _documents(session: Session, project_id: int, ids: set[int]) -> list[EntityR
     return [EntityRef(EntityKind.DOCUMENT, r.row_id, r.doc_key, r.title) for r in rows]
 
 
-def _sections(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _sections(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     # У секции нет project_id — проект берётся у её документа.
     rows = session.execute(
         select(
@@ -85,7 +87,7 @@ def _sections(session: Session, project_id: int, ids: set[int]) -> list[EntityRe
     ]
 
 
-def _stories(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _stories(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     rows = session.execute(
         select(UserStoryModel.row_id, UserStoryModel.story_id, UserStoryModel.narrative).where(
             UserStoryModel.project_id == project_id, UserStoryModel.row_id.in_(ids)
@@ -97,7 +99,7 @@ def _stories(session: Session, project_id: int, ids: set[int]) -> list[EntityRef
     ]
 
 
-def _adrs(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _adrs(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     rows = session.execute(
         select(ADRModel.row_id, ADRModel.adr_id, ADRModel.title).where(
             ADRModel.project_id == project_id, ADRModel.row_id.in_(ids)
@@ -106,7 +108,7 @@ def _adrs(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
     return [EntityRef(EntityKind.ADR, r.row_id, r.adr_id, r.title) for r in rows]
 
 
-def _plans(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
+def _plans(session: Session, project_id: ProjectId, ids: set[int]) -> list[EntityRef]:
     rows = session.execute(
         select(PlanModel.row_id, PlanModel.scope).where(
             PlanModel.project_id == project_id, PlanModel.row_id.in_(ids)
@@ -117,7 +119,7 @@ def _plans(session: Session, project_id: int, ids: set[int]) -> list[EntityRef]:
 
 # Виды, у которых есть публичный ключ. Остальные (task_doc, link, module,
 # секции истории и плана, разделы дерева) своей страницы не имеют.
-RESOLVERS: dict[EntityKind, Callable[[Session, int, set[int]], list[EntityRef]]] = {
+RESOLVERS: dict[EntityKind, Callable[[Session, ProjectId, set[int]], list[EntityRef]]] = {
     EntityKind.TASK: _tasks,
     EntityKind.DOCUMENT: _documents,
     EntityKind.SECTION: _sections,
@@ -129,7 +131,7 @@ RESOLVERS: dict[EntityKind, Callable[[Session, int, set[int]], list[EntityRef]]]
 
 def resolve(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     pairs: Iterable[tuple[EntityKind, int]],
 ) -> dict[tuple[EntityKind, int], EntityRef]:
     """Публичные ключи для пар `(kind, row_id)`; один запрос на вид.
@@ -151,7 +153,7 @@ def resolve(
 
 def existing_public_ids(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     candidates: Iterable[str],
 ) -> dict[str, EntityKind]:
     """Какие из упомянутых в тексте ключей — живые задачи, истории, ADR (ADO-142).

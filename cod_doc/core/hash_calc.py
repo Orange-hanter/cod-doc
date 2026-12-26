@@ -6,7 +6,7 @@ import hashlib
 import re
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -14,6 +14,15 @@ if TYPE_CHECKING:
 #: Сколько ждать `git check-ignore`. Он локальный и мгновенный; секунда — это
 #: защита от подвисшего git, а не рабочий бюджет.
 _GIT_TIMEOUT_S = 1.0
+
+
+class HashFinding(TypedDict):
+    """Находка реестра хэшей; ``actual`` есть только у ``STALE``."""
+
+    path: str
+    status: str
+    expected: str
+    actual: NotRequired[str]
 
 
 def is_ignored_by_git(rel: str, repo_root: Path) -> bool:
@@ -97,7 +106,7 @@ def check_hash(file_path: str | Path, expected: str) -> bool:
 
 def check_stale_refs(
     master_path: str | Path, *, repo_root: Path | None = None
-) -> list[dict[str, str]]:
+) -> list[HashFinding]:
     """Пройти реестр гибридных ссылок файла ``MASTER.md`` и вернуть находки.
 
     Файловая обёртка над :func:`stale_refs_in`. Для проекта, где ``MASTER.md``
@@ -110,7 +119,7 @@ def check_stale_refs(
     return stale_refs_in(content, root)
 
 
-def stale_refs_in(content: str, root: Path) -> list[dict[str, str]]:
+def stale_refs_in(content: str, root: Path) -> list[HashFinding]:
     """Находки реестра в тексте ``content``; пути ссылок — от ``root``.
 
     ``BROKEN`` — файла по пути из ссылки нет на диске. ``STALE`` — файл есть,
@@ -123,7 +132,7 @@ def stale_refs_in(content: str, root: Path) -> list[dict[str, str]]:
     импорта приватного имени через слой. DEBT-009: на вход — текст, а не
     файл, чтобы реестр можно было сверять и по телу документа в БД.
     """
-    findings: list[dict[str, str]] = []
+    findings: list[HashFinding] = []
     for m in LINK_PATTERN.finditer(content):
         rel = m.group("path").lstrip("/")
         expected = m.group("hash") or ""

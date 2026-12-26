@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal
 
 import click
 from rich.markup import escape
@@ -20,14 +20,15 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
-    from cod_doc.services.story_verification_service import Run
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.story_verification_service import Run, RunResultPayload
 
 _AUTHOR = click.option("--author", required=True, help="human:<name> — only a person records")
 _PROJECT = click.option("--project", "-p", required=True, help="Project slug")
 
 
 @contextmanager
-def _in_project(ctx: click.Context, project: str) -> Iterator[tuple[Session, int]]:
+def _in_project(ctx: click.Context, project: str) -> Iterator[tuple[Session, ProjectId]]:
     """Транзакция в проекте; ожидаемый отказ сервиса — красная строка и код 1."""
     from cod_doc.infra.db import transactional
     from cod_doc.services.human_decision import HumanDecisionError
@@ -176,7 +177,7 @@ def run_show(ctx: click.Context, story_id: str, project: str, as_json: bool) -> 
             ", ".join(f"#{p}" for p in s["criteria"]) or "story",
             "yes" if s["confirmed"] else "no",
             _verdict(last),
-            escape((last or {}).get("seen") or ""),
+            escape((last["seen"] if last else None) or ""),
         )
     console.print(table)
     if data["criteria_without_scenario"]:
@@ -208,7 +209,9 @@ def run_pending(ctx: click.Context, project: str, as_json: bool) -> None:
         click.echo(json.dumps(rows, ensure_ascii=False))
         return
     table = Table(title=f"Not verified — {project}: {len(rows)}")
-    counters = ("scenarios", "confirmed", "passed", "failed", "outdated", "unchecked")
+    counters: tuple[
+        Literal["scenarios", "confirmed", "passed", "failed", "outdated", "unchecked"], ...
+    ] = ("scenarios", "confirmed", "passed", "failed", "outdated", "unchecked")
     for column in ("module", "story_id", "status", *counters, "uncovered"):
         table.add_column(column)
     for r in rows:
@@ -222,7 +225,7 @@ def run_pending(ctx: click.Context, project: str, as_json: bool) -> None:
     console.print(table)
 
 
-def _verdict(last: dict[str, Any] | None) -> str:
+def _verdict(last: RunResultPayload | None) -> str:
     if last is None:
         return "—"
     return f"{last['verdict']} (older text)" if last["outdated"] else str(last["verdict"])

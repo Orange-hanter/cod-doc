@@ -89,6 +89,7 @@ from sqlalchemy.orm.util import identity_key
 from ulid import ULID
 
 from cod_doc.domain.entities import ActorKind, EntityKind, actor_kind_for_author
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra import sync_registry as reg
 from cod_doc.infra.hlc import clock_for, self_replica
 from cod_doc.infra.models import Base, SyncOpModel
@@ -99,6 +100,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Connection, Table
     from sqlalchemy.orm import InstanceState, SessionTransaction, sessionmaker
     from sqlalchemy.orm.unitofwork import UOWTransaction
+
 
 logger = logging.getLogger("cod_doc.infra.sync_capture")
 
@@ -703,7 +705,7 @@ class PendingOp:
     """Операция, захваченная в транзакции и ещё не записанная в ``sync_op``."""
 
     op_id: str
-    project_id: int
+    project_id: ProjectId
     entity_kind: str
     entity_uid: str
     kind: str
@@ -769,7 +771,7 @@ def _new_op(
         raise SyncCaptureError(f"{info.table}: проект строки не найден")
     return PendingOp(
         op_id=str(ULID()),
-        project_id=project_id,
+        project_id=ProjectId(project_id),
         entity_kind=info.table,
         entity_uid=entity_uid,
         kind=kind,
@@ -839,7 +841,7 @@ def _upsert_op(
     return op
 
 
-def document_shipped(session: Session | Connection, project_id: int, doc_uid: object) -> bool:
+def document_shipped(session: Session | Connection, project_id: ProjectId, doc_uid: object) -> bool:
     """Документ уже бывал в changeset'е: своём отправленном или принятом (решение 20).
 
     Хвост не считается: неотправленную операцию никто, кроме реплики, не видел.
@@ -870,7 +872,7 @@ def _withdraw_op(
 ) -> PendingOp | None:
     """Операция отзыва уехавшего документа: ``upsert`` ровно с ``sensitivity``."""
     if not isinstance(project_id, int) or not document_shipped(
-        lookup.conn, project_id, now.get(_UID)
+        lookup.conn, ProjectId(project_id), now.get(_UID)
     ):
         return None  # не уезжал — отзывать нечего
     entity_uid = _entity_uid(info, now, lookup)
@@ -1083,7 +1085,7 @@ def coalesce(ops: list[PendingOp]) -> list[PendingOp]:
 _PROJECT_EXISTS = text("SELECT 1 FROM project WHERE row_id = :p")
 
 
-def _replica_if_project_exists(conn: Connection, project_id: int) -> str | None:
+def _replica_if_project_exists(conn: Connection, project_id: ProjectId) -> str | None:
     """Своя реплика проекта; ``None`` — проекта больше нет.
 
     Удаление проекта — не операция проекта: ``sync_op`` и ``replica`` висят на
@@ -1268,7 +1270,7 @@ def set_author(session: Session, author: str) -> None:
 def record(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     table: str,
     entity_uid: str,
     kind: OpKind,
@@ -1352,7 +1354,7 @@ def _shipped_line(
     lookup: _Lookup,
     info: TableInfo,
     row: Mapping[str, object],
-    project_id: int,
+    project_id: ProjectId,
     *,
     fill_withheld: bool = True,
 ) -> tuple[str, str] | None:
@@ -1388,7 +1390,7 @@ def _shipped_line(
     return entity_uid, _dumps(payload)
 
 
-def shipped_state(session: Session, project_id: int) -> Iterator[tuple[str, str, str]]:
+def shipped_state(session: Session, project_id: ProjectId) -> Iterator[tuple[str, str, str]]:
     """Уезжающее состояние проекта: ``(таблица, uid сущности, поля JSON)`` (RFC 29 §3.7).
 
     По строке на каждую захватываемую строку проекта, которую реестр
@@ -1435,7 +1437,7 @@ def shipped_state(session: Session, project_id: int) -> Iterator[tuple[str, str,
 
 
 def shipped_rows(
-    session: Session, project_id: int, tables: Iterable[str]
+    session: Session, project_id: ProjectId, tables: Iterable[str]
 ) -> Iterator[tuple[str, str, str]]:
     """Уезжающие строки проекта для снапшота (RFC 29 §3.5, CLO-029).
 

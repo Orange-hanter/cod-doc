@@ -65,7 +65,7 @@ def adr_show(ctx: click.Context, project: str, adr_id: str, as_json: bool) -> No
             )
         body.append("")
 
-    links = payload.get("task_links") or []
+    links = payload["task_links"]
     if links:
         body.append(f"[bold]Task links ({len(links)})[/bold]")
         for link in links:
@@ -73,30 +73,30 @@ def adr_show(ctx: click.Context, project: str, adr_id: str, as_json: bool) -> No
         body.append("")
 
     # ARG-001: связи «уточняет» / «опирается на» в обе стороны.
-    rels = payload.get("relations") or {}
+    rels = payload["relations"]
     out_label = {"amends": "amends", "depends_on": "depends on"}
     in_label = {"amends": "amended by", "depends_on": "needed by"}
     rel_lines = [
         f"  {out_label.get(r['kind'], r['kind']):<11} → {r['adr_id']} — {r['title']} ({r['status']})"
-        for r in rels.get("outgoing", [])
+        for r in rels["outgoing"]
     ] + [
         f"  {in_label.get(r['kind'], r['kind']):<11} ← {r['adr_id']} — {r['title']} ({r['status']})"
-        for r in rels.get("incoming", [])
+        for r in rels["incoming"]
     ]
     if rel_lines:
         body.append(f"[bold]Relations ({len(rel_lines)})[/bold]")
         body.extend(rel_lines)
         body.append("")
 
-    refs = payload.get("referenced_by") or {}
-    total = sum(len(v) for v in refs.values())
+    refs = payload["referenced_by"]
+    total = len(refs["docs"]) + len(refs["tasks"]) + len(refs["adrs"])
     if total:
         body.append(f"[bold]Referenced by ({total})[/bold]")
-        for d in refs.get("docs", []):
-            body.append(f"  doc   {d['doc_key']}#{d['anchor']}")
-        for t in refs.get("tasks", []):
+        for doc in refs["docs"]:
+            body.append(f"  doc   {doc['doc_key']}#{doc['anchor']}")
+        for t in refs["tasks"]:
             body.append(f"  task  {t['task_id']} — {t['title']}")
-        for a in refs.get("adrs", []):
+        for a in refs["adrs"]:
             body.append(f"  adr   {a['adr_id']} — {a['title']}")
 
     console.print(Panel("\n".join(body), expand=False))

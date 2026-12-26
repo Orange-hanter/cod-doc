@@ -13,11 +13,10 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project_db
+from cod_doc.api.deps import ProjectDb
 from cod_doc.api.web._author import web_author
 from cod_doc.services import relation_service
 
@@ -28,7 +27,7 @@ router = APIRouter()
 def relation_add(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     from_ref: Annotated[str, Form()],
     type: Annotated[str, Form()],
     to_ref: Annotated[str, Form()],

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import QuestionOption
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import OpenQuestionModel
 
 
@@ -63,7 +64,7 @@ def _require_option(model: OpenQuestionModel, position: int) -> QuestionOptionMo
 def add_option(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     title: str,
     author: str,
@@ -108,7 +109,7 @@ def add_option(
 def update_option(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     position: int,
     author: str,
@@ -142,7 +143,7 @@ def update_option(
 def remove_option(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     question_id: str,
     position: int,
     author: str,

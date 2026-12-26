@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import ProjectEntry
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.repair_service import RepairResult
 
 __all__ = ["FLAG", "defer_if_needed", "is_deferred", "run_if_deferred"]
@@ -43,7 +44,7 @@ __all__ = ["FLAG", "defer_if_needed", "is_deferred", "run_if_deferred"]
 FLAG: Final = "repair_deferred_until_pull"
 
 
-def _head_epoch_behind(session: Session, project_id: int) -> str | None:
+def _head_epoch_behind(session: Session, project_id: ProjectId) -> str | None:
     """Эпоха головы реплики, если она старше эпохи схемы этой БД; иначе ``None``."""
     head = _local.local_head(session, project_id)
     row = session.get(ChangesetModel, head) if head else None
@@ -53,7 +54,7 @@ def _head_epoch_behind(session: Session, project_id: int) -> str | None:
     return row.epoch if epochs._newer(current, row.epoch) else None
 
 
-def defer_if_needed(session: Session, project_id: int, *, has_remote: bool) -> str | None:
+def defer_if_needed(session: Session, project_id: ProjectId, *, has_remote: bool) -> str | None:
     """Отложить починку, если перескок впереди; вернуть эпоху головы или ``None``.
 
     Без remote перескока не будет — чинить сразу. Отметка пишется в
@@ -69,7 +70,7 @@ def defer_if_needed(session: Session, project_id: int, *, has_remote: bool) -> s
     return behind
 
 
-def is_deferred(session: Session, project_id: int) -> bool:
+def is_deferred(session: Session, project_id: ProjectId) -> bool:
     project = session.get(ProjectModel, project_id)
     return bool(project is not None and (project.config_json or {}).get(FLAG))
 

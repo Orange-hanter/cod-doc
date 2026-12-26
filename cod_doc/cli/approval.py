@@ -14,19 +14,23 @@ from __future__ import annotations
 import getpass
 import json as _json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
 from rich.table import Table
 
 from cod_doc.cli._common import require_project_id_click as _project_id
+from cod_doc.domain.entities import ApprovalStatus
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.services.approval_service import ApprovalResolutionPayload
 
 console = Console()
 
@@ -43,7 +47,7 @@ def _open(cfg: Config, project: str) -> tuple[sessionmaker[Session], Engine]:
     return db_for_entry(entry)
 
 
-def _emit(payload: dict[str, Any]) -> None:
+def _emit(payload: Mapping[str, object]) -> None:
     click.echo(_json.dumps(payload, ensure_ascii=False, indent=2, default=str))
 
 
@@ -56,7 +60,7 @@ def approval() -> None:
 @click.option("--project", "-p", required=True, help="Слаг проекта")
 @click.option(
     "--status",
-    type=click.Choice(["pending", "approved", "denied", "cancelled", "expired", "all"]),
+    type=click.Choice([*(s.value for s in ApprovalStatus), "all"]),
     default="pending",
     show_default=True,
 )
@@ -179,15 +183,15 @@ def _resolve(
     decision: str,
     by: str,
     comment: str | None,
-    edited_args: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+    edited_args: dict[str, object] | None = None,
+) -> ApprovalResolutionPayload:
     from cod_doc.infra.db import transactional
     from cod_doc.services import approval_service, curator_ops
 
     factory, engine = _open(ctx.obj["config"], project)
     try:
         with transactional(factory) as session:
-            result: dict[str, Any] = approval_service.resolve(
+            result = approval_service.resolve(
                 session,
                 _project_id(session, project),
                 _full_id(session, project, approval_id),
@@ -230,7 +234,7 @@ def approval_approve(
     Поправить предложение: `show <id> --json`, сохранить и исправить
     `payload.args`, затем `approve <id> --args-file <файл>`.
     """
-    edited_args: dict[str, Any] | None = None
+    edited_args: dict[str, object] | None = None
     if args_file is not None:
         try:
             edited_args = _json.loads(args_file.read_text(encoding="utf-8"))

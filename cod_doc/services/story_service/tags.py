@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _TAG_RE = re.compile(r"[a-z0-9][a-z0-9:_.-]{0,63}")
 
 
@@ -46,7 +48,7 @@ def _normalise(tags: Sequence[str]) -> list[str]:
     return out
 
 
-def get_tags(session: Session, *, project_id: int, story_id: str) -> list[str]:
+def get_tags(session: Session, *, project_id: ProjectId, story_id: str) -> list[str]:
     model = _require_story(session, story_id, project_id=project_id)
     return sorted(
         session.scalars(
@@ -57,7 +59,7 @@ def get_tags(session: Session, *, project_id: int, story_id: str) -> list[str]:
     )
 
 
-def tags_by_story(session: Session, *, project_id: int) -> dict[str, list[str]]:
+def tags_by_story(session: Session, *, project_id: ProjectId) -> dict[str, list[str]]:
     """``get_tags`` для всех историй проекта одним запросом; истории без тегов не попадают."""
     out: dict[str, list[str]] = {}
     for story_id, name in session.execute(
@@ -74,7 +76,7 @@ def tags_by_story(session: Session, *, project_id: int) -> dict[str, list[str]]:
 def set_tags(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     story_id: str,
     tags: Sequence[str],
     author: str,

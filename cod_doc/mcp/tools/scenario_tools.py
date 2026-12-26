@@ -22,10 +22,19 @@ second event.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
-from cod_doc.domain.entities import ScenarioLinkKind, ScenarioRelation
+from cod_doc.domain.entities import (
+    ScenarioKind,
+    ScenarioLinkKind,
+    ScenarioProvenance,
+    ScenarioRelation,
+    ScenarioStatus,
+)
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import one_of
+from cod_doc.services.scenario_service import ScenarioCoveragePayload
+from cod_doc.services.story_verification_service import ConfirmationPayload, RunResultPayload
 
 # Рантайм-импорт: FastMCP строит JSON-схему тула из аннотаций, enum'ы дают
 # в ней `enum` со значениями (RFC 39, фаза 0). В TYPE_CHECKING схема бы сломалась.
@@ -36,14 +45,48 @@ if TYPE_CHECKING:
     from cod_doc.domain.entities import Scenario
 
 
-def _serialize(scenario: Scenario) -> dict[str, Any]:
+class ScenarioPayload(TypedDict):
+    scenario_id: str
+    title: str
+    kind: ScenarioKind
+    status: ScenarioStatus
+    provenance: ScenarioProvenance
+    group_key: str
+    doc_key: str | None
+    section_anchor: str | None
+    preconditions: str
+    expected: str
+    notes: str | None
+    position: int
+
+
+class ScenarioEdgePayload(TypedDict):
+    to_kind: ScenarioLinkKind
+    to_ref: str
+    relation: ScenarioRelation
+
+
+class ScenarioDetailPayload(ScenarioPayload):
+    steps: list[str]
+    links: list[ScenarioEdgePayload]
+    confirmation: ConfirmationPayload | None
+    last_result: RunResultPayload | None
+
+
+class ScenarioExportPayload(TypedDict):
+    path: str
+    written: bool
+    document_id: int | None
+
+
+def _serialize(scenario: Scenario) -> ScenarioPayload:
     """Self-sufficient scenario payload (no follow-up call needed for the basics)."""
     return {
         "scenario_id": scenario.scenario_id,
         "title": scenario.title,
-        "kind": scenario.kind.value,
-        "status": scenario.status.value,
-        "provenance": scenario.provenance.value,
+        "kind": scenario.kind,
+        "status": scenario.status,
+        "provenance": scenario.provenance,
         "group_key": scenario.group_key,
         "doc_key": scenario.doc_key,
         "section_anchor": scenario.section_anchor,
@@ -69,7 +112,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="scenario_create")
     def scenario_create(
         title: str,
-        kind: str,
+        kind: Annotated[str, one_of(ScenarioKind)],
         preconditions: str,
         expected: str,
         steps: list[str],
@@ -79,7 +122,7 @@ def register(mcp: FastMCP) -> None:
         section_anchor: str | None = None,
         notes: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ScenarioPayload:
         """Author one test scenario.
 
         kind: happy_path | error_path | boundary_value | invariant | integration
@@ -92,7 +135,6 @@ def register(mcp: FastMCP) -> None:
         Status starts at `draft`. Coverage is NOT set here and cannot be:
         whether a test proves this scenario is producer-derived evidence.
         """
-        from cod_doc.domain.entities import ScenarioKind
         from cod_doc.infra.db import transactional
         from cod_doc.services import scenario_service, validation
 
@@ -118,7 +160,7 @@ def register(mcp: FastMCP) -> None:
             return _serialize(created)
 
     @mcp.tool(name="scenario_get")
-    def scenario_get(scenario_id: str, project: str | None = None) -> dict[str, Any] | None:
+    def scenario_get(scenario_id: str, project: str | None = None) -> ScenarioDetailPayload | None:
         """Get one scenario with its steps and links. Returns null if not found.
 
         ``confirmation`` — who confirmed the text and whether that still holds
@@ -136,27 +178,26 @@ def register(mcp: FastMCP) -> None:
             found = scenario_service.get(session, project_id, scenario_id)
             if found is None or found.row_id is None:
                 return None
-            payload = _serialize(found)
-            payload["steps"] = [s.text for s in scenario_service.list_steps(session, found.row_id)]
-            payload["links"] = [
-                {
-                    "to_kind": link.to_kind.value,
-                    "to_ref": link.to_ref,
-                    "relation": link.relation.value,
-                }
+            steps = [s.text for s in scenario_service.list_steps(session, found.row_id)]
+            links: list[ScenarioEdgePayload] = [
+                {"to_kind": link.to_kind, "to_ref": link.to_ref, "relation": link.relation}
                 for link in scenario_service.list_links(session, found.row_id)
             ]
             check = verification.scenario(
                 session, project_id=project_id, scenario_id=found.scenario_id
             )
-            payload |= verification.scenario_to_dict(check)
-            return payload
+            return {
+                **_serialize(found),
+                "steps": steps,
+                "links": links,
+                **verification.scenario_to_dict(check),
+            }
 
     @mcp.tool(name="scenario_list")
     def scenario_list(
         project: str | None = None,
         group_key: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ScenarioPayload]:
         """List scenarios, optionally narrowed to one group."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import scenario_service
@@ -176,14 +217,14 @@ def register(mcp: FastMCP) -> None:
         scenario_id: str,
         project: str | None = None,
         title: str | None = None,
-        kind: str | None = None,
+        kind: Annotated[str, one_of(ScenarioKind)] | None = None,
         preconditions: str | None = None,
         expected: str | None = None,
         notes: str | None = None,
-        status: str | None = None,
+        status: Annotated[str, one_of(ScenarioStatus)] | None = None,
         section_anchor: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ScenarioPayload:
         """Patch the given fields; everything else is left alone.
 
         status: draft. `confirmed` is a human's decision and is refused here:
@@ -192,7 +233,6 @@ def register(mcp: FastMCP) -> None:
         Use `scenario_retire` for retirement. Passing an RFC 24 §9 coverage
         verdict here is rejected with SCV-003.
         """
-        from cod_doc.domain.entities import ScenarioKind, ScenarioStatus
         from cod_doc.infra.db import transactional
         from cod_doc.services import scenario_service, validation
 
@@ -228,7 +268,7 @@ def register(mcp: FastMCP) -> None:
         project: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> ScenarioPayload:
         """Retire a scenario. The row and its id are kept; ids are never reused."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import scenario_service
@@ -282,7 +322,7 @@ def register(mcp: FastMCP) -> None:
         project: str | None = None,
         author: str = "mcp",
         detach: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Attach (or, with detach=true, remove) one scenario edge.
 
         to_kind: task | story | document | criterion
@@ -327,7 +367,7 @@ def register(mcp: FastMCP) -> None:
         force: bool = False,
         dry_run: bool = False,
         author: str = "mcp",
-    ) -> list[dict[str, Any]]:
+    ) -> list[ScenarioExportPayload]:
         """Write docs/system/scenarios/<group>.md from the scenarios in the DB.
 
         Markdown is the artefact, the tables are the source. A file that was
@@ -370,7 +410,7 @@ def register(mcp: FastMCP) -> None:
     def scenario_coverage(
         project: str | None = None,
         group_key: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ScenarioCoveragePayload]:
         """Authoring coverage per group — how much has been written down.
 
         NOT test coverage. Whether a test proves a scenario is RFC 24 §9
@@ -388,15 +428,4 @@ def register(mcp: FastMCP) -> None:
                 if group_key
                 else scenario_service.project_coverage(session, project_id)
             )
-            return [
-                {
-                    "group_key": c.group_key,
-                    "total": c.total,
-                    "draft": c.draft,
-                    "confirmed": c.confirmed,
-                    "retired": c.retired,
-                    "by_kind": c.by_kind,
-                    "missing_kinds": c.missing_kinds,
-                }
-                for c in report
-            ]
+            return [c.to_payload() for c in report]

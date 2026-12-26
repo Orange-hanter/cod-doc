@@ -7,7 +7,7 @@ tracked tasks; yaml is only a fallback when the project has no schema yet.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
@@ -37,6 +37,15 @@ CANONICAL_STATUSES: tuple[str, ...] = (
 )
 
 
+class ProjectStatsPayload(TypedDict):
+    total: int
+    by_status: dict[str, int]
+    by_priority: dict[str, int]
+    status: str
+    last_run: str | None
+    source: Literal["db", "tasks.yaml"]
+
+
 def canonical_by_status(raw: dict[str, int]) -> dict[str, int]:
     """Fold legacy aliases into the 7-state taxonomy; drop unknown buckets."""
     out = dict.fromkeys(CANONICAL_STATUSES, 0)
@@ -53,7 +62,7 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat()
 
 
-def _yaml_fallback(entry: ProjectEntry) -> dict[str, Any]:
+def _yaml_fallback(entry: ProjectEntry) -> ProjectStatsPayload:
     stats = Project(entry).stats()
     by_status = canonical_by_status(
         {
@@ -72,7 +81,7 @@ def _yaml_fallback(entry: ProjectEntry) -> dict[str, Any]:
     }
 
 
-def stats_for_entry(entry: ProjectEntry) -> dict[str, Any]:
+def stats_for_entry(entry: ProjectEntry) -> ProjectStatsPayload:
     """DB ``task_summary`` + live ``agent_run`` status; yaml only if DB is missing."""
     try:
         factory, engine = db_for_entry(entry)

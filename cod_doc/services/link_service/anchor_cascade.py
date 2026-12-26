@@ -32,6 +32,8 @@ from .resolver import _lookup_doc_id, _target_candidates
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
     from ._types import ParsedLink
 
 
@@ -43,7 +45,7 @@ class AnchorCascadeReport(NamedTuple):
 
 
 def _targets_doc(
-    session: Session, project_id: int, parsed: ParsedLink, host_key: str, doc_key: str
+    session: Session, project_id: ProjectId, parsed: ParsedLink, host_key: str, doc_key: str
 ) -> bool:
     """Same matching as ``resolver._resolve_section_anchor``: first existing candidate wins."""
     key = parsed.target_doc_key or host_key
@@ -68,7 +70,7 @@ def _with_anchor(raw: str, new_anchor: str) -> str:
 def anchor_cascade(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     old_anchor: str,
     new_anchor: str,

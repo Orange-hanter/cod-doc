@@ -56,7 +56,11 @@ from cod_doc.services import activity_service, doc_service, link_service
 from . import crud, links
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _TASK_ID = re.compile(r"\b([A-Z]{2,5}-\d{3}[A-Z]?)\b")
 _MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
@@ -154,7 +158,7 @@ def _task_ids(text: str) -> list[str]:
     return seen
 
 
-def _blocked_tasks(frontmatter: dict[str, object], preamble: str) -> list[str]:
+def _blocked_tasks(frontmatter: Mapping[str, object], preamble: str) -> list[str]:
     raw = frontmatter.get("blocking")
     found = _task_ids(" ".join(map(str, raw)) if isinstance(raw, list) else str(raw or ""))
     for line in preamble.splitlines():
@@ -172,7 +176,7 @@ def _blocked_tasks(frontmatter: dict[str, object], preamble: str) -> list[str]:
 @dataclass(slots=True)
 class _Linker:
     session: Session
-    project_id: int
+    project_id: ProjectId
     doc_path: str
     skipped: list[str]
 
@@ -214,7 +218,7 @@ class _Linker:
 
 
 def _load(
-    session: Session, project_id: int, doc_key: str
+    session: Session, project_id: ProjectId, doc_key: str
 ) -> tuple[DocumentModel, list[tuple[str, str, str]]]:
     doc = session.execute(
         select(DocumentModel).where(
@@ -240,7 +244,7 @@ def _plan_single(
     doc: DocumentModel,
     sections: list[tuple[str, str, str]],
     linker: _Linker,
-    frontmatter: dict[str, object],
+    frontmatter: Mapping[str, object],
 ) -> PlannedQuestion:
     blocks = [b for _a, heading, body in sections for b in _split_nested(heading, body)]
     question: str | None = None
@@ -350,7 +354,7 @@ def _plan_registry(sections: list[tuple[str, str, str]]) -> list[PlannedQuestion
     return planned
 
 
-def plan_import(session: Session, *, project_id: int, doc_key: str) -> ImportPlan:
+def plan_import(session: Session, *, project_id: ProjectId, doc_key: str) -> ImportPlan:
     """What an import of ``doc_key`` would create; writes nothing."""
     doc, sections = _load(session, project_id, doc_key)
     frontmatter = doc.frontmatter_json if isinstance(doc.frontmatter_json, dict) else {}
@@ -378,7 +382,7 @@ def plan_import(session: Session, *, project_id: int, doc_key: str) -> ImportPla
 
 
 def _create_one(
-    session: Session, project_id: int, doc_key: str, planned: PlannedQuestion, author: str
+    session: Session, project_id: ProjectId, doc_key: str, planned: PlannedQuestion, author: str
 ) -> str:
     qid = crud.create(
         session,
@@ -415,7 +419,7 @@ def _create_one(
     return qid
 
 
-def _delete_file(session: Session, project_id: int, rel_path: str | None) -> bool:
+def _delete_file(session: Session, project_id: ProjectId, rel_path: str | None) -> bool:
     root = session.execute(
         select(ProjectModel.root_path).where(ProjectModel.row_id == project_id)
     ).scalar_one_or_none()
@@ -431,7 +435,7 @@ def _delete_file(session: Session, project_id: int, rel_path: str | None) -> boo
 def import_document(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     author: str,
     delete_document: bool = True,

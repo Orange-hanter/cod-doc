@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.errors import (
     NotFoundWebError,
     ValidationWebError,
@@ -21,6 +21,7 @@ from cod_doc.api.web.errors import (
 )
 from cod_doc.config import Config
 from cod_doc.domain.entities import Task, TaskStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import checkout_service
 from cod_doc.services import task_service as tasks
 from cod_doc.services.checkout_service import CheckoutConflictError, CheckoutStatusError
@@ -120,7 +121,7 @@ def _block_form(
 
 def _set_status(
     session: Session,
-    project_db_id: int,
+    project_db_id: ProjectId,
     existing: Task,
     new_status: TaskStatus,
     block: BlockForm,
@@ -176,7 +177,7 @@ def task_status_update(
     request: Request,
     slug: str,
     task_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     block: Annotated[BlockForm, Depends(_block_form)],
     status: str = Form(...),
     view: str = Form(""),
@@ -266,7 +267,7 @@ def task_complete(
     request: Request,
     slug: str,
     task_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     view: str = Form(""),
     commit_sha: str = Form(""),
     pr: str = Form(""),

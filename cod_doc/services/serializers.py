@@ -8,7 +8,25 @@ upwards (ADO-041 / audit finding M6 — services must not depend on
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
+
+# Не под TYPE_CHECKING: FastMCP разбирает аннотации TypedDict в рантайме.
+from cod_doc.domain.entities import (  # noqa: TC001
+    PersonaKind,
+    Priority,
+    StoryLinkKind,
+    StoryRelation,
+    TaskStatus,
+    TaskType,
+    UserStoryStatus,
+)
+from cod_doc.domain.roadmap import (  # noqa: TC001
+    DurationSource,
+    ForecastWarning,
+    QueueFlag,
+    QueueItemKind,
+    QueueUnit,
+)
 
 if TYPE_CHECKING:
     from datetime import date
@@ -20,21 +38,192 @@ if TYPE_CHECKING:
     from cod_doc.infra.models import PersonaModel
 
 
-def persona_to_dict(p: PersonaModel, story_count: int | None = None) -> dict[str, Any]:
-    """Роль справочника (RFC 42 §3.4); ``story_count`` — только там, где его посчитали."""
-    out: dict[str, Any] = {
+class PersonaPayload(TypedDict):
+    key: str
+    title: str
+    kind: PersonaKind | str  # str — чужое значение из колонки
+    aliases: list[str]
+    description: str | None
+
+
+class PersonaCountPayload(PersonaPayload):
+    story_count: int
+
+
+class PersonaDeletedPayload(TypedDict):
+    key: str
+    deleted: bool
+
+
+class StorySectionPayload(TypedDict):
+    key: str
+    title: str
+    position: int
+    responsibility: str | None
+    out_of_scope: str | None
+    spec_doc_key: str | None
+
+
+class PersonaRefPayload(TypedDict):
+    key: str
+    title: str
+    kind: PersonaKind | str  # str — чужое значение из колонки
+
+
+class StoryRoles(TypedDict):
+    persona: str
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
+
+
+class StoryPayload(TypedDict):
+    story_id: str
+    persona: str
+    acted_by: list[PersonaRefPayload]
+    concerns: list[PersonaRefPayload]
+    narrative: str
+    status: UserStoryStatus
+    priority: Priority
+    section: str | None
+
+
+class CriterionPayload(TypedDict):
+    position: int
+    criterion: str
+    met: bool
+
+
+class AnnotatedCriterionPayload(CriterionPayload):
+    superseded_by: str | None
+
+
+class StoryLinkPayload(TypedDict):
+    to_kind: StoryLinkKind
+    to_ref: str
+    relation: StoryRelation
+
+
+class StoryDetailPayload(StoryPayload):
+    tags: list[str]
+    acceptance: list[AnnotatedCriterionPayload]
+    links: list[StoryLinkPayload]
+
+
+class StorySectionCountPayload(StorySectionPayload):
+    stories: int
+
+
+class StorySectionMergePayload(TypedDict):
+    target: StorySectionPayload
+    source: StorySectionPayload
+    moved_story_ids: list[str]
+
+
+class TaskPayload(TypedDict):
+    """``description``/``acceptance`` есть всегда; ``task_list`` без тел их вынимает."""
+
+    task_id: str
+    title: str
+    status: TaskStatus
+    type: TaskType
+    priority: Priority
+    plan_id: int
+    section_id: int
+    plan_scope: str | None
+    section_letter: str | None
+    module_key: str | None
+    description: NotRequired[str | None]
+    acceptance: NotRequired[str | None]
+    blocked_reason: str | None
+    estimate_person_hours: float | None
+    blocked_by: list[str]
+    affects_files: list[str]
+    story_id: str | None
+    created: str | None
+    last_updated: str | None
+    completed_at: str | None
+    completed_commit: str | None
+
+
+class QueueItemRefPayload(TypedDict):
+    kind: QueueItemKind
+    ref: str
+
+
+class RoadmapRowPayload(TypedDict):
+    position: int
+    task_id: str
+    title: str
+    plan_scope: str
+    section_letter: str
+    status: TaskStatus
+    priority: Priority
+    pulled_by: list[str]
+    flags: list[QueueFlag]
+    weight: float
+    duration_source: DurationSource
+    queue_item: QueueItemRefPayload | None
+    p50: str | None
+    p85: str | None
+
+
+class PlanBarPayload(TypedDict):
+    scope: str
+    principle: str | None
+    rank: str | None
+    first_position: int
+    last_position: int
+    open_count: int
+
+
+class RoadmapQueuePayload(TypedDict):
+    unit: QueueUnit
+    rows: list[RoadmapRowPayload]
+    plans: list[PlanBarPayload]
+
+
+class ThroughputWeekPayload(TypedDict):
+    week_start: str
+    closed: int
+    created: int
+    closed_weight: float
+
+
+class PlanForecastPayload(TypedDict):
+    scope: str
+    p50_start: str | None
+    p50_finish: str | None
+    p85_finish: str | None
+
+
+class ForecastPayload(TypedDict):
+    asof: str
+    sample: list[ThroughputWeekPayload]
+    plans: list[PlanForecastPayload]
+    warnings: list[ForecastWarning]
+    runs: int
+    seed: int
+    unit: QueueUnit
+
+
+class RoadmapPayload(TypedDict):
+    meaning: str
+    queue: RoadmapQueuePayload
+    forecast: ForecastPayload
+
+
+def persona_to_dict(p: PersonaModel) -> PersonaPayload:
+    """Роль справочника (RFC 42 §3.4); число историй добавляет тот, кто его посчитал."""
+    return {
         "key": p.key,
         "title": p.title,
         "kind": p.kind,
         "aliases": list(p.aliases),
         "description": p.description,
     }
-    if story_count is not None:
-        out["story_count"] = story_count
-    return out
 
 
-def story_section_to_dict(sec: StorySection) -> dict[str, Any]:
+def story_section_to_dict(sec: StorySection) -> StorySectionPayload:
     """Продуктовый модуль с границами (COR-030)."""
     return {
         "key": sec.key,
@@ -46,7 +235,7 @@ def story_section_to_dict(sec: StorySection) -> dict[str, Any]:
     }
 
 
-def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
+def task_to_dict(t: Task, session: Session | None = None) -> TaskPayload:
     """Render a Task domain object as a dict for MCP/JSON return.
 
     When ``session`` is provided, blocked_by/affects_files/story_id are
@@ -56,12 +245,12 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
     Without session, they default to empty/None (legacy behaviour for
     callers that don't care about graph relations).
     """
-    result: dict[str, Any] = {
+    result: TaskPayload = {
         "task_id": t.task_id,
         "title": t.title,
-        "status": t.status.value,
-        "type": t.type.value,
-        "priority": t.priority.value,
+        "status": t.status,
+        "type": t.type,
+        "priority": t.priority,
         "plan_id": t.plan_id,
         "section_id": t.section_id,
         "plan_scope": None,
@@ -79,7 +268,7 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
         "completed_at": t.completed_at.isoformat() if t.completed_at else None,
         "completed_commit": t.completed_commit,
     }
-    if session is not None and getattr(t, "row_id", None) is not None:
+    if session is not None and t.row_id is not None:
         from sqlalchemy import select
 
         from cod_doc.infra.models import (
@@ -125,7 +314,7 @@ def task_to_dict(t: Task, session: Session | None = None) -> dict[str, Any]:
     return result
 
 
-def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> dict[str, Any]:
+def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> RoadmapPayload:
     """Дорожная карта (RFC 36 §3.2.5) в JSON-форму — одна на MCP, CLI, REST и веб (C-04).
 
     Даты — ISO-строки или ``None``; ``meaning`` повторяет главное правило
@@ -148,7 +337,7 @@ def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> dict[
             "the queue reaches a task, not deadlines."
         ),
         "queue": {
-            "unit": queue.unit.value,
+            "unit": queue.unit,
             "rows": [
                 {
                     "position": row.position,
@@ -156,14 +345,14 @@ def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> dict[
                     "title": row.title,
                     "plan_scope": row.plan_scope,
                     "section_letter": row.section_letter,
-                    "status": row.status.value,
-                    "priority": row.priority.value,
+                    "status": row.status,
+                    "priority": row.priority,
                     "pulled_by": list(row.pulled_by),
-                    "flags": sorted(flag.value for flag in row.flags),
+                    "flags": sorted(row.flags),
                     "weight": row.weight,
-                    "duration_source": row.duration_source.value,
+                    "duration_source": row.duration_source,
                     "queue_item": row.queue_item
-                    and {"kind": row.queue_item[0].value, "ref": row.queue_item[1]},
+                    and {"kind": row.queue_item[0], "ref": row.queue_item[1]},
                     "p50": day(dates[row.task_id].p50),
                     "p85": day(dates[row.task_id].p85),
                 }
@@ -204,9 +393,9 @@ def roadmap_to_dict(roadmap: Roadmap, *, plan_scope: str | None = None) -> dict[
                 for p in forecast.plans
                 if keep(p.scope)
             ],
-            "warnings": [w.value for w in forecast.warnings],
+            "warnings": list(forecast.warnings),
             "runs": forecast.runs,
             "seed": forecast.seed,
-            "unit": forecast.unit.value,
+            "unit": forecast.unit,
         },
     }

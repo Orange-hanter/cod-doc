@@ -8,9 +8,15 @@ must pass raw fields and must not compute fingerprints themselves.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import TypedDict
 
 from cod_doc.domain.text import normalize_title
+
+
+class FingerprintBasis(TypedDict):
+    """Из чего посчитан отпечаток; уезжает в ``finding.payload``."""
+
+    fp_basis: str
 
 
 def _sha256(parts: list[str | None]) -> str:
@@ -26,7 +32,7 @@ def fingerprint_ai_review(
     fp: str | None,
     severity: str,
     title: str,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, FingerprintBasis]:
     """Fingerprint for ai-review findings.
 
     Formula: ``sha256(source|path|fp|severity)``.
@@ -34,7 +40,7 @@ def fingerprint_ai_review(
     ``payload.fp_basis="title"`` so consumers know the fingerprint may shift
     if the title changes.
     """
-    basis: dict[str, Any]
+    basis: FingerprintBasis
     if fp:
         digest = _sha256([source, path, fp, severity])
         basis = {"fp_basis": "fp"}
@@ -50,7 +56,7 @@ def fingerprint_zairgrush(
     exp: str,
     variant: str,
     kind: str,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, FingerprintBasis]:
     """Fingerprint for ZAIrgRush experiment findings.
 
     Formula: ``sha256(source|exp|variant|kind)``.
@@ -67,7 +73,7 @@ def fingerprint_drift_gate(
     rule: str,
     code: str,
     subject: str,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, FingerprintBasis]:
     """Fingerprint for cod-doc's own drift-gate findings (RFC 22 §3.5, SYM-010).
 
     Formula: ``sha256(source|path|rule|code|subject)``.
@@ -87,7 +93,7 @@ def fingerprint_routine(
     check_name: str,
     scope_kind: str,
     scope_id: str,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, FingerprintBasis]:
     """Fingerprint for routine-generated findings.
 
     Formula: ``sha256(source|check_name|scope_kind|scope_id)``.

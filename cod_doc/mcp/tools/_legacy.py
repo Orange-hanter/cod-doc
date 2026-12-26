@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any
 
-from cod_doc.config import Config, ProjectEntry
+from cod_doc.config import Config
 from cod_doc.core.project import Project
 from cod_doc.logging_config import get_logger
 
@@ -79,16 +78,3 @@ def resolve_project_name(
             },
         )
     return resolved
-
-
-def project_summary(entry: ProjectEntry) -> dict[str, Any]:
-    proj = Project(entry)
-    return {
-        "name": entry.name,
-        "path": entry.path,
-        "master_md": entry.master_md,
-        "auto_commit": entry.auto_commit,
-        "enabled": entry.enabled,
-        "master_exists": entry.master_path.exists(),
-        "stats": proj.stats(),
-    }

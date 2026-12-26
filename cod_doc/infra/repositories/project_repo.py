@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import select
 
 from cod_doc.domain.entities import Project
@@ -26,19 +24,19 @@ class ProjectRepository(BaseRepository[Project, ProjectModel]):
         )
 
     def _to_model(self, entity: Project) -> ProjectModel:
-        kwargs: dict[str, Any] = {
-            "slug": entity.slug,
-            "title": entity.title,
-            "root_path": entity.root_path,
-            "config_json": entity.config,
-        }
+        model = ProjectModel(
+            slug=entity.slug,
+            title=entity.title,
+            root_path=entity.root_path,
+            config_json=entity.config,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.updated is not None:
-            kwargs["updated"] = entity.updated
-        return ProjectModel(**kwargs)
+            model.updated = entity.updated
+        return model
 
     def get_by_slug(self, slug: str) -> Project | None:
         stmt = select(ProjectModel).where(ProjectModel.slug == slug)

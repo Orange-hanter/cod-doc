@@ -20,20 +20,23 @@ import json as stdlib_json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from cod_doc.services import llm_privacy
 from cod_doc.services.llm_spend import Usage
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Sequence
 
     from cod_doc.agent.adapters.base import (
         ChatChunk,
         ChatMessage,
         ChatResponse,
         LLMAdapter,
+        MessageParam,
         Reasoning,
+        StreamingAdapter,
+        ToolParam,
     )
     from cod_doc.config import Config
     from cod_doc.services.llm_privacy import PrivacyPolicy
@@ -92,6 +95,16 @@ class LLMReply:
     reasoning: Reasoning | None
 
 
+class _StreamParams(TypedDict, total=False):
+    """Параметры ``chat``/``stream_chat``, которые есть не у каждого адаптера."""
+
+    reasoning: Reasoning
+
+
+class _OptionalParams(_StreamParams, total=False):
+    response_format: Literal["json"]
+
+
 def is_available(cfg: Config) -> bool:
     """Тестовые/внешние адаптеры (mock, register_adapter) ключа не требуют."""
     return cfg.llm_adapter != "openai_compat" or cfg.is_configured
@@ -142,13 +155,13 @@ class _AdapterTimeoutError(Exception):
 
 async def _call_adapter(
     adapter: LLMAdapter,
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]],
+    messages: list[MessageParam],
+    tools: list[ToolParam],
     *,
     model: str,
     max_tokens: int,
     temperature: float | None,
-    opt: dict[str, Any],
+    opt: _OptionalParams,
 ) -> ChatResponse:
     try:
         return await adapter.chat(
@@ -161,11 +174,11 @@ async def _call_adapter(
 async def chat(
     adapter: LLMAdapter,
     ctx: GatewayContext,
-    messages: Sequence[Mapping[str, Any]],
+    messages: Sequence[MessageParam],
     *,
     model: str,
     max_tokens: int,
-    tools: Sequence[Mapping[str, Any]] | None = None,
+    tools: Sequence[ToolParam] | None = None,
     temperature: float | None = None,
     reasoning: Reasoning | None = "off",
     json: bool = False,
@@ -185,7 +198,7 @@ async def chat(
         effective = "minimal" if reasoning == "off" and model in _REASONING_MANDATORY else reasoning
     timeouts_left = ctx.retry_on_timeout
     while True:
-        opt: dict[str, Any] = {}
+        opt: _OptionalParams = {}
         # Внешний адаптер из adapters.json мог остаться со старой сигнатурой chat():
         # новые параметры передаются, только если он их принимает (иначе TypeError).
         if effective is not None and _accepts(adapter, "reasoning"):
@@ -197,7 +210,7 @@ async def chat(
                 _call_adapter(
                     adapter,
                     guarded,
-                    [dict(t) for t in tools or ()],
+                    list(tools or ()),
                     model=model,
                     max_tokens=max_tokens,
                     temperature=temperature,
@@ -273,7 +286,7 @@ def _reply(
     )
 
 
-def _estimate(adapter: LLMAdapter, messages: list[dict[str, Any]], got: list[ChatChunk]) -> Usage:
+def _estimate(adapter: LLMAdapter, messages: list[MessageParam], got: list[ChatChunk]) -> Usage:
     """Расход потока без usage провайдера: оценка по промпту и полученному."""
     out = "".join(
         (c.content_delta or "")
@@ -287,12 +300,12 @@ def _estimate(adapter: LLMAdapter, messages: list[dict[str, Any]], got: list[Cha
 async def stream(
     adapter: LLMAdapter,
     ctx: GatewayContext,
-    messages: Sequence[Mapping[str, Any]],
+    messages: Sequence[MessageParam],
     *,
     model: str,
     max_tokens: int,
     on_chunk: Callable[[ChatChunk], Awaitable[None]],
-    tools: Sequence[Mapping[str, Any]] | None = None,
+    tools: Sequence[ToolParam] | None = None,
     temperature: float | None = None,
     reasoning: Reasoning | None = "off",
 ) -> LLMReply:
@@ -311,14 +324,15 @@ async def stream(
         effective = "minimal" if reasoning == "off" and model in _REASONING_MANDATORY else reasoning
     timeouts_left = ctx.retry_on_timeout
     while True:
-        opt: dict[str, Any] = {}
+        opt: _StreamParams = {}
         if effective is not None and _accepts(adapter, "reasoning", "stream_chat"):
             opt["reasoning"] = effective
         got: list[ChatChunk] = []
         done = False
         try:
-            chunks = adapter.stream_chat(  # type: ignore[attr-defined]
-                guarded, [dict(t) for t in tools or ()], model=model, max_tokens=max_tokens,
+            # Без stream_chat — AttributeError: вызывающий проверяет supports_streaming.
+            chunks = cast("StreamingAdapter", adapter).stream_chat(
+                guarded, list(tools or ()), model=model, max_tokens=max_tokens,
                 temperature=temperature, **opt,
             )  # fmt: skip
             async with contextlib.aclosing(chunks):
@@ -364,11 +378,11 @@ async def stream(
 def chat_sync(
     adapter: LLMAdapter,
     ctx: GatewayContext,
-    messages: Sequence[Mapping[str, Any]],
+    messages: Sequence[MessageParam],
     *,
     model: str,
     max_tokens: int,
-    tools: Sequence[Mapping[str, Any]] | None = None,
+    tools: Sequence[ToolParam] | None = None,
     temperature: float | None = None,
     reasoning: Reasoning | None = "off",
     json: bool = False,
@@ -380,7 +394,7 @@ def chat_sync(
     Внутри работающего цикла корутина исполняется в рабочем потоке с копией contextvars.
     """
 
-    def coro() -> Coroutine[Any, Any, LLMReply]:
+    def coro() -> Coroutine[object, None, LLMReply]:
         return chat(
             adapter,
             ctx,

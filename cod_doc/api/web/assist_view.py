@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 from urllib.parse import urlencode
 
 from cod_doc.api.deps import get_config
@@ -18,6 +18,7 @@ from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import assist_ui
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.domain.entities import AssistAccessLevel, AssistMessageKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import approval_service, assist_service, llm_gateway
 from cod_doc.services.assist_service import AssistAccessError, AssistError, TargetRef, policy
 from cod_doc.services.assist_service.lenses import resolve_target
@@ -32,7 +33,9 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
     from cod_doc.config import Config
-    from cod_doc.domain.entities import AssistMessage
+    from cod_doc.domain.entities import AssistMessage, AssistSession
+    from cod_doc.domain.json_types import JsonObject, JsonValue
+    from cod_doc.services.assist_service.lenses import QuickAction
 
 _STUB_KINDS: Final = frozenset({"proposal"})
 #: Тяжесть замечания → тон баннера Ledger.
@@ -61,16 +64,98 @@ _ADR_FIELDS: Final = (
 )
 
 
+class BlockView(TypedDict):
+    html: str
+    confirmed: bool | None
+    cites: list[JsonObject]
+
+
+class RemarkView(TypedDict):
+    tone: str
+    text: str
+    ref: str
+    ref_kind: str
+    href: str
+    rule: JsonValue
+    cites: list[JsonObject]
+    can_generate: bool
+
+
+class ProposalCard(TypedDict):
+    """Approval ``doc_patch`` → контекст ``_frag/assist_proposal.html``."""
+
+    id: str
+    sid: str
+    base: str
+    op: str
+    title: str
+    diff_lines: list[dict[str, str]]
+    state: str
+    rationale: str
+    basis: JsonValue
+    dropped: JsonValue
+    resolved_by: str | None
+    comment: str | None
+    editable: bool
+    closes: int
+
+
+class MessageView(TypedDict):
+    """Аргументы ``ui.thread_message``."""
+
+    seq: int
+    role: str
+    kind: str
+    author: str
+    when: datetime
+    assumptions: JsonValue | tuple[()]
+    blocks: list[BlockView]
+    options: list[tuple[int, JsonValue]] | None
+    quote: JsonValue
+    line: NotRequired[str]
+    remark: NotRequired[RemarkView]
+    proposal: NotRequired[ProposalCard]
+
+
+class AdrDraft(TypedDict):
+    id: str
+    sid: str
+    base: str
+    title: str
+    body_html: str
+    dropped: object
+
+
+class QuestionAssistView(TypedDict, total=False):
+    """Пустой — ассистент выключен или не виден."""
+
+    thread: list[MessageView]
+    thread_total: int
+    thread_href: str
+    drafts: list[AdrDraft]
+
+
+class PageAction(TypedDict):
+    action: QuickAction
+    need: str | None
+    reason: str | None
+    budget: tuple[str, datetime] | None
+
+
+def _list(value: JsonValue) -> list[JsonValue]:
+    return value if isinstance(value, list) else []
+
+
 def ref_href(slug: str, ref: str) -> str:
     """Ссылка на объект по ref RFC 39 (``question:Q-001``); ``""`` — у объекта нет страницы."""
     # url: ref приходит из корпуса и может нести javascript: — ссылка только внутренняя.
     return "" if ref.startswith("url:") else relations.href(slug, ref)
 
 
-def evidence_index(slug: str, messages: Iterable[AssistMessage]) -> dict[str, dict[str, Any]]:
+def evidence_index(slug: str, messages: Iterable[AssistMessage]) -> dict[str, JsonObject]:
     """Цитаты сессии по id (``E1``) со ссылкой на источник."""
     return {
-        e["id"]: {**e, "href": ref_href(slug, e.get("ref", ""))}
+        str(e["id"]): {**e, "href": ref_href(slug, str(e.get("ref", "")))}
         for m in messages
         if m.kind is AssistMessageKind.EVIDENCE and isinstance(m.payload, list)
         for e in m.payload
@@ -81,23 +166,24 @@ def evidence_index(slug: str, messages: Iterable[AssistMessage]) -> dict[str, di
 def message_view(
     msg: AssistMessage,
     slug: str,
-    evidence: dict[str, dict[str, Any]],
-    cards: dict[str, dict[str, Any]],
+    evidence: dict[str, JsonObject],
+    cards: dict[str, ProposalCard],
     *,
     can_generate: bool = False,
-) -> dict[str, Any]:
+) -> MessageView:
     """Реплика → аргументы ``ui.thread_message``; цитаты — через индекс evidence сессии.
 
     ``can_generate`` — у замечания кнопка «Сгенерировать правку» (уровень draft и операции).
     """
     kind = msg.kind.value
     payload = msg.payload if isinstance(msg.payload, dict) else {}
-    view: dict[str, Any] = {
+    selection = payload.get("selection")
+    view: MessageView = {
         "seq": msg.seq, "role": msg.role.value, "kind": kind, "author": msg.author,
         "when": msg.created_at, "assumptions": payload.get("assumptions") or (), "blocks": [],
-        "options": list(enumerate(payload.get("options") or ())) if kind == "clarify" else None,
+        "options": list(enumerate(_list(payload.get("options")))) if kind == "clarify" else None,
         # выделение страницы, с которым ушла реплика (ASI-053/067)
-        "quote": sel.get("text") if isinstance(sel := payload.get("selection"), dict) else None,
+        "quote": selection.get("text") if isinstance(selection, dict) else None,
     }  # fmt: skip
     if kind == "step":
         view["line"] = f"прочитано: {msg.body}"
@@ -111,7 +197,7 @@ def message_view(
             "ref_kind": ref.partition(":")[0],
             "href": ref_href(slug, ref) if ref else "",
             "rule": payload.get("rule"),  # есть только у детерминированных (ASI-078)
-            "cites": [evidence[c] for c in payload.get("cites") or () if c in evidence],
+            "cites": [evidence[c] for c in map(str, _list(payload.get("cites"))) if c in evidence],
             "can_generate": can_generate,
         }
     elif kind == "proposal" and str(payload.get("approval_id")) in cards:
@@ -121,21 +207,23 @@ def message_view(
     elif isinstance(payload.get("blocks"), list):
         view["blocks"] = [
             {
-                "html": render_markdown(b.get("text", "")),
+                "html": render_markdown(str(b.get("text", ""))),
                 "confirmed": bool(b.get("confirmed")),
-                "cites": [evidence[c] for c in b.get("cites", []) if c in evidence],
+                "cites": [evidence[c] for c in map(str, _list(b.get("cites"))) if c in evidence],
             }
-            for b in payload["blocks"]
+            for b in _list(payload["blocks"])
+            if isinstance(b, dict)
         ]
     else:
         view["blocks"] = [{"html": render_markdown(msg.body), "confirmed": None, "cites": []}]
     return view
 
 
-def _adr_draft(slug: str, a: approval_service.Approval) -> dict[str, Any]:
+def _adr_draft(slug: str, a: approval_service.Approval) -> AdrDraft:
     """Ожидающее ``adr_create`` → карточка «Черновик ассистента»: тело ADR markdown'ом."""
-    args = a.payload.get("args") or {}
-    extra = a.payload.get("extra") or {}
+    raw_args, raw_extra = a.payload.get("args"), a.payload.get("extra")
+    args = raw_args if isinstance(raw_args, dict) else {}
+    extra = raw_extra if isinstance(raw_extra, dict) else {}
     body = "\n\n".join(
         f"### {label}\n\n{args[k]}" for k, label in _ADR_FIELDS if isinstance(args.get(k), str)
     )
@@ -151,8 +239,8 @@ def _adr_draft(slug: str, a: approval_service.Approval) -> dict[str, Any]:
 
 
 def question_assist(
-    request: Request, session: Session, pid: int, slug: str, qid: str
-) -> dict[str, Any]:
+    request: Request, session: Session, pid: ProjectId, slug: str, qid: str
+) -> QuestionAssistView:
     """Тред всех сессий вопроса и черновики ADR; ``{}`` — ассистент выключен или не виден."""
     if not assist_ui(slug).enabled:
         return {}
@@ -194,8 +282,8 @@ def question_assist(
 
 
 def subject_sessions(
-    request: Request, session: Session, pid: int, slug: str, kind: str, ref: str
-) -> list[Any]:
+    request: Request, session: Session, pid: ProjectId, slug: str, kind: str, ref: str
+) -> list[AssistSession]:
     """Последние ``SESSIONS_LIMIT`` сессий предмета для блока «Сессии»; пусто — не виден."""
     if not assist_ui(slug).enabled:
         return []
@@ -215,7 +303,7 @@ def subject_sessions(
         return []
 
 
-def budget_out(session: Session, pid: int, cfg: Config) -> tuple[str, datetime] | None:
+def budget_out(session: Session, pid: ProjectId, cfg: Config) -> tuple[str, datetime] | None:
     """Исчерпан суточный лимит хода — ``(область, время сброса)``; та же проверка, что у хода.
 
     Без привязки автор хода — всегда веб-автор; с привязкой квоту ведёт member.
@@ -228,8 +316,8 @@ def budget_out(session: Session, pid: int, cfg: Config) -> tuple[str, datetime] 
 
 
 def page_action(
-    request: Request, session: Session, pid: int, slug: str, kind: str, ref: str, name: str
-) -> dict[str, Any] | None:
+    request: Request, session: Session, pid: ProjectId, slug: str, kind: str, ref: str, name: str
+) -> PageAction | None:
     """Быстрое действие линзы кнопкой на странице предмета (ASI-062, §16.6).
 
     ``None`` — блока нет: ассистент off, роль не пускает или действия нет. Уровень ниже

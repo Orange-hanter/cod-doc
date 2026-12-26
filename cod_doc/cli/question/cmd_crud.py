@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.markdown import Markdown
@@ -24,6 +24,7 @@ from ._group import question
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.question_service import QuestionPayload
 
 
 def _read_text(value: str | None) -> str | None:
@@ -184,7 +185,7 @@ def question_list(
     console.print(table)
 
 
-def _print_card(q: dict[str, Any]) -> None:
+def _print_card(q: QuestionPayload) -> None:
     console.print(f"[bold]{q['question_id']} — {q['title']}[/bold]")
     console.print(
         f"{STATUS_ICON.get(q['status'], '')} {q['status']}   priority: {q['priority']}"

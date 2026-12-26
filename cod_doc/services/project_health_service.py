@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
@@ -11,17 +11,75 @@ from cod_doc.services import projection_service
 from cod_doc.services import routine_service as routines
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
+class DriftIssueRef(TypedDict):
+    doc_key: str
+    path: str
+    status: str
+    document_id: int
+
+
+class DocumentsHealth(TypedDict):
+    total: int
+    drift_counts: dict[str, int]
+    drift_problem_count: int | None
+    drift_issues: list[DriftIssueRef]
+
+
+class LinksHealth(TypedDict):
+    total: int
+    unresolved: int | None
+
+
+class RoutineRunHealth(TypedDict):
+    status: str
+    findings_count: int
+    started_at: datetime
+    finished_at: datetime | None
+    error: str | None
+    run_id: str | None
+
+
+class RoutineHealth(TypedDict):
+    configured: bool
+    name: str | None
+    enabled: bool
+    last_run: RoutineRunHealth | None
+
+
+class Routines(TypedDict):
+    doc_drift: RoutineHealth
+
+
+class ProjectHealth(TypedDict):
+    status: str
+    db_available: bool
+    documents: DocumentsHealth
+    links: LinksHealth
+    routines: Routines
+
+
+class DriftBadge(TypedDict):
+    level: str
+    label: str
+    findings: int | None
+    last_run_at: datetime | None
+    href: str | None
+
 
 def build_project_health(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     root_path: Path,
-) -> dict[str, Any]:
+) -> ProjectHealth:
     """Return a compact, read-only health summary for a DB-backed project."""
     drift = projection_service.detect_project_drift(
         session,
@@ -65,7 +123,7 @@ def build_project_health(
     }
 
 
-def uninitialized_project_health() -> dict[str, Any]:
+def uninitialized_project_health() -> ProjectHealth:
     """Shape-compatible health payload when `.cod-doc/state.db` is absent."""
     return {
         "status": "uninitialized",
@@ -91,9 +149,9 @@ def uninitialized_project_health() -> dict[str, Any]:
     }
 
 
-def doc_drift_badge(health: dict[str, Any], *, href: str | None = None) -> dict[str, Any]:
+def doc_drift_badge(health: ProjectHealth, *, href: str | None = None) -> DriftBadge:
     """Map project health into the small Web overview badge contract."""
-    if not health.get("db_available"):
+    if not health["db_available"]:
         return {
             "level": "muted",
             "label": "no db",
@@ -103,7 +161,7 @@ def doc_drift_badge(health: dict[str, Any], *, href: str | None = None) -> dict[
         }
 
     routine = health["routines"]["doc_drift"]
-    last_run = routine.get("last_run")
+    last_run = routine["last_run"]
     problem_count = health["documents"]["drift_problem_count"]
     if last_run and last_run["status"] == "failed":
         return {
@@ -138,14 +196,14 @@ def doc_drift_badge(health: dict[str, Any], *, href: str | None = None) -> dict[
     }
 
 
-def _count_links(session: Session, project_id: int, *, unresolved_only: bool) -> int:
+def _count_links(session: Session, project_id: ProjectId, *, unresolved_only: bool) -> int:
     stmt = select(func.count(LinkModel.row_id)).where(LinkModel.project_id == project_id)
     if unresolved_only:
         stmt = stmt.where(LinkModel.resolved.is_(False))
     return int(session.execute(stmt).scalar_one())
 
 
-def _doc_drift_routine(session: Session, project_id: int) -> dict[str, Any]:
+def _doc_drift_routine(session: Session, project_id: ProjectId) -> RoutineHealth:
     routine = next(
         (
             routine

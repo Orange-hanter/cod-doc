@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _MAX_DEPENDENCY_DEPTH = 3
 _TOKEN_DIVISOR = 4
 _TRUNCATED_DEPS = 10
@@ -48,7 +50,7 @@ _ACTIVE_FINDING_STATUSES = ("open", "in_progress", "pending_verify")
 
 def build_structure_context(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     project_slug: str,
     head_sha: str | None = None,
@@ -261,7 +263,7 @@ def _gap_is_relevant(
 
 def _gap_findings(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     selected: set[str],
     contract_refs: set[str],
 ) -> list[dict[str, object]]:

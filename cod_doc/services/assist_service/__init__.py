@@ -60,8 +60,10 @@ from .turns import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def gaps(session: Session, project_id: int, target: TargetRef) -> GapCard:
+
+def gaps(session: Session, project_id: ProjectId, target: TargetRef) -> GapCard:
     """Карточка пробелов предмета: правила без LLM и записей (RFC 37 §3.4, §13.3).
 
     Доступ проверяет поверхность, знающая вызывающего (``policy.authorize(action="gaps")``).

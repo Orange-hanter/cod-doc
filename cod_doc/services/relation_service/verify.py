@@ -26,11 +26,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _URL = re.compile(r"^https?://\S+$")
 _REASON_MAX = 32  # relation.broken_reason
 
 
-def _check_literal(session: Session, project_id: int, row: RelationModel) -> str | None:
+def _check_literal(session: Session, project_id: ProjectId, row: RelationModel) -> str | None:
     """`broken_reason` или `None`; ссылка вперёд и литерал проверяются раздельно."""
     key = row.to_key or ""
     if row.to_kind == RefKind.URL.value:
@@ -40,7 +42,9 @@ def _check_literal(session: Session, project_id: int, row: RelationModel) -> str
     return None if ok else (reason or "code_ref_broken")[:_REASON_MAX]
 
 
-def verify(session: Session, *, project_id: int, refs: Sequence[str] | None = None) -> VerifyReport:
+def verify(
+    session: Session, *, project_id: ProjectId, refs: Sequence[str] | None = None
+) -> VerifyReport:
     """Проверить рёбра с `to_uid IS NULL`; `refs` — только рёбра этих источников."""
     stmt = select(RelationModel).where(
         RelationModel.project_id == project_id, RelationModel.to_uid.is_(None)

@@ -22,18 +22,68 @@ Standard/full-profile surface. Agent profile reaches ADRs through
 from __future__ import annotations
 
 from datetime import date as _date
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, TypedDict
 
+from cod_doc.domain.entities import ADRRelationKind, ADRStatus, ADRTaskRelation
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.adr_service import (
+    AdrDetailPayload,
+    AdrGraphPayload,
+)
+from cod_doc.services.adr_topic_service import AdrTopicPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
-# Значения дают `enum` в JSON-схеме тулов (RFC 39, фаза 0). Enum'ов в домене у
-# ADR нет: источник — CHECK-ограничения таблиц, равенство стережёт
-# tests/test_link_tool_schemas.py.
-ADRRelationKind = Literal["amends", "depends_on"]
-ADRTaskRelation = Literal["implements", "invalidates", "discovers", "relates"]
+
+class AdrListRow(TypedDict):
+    adr_id: str
+    title: str
+    status: ADRStatus
+    decided_at: str | None
+    author: str
+    topic: str | None
+
+
+class AdrDiagramRefPayload(TypedDict):
+    adr_id: str
+    position: int
+    title: str | None
+    diagram_id: int
+
+
+class AdrSupersedePayload(TypedDict):
+    superseding: str
+    superseded: str
+    reason: str | None
+    at: str | None
+
+
+AdrRelatedPayload = TypedDict(
+    "AdrRelatedPayload",
+    {"from": str, "to": str, "kind": ADRRelationKind, "reason": str | None, "at": str | None},
+)
+AdrUnrelatedPayload = TypedDict(
+    "AdrUnrelatedPayload",
+    {"from": str, "to": str, "kind": ADRRelationKind, "removed": bool},
+)
+
+
+class AdrTaskLinkResult(TypedDict):
+    adr_id: str
+    task_id: str
+    relation: ADRTaskRelation
+
+
+class AdrShelfPayload(TypedDict):
+    adr_id: str
+    topic: str | None
+
+
+class AdrTopicDeletedPayload(TypedDict):
+    name: str
+    deleted: bool
+    unshelved: int
 
 
 def _parse_date(s: str | None) -> _date | None:
@@ -49,7 +99,7 @@ def register(mcp: FastMCP) -> None:
     def adr_create(
         project: str,
         title: str,
-        status: str = "proposed",
+        status: ADRStatus = ADRStatus.PROPOSED,
         decided_at: str | None = None,
         context: str | None = None,
         decision: str | None = None,
@@ -57,7 +107,7 @@ def register(mcp: FastMCP) -> None:
         consequences: str | None = None,
         adr_id: str | None = None,
         author: str = "human",
-    ) -> dict[str, Any]:
+    ) -> AdrDetailPayload:
         """Create a new ADR. ID auto-allocated as ADR-NNN if not provided.
 
         status: proposed | accepted | superseded | deprecated | rejected.
@@ -85,7 +135,7 @@ def register(mcp: FastMCP) -> None:
             return adr_service.adr_to_dict(session, row)
 
     @mcp.tool(name="adr_get")
-    def adr_get(project: str, adr_id: str) -> dict[str, Any]:
+    def adr_get(project: str, adr_id: str) -> dict[str, object]:
         """Return an ADR with its diagrams, task links and ``referenced_by``
         (doc sections, tasks and other ADRs that mention it).
 
@@ -108,12 +158,13 @@ def register(mcp: FastMCP) -> None:
                     ),
                     "related_tools": ["adr_list", "adr_create"],
                 }
-            out = adr_service.adr_to_dict(session, row, include_backlinks=True)
-            out["found"] = True
-            return out
+            return {
+                **adr_service.adr_to_dict(session, row, include_backlinks=True),
+                "found": True,
+            }
 
     @mcp.tool(name="adr_list")
-    def adr_list(project: str, status: str | None = None) -> list[dict[str, Any]]:
+    def adr_list(project: str, status: ADRStatus | None = None) -> list[AdrListRow]:
         """List ADRs in a project, optionally filtered by status.
 
         Returns a list of compact rows (no diagrams/links — use adr_get for those).
@@ -143,14 +194,14 @@ def register(mcp: FastMCP) -> None:
         project: str,
         adr_id: str,
         title: str | None = None,
-        status: str | None = None,
+        status: ADRStatus | None = None,
         decided_at: str | None = None,
         context: str | None = None,
         decision: str | None = None,
         alternatives: str | None = None,
         consequences: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrDetailPayload:
         """Patch ADR fields. Only supplied (non-None) fields change.
 
         Accepting (``status="accepted"``) without ``decided_at`` stamps
@@ -193,7 +244,7 @@ def register(mcp: FastMCP) -> None:
         consequences: str | None = None,
         clear_decided_at: bool = False,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrDetailPayload:
         """Re-sync an ADR body from its markdown projection (ADO-168).
 
         Use when the markdown is the source and the DB row fell behind it —
@@ -247,7 +298,7 @@ def register(mcp: FastMCP) -> None:
         title: str | None = None,
         position: int | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrDiagramRefPayload:
         """Attach a Mermaid diagram to an ADR. Auto-appends if position omitted."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import adr_service
@@ -282,7 +333,7 @@ def register(mcp: FastMCP) -> None:
         superseded_adr_id: str,
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrSupersedePayload:
         """Mark ``superseded_adr_id`` as replaced by ``superseding_adr_id``.
 
         Creates the DAG edge AND auto-flips the old ADR's status to
@@ -322,7 +373,7 @@ def register(mcp: FastMCP) -> None:
         kind: ADRRelationKind,
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrRelatedPayload:
         """Record that ``from_adr_id`` amends or depends on ``to_adr_id`` (ARG-001).
 
         ``kind``: ``amends`` — both decisions stay in force, the new one
@@ -372,7 +423,7 @@ def register(mcp: FastMCP) -> None:
         kind: ADRRelationKind,
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrUnrelatedPayload:
         """Remove a relation recorded by ``adr_relate`` (ARG-001).
 
         A missing relation is an error, not a no-op. ``reason`` goes to the
@@ -407,7 +458,7 @@ def register(mcp: FastMCP) -> None:
     # ----------------------------------------------------------------- #
 
     @mcp.tool(name="adr_topic_list")
-    def adr_topic_list(project: str) -> list[dict[str, Any]]:
+    def adr_topic_list(project: str) -> list[AdrTopicPayload]:
         """List the project's ADR topics («shelves») in their display order.
 
         Each row: ``{name, includes, excludes, position, adr_count}``. ADRs
@@ -435,7 +486,7 @@ def register(mcp: FastMCP) -> None:
         excludes: str = "",
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrTopicPayload:
         """Create an ADR topic at the end of the list (ARG-008).
 
         ``includes`` / ``excludes`` describe what belongs on the shelf and what
@@ -468,7 +519,7 @@ def register(mcp: FastMCP) -> None:
         excludes: str | None = None,
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrTopicPayload:
         """Rename an ADR topic or edit its includes/excludes. ``None`` leaves a field as is."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import adr_topic_service
@@ -496,7 +547,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="adr_topic_move")
     def adr_topic_move(
         project: str, name: str, position: int, reason: str | None = None, author: str = "agent"
-    ) -> dict[str, Any]:
+    ) -> AdrTopicPayload:
         """Move an ADR topic to ``position`` (0-based); the others shift, no gaps."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import adr_topic_service
@@ -522,7 +573,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="adr_topic_delete")
     def adr_topic_delete(
         project: str, name: str, reason: str | None = None, author: str = "agent"
-    ) -> dict[str, Any]:
+    ) -> AdrTopicDeletedPayload:
         """Delete an ADR topic. Its ADRs move to «no topic»; returns how many."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import adr_topic_service
@@ -546,7 +597,7 @@ def register(mcp: FastMCP) -> None:
         topic: str | None = None,
         reason: str | None = None,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrShelfPayload:
         """Put an ADR on a topic; ``topic=None`` moves it to «no topic» (ARG-008).
 
         Allowed in any status, including ACCEPTED: the topic is where the
@@ -579,9 +630,9 @@ def register(mcp: FastMCP) -> None:
         project: str,
         adr_id: str,
         task_id: str,
-        relation: ADRTaskRelation = "implements",
+        relation: ADRTaskRelation = ADRTaskRelation.IMPLEMENTS,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> AdrTaskLinkResult:
         """Link a task to an ADR. relation: implements | invalidates | discovers | relates."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import adr_service
@@ -610,7 +661,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="adr_deprecate")
     def adr_deprecate(
         project: str, adr_id: str, reason: str | None = None, author: str = "agent"
-    ) -> dict[str, Any]:
+    ) -> AdrDetailPayload:
         """Transition an ADR (PROPOSED or ACCEPTED) to DEPRECATED.
 
         Idempotent on already-deprecated ADRs. Rejects terminal statuses
@@ -636,7 +687,7 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(str(exc)) from exc
 
     @mcp.tool(name="adr_graph")
-    def adr_graph(project: str) -> dict[str, Any]:
+    def adr_graph(project: str) -> AdrGraphPayload:
         """Return the ADR graph: ``{nodes: [...], edges: [...], relations: [...]}``.
 
         Each node carries adr_id + title + status; each ``edges`` item is a

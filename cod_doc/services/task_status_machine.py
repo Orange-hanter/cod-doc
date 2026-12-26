@@ -39,9 +39,12 @@ class StatusTransitionError(ValueError):
     """Raised when an attempted transition is not allowed."""
 
     def __init__(self, *, from_status: str, to_status: str, reason: str) -> None:
-        super().__init__(f"Invalid TaskStatus transition {from_status!r} → {to_status!r}: {reason}")
-        self.from_status = from_status
-        self.to_status = to_status
+        # ``str()``: из колонки приходит член enum, а ``!r`` напечатал бы его repr.
+        self.from_status = str(from_status)
+        self.to_status = str(to_status)
+        super().__init__(
+            f"Invalid TaskStatus transition {self.from_status!r} → {self.to_status!r}: {reason}"
+        )
         self.reason = reason
 
 

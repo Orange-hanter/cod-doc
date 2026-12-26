@@ -15,8 +15,10 @@ from ._types import StoryNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _require_story(session: Session, story_id: str, *, project_id: int) -> UserStoryModel:
+
+def _require_story(session: Session, story_id: str, *, project_id: ProjectId) -> UserStoryModel:
     # STO-023: story_id уникален в проекте (0047), не во всей БД.
     stmt = select(UserStoryModel).where(
         UserStoryModel.project_id == project_id, UserStoryModel.story_id == story_id

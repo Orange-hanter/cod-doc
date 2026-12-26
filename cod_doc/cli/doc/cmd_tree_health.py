@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json as _json
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.table import Table
@@ -21,6 +21,8 @@ from .cmd_tree import tree
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.doc_node_health import HealthIssuePayload, SyncCounts
+    from cod_doc.services.doc_node_intent import IntentCounts
 
 _SEVERITY_STYLE = {"major": "red", "minor": "yellow", "info": "dim"}
 
@@ -31,7 +33,7 @@ def _fail(message: str) -> None:
     sys.exit(1)
 
 
-def _print_issues(project: str, rows: list[dict[str, Any]]) -> None:
+def _print_issues(project: str, rows: list[HealthIssuePayload]) -> None:
     """Таблица пробелов; пустой список — не ошибка, а хорошая новость."""
     if not rows:
         console.print("[green]Пробелов не найдено: разделы наполнены.[/green]")
@@ -53,9 +55,9 @@ def _print_issues(project: str, rows: list[dict[str, Any]]) -> None:
 
 
 def _print_counters(
-    rows: list[dict[str, Any]],
-    synced: dict[str, Any] | None,
-    analyzed: dict[str, Any] | None,
+    rows: list[HealthIssuePayload],
+    synced: SyncCounts | None,
+    analyzed: IntentCounts | None,
 ) -> None:
     """Что именно записалось: без этого ``--sync`` выглядит как no-op."""
     if synced is not None:
@@ -128,17 +130,7 @@ def tree_health(
         project_id = _require_project_id(session, project)
         seeded = svc.tree_is_seeded(session, project_id)
         issues = svc.assess(session, project_id, project_slug=project) if seeded else []
-        rows: list[dict[str, Any]] = [
-            {
-                "code": i.code,
-                "scope_kind": i.scope_kind,
-                "scope_id": i.scope_id,
-                "title": i.title,
-                "body": i.body,
-                "severity": i.severity,
-            }
-            for i in issues
-        ]
+        rows = [i.as_payload() for i in issues]
         synced = (
             svc.sync(session, project_id=project_id, project_slug=project, author=author).as_dict()
             if do_sync

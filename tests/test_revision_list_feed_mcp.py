@@ -250,10 +250,13 @@ def test_feed_filters_with_entity_is_error(engine: Engine, monkeypatch: pytest.M
         revision_list(project="pr", kind="task", ref="AFT-008-T1", since="2026-09-26")
 
 
-def test_feed_bad_entity_kind_is_error(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    revision_list = _revision_list(monkeypatch, engine)
+async def test_feed_bad_entity_kind_is_error() -> None:
+    """Чужое значение отсеивает схема тула и перечисляет допустимые."""
+    from mcp.server.fastmcp.exceptions import ToolError
 
-    with pytest.raises(ValueError) as excinfo:
-        revision_list(project="pr", entity_kind="bogus")
+    from cod_doc.mcp.server import mcp
+
+    with pytest.raises(ToolError) as excinfo:
+        await mcp.call_tool("revision_list", {"project": "pr", "entity_kind": "bogus"})
     assert "task" in str(excinfo.value)
     assert "document" in str(excinfo.value)

@@ -28,14 +28,14 @@ Service errors (validation, wrong state) redirect back to the card with
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, TypedDict
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_ui import SCREEN_QUESTION_NEW, SCREEN_QUESTIONS_LIST, assist_target
 from cod_doc.api.web.assist_view import question_assist
@@ -62,6 +62,7 @@ from cod_doc.services.question_service import (
     QuestionNotFoundError,
     QuestionOptionNotFoundError,
     QuestionStateError,
+    QuestionSummaryPayload,
 )
 
 if TYPE_CHECKING:
@@ -128,7 +129,28 @@ def _plain_excerpt(text: str) -> str:
     return line if len(line) <= _EXCERPT_CHARS else line[: _EXCERPT_CHARS - 1] + "…"
 
 
-def _row(q: OpenQuestion) -> dict[str, Any]:
+class _QuestionRow(QuestionSummaryPayload):
+    status_label: str
+    excerpt: str
+
+
+class _ListRow(_QuestionRow):
+    """Строка списка: ``options``/``links``/``blocks`` — счётчики."""
+
+    pos: int
+    broken: int
+    options: int
+    links: int
+    blocks: int
+
+
+class _QuestionGroup(TypedDict):
+    key: str
+    label: str
+    rows: list[_ListRow]
+
+
+def _row(q: OpenQuestion) -> _QuestionRow:
     return {
         **question_service.question_summary(q),
         "status_label": STATUS_LABEL.get(q.status.value, q.status.value),
@@ -136,7 +158,7 @@ def _row(q: OpenQuestion) -> dict[str, Any]:
     }
 
 
-def _question_groups(rows: list[dict[str, Any]], viewer: str | None) -> list[dict[str, Any]]:
+def _question_groups(rows: list[_ListRow], viewer: str | None) -> list[_QuestionGroup]:
     """Открытые вопросы тремя группами (WUI-011, кит Ledger).
 
     У Restate 126 открытых вопросов: плоский список не отвечает на «что
@@ -146,13 +168,13 @@ def _question_groups(rows: list[dict[str, Any]], viewer: str | None) -> list[dic
     подходящую группу; порядок внутри группы — текущая сортировка. Пустые
     группы не показываются.
     """
-    blocking: list[dict[str, Any]] = []
-    mine: list[dict[str, Any]] = []
-    rest: list[dict[str, Any]] = []
+    blocking: list[_ListRow] = []
+    mine: list[_ListRow] = []
+    rest: list[_ListRow] = []
     for row in rows:
         if row["blocks"]:
             blocking.append(row)
-        elif viewer and row.get("owner") == viewer:
+        elif viewer and row["owner"] == viewer:
             mine.append(row)
         else:
             rest.append(row)
@@ -223,7 +245,7 @@ QUESTION_SORT = SortSpec(
 def questions_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     status: str = "open",
     priority: str | None = None,
     owner: str | None = None,
@@ -249,17 +271,20 @@ def questions_list(
     for b in broken:
         broken_by_question[b.question_id] = broken_by_question.get(b.question_id, 0) + 1
 
-    rows = []
+    rows: list[_ListRow] = []
     for pos, q in enumerate(shown):
         assert q.row_id is not None
-        row = _row(q)
-        row["pos"] = pos
-        row["broken"] = broken_by_question.get(q.question_id, 0)
-        row["options"] = len(question_service.list_options(session, q.row_id))
         links = question_service.list_links(session, q.row_id)
-        row["links"] = len(links)
-        row["blocks"] = sum(1 for link in links if link.relation == QuestionRelation.BLOCKS)
-        rows.append(row)
+        rows.append(
+            {
+                **_row(q),
+                "pos": pos,
+                "broken": broken_by_question.get(q.question_id, 0),
+                "options": len(question_service.list_options(session, q.row_id)),
+                "links": len(links),
+                "blocks": sum(1 for link in links if link.relation == QuestionRelation.BLOCKS),
+            }
+        )
 
     counts = {s: sum(1 for q in everything if q.status.value == s) for s in STATUS_OPTIONS}
     counts["all"] = len(everything)
@@ -294,7 +319,7 @@ def questions_list(
 def question_new_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
 ) -> HTMLResponse:
     proj = get_project(slug)
@@ -316,7 +341,7 @@ def question_new_form(
 def question_new_submit(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     question: Annotated[str, Form()],
     context: Annotated[str | None, Form()] = None,
@@ -357,7 +382,7 @@ def question_show(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
     edit: int = 0,
 ) -> HTMLResponse:
@@ -367,21 +392,30 @@ def question_show(
     if found is None or found.row_id is None:
         raise HTTPException(404, f"Вопрос не найден: {qid}")
 
-    card = question_service.question_to_dict(session, found)
-    card.update(_row(found))
-    card["question_html"] = _prose(found.question, slug)
-    card["context_html"] = _prose(found.context, slug)
-    card["resolution_html"] = _prose(found.resolution, slug)
-    for opt in card["options"]:
-        opt["body_html"] = _prose(opt["body"], slug)
-    for edge in card["links"]:
-        edge["href"] = _link_href(slug, edge["to_kind"], edge["to_ref"])
-        edge["relation_label"] = RELATION_LABEL.get(edge["relation"], edge["relation"])
-        edge["excerpt"] = (
-            question_service.code_excerpt(session, project_id, edge["to_ref"])
-            if edge["to_kind"] == "code"
-            else None
-        )
+    full = question_service.question_to_dict(session, found)
+    options = [{**opt, "body_html": _prose(opt["body"], slug)} for opt in full["options"]]
+    links = [
+        {
+            **edge,
+            "href": _link_href(slug, edge["to_kind"], edge["to_ref"]),
+            "relation_label": RELATION_LABEL.get(edge["relation"], edge["relation"]),
+            "excerpt": (
+                question_service.code_excerpt(session, project_id, edge["to_ref"])
+                if edge["to_kind"] == "code"
+                else None
+            ),
+        }
+        for edge in full["links"]
+    ]
+    card: dict[str, object] = {
+        **full,
+        **_row(found),
+        "question_html": _prose(found.question, slug),
+        "context_html": _prose(found.context, slug),
+        "resolution_html": _prose(found.resolution, slug),
+        "options": options,
+        "links": links,
+    }
 
     return templates.TemplateResponse(
         request,
@@ -389,8 +423,8 @@ def question_show(
         {
             "project": proj.entry,
             "q": card,
-            "status_label": STATUS_LABEL.get(card["status"], card["status"]),
-            "broken_links": sum(1 for e in card["links"] if e["resolved"] is False),
+            "status_label": STATUS_LABEL.get(full["status"], full["status"]),
+            "broken_links": sum(1 for e in full["links"] if e["resolved"] is False),
             "row_id": found.row_id,
             "rel_panel": relations_panel(session, project_id, slug, f"question:{qid}"),
             "error": error,
@@ -410,7 +444,7 @@ def question_edit(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     question: Annotated[str, Form()],
     context: Annotated[str, Form()] = "",
@@ -441,7 +475,7 @@ def question_resolve(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     resolution: Annotated[str, Form()] = "",
     by_adr: Annotated[str, Form()] = "",
     chosen_option: Annotated[str, Form()] = "",
@@ -468,7 +502,7 @@ def question_drop(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     resolution: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     session, project_id = db
@@ -491,7 +525,7 @@ def question_reopen(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _mutate(
@@ -509,7 +543,7 @@ def question_delete(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     """Удалить вопрос; карточки больше нет, поэтому назад — к списку."""
     session, project_id = db
@@ -532,7 +566,7 @@ def question_option_add(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     body: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
@@ -559,7 +593,7 @@ def question_option_change(
     slug: str,
     qid: str,
     position: int,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     op: Annotated[str, Form()] = "update",
     title: Annotated[str, Form()] = "",
     body: Annotated[str, Form()] = "",
@@ -602,7 +636,7 @@ def question_link(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     to_kind: Annotated[str, Form()],
     to_ref: Annotated[str, Form()],
     relation: Annotated[str, Form()] = "about",
@@ -649,7 +683,7 @@ def question_verify(
     request: Request,
     slug: str,
     qid: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _mutate(

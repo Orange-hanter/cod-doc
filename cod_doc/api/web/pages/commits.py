@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_COMMITS, assist_target
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import commit_link_service
@@ -21,7 +19,7 @@ router = APIRouter()
 def commits_index(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     limit: int = 100,
 ) -> HTMLResponse:
     """Newest-first table of commit↔task links."""
@@ -55,7 +53,7 @@ def commits_index(
 @router.post("/p/{slug}/commits/import")
 def commits_import(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     """Re-scan ``git log`` of the project root and persist new task-tagged commits.
 

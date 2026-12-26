@@ -109,11 +109,11 @@ class SortState:
     def is_default(self) -> bool:
         return self.key == self.spec.default and self.direction == self.spec.default_dir(self.key)
 
-    def apply(self, rows: Iterable[Any]) -> list[Any]:
+    def apply[Row](self, rows: Iterable[Row]) -> list[Row]:
         """Отсортировать строки: пустые в конец, равные — по тай-брейку."""
         value = self.spec.keys[self.key].value
-        present: list[Any] = []
-        empty: list[Any] = []
+        present: list[Row] = []
+        empty: list[Row] = []
         for row in rows:
             (empty if _is_empty(value(row)) else present).append(row)
         present.sort(key=self.spec.tiebreak)

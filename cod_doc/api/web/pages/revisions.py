@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, TypedDict
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+if TYPE_CHECKING:
+    from datetime import datetime
+
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db, try_open_project_db
+from cod_doc.api.deps import ProjectDb, get_project, try_open_project_db
 from cod_doc.api.web.assist_ui import SCREEN_REVISIONS, assist_target
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind, Revision
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import activity_service, entity_ref_service
 from cod_doc.services import revision_service as revisions
 from cod_doc.services.curator_ops import CuratorOpError
@@ -56,12 +60,39 @@ def _entity_href(slug: str, ref: EntityRef) -> str:
     return f"{base}/plans/{ref.row_id}"
 
 
+class _EntityCell(TypedDict):
+    kind: str
+    label: str
+    href: str | None
+    missing: bool
+    title: str
+
+
+class _RevisionRow(TypedDict):
+    revision_id: str
+    entity_kind: str
+    entity_id: int
+    entity: _EntityCell
+    author: str
+    at: datetime | None
+    reason: str
+    diff_preview: str
+
+
+class _DiffView(TypedDict):
+    is_json: bool
+    json: str
+    lines: list[dict[str, str]]
+    truncated: bool
+    total_lines: int
+
+
 def _entity_cell(
     slug: str,
     kind: str,
     row_id: int,
     refs: dict[tuple[EntityKind, int], EntityRef],
-) -> dict[str, Any]:
+) -> _EntityCell:
     """Ячейка «сущность» журнала: публичный ключ и ссылка вместо `kind#row_id`.
 
     `entity_id` ревизии — внутренний row_id; ссылка на `/tasks/154` была бы
@@ -109,7 +140,7 @@ def revisions_log(
         except ValueError:
             kind_invalid = True
 
-    rows: list[dict[str, Any]] = []
+    rows: list[_RevisionRow] = []
     db_available = False
     with try_open_project_db(slug) as (session, project_db_id):
         if session is not None and project_db_id is not None:
@@ -189,7 +220,7 @@ def _unglue(lines: list[str]) -> list[str]:
     return out
 
 
-def _diff_view(diff: str, *, full: bool) -> dict[str, Any]:
+def _diff_view(diff: str, *, full: bool) -> _DiffView:
     """Дифф для страницы: unified — строки с видом, JSON полей — отформатированный текст.
 
     Без ``full`` режется по ``REVISION_DIFF_MAX_CHARS`` и ``REVISION_DIFF_MAX_LINES``.
@@ -219,7 +250,7 @@ def _diff_view(diff: str, *, full: bool) -> dict[str, Any]:
     }
 
 
-def _annotations(session: Session, project_id: int, rev: Revision) -> list[dict[str, Any]]:
+def _annotations(session: Session, project_id: ProjectId, rev: Revision) -> list[dict[str, object]]:
     """События ``revision.annotated`` этой ревизии: пишутся в области её сущности."""
     try:
         scope_kind, scope_id = annotation_scope(session, project_id, rev.entity_kind, rev.entity_id)
@@ -229,16 +260,20 @@ def _annotations(session: Session, project_id: int, rev: Revision) -> list[dict[
         session, project_id, kind="revision.annotated", scope_kind=scope_kind,
         scope_id=scope_id, limit=ANNOTATIONS_SCAN_LIMIT,
     )  # fmt: skip
-    return [
-        {
-            "author": e["actor_id"] or e["actor_kind"],
-            "ts": e["ts"],
-            "summary": str((e["payload"] or {}).get("summary") or ""),
-            "questions": [str(q) for q in (e["payload"] or {}).get("questions") or ()],
-        }
-        for e in page["items"]
-        if (e["payload"] or {}).get("revision_id") == rev.revision_id
-    ]
+    notes: list[dict[str, object]] = []
+    for e in page["items"]:
+        if e["payload"].get("revision_id") != rev.revision_id:
+            continue
+        questions = e["payload"].get("questions")
+        notes.append(
+            {
+                "author": e["actor_id"] or e["actor_kind"],
+                "ts": e["ts"],
+                "summary": str(e["payload"].get("summary") or ""),
+                "questions": [str(q) for q in questions] if isinstance(questions, list) else [],
+            }
+        )
+    return notes
 
 
 @router.get("/p/{slug}/revisions/{revision_id}", response_class=HTMLResponse)
@@ -246,7 +281,7 @@ def revision_show(
     request: Request,
     slug: str,
     revision_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     full: bool = False,
 ) -> HTMLResponse:
     """Одна ревизия: полный дифф, пояснения, соседние ревизии сущности."""

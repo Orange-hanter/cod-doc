@@ -16,14 +16,14 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import (
     SCREEN_ADR_GRAPH,
     SCREEN_ADR_LIST,
@@ -45,6 +45,7 @@ from cod_doc.api.web.relations import relations_panel
 from cod_doc.api.web.sorting import SortKey, SortSpec, SortState, sort_state
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ADRStatus, EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     adr_health,
     adr_service,
@@ -53,8 +54,18 @@ from cod_doc.services import (
     revision_service,
     task_service,
 )
-from cod_doc.services.adr_service import ADRAlreadyExistsError, ADRNotFoundError
-from cod_doc.services.adr_topic_service import ADRTopicNotFoundError
+from cod_doc.services.adr_service import (
+    ADRAlreadyExistsError,
+    AdrGraphPayload,
+    ADRNotFoundError,
+    AdrReferenceCounts,
+    AdrRelationPayload,
+    AdrRelationsPayload,
+)
+from cod_doc.services.adr_topic_service import ADRTopicNotFoundError, AdrTopicPayload
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 router = APIRouter()
 
@@ -79,14 +90,64 @@ _BODY_FIELDS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-def _relations(graph: dict[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]]:
+class _Superseding(TypedDict):
+    adr_id: str
+    title: str
+    reason: str | None
+
+
+class _NodeSupersedes(TypedDict):
+    supersedes: list[_Superseding]
+    superseded_by: list[_Superseding]
+
+
+class _Note(TypedDict):
+    label: str
+    adr_id: str
+
+
+class _When(TypedDict):
+    text: str
+    cls: str
+    title: str
+
+
+class _ListItem(TypedDict):
+    adr_id: str
+    title: str
+    status: ADRStatus
+    tag: tuple[str, str] | None
+    author: str
+    closed: bool
+    notes: list[_Note]
+    when: _When
+    facts: list[str]
+    gaps: list[str]
+    topic_id: int | None
+    sort: tuple[int, int, str]
+    date: date
+
+
+class _TopicRow(AdrTopicPayload):
+    row_id: int
+
+
+class _Shelf(TypedDict):
+    name: str | None
+    items: list[_ListItem]
+    includes: NotRequired[str]
+    excludes: NotRequired[str]
+    no_topic: NotRequired[bool]
+
+
+def _relations(graph: AdrGraphPayload) -> dict[str, _NodeSupersedes]:
     """Рёбра supersede-DAG, разложенные по узлу: кого заменяет и кем заменён.
 
     Без этого связь видна только на странице графа или из прозы тела:
     ADR-011 в списке выглядел действующим наравне с заменившим его ADR-012.
     """
     titles = {n["adr_id"]: n["title"] for n in graph["nodes"]}
-    out: dict[str, dict[str, list[dict[str, Any]]]] = {
+    out: dict[str, _NodeSupersedes] = {
         n["adr_id"]: {"supersedes": [], "superseded_by": []} for n in graph["nodes"]
     }
     for e in graph["edges"]:
@@ -188,8 +249,8 @@ ADR_SORT = SortSpec(
 
 
 def _group_by_shelf(
-    items: list[dict[str, Any]], topics: list[dict[str, Any]], order: SortState
-) -> list[dict[str, Any]]:
+    items: list[_ListItem], topics: list[_TopicRow], order: SortState
+) -> list[_Shelf]:
     """ARG-009 (RFC 34 §3.4): строки списка, разложенные по полкам.
 
     Полки — в заданном человеком порядке, «No topic» — последней. Полка без
@@ -199,10 +260,10 @@ def _group_by_shelf(
     """
     if not topics:
         return [{"name": None, "items": order.apply(items)}]
-    by_topic: dict[int | None, list[dict[str, Any]]] = {}
+    by_topic: dict[int | None, list[_ListItem]] = {}
     for it in items:
         by_topic.setdefault(it["topic_id"], []).append(it)
-    shelves: list[dict[str, Any]] = [
+    shelves: list[_Shelf] = [
         {
             "name": t["name"],
             "includes": t["includes"],
@@ -248,7 +309,7 @@ def _row_visible(
     return row_status != "superseded"
 
 
-def _when(status: str, decided_at: date | None, created: date, today: date) -> dict[str, str]:
+def _when(status: str, decided_at: date | None, created: date, today: date) -> _When:
     """Колонка «когда»: дата решения, срок ожидания черновика или пробел."""
     if status == "proposed":
         days = (today - created).days
@@ -269,7 +330,7 @@ def _when(status: str, decided_at: date | None, created: date, today: date) -> d
     return {"text": fmt_day_month(decided_at, today), "cls": "", "title": decided_at.isoformat()}
 
 
-def _facts(author: str, ref: dict[str, int], links: int) -> list[str]:
+def _facts(author: str, ref: AdrReferenceCounts, links: int) -> list[str]:
     """Вторая строка черновика (макет WUI-026): автор · разделы документов · задачи · связи.
 
     ``reference_counts`` считает секции, а не документы — подпись говорит то же.
@@ -282,7 +343,7 @@ def _facts(author: str, ref: dict[str, int], links: int) -> list[str]:
     ]
 
 
-def _relation_notes(graph: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+def _relation_notes(graph: AdrGraphPayload) -> dict[str, list[_Note]]:
     """Пометки связей в строке: «replaces ADR-011», «amends ADR-005», …
 
     Исходящие связи показываются всегда. Входящие — только от решений, которые
@@ -292,7 +353,7 @@ def _relation_notes(graph: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     тому, кто опирается, а не тому, на кого.
     """
     status = {n["adr_id"]: n["status"] for n in graph["nodes"]}
-    out: dict[str, list[dict[str, str]]] = {}
+    out: dict[str, list[_Note]] = {}
 
     def add(adr_id: str, label: str, target: str) -> None:
         out.setdefault(adr_id, []).append({"label": label, "adr_id": target})
@@ -363,14 +424,19 @@ def _alternative_titles(text: str | None) -> list[str]:
     return titles
 
 
-def _decision_effects(rels: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+class _Effect(AdrRelationPayload):
+    text: str
+    warn: bool
+
+
+def _decision_effects(rels: AdrRelationsPayload) -> list[_Effect]:
     """«Что изменится при принятии» — по связям черновика (ARG-005).
 
     Каждая запись — ``{adr_id, title, text, warn}``; ``warn`` — то, что
     мешает принять сейчас или требует пересмотра.
     """
-    effects: list[dict[str, Any]] = []
-    for r in rels.get("outgoing", []):
+    effects: list[_Effect] = []
+    for r in rels["outgoing"]:
         if r["kind"] == "amends":
             effects.append(
                 {
@@ -389,7 +455,7 @@ def _decision_effects(rels: dict[str, list[dict[str, Any]]]) -> list[dict[str, A
             effects.append(
                 {**r, "text": f"в статусе {r['status']} — пересмотрите зависимость", "warn": True}
             )
-    for r in rels.get("incoming", []):
+    for r in rels["incoming"]:
         if r["kind"] == "depends_on":
             effects.append(
                 {
@@ -401,9 +467,10 @@ def _decision_effects(rels: dict[str, list[dict[str, Any]]]) -> list[dict[str, A
     return effects
 
 
-def _record_completeness(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def _record_completeness(payload: Mapping[str, object]) -> list[dict[str, object]]:
     return [
-        {"name": name, "ok": bool((payload.get(key) or "").strip())} for key, name in _RECORD_FIELDS
+        {"name": name, "ok": bool(str(payload.get(key) or "").strip())}
+        for key, name in _RECORD_FIELDS
     ]
 
 
@@ -414,7 +481,11 @@ def _render_prose(text: str | None, slug: str) -> str:
     return autolink_adr_refs(render_markdown(text), slug=slug)
 
 
-def _decision_brief(decision: str | None, slug: str) -> dict[str, Any] | None:
+class _Brief(TypedDict):
+    lead: str
+
+
+def _decision_brief(decision: str | None, slug: str) -> _Brief | None:
     """ADO-229: суть решения для начала карточки, без нового поля в модели.
 
     Суть — вводный абзац Decision, стоящий до первого заголовка. Список
@@ -441,7 +512,7 @@ def _parse_date(s: str | None) -> date | None:
 def adr_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     status: str | None = None,
     view: str | None = None,
 ) -> HTMLResponse:
@@ -478,12 +549,12 @@ def adr_list(
     for r in all_rows:
         counts[r.status] = counts.get(r.status, 0) + 1
 
-    items = []
+    items: list[_ListItem] = []
     for r in all_rows:
         if not _row_visible(r.adr_id, r.status, status=status, view=view, gaps=gaps):
             continue
         row_notes = notes.get(r.adr_id, [])
-        ref = refs.get(r.adr_id, {"docs": 0, "tasks": 0})
+        ref: AdrReferenceCounts = refs.get(r.adr_id) or {"docs": 0, "tasks": 0}
         items.append(
             {
                 "adr_id": r.adr_id,
@@ -503,7 +574,7 @@ def adr_list(
             }
         )
     # Словари, а не ORM-модели: веб-слой не импортирует infra (test_web_layer_imports).
-    topics = [
+    topics: list[_TopicRow] = [
         {"row_id": t.row_id, **adr_topic_service.topic_to_dict(t)}
         for t in adr_topic_service.list_for_project(session, project_id)
     ]
@@ -538,7 +609,7 @@ def adr_list(
 def adr_new_form(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     amends: str | None = None,
 ) -> HTMLResponse:
     """ADR-005: empty form to create a new ADR.
@@ -599,7 +670,7 @@ def adr_preview(
 @router.post("/p/{slug}/adr/new")
 def adr_new_submit(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     status: Annotated[str, Form()] = "proposed",
     decided_at: Annotated[str | None, Form()] = None,
@@ -666,7 +737,7 @@ def adr_new_submit(
 def adr_graph_page(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """ADR-006: граф решений — замены и связи (ARG-006) одной mermaid-схемой."""
     proj = get_project(slug)
@@ -743,7 +814,7 @@ def _move_focus(
 def adr_shelves_page(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     moved: str | None = None,
     direction: Annotated[str | None, Query(alias="dir")] = None,
 ) -> HTMLResponse:
@@ -779,7 +850,7 @@ def adr_shelves_page(
 @router.post("/p/{slug}/adr/shelves")
 def adr_shelves_submit(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     action: Annotated[str, Form()],
     name: Annotated[str, Form()],
     new_name: Annotated[str | None, Form()] = None,
@@ -847,7 +918,7 @@ def adr_show(
     request: Request,
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> HTMLResponse:
     """ADR-005: detail page with diagrams + task links + edit form."""
     proj = get_project(slug)
@@ -856,18 +927,22 @@ def adr_show(
     if row is None:
         raise HTTPException(status_code=404, detail=f"ADR {adr_id} not found")
     payload = adr_service.adr_to_dict(session, row, include_backlinks=True)
-    payload["status_tag"] = _STATUS_TAG.get(payload["status"], (payload["status"], "neutral"))
-    payload["closed"] = payload["status"] in _CLOSED_STATUSES
+    card: dict[str, object] = {
+        **payload,
+        "status_tag": _STATUS_TAG.get(payload["status"], (payload["status"], "neutral")),
+        "closed": payload["status"] in _CLOSED_STATUSES,
+    }
     # ADR-049: заголовки внутри раздела — подпункты навигации «On this page».
+    bodies: Mapping[str, object] = payload
     sections = [
         {
             "anchor": anchor,
             "title": title,
-            "html": _render_prose(payload.get(key), slug),
-            "subs": [{"html": h, "anchor": a} for h, a in outline(payload.get(key) or "")],
+            "html": _render_prose(text, slug),
+            "subs": [{"html": h, "anchor": a} for h, a in outline(text)],
         }
         for key, anchor, title in _BODY_FIELDS
-        if payload.get(key)
+        if (text := str(bodies.get(key) or ""))
     ]
     rel = _relations(adr_service.graph(session, project_id)).get(
         adr_id, {"supersedes": [], "superseded_by": []}
@@ -919,7 +994,7 @@ def adr_show(
     ]
 
     # ARG-005: связи «уточняет» / «опирается на» и то, что нужно для решения.
-    rels = payload.get("relations") or {"outgoing": [], "incoming": []}
+    rels = payload["relations"]
     today = datetime.now(UTC).date()
     created = {r.adr_id: r.created.date() for r in all_rows}
     proposed_amendments = [
@@ -928,13 +1003,13 @@ def adr_show(
         if r["kind"] == "amends" and r["status"] == "proposed"
     ]
     record = _record_completeness(payload)
-    refs = payload.get("referenced_by") or {"docs": [], "tasks": [], "adrs": []}
+    refs = payload["referenced_by"]
     decide = None
     if payload["status"] == "proposed":
         decide = {
             "waiting": (today - row.created.date()).days,
             "effects": _decision_effects(rels),
-            "rejected": _alternative_titles(payload.get("alternatives")),
+            "rejected": _alternative_titles(payload["alternatives"]),
             "doc_sections": len(refs["docs"]),
             "doc_count": len({d["doc_key"] for d in refs["docs"]}),
             "today": today.isoformat(),
@@ -948,12 +1023,12 @@ def adr_show(
         "project/adr_show.html",
         {
             "project": proj.entry,
-            "adr": payload,
+            "adr": card,
             "created": row.created,
             "tab_counts": decision_counts.tab_counts(session, project_id),
             "adr_file": adr_file.as_posix() if (proj.entry.root / adr_file).is_file() else None,
             "sections": sections,
-            "brief": _decision_brief(payload.get("decision"), slug),
+            "brief": _decision_brief(payload["decision"], slug),
             "supersedes": rel["supersedes"],
             "superseded_by": rel["superseded_by"],
             "task_links": task_links,
@@ -992,7 +1067,7 @@ def adr_show(
 def adr_set_topic_form(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     topic: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-010: выбрать полку с карточки — в любом статусе; пусто — «No topic»."""
@@ -1016,7 +1091,7 @@ def adr_set_topic_form(
 def adr_accept(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     decided_at: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-005: принять черновик с карточки. Без даты сервис поставит сегодняшнюю (ARG-002)."""
@@ -1027,7 +1102,7 @@ def adr_accept(
 def adr_reject(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """ARG-005: отклонить черновик с карточки; причина уходит в ревизию."""
@@ -1037,7 +1112,7 @@ def adr_reject(
 def _decide(
     slug: str,
     adr_id: str,
-    db: tuple[Session, int],
+    db: tuple[Session, ProjectId],
     *,
     status: str,
     decided_at: date | None = None,
@@ -1071,7 +1146,7 @@ def _decide(
 def adr_edit(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     title: Annotated[str, Form()],
     status: Annotated[str, Form()],
     decided_at: Annotated[str | None, Form()] = None,
@@ -1109,7 +1184,7 @@ def adr_edit(
 def adr_add_diagram(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     mermaid: Annotated[str, Form()],
     title: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
@@ -1134,7 +1209,7 @@ def adr_add_diagram(
 def adr_supersede_post(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     superseded_adr_id: Annotated[str, Form()],
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
@@ -1163,7 +1238,7 @@ def adr_supersede_post(
 def adr_deprecate_post(
     slug: str,
     adr_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     """Transition an ADR (PROPOSED or ACCEPTED) to DEPRECATED."""

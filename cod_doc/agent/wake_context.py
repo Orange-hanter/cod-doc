@@ -14,10 +14,12 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 PAYLOAD_BUDGET_BYTES = 4096
 """Hard limit on the JSON-encoded ``WakeContext.payload``.
@@ -86,7 +88,7 @@ class WakeContext:
     task_id: str | None = None
     triggering_doc_ref: str | None = None
     triggering_revision_id: str | None = None
-    payload: dict[str, Any] = field(default_factory=dict)
+    payload: dict[str, object] = field(default_factory=dict)
     skills_to_preload: list[str] = field(default_factory=list)
     assembled_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -163,7 +165,7 @@ class WakeContext:
 # --------------------------------------------------------------------------- #
 
 
-def _trim_payload_to_budget(payload: dict[str, Any]) -> dict[str, Any]:
+def _trim_payload_to_budget(payload: dict[str, object]) -> dict[str, object]:
     """If payload exceeds budget, drop the most variable fields until it fits.
 
     Strategy: heartbeat_context payload has fixed-shape skeleton + variable
@@ -195,7 +197,7 @@ def build_wake_context(
     *,
     reason: WakeReason,
     task_id: str | None = None,
-    project_id: int | None = None,
+    project_id: ProjectId | None = None,
     triggering_doc_ref: str | None = None,
     triggering_revision_id: str | None = None,
     skills_to_preload: list[str] | None = None,
@@ -222,7 +224,7 @@ def build_wake_context(
     needs to widen scope manually).
     """
     skills_to_preload = list(skills_to_preload) if skills_to_preload else ["orchestrator"]
-    payload: dict[str, Any] = {}
+    payload: dict[str, object] = {}
 
     if reason in (WakeReason.TASK_ASSIGNED, WakeReason.APPROVAL_RESOLVED):
         if not task_id:
@@ -234,11 +236,13 @@ def build_wake_context(
             raise ValueError(f"reason={reason.value} requires project_id for heartbeat lookup")
         from cod_doc.services import heartbeat_service
 
-        payload = heartbeat_service.heartbeat_context(
-            session,
-            project_id=project_id,
-            task_id=task_id,
-            since_revision_id=triggering_revision_id,
+        payload = dict(
+            heartbeat_service.heartbeat_context(
+                session,
+                project_id=project_id,
+                task_id=task_id,
+                since_revision_id=triggering_revision_id,
+            )
         )
         payload = _trim_payload_to_budget(payload)
     elif reason is WakeReason.DOC_DRIFT:

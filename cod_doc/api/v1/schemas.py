@@ -2,15 +2,30 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
-
 from pydantic import BaseModel
+
+from cod_doc.domain.entities import ContextDepth, ContextTargetKind, SearchScope
+from cod_doc.domain.json_types import JsonValue
+from cod_doc.services.context_types import (
+    ContextCore,
+    ContextHints,
+    ContextRelated,
+    TargetSummary,
+)
 
 # ── Findings ingest ───────────────────────────────────────────────────────────
 
-ContextTargetKind = Literal["document", "task", "plan", "module", "question", "adr", "story"]
-ContextDepth = Literal["L0", "L1", "L2", "L3"]
-SearchScope = Literal["task", "doc", "story", "adr", "finding", "question", "assist"]
+__all__ = [
+    "ContextDepth",
+    "ContextMeta",
+    "ContextResponse",
+    "ContextTargetKind",
+    "FindingIngestRequest",
+    "FindingIngestResponse",
+    "SearchHit",
+    "SearchResponse",
+    "SearchScope",
+]
 
 
 class FindingIngestRequest(BaseModel):
@@ -23,7 +38,7 @@ class FindingIngestRequest(BaseModel):
     """
 
     adapter: str
-    export: dict[str, Any]
+    export: dict[str, JsonValue]
     dry_run: bool = False
 
 
@@ -48,10 +63,10 @@ class ContextMeta(BaseModel):
 
 
 class ContextResponse(BaseModel):
-    target_summary: dict[str, Any]
-    core: dict[str, Any]
-    related: dict[str, Any]
-    hints: dict[str, Any]
+    target_summary: TargetSummary
+    core: ContextCore
+    related: ContextRelated
+    hints: ContextHints
     meta: ContextMeta
 
 

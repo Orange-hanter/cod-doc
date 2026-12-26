@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 
@@ -16,18 +16,19 @@ from ._common import _make_session, console
 from ._group import story
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 _JSON = click.option("--json", "as_json", is_flag=True, help="Machine-readable output")
 _REASON = click.option("--reason", default=None)
 
 
 @contextmanager
-def _section_session(project: str, ctx: click.Context) -> Iterator[tuple[Session, int]]:
+def _section_session(project: str, ctx: click.Context) -> Iterator[tuple[Session, ProjectId]]:
     """Транзакция проекта; отказ сервиса — одно сообщение и код 1, без traceback."""
     from cod_doc.infra.db import transactional
     from cod_doc.services.story_service import SectionNotFoundError
@@ -46,7 +47,7 @@ def _emit(payload: object) -> None:
     click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
-def _echo_section(sec: dict[str, Any]) -> None:
+def _echo_section(sec: Mapping[str, object]) -> None:
     for field, value in sec.items():
         if value is not None:
             click.echo(f"{field}: {printable(str(value))}")

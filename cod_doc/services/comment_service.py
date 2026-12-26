@@ -24,14 +24,17 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import CommentStatus
 from cod_doc.infra.models import DocCommentModel, DocumentModel, SectionModel
 from cod_doc.services import activity_service
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-VALID_STATUS = frozenset({"open", "resolved", "applied"})
+
+VALID_STATUS = frozenset(status.value for status in CommentStatus)
 
 
 class CommentNotFoundError(LookupError):
@@ -47,7 +50,7 @@ class DocComment:
     quote: str | None
     body: str
     author: str
-    status: str
+    status: CommentStatus
     created: datetime
     last_updated: datetime
 
@@ -67,7 +70,9 @@ def _to_domain(m: DocCommentModel) -> DocComment:
     )
 
 
-def _doc_in_project(session: Session, document_id: int, project_id: int) -> DocumentModel | None:
+def _doc_in_project(
+    session: Session, document_id: int, project_id: ProjectId
+) -> DocumentModel | None:
     """Документ комментария, если он принадлежит проекту; иначе None (AFT-024).
 
     ``document_id`` и ``comment_id`` — row_id на всю hub-БД: без сверки
@@ -80,7 +85,7 @@ def _doc_in_project(session: Session, document_id: int, project_id: int) -> Docu
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     body: str,
     author: str = "human:web",
@@ -120,7 +125,7 @@ def create(
         quote=(quote or None),
         body=body.strip(),
         author=author,
-        status="open",
+        status=CommentStatus.OPEN,
         created=now,
         last_updated=now,
     )
@@ -147,7 +152,7 @@ def list_for_document(
     session: Session,
     document_id: int,
     *,
-    project_id: int,
+    project_id: ProjectId,
     include_resolved: bool = True,
 ) -> list[DocComment]:
     """Return all comments for the doc, newest last (creation order).
@@ -164,7 +169,7 @@ def list_for_document(
 
 
 def _comment_in_project(
-    session: Session, comment_id: int, project_id: int
+    session: Session, comment_id: int, project_id: ProjectId
 ) -> DocCommentModel | None:
     m = session.get(DocCommentModel, comment_id)
     if m is None or _doc_in_project(session, m.document_id, project_id) is None:
@@ -172,7 +177,7 @@ def _comment_in_project(
     return m
 
 
-def get(session: Session, comment_id: int, *, project_id: int) -> DocComment | None:
+def get(session: Session, comment_id: int, *, project_id: ProjectId) -> DocComment | None:
     """Комментарий по row_id; комментарий чужого проекта — None (AFT-024)."""
     m = _comment_in_project(session, comment_id, project_id)
     return _to_domain(m) if m else None
@@ -181,7 +186,7 @@ def get(session: Session, comment_id: int, *, project_id: int) -> DocComment | N
 def update_status(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     comment_id: int,
     new_status: str,
     author: str = "system",
@@ -195,7 +200,7 @@ def update_status(
     m = _comment_in_project(session, comment_id, project_id)
     if m is None:
         raise CommentNotFoundError(f"comment #{comment_id}")
-    m.status = new_status
+    m.status = CommentStatus(new_status)
     m.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -213,7 +218,7 @@ def update_status(
     return _to_domain(m)
 
 
-def delete(session: Session, comment_id: int, *, project_id: int) -> bool:
+def delete(session: Session, comment_id: int, *, project_id: ProjectId) -> bool:
     """Удалить комментарий; комментарий чужого проекта — False, как несуществующий."""
     m = _comment_in_project(session, comment_id, project_id)
     if m is None:

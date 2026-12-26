@@ -87,6 +87,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import JsonValue, RemoteStore
 
 __all__ = [
@@ -460,7 +461,7 @@ def sweep(store: RemoteStore, project_uid: str, *, now: datetime | None = None) 
 # --- remote проекта -------------------------------------------------------------------
 
 
-def remote_for(session: Session, project_id: int) -> tuple[str, str, str] | None:
+def remote_for(session: Session, project_id: ProjectId) -> tuple[str, str, str] | None:
     """``(slug, имя remote, uid проекта)``; ``None`` — remote не настроен (ADO-039).
 
     Remote — ``origin``, а без него — первый по имени: у checkout нет опции
@@ -572,7 +573,7 @@ def defer(
 
 def schedule_release(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     task_uid: str,
     *,
     agent: str | None,
@@ -606,7 +607,7 @@ def schedule_release(
     return remote
 
 
-def schedule_sweep(session: Session, project_id: int) -> str | None:
+def schedule_sweep(session: Session, project_id: ProjectId) -> str | None:
     """После коммита снять истёкшие аренды проекта листингом (``release_stale``)."""
     target = remote_for(session, project_id)
     if target is None:
@@ -622,7 +623,9 @@ def schedule_sweep(session: Session, project_id: int) -> str | None:
     return remote
 
 
-def schedule_take_over(session: Session, project_id: int, task_uid: str, holder: Holder) -> bool:
+def schedule_take_over(
+    session: Session, project_id: ProjectId, task_uid: str, holder: Holder
+) -> bool:
     """После коммита переписать аренду на ``holder`` (разрешение ``double_checkout``)."""
     target = remote_for(session, project_id)
     if target is None:
@@ -664,7 +667,7 @@ def schedule_rollback_drop(
 
 
 def mark_offline(
-    session: Session, project_id: int, task_uid: str, checked_out_at: datetime
+    session: Session, project_id: ProjectId, task_uid: str, checked_out_at: datetime
 ) -> None:
     """Провизорный замок: ближайший push/pull возьмёт по нему аренду."""
     stmt = _local._insert_ref(session).values(
@@ -683,7 +686,7 @@ def mark_offline(
     )
 
 
-def unmark(session: Session, project_id: int, task_uid: str) -> None:
+def unmark(session: Session, project_id: ProjectId, task_uid: str) -> None:
     session.execute(
         delete(SyncRefModel).where(
             SyncRefModel.project_id == project_id,
@@ -693,7 +696,7 @@ def unmark(session: Session, project_id: int, task_uid: str) -> None:
     )
 
 
-def is_marked(session: Session, project_id: int, task_uid: str) -> bool:
+def is_marked(session: Session, project_id: ProjectId, task_uid: str) -> bool:
     return (
         session.execute(
             select(SyncRefModel.name).where(
@@ -718,7 +721,7 @@ class _Marked:
     marked_at: datetime | None
 
 
-def _marked(session: Session, project_id: int) -> list[_Marked]:
+def _marked(session: Session, project_id: ProjectId) -> list[_Marked]:
     rows = session.execute(
         select(
             SyncRefModel.name,

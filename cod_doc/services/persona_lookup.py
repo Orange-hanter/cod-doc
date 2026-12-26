@@ -17,6 +17,8 @@ from cod_doc.infra.models import PersonaModel
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def fold(name: str) -> str:
     return name.strip().casefold()
@@ -26,11 +28,11 @@ def names_of(persona: PersonaModel) -> list[str]:
     return [persona.key, persona.title, *persona.aliases]
 
 
-def all_for_project(session: Session, project_id: int) -> list[PersonaModel]:
+def all_for_project(session: Session, project_id: ProjectId) -> list[PersonaModel]:
     return list(session.scalars(select(PersonaModel).where(PersonaModel.project_id == project_id)))
 
 
-def resolve(session: Session, project_id: int, name: str) -> PersonaModel | None:
+def resolve(session: Session, project_id: ProjectId, name: str) -> PersonaModel | None:
     """Роль по ключу, названию или алиасу без регистра; ``None`` — такой нет."""
     folded = fold(name)
     if not folded:
@@ -41,7 +43,7 @@ def resolve(session: Session, project_id: int, name: str) -> PersonaModel | None
     return None
 
 
-def suggest(session: Session, project_id: int, name: str, limit: int = 3) -> list[str]:
+def suggest(session: Session, project_id: ProjectId, name: str, limit: int = 3) -> list[str]:
     """Ближайшие написания справочника (ключ, название, алиас) — для «неизвестная роль»."""
     by_fold = {fold(n): n for p in all_for_project(session, project_id) for n in names_of(p)}
     hits = difflib.get_close_matches(fold(name), list(by_fold), n=limit, cutoff=0.5)

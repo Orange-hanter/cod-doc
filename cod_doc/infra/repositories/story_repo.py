@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -25,6 +25,9 @@ from cod_doc.infra.models import (
 )
 from cod_doc.infra.repositories.base import BaseRepository, require_int_project_id, require_key
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 
 class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
     model_cls = UserStoryModel
@@ -43,24 +46,24 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
         )
 
     def _to_model(self, entity: UserStory) -> UserStoryModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "story_id": entity.story_id,
-            "narrative": entity.narrative,
-            "status": entity.status.value,
-            "priority": entity.priority.value,
-        }
+        model = UserStoryModel(
+            project_id=entity.project_id,
+            story_id=entity.story_id,
+            narrative=entity.narrative,
+            status=entity.status,
+            priority=entity.priority,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
+            model.row_id = entity.row_id
         if entity.created is not None:
-            kwargs["created"] = entity.created
+            model.created = entity.created
         if entity.last_updated is not None:
-            kwargs["last_updated"] = entity.last_updated
+            model.last_updated = entity.last_updated
         if entity.section_id is not None:
-            kwargs["section_id"] = entity.section_id
-        return UserStoryModel(**kwargs)
+            model.section_id = entity.section_id
+        return model
 
-    def get_by_story_id(self, story_id: str, *, project_id: int) -> UserStory | None:
+    def get_by_story_id(self, story_id: str, *, project_id: ProjectId) -> UserStory | None:
         # STO-023: story_id уникален в проекте (0047), не во всей БД.
         require_int_project_id(project_id)
         require_key(story_id, "story_id")
@@ -70,7 +73,7 @@ class UserStoryRepository(BaseRepository[UserStory, UserStoryModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[UserStory]:
+    def list_for_project(self, project_id: ProjectId) -> list[UserStory]:
         stmt = (
             select(UserStoryModel)
             .where(UserStoryModel.project_id == project_id)
@@ -94,17 +97,17 @@ class StoryAcceptanceRepository(BaseRepository[StoryAcceptance, StoryAcceptanceM
         )
 
     def _to_model(self, entity: StoryAcceptance) -> StoryAcceptanceModel:
-        kwargs: dict[str, Any] = {
-            "story_id": entity.story_id,
-            "position": entity.position,
-            "rank": entity.rank,
-            "criterion": entity.criterion,
-            "met": entity.met,
-            "superseded_by": entity.superseded_by,
-        }
+        model = StoryAcceptanceModel(
+            story_id=entity.story_id,
+            position=entity.position,
+            rank=entity.rank,
+            criterion=entity.criterion,
+            met=entity.met,
+            superseded_by=entity.superseded_by,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return StoryAcceptanceModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_story(self, story_id: int) -> list[StoryAcceptance]:
         stmt = (
@@ -128,15 +131,15 @@ class StoryLinkRepository(BaseRepository[StoryLink, StoryLinkModel]):
         )
 
     def _to_model(self, entity: StoryLink) -> StoryLinkModel:
-        kwargs: dict[str, Any] = {
-            "story_id": entity.story_id,
-            "to_kind": entity.to_kind.value,
-            "to_ref": entity.to_ref,
-            "relation": entity.relation.value,
-        }
+        model = StoryLinkModel(
+            story_id=entity.story_id,
+            to_kind=entity.to_kind,
+            to_ref=entity.to_ref,
+            relation=entity.relation,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return StoryLinkModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
     def list_for_story(self, story_id: int) -> list[StoryLink]:
         stmt = (
@@ -165,21 +168,21 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
         )
 
     def _to_model(self, entity: StorySection) -> StorySectionModel:
-        kwargs: dict[str, Any] = {
-            "project_id": entity.project_id,
-            "key": entity.key,
-            "title": entity.title,
-            "position": entity.position,
-            "rank": entity.rank,
-            "responsibility": entity.responsibility,
-            "out_of_scope": entity.out_of_scope,
-            "spec_doc_id": entity.spec_doc_id,
-        }
+        model = StorySectionModel(
+            project_id=entity.project_id,
+            key=entity.key,
+            title=entity.title,
+            position=entity.position,
+            rank=entity.rank,
+            responsibility=entity.responsibility,
+            out_of_scope=entity.out_of_scope,
+            spec_doc_id=entity.spec_doc_id,
+        )
         if entity.row_id is not None:
-            kwargs["row_id"] = entity.row_id
-        return StorySectionModel(**kwargs)
+            model.row_id = entity.row_id
+        return model
 
-    def get_by_key(self, project_id: int, key: str) -> StorySection | None:
+    def get_by_key(self, project_id: ProjectId, key: str) -> StorySection | None:
         # key уникален в проекте (uq_story_section_project_key): с
         # project_id=None или key=None запрос тихо вернул бы «не найдено».
         require_int_project_id(project_id)
@@ -191,7 +194,7 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
         m = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(m) if m else None
 
-    def list_for_project(self, project_id: int) -> list[StorySection]:
+    def list_for_project(self, project_id: ProjectId) -> list[StorySection]:
         """Секции в порядке показа — по рангу (CLO-004, ``ordering.order_by``)."""
         stmt = (
             select(StorySectionModel)
@@ -200,7 +203,7 @@ class StorySectionRepository(BaseRepository[StorySection, StorySectionModel]):
         )
         return [self._to_domain(m) for m in self.session.execute(stmt).scalars()]
 
-    def next_position(self, project_id: int) -> int:
+    def next_position(self, project_id: ProjectId) -> int:
         """Следующая позиция в конце списка.
 
         ADO-161. Считается агрегатом, а не выгрузкой всех секций проекта:

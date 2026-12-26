@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def normalize_repo_path(path: str) -> str:
     """Normalise a repo-relative path for comparison (``./a/b`` → ``a/b``).
@@ -39,7 +41,7 @@ def normalize_repo_path(path: str) -> str:
 
 
 def orphan_section_anchors(
-    session: Session, document_id: int, file_text: str, *, project_id: int
+    session: Session, document_id: int, file_text: str, *, project_id: ProjectId
 ) -> tuple[str, ...]:
     """Anchors of level-2 DB sections this file's headings do not account for.
 
@@ -136,7 +138,7 @@ def detect_drift(
 
 def detect_project_drift(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     root_path: Path,
     limit: int | None = None,

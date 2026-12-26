@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.projection_service import ExportResult
 
 DOC_KEY_PREFIX = "docs/system/scenarios"
@@ -42,7 +43,7 @@ def doc_key_for(group_key: str) -> str:
 def _sync_sections(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     document_id: int,
     group_key: str,
     author: str,
@@ -127,7 +128,7 @@ def _sync_sections(
 def export_group(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     group_key: str,
     root_path: Path,
     author: str,
@@ -204,7 +205,7 @@ def export_group(
 def export_all(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     root_path: Path,
     author: str,
     force: bool = False,

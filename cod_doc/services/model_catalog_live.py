@@ -21,8 +21,10 @@ import re
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
+
+from pydantic import TypeAdapter
 
 from cod_doc.config import config_dir
 from cod_doc.services import model_catalog
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from cod_doc.config import Config
+    from cod_doc.domain.json_types import JsonObject, JsonValue
 
 _TIMEOUT_S: Final = 20.0
 _TOKENS_IN_MILLION: Final = 1_000_000
@@ -87,13 +90,16 @@ def snapshot_path() -> Path:
     return config_dir() / "model_catalog.json"
 
 
-def _read_all() -> dict[str, Any]:
+def _read_all() -> JsonObject:
     """Содержимое файла; битый или чужой формат — как отсутствующий: это кэш."""
     try:
         data = json.loads(snapshot_path().read_text(encoding="utf-8"))
     except OSError, ValueError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+_MODELS: Final = TypeAdapter(tuple[SourceModel, ...])
 
 
 def load(base_url: str) -> Snapshot | None:
@@ -104,9 +110,9 @@ def load(base_url: str) -> Snapshot | None:
     try:
         return Snapshot(
             fetched_at=str(raw["fetched_at"]),
-            models=tuple(SourceModel(**row) for row in raw["models"]),
+            models=_MODELS.validate_python(raw["models"]),
         )
-    except KeyError, TypeError:
+    except KeyError, ValueError:
         return None
 
 
@@ -166,7 +172,7 @@ def refresh(base_url: str, api_key: str = "") -> RefreshResult:
     )
 
 
-def _fetch(provider: ChatProvider, url: str, api_key: str) -> list[dict[str, Any]]:
+def _fetch(provider: ChatProvider, url: str, api_key: str) -> list[JsonObject]:
     import httpx
 
     headers: dict[str, str] = {}
@@ -203,7 +209,15 @@ def _fetch(provider: ChatProvider, url: str, api_key: str) -> list[dict[str, Any
     return [row for row in rows if isinstance(row, dict) and row.get("id")]
 
 
-def _parse_plain(row: dict[str, Any]) -> SourceModel | None:
+def _obj(value: JsonValue) -> JsonObject:
+    return value if isinstance(value, dict) else {}
+
+
+def _int(value: JsonValue) -> int:
+    return int(value) if isinstance(value, int | float | str) and value else 0
+
+
+def _parse_plain(row: JsonObject) -> SourceModel | None:
     """OpenAI-совместимая строка: кроме id полагаться не на что."""
     model_id = str(row["id"]).removeprefix("models/")  # Gemini: models/gemini-…
     if _NOT_CHAT.search(model_id):
@@ -211,15 +225,15 @@ def _parse_plain(row: dict[str, Any]) -> SourceModel | None:
     return SourceModel(model_id, str(row.get("display_name") or model_id))
 
 
-def _parse_openrouter(row: dict[str, Any]) -> SourceModel | None:
+def _parse_openrouter(row: JsonObject) -> SourceModel | None:
     """Строка OpenRouter; не чат и пакетные (``:batch``) варианты — мимо."""
     model_id = str(row["id"])
-    outputs = (row.get("architecture") or {}).get("output_modalities") or ["text"]
+    outputs = _obj(row.get("architecture")).get("output_modalities") or ["text"]
     if outputs != ["text"] or model_id.endswith(":batch"):
         return None
     name = str(row.get("name") or model_id)
-    context = int(row.get("context_length") or 0)
-    pricing = row.get("pricing") or {}
+    context = _int(row.get("context_length"))
+    pricing = _obj(row.get("pricing"))
     prompt = _per_million(pricing.get("prompt"))
     completion = _per_million(pricing.get("completion"))
     label = name
@@ -228,14 +242,15 @@ def _parse_openrouter(row: dict[str, Any]) -> SourceModel | None:
     return SourceModel(model_id, label, _openrouter_notes(row, pricing))
 
 
-def _openrouter_notes(row: dict[str, Any], pricing: dict[str, Any]) -> str:
+def _openrouter_notes(row: JsonObject, pricing: JsonObject) -> str:
     notes: list[str] = []
-    ceiling = (row.get("top_provider") or {}).get("max_completion_tokens")
+    ceiling = _int(_obj(row.get("top_provider")).get("max_completion_tokens"))
     if ceiling:
-        notes.append(f"Выход до {int(ceiling) // _TOKENS_IN_K}K.")
-    if "tools" not in (row.get("supported_parameters") or []):
+        notes.append(f"Выход до {ceiling // _TOKENS_IN_K}K.")
+    supported = row.get("supported_parameters")
+    if not isinstance(supported, list) or "tools" not in supported:
         notes.append("Без вызова инструментов.")
-    if (row.get("reasoning") or {}).get("mandatory"):
+    if _obj(row.get("reasoning")).get("mandatory"):
         notes.append("Рассуждения не отключаются и тратят лимит ответа.")
     if pricing.get("overrides"):
         notes.append("Цена зависит от условий, показана базовая.")

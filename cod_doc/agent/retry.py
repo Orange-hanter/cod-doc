@@ -10,16 +10,16 @@ import asyncio
 import json
 import logging
 import random
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING
 
 from openai import APIConnectionError, APIStatusError, RateLimitError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Awaitable, Callable
+
+    from cod_doc.domain.json_types import JsonValue
 
 logger = logging.getLogger("cod_doc.agent.retry")
-
-T = TypeVar("T")
 
 # Ошибки, после которых смысла повторять нет
 _FATAL_STATUSES = {401, 403, 404, 422}
@@ -97,15 +97,16 @@ def _extract_error_code(exc: APIStatusError) -> str | None:
         body_str = exc.body
         if isinstance(body_str, (bytes, bytearray)):
             body_str = body_str.decode("utf-8", errors="replace")
-        body: dict[str, Any] = json.loads(body_str) if isinstance(body_str, str) else {}
-        code = body.get("error", {}).get("code")
+        body: JsonValue = json.loads(body_str) if isinstance(body_str, str) else {}
+        error = body.get("error", {}) if isinstance(body, dict) else None
+        code = error.get("code") if isinstance(error, dict) else None
         return str(code) if code is not None else None
-    except json.JSONDecodeError, AttributeError, TypeError:
+    except json.JSONDecodeError, TypeError:
         return None
 
 
 async def with_retry[T](
-    coro_factory: Callable[[], Coroutine[Any, Any, T]],
+    coro_factory: Callable[[], Awaitable[T]],
     max_attempts: int = 4,
     base_delay: float = 2.0,
 ) -> T:

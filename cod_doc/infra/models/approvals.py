@@ -9,12 +9,15 @@ who requested, when, what was decided, by whom, with what comment.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003
-from typing import Any
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.entities import ApprovalStatus, ApprovalType
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, SyncUidMixin, _utcnow
+from .types import StrEnumType
 
 
 class ApprovalModel(SyncUidMixin, Base):
@@ -42,18 +45,22 @@ class ApprovalModel(SyncUidMixin, Base):
 
     row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     approval_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey("project.row_id", ondelete="CASCADE"), nullable=False
     )
-    approval_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    approval_type: Mapped[ApprovalType] = mapped_column(
+        StrEnumType(ApprovalType, 32), nullable=False
+    )
+    status: Mapped[ApprovalStatus] = mapped_column(
+        StrEnumType(ApprovalStatus, 16), nullable=False, default=ApprovalStatus.PENDING
+    )
     requested_by: Mapped[str] = mapped_column(String(128), nullable=False)
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
     resolved_by: Mapped[str | None] = mapped_column(String(128))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    payload_json: Mapped[dict[str, Any]] = mapped_column(
+    payload_json: Mapped[dict[str, object]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

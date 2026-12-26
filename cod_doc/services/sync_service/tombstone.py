@@ -60,6 +60,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.sync_service.changeset import Op
     from cod_doc.services.sync_service.merge import Context, EntityClash
 
@@ -173,7 +174,7 @@ def _fold(ops: Iterable[Op]) -> tuple[dict[str, FieldValue], bool] | None:
     return fields, born
 
 
-def _journal(session: Session, project_id: int, table: str) -> dict[str, list[Op]]:
+def _journal(session: Session, project_id: ProjectId, table: str) -> dict[str, list[Op]]:
     rows = session.scalars(
         select(SyncOpModel)
         .where(SyncOpModel.project_id == project_id, SyncOpModel.entity_kind == table)
@@ -186,7 +187,7 @@ def _journal(session: Session, project_id: int, table: str) -> dict[str, list[Op
 
 
 def _entity_fold(
-    session: Session, project_id: int, entity: Entity
+    session: Session, project_id: ProjectId, entity: Entity
 ) -> tuple[dict[str, FieldValue], bool] | None:
     table, uid = entity
     rows = session.scalars(
@@ -354,7 +355,7 @@ def resolve_entity(session: Session, ctx: Context, clash: EntityClash) -> bool:
 # --- случай 2: своё удаление, чужая правка ----------------------------------------
 
 
-def _open_conflicts(session: Session, project_id: int) -> list[SyncConflictModel]:
+def _open_conflicts(session: Session, project_id: ProjectId) -> list[SyncConflictModel]:
     return list(
         session.scalars(
             select(SyncConflictModel).where(
@@ -464,7 +465,7 @@ def absorb_orphan(session: Session, ctx: Context, op: Op) -> bool:
     return any(_buried(session, ctx.project_id, entity) for entity in missing)
 
 
-def _buried(session: Session, project_id: int, entity: Entity) -> bool:
+def _buried(session: Session, project_id: ProjectId, entity: Entity) -> bool:
     """Сущность или её предок по каскадному FK удалены в журнале реплики."""
     edges = apply.cascade_edges()
     seen: set[Entity] = set()

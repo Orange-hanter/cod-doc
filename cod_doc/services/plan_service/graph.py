@@ -16,7 +16,7 @@ reverse_chain(X): what X unblocks (dependents).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select, text
 
@@ -30,6 +30,10 @@ from ._types import ChainEntry, CriticalPathResult, TaskNotFoundInPlanError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
+    from ._types import ChainLayout, ChainLevel, ChainNode, TaskNode
 
 
 # Каждый шаг рекурсии, а не только якорь, остаётся в проекте: ``task_service``
@@ -90,7 +94,7 @@ ORDER BY depth
 """)
 
 
-def forward_chain(session: Session, task_id: str, *, project_id: int) -> list[ChainEntry]:
+def forward_chain(session: Session, task_id: str, *, project_id: ProjectId) -> list[ChainEntry]:
     """Prerequisites of *task_id*: tasks that must complete BEFORE it.
 
     Follows `blocks`-edges transitively. Ordered by depth (depth=1 = direct
@@ -119,7 +123,7 @@ def forward_chain(session: Session, task_id: str, *, project_id: int) -> list[Ch
     ]
 
 
-def reverse_chain(session: Session, task_id: str, *, project_id: int) -> list[ChainEntry]:
+def reverse_chain(session: Session, task_id: str, *, project_id: ProjectId) -> list[ChainEntry]:
     """Dependents of *task_id*: tasks unblocked when it completes.
 
     Follows `blocks`-edges transitively in the reverse direction. Depth=1 =
@@ -148,7 +152,7 @@ def reverse_chain(session: Session, task_id: str, *, project_id: int) -> list[Ch
     ]
 
 
-def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str, Any]:
+def chain_layout(session: Session, plan_id: int, *, project_id: ProjectId) -> ChainLayout:
     """Topological-level layout of a plan's task graph (COD-021 follow-up).
 
     Returns ``{"levels", "critical_path", "ready_ids", "edge_count",
@@ -203,7 +207,7 @@ def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str
             "max_level": 0,
         }
 
-    by_rid: dict[int, dict[str, Any]] = {}
+    by_rid: dict[int, TaskNode] = {}
     for r in task_rows:
         by_rid[r[0]] = {
             "row_id": r[0],
@@ -274,7 +278,7 @@ def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str
         if all(is_terminal(by_rid[p]["status"]) for p in prereqs[rid]):
             ready_ids.add(info["task_id"])
 
-    by_level: dict[int, list[dict[str, Any]]] = {}
+    by_level: dict[int, list[ChainNode]] = {}
     for rid, info in by_rid.items():
         lvl = level[rid]
         by_level.setdefault(lvl, []).append(
@@ -287,7 +291,7 @@ def chain_layout(session: Session, plan_id: int, *, project_id: int) -> dict[str
             }
         )
 
-    levels: list[dict[str, Any]] = []
+    levels: list[ChainLevel] = []
     for lvl in sorted(by_level.keys()):
         levels.append({"level": lvl, "tasks": by_level[lvl]})
 
@@ -326,7 +330,7 @@ def _longest_depths(prereqs: dict[int, list[int]]) -> dict[int, int]:
     return depths
 
 
-def critical_path(session: Session, plan_id: int, *, project_id: int) -> CriticalPathResult:
+def critical_path(session: Session, plan_id: int, *, project_id: ProjectId) -> CriticalPathResult:
     """Longest sequential `blocks`-chain in the plan.
 
     Computes the maximum prerequisite-chain depth for every task (Kahn's

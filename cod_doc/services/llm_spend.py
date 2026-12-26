@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 Bucket = Literal["assist", "curator"]
 BUCKETS: Final = frozenset({"assist", "curator"})
 Scope = Literal["member", "project"]
@@ -103,7 +105,7 @@ def upsert_statement(dialect_name: str, **values: object) -> PgInsert | SqliteIn
 
 def record(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     bucket: Bucket,
     actor: str,
@@ -138,7 +140,7 @@ def record(
 
 def usage(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     bucket: Bucket,
     actor: str | None = None,
@@ -180,7 +182,7 @@ _SUMS: Final = (
 
 
 def daily_summary(
-    session: Session, project_id: int, *, days: int = 14, now: datetime | None = None
+    session: Session, project_id: ProjectId, *, days: int = 14, now: datetime | None = None
 ) -> list[SpendDay]:
     """Расход по суткам и корзинам за ``days`` суток UTC по сегодня включительно; новые первыми."""
     since = utc_day(now) - timedelta(days=days - 1)
@@ -193,7 +195,9 @@ def daily_summary(
     return [SpendDay(d, b, Usage(int(c), int(i), int(o))) for d, b, c, i, o in rows]
 
 
-def by_actor(session: Session, project_id: int, *, bucket: Bucket, day: date) -> list[ActorSpend]:
+def by_actor(
+    session: Session, project_id: ProjectId, *, bucket: Bucket, day: date
+) -> list[ActorSpend]:
     """Расход корзины за сутки по участникам; больше токенов — выше."""
     tokens = func.sum(LlmSpendModel.tokens_in + LlmSpendModel.tokens_out)
     rows = session.execute(
@@ -211,7 +215,7 @@ def by_actor(session: Session, project_id: int, *, bucket: Bucket, day: date) ->
 
 def check(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     bucket: Bucket,
     actor: str,
@@ -234,7 +238,7 @@ def check(
 
 
 def recorder(
-    session_factory: sessionmaker[Session], project_id: int, *, bucket: Bucket, actor: str
+    session_factory: sessionmaker[Session], project_id: ProjectId, *, bucket: Bucket, actor: str
 ) -> Callable[[Usage], None]:
     """Функция записи расхода в собственной короткой транзакции с коммитом.
 

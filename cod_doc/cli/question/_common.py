@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -76,6 +76,6 @@ def service_errors() -> Iterator[None]:
         sys.exit(1)
 
 
-def echo_json(payload: Any) -> None:  # noqa: ANN401 — любая JSON-сериализуемая структура
+def echo_json(payload: object) -> None:
     """``--json`` goes through click.echo: rich would wrap and mark up values (ADO-176)."""
     click.echo(json.dumps(payload, ensure_ascii=False, indent=2))

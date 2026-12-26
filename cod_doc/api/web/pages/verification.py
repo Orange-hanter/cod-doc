@@ -13,16 +13,15 @@
 
 from __future__ import annotations
 
-import json
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Final, TypedDict
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_ui import SCREEN_VERIFICATION, assist_target
 from cod_doc.api.web.errors import ConflictWebError, NotFoundWebError
@@ -30,6 +29,7 @@ from cod_doc.api.web.scenario_text import scenario_html
 from cod_doc.api.web.templates_env import templates
 from cod_doc.config import Config
 from cod_doc.domain.entities import ScenarioKind, ScenarioRunVerdict, UserStoryStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     release_tags,
     scenario_run_service,
@@ -39,16 +39,21 @@ from cod_doc.services import (
     story_verification_service,
 )
 from cod_doc.services.story_status_machine import STATUS_LABELS
+from cod_doc.services.story_verification_service import ScenarioTextPayload
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from cod_doc.domain.entities import UserStory
-    from cod_doc.services.story_verification_service import Run, ScenarioCheck, StoryVerification
+    from cod_doc.domain.entities import StoryAcceptance, Task, UserStory
+    from cod_doc.services.story_verification_service import (
+        Run,
+        RunResult,
+        ScenarioCheck,
+        StoryVerification,
+    )
 
 router = APIRouter()
 
-ProjectDb = Annotated[tuple[Session, int], Depends(get_project_db)]
 
 _PASSED, _FAILED = ScenarioRunVerdict.PASSED.value, ScenarioRunVerdict.FAILED.value
 #: Отметка → (подпись, тон метки).
@@ -114,7 +119,24 @@ def _matches(v: StoryVerification, show: str) -> bool:
     }.get(show, True)
 
 
-def _list_row(v: StoryVerification, text: str, *, started: bool) -> dict[str, Any]:
+class StepView(ScenarioTextPayload):
+    scenario_id: str
+    kind: str
+    confirmed: bool
+    confirmed_by: str
+    verdict: str
+    verdict_label: str
+    tone: str
+    number: int
+
+
+class RailGroup(TypedDict):
+    number: int | None
+    text: str
+    steps: list[StepView]
+
+
+def _list_row(v: StoryVerification, text: str, *, started: bool) -> dict[str, object]:
     status = UserStoryStatus(v.status)
     return {
         "story_id": v.story_id,
@@ -195,12 +217,12 @@ def _verdict(check: ScenarioCheck, run: Run | None) -> str:
     """Что известно о сценарии сейчас: по этому же решается приёмка."""
     last = check.last_result
     if last is not None:
-        return "outdated" if last.outdated else last.verdict.value
+        return "outdated" if last.outdated else last.verdict
     marked = run is not None and any(r.scenario_id == check.scenario_id for r in run.results)
     return ScenarioRunVerdict.NOT_CHECKED.value if marked else ""
 
 
-def _marks(run: Run | None) -> dict[str, Any]:
+def _marks(run: Run | None) -> dict[str, RunResult]:
     """Отметки открытого прогона; отметка на прежнем тексте — уже не отметка."""
     return {} if run is None else {r.scenario_id: r for r in run.results if not r.outdated}
 
@@ -214,8 +236,8 @@ def _walk_order(v: StoryVerification, positions: list[int]) -> list[ScenarioChec
     )
 
 
-def _step(check: ScenarioCheck, run: Run | None, number: int) -> dict[str, Any]:
-    text = json.loads(check.text)
+def _step(check: ScenarioCheck, run: Run | None, number: int) -> StepView:
+    text = story_verification_service.stored_text(check.text)
     verdict = _verdict(check, run)
     label, tone = VERDICTS[verdict]
     return {
@@ -232,12 +254,12 @@ def _step(check: ScenarioCheck, run: Run | None, number: int) -> dict[str, Any]:
 
 
 def _rail(
-    steps: list[dict[str, Any]], order: list[ScenarioCheck], criteria: list[Any]
-) -> list[Any]:
+    steps: list[StepView], order: list[ScenarioCheck], criteria: list[StoryAcceptance]
+) -> list[RailGroup]:
     """Критерии со своими сценариями; сценарии истории целиком — отдельной группой."""
     live = {c.position for c in criteria}
     pairs = list(zip(steps, order, strict=True))
-    groups = [
+    groups: list[RailGroup] = [
         {
             "number": i,
             "text": c.criterion,
@@ -252,7 +274,7 @@ def _rail(
 
 
 def _blockers(
-    v: StoryVerification, story: UserStory, tasks: list[Any], slug: str
+    v: StoryVerification, story: UserStory, tasks: list[Task], slug: str
 ) -> list[dict[str, str]]:
     out = []
     if not story_decision_service.may_accept(story.status):
@@ -277,7 +299,9 @@ def _outcome(status: UserStoryStatus) -> str:
     return "Открытых задач по истории нет: она перейдёт на приёмку и сразу станет принятой."
 
 
-def _place(at: str, run: Run | None, order: list[ScenarioCheck], marks: dict[str, Any]) -> str:
+def _place(
+    at: str, run: Run | None, order: list[ScenarioCheck], marks: dict[str, RunResult]
+) -> str:
     """Шаг из адреса или место, где проход остановился."""
     ids = [s.scenario_id for s in order]
     if at == _DONE:
@@ -318,7 +342,7 @@ def verification_show(
     module = {s.key: s.title for s in story_service.list_sections(session, project_id)}.get(
         v.module or "", ""
     )
-    context: dict[str, Any] = {
+    context: dict[str, object] = {
         "project": {"name": name},
         "base": _url(name, story_id),
         "list_href": _url(name),
@@ -350,9 +374,9 @@ def verification_show(
                 session,
                 project_id,
                 proj.entry,
-                preconditions=steps[index].get("preconditions"),
-                steps=steps[index].get("steps") or [],
-                expected=steps[index].get("expected"),
+                preconditions=steps[index]["preconditions"],
+                steps=steps[index]["steps"],
+                expected=steps[index]["expected"],
             ),
             "mark_now": mark.verdict.value if mark else "",
             "seen": (mark.seen if mark else None) or "",
@@ -427,7 +451,7 @@ def verification_start(
     return RedirectResponse(_url(name, story_id), status_code=303)
 
 
-def _order_ids(session: Session, project_id: int, story_id: str) -> list[str]:
+def _order_ids(session: Session, project_id: ProjectId, story_id: str) -> list[str]:
     v = story_verification_service.get(session, project_id=project_id, story_id=story_id)
     positions = [
         c.position
@@ -437,7 +461,7 @@ def _order_ids(session: Session, project_id: int, story_id: str) -> list[str]:
     return [s.scenario_id for s in _walk_order(v, positions)]
 
 
-def _after(session: Session, project_id: int, story_id: str, scenario_id: str) -> str:
+def _after(session: Session, project_id: ProjectId, story_id: str, scenario_id: str) -> str:
     ids = _order_ids(session, project_id, story_id)
     at = ids.index(scenario_id) + 1 if scenario_id in ids else len(ids)
     return ids[at] if at < len(ids) else _END

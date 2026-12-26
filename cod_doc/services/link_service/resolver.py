@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
 from sqlalchemy import select
 
@@ -38,6 +38,8 @@ from .parser import is_web_route_link, parse
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 _MD_LABEL_RE = re.compile(r"\[([^\]]+)\]")
@@ -104,7 +106,7 @@ def _target_candidates(parsed_key: str, source_doc_key: str | None) -> list[str]
     return out
 
 
-def _lookup_doc_id(session: Session, project_id: int, doc_key: str) -> int | None:
+def _lookup_doc_id(session: Session, project_id: ProjectId, doc_key: str) -> int | None:
     return session.execute(
         select(DocumentModel.row_id).where(
             DocumentModel.project_id == project_id,
@@ -115,7 +117,7 @@ def _lookup_doc_id(session: Session, project_id: int, doc_key: str) -> int | Non
 
 def _resolve_canonical(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str | None,
     source_doc_key: str | None = None,
 ) -> tuple[bool, str | None, str | None]:
@@ -128,7 +130,7 @@ def _resolve_canonical(
     return False, None, f"document not found: {doc_key}"
 
 
-def _project_root(session: Session, project_id: int) -> Path | None:
+def _project_root(session: Session, project_id: ProjectId) -> Path | None:
     proj = session.execute(
         select(ProjectModel).where(ProjectModel.row_id == project_id)
     ).scalar_one_or_none()
@@ -157,7 +159,7 @@ def _candidate_paths(parsed_key: str, source_doc_key: str | None) -> list[str]:
 
 def _resolve_markdown(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str | None,
     source_doc_key: str | None = None,
 ) -> tuple[bool, str | None, str | None]:
@@ -204,7 +206,7 @@ def _has_source_checkout(root: Path) -> bool:
 
 
 def _has_docs_under(
-    session: Session, project_id: int, dir_key: str, source_doc_key: str | None
+    session: Session, project_id: ProjectId, dir_key: str, source_doc_key: str | None
 ) -> bool:
     """Каталог ``foo/`` — это префикс ключей документов в БД.
 
@@ -224,7 +226,7 @@ def _has_docs_under(
 
 def _resolve_section_anchor(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str | None,
     anchor: str | None,
     source_doc_key: str | None = None,
@@ -293,7 +295,7 @@ def _body_anchors(session: Session, doc_row: int) -> frozenset[str]:
 
 
 def _resolve_task(
-    session: Session, project_id: int, task_id: str | None
+    session: Session, project_id: ProjectId, task_id: str | None
 ) -> tuple[bool, str | None, str | None]:
     if not task_id:
         return False, None, "missing task_id"
@@ -307,7 +309,7 @@ def _resolve_task(
 
 
 def _resolve_story(
-    session: Session, project_id: int, story_id: str | None
+    session: Session, project_id: ProjectId, story_id: str | None
 ) -> tuple[bool, str | None, str | None]:
     if not story_id:
         return False, None, "missing story_id"
@@ -320,7 +322,7 @@ def _resolve_story(
     return True, story_id, None
 
 
-def _project_uses_adr_registry(session: Session, project_id: int) -> bool:
+def _project_uses_adr_registry(session: Session, project_id: ProjectId) -> bool:
     """Заведён ли у проекта хоть один ADR.
 
     ADO-077: голое упоминание вида ``ADR-001`` в прозе парсится как ссылка в
@@ -333,7 +335,7 @@ def _project_uses_adr_registry(session: Session, project_id: int) -> bool:
 
 
 def _resolve_adr(
-    session: Session, project_id: int, adr_id: str | None
+    session: Session, project_id: ProjectId, adr_id: str | None
 ) -> tuple[bool, str | None, str | None]:
     if not adr_id:
         return False, None, "missing adr_id"
@@ -350,7 +352,7 @@ def _resolve_adr(
 
 
 def _resolve_wiki(
-    session: Session, project_id: int, label: str | None
+    session: Session, project_id: ProjectId, label: str | None
 ) -> tuple[bool, str | None, str | None]:
     """Exact match by `title` or `doc_key`. Fuzzy fallback is deferred."""
     if not label:
@@ -367,7 +369,7 @@ def _resolve_wiki(
 
 def resolve_code_ref(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     file_path: str | None,
     symbol: str | None,
 ) -> tuple[bool, str | None, str | None]:
@@ -383,7 +385,7 @@ def resolve_code_ref(
 
 def _resolve_code_ref(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     file_path: str | None,
     symbol: str | None,
     source_doc_key: str | None = None,
@@ -503,7 +505,7 @@ def _source_doc_for_section(session: Session, section_id: int) -> DocumentModel 
     ).scalar_one_or_none()
 
 
-def _task_exists(session: Session, project_id: int, task_id: str | None) -> bool:
+def _task_exists(session: Session, project_id: ProjectId, task_id: str | None) -> bool:
     if not task_id:
         return False
     return (
@@ -520,7 +522,7 @@ def _task_exists(session: Session, project_id: int, task_id: str | None) -> bool
 def _coerce_execution_plan_bare_adr_task(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     source_doc: DocumentModel | None,
     parsed: ParsedLink,
 ) -> tuple[LinkKind, str | None]:
@@ -546,7 +548,7 @@ def _apply_resolution(
     session: Session,
     *,
     model: LinkModel,
-    project_id: int,
+    project_id: ProjectId,
     parsed: ParsedLink,
     mark_checked: bool,
 ) -> tuple[bool, bool]:
@@ -559,7 +561,7 @@ def _apply_resolution(
         # Строка записана до разбора веб-роутов ``/p/<slug>/…`` как markdown;
         # вид берём из свежего разбора, иначе цель ищется не там.
         kind = parsed.kind
-        model.kind = kind.value
+        model.kind = kind
         if kind is LinkKind.URL:
             model.resolved = True
             model.broken_reason = None
@@ -747,10 +749,19 @@ def list_for_section(session: Session, section_id: int) -> list[Link]:
     return LinkRepository(session).list_for_section(section_id)
 
 
+class CodeRef(TypedDict):
+    file_path: str
+    symbol: str | None
+    resolved: bool
+    broken_reason: str | None
+    raw: str
+    from_section_id: int
+
+
 def list_code_refs(
     session: Session,
-    project_id: int,
-) -> list[dict[str, object]]:
+    project_id: ProjectId,
+) -> list[CodeRef]:
     """OBI-021 (web): all ``kind='code'`` links in the project, plain dicts.
 
     Returns dicts (not LinkModel objects) so the web layer doesn't have to
@@ -776,7 +787,9 @@ def list_code_refs(
     ]
 
 
-def list_incoming_for_doc(session: Session, project_id: int, doc_key: str) -> list[IncomingLink]:
+def list_incoming_for_doc(
+    session: Session, project_id: ProjectId, doc_key: str
+) -> list[IncomingLink]:
     """COD-078: enumerate links pointing at ``doc_key`` with enough source
     context for UI rendering.
 
@@ -822,7 +835,7 @@ class LinkCounts(NamedTuple):
     outgoing: dict[int, int]
 
 
-def counts_for_project(session: Session, project_id: int) -> LinkCounts:
+def counts_for_project(session: Session, project_id: ProjectId) -> LinkCounts:
     """ADO-116: счётчики ссылок для списка документов.
 
     Веб-слою запрещено трогать ``infra`` (``tests/api/test_web_layer_imports``),

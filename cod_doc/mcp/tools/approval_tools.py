@@ -11,12 +11,25 @@ Tools
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
+from cod_doc.domain.entities import ApprovalDecision, ApprovalStatus, ApprovalType
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.mcp.tools._params import EMPTY_IS_NONE
+from cod_doc.services.approval_service import (
+    ApprovalListPayload,
+    ApprovalPayload,
+    ApprovalResolutionPayload,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+
+class ApprovalCancelledPayload(TypedDict):
+    approval_id: str
+    status: ApprovalStatus | str
+    decision_comment: str | None
 
 
 def register(mcp: FastMCP) -> None:
@@ -25,14 +38,14 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="approval_request")
     def approval_request(
         project: str,
-        approval_type: str,
+        approval_type: ApprovalType,
         requested_by: str,
-        payload: dict[str, Any] | None = None,
+        payload: dict[str, object] | None = None,
         linked_task_refs: list[str] | None = None,
         linked_doc_revision_ids: list[str] | None = None,
         expires_in_hours: int | None = 48,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a new approval request.
 
         approval_type: 'plan_review' | 'risky_action' | 'fm_escalation' | 'budget' | 'manual' | 'doc_patch'
@@ -70,7 +83,7 @@ def register(mcp: FastMCP) -> None:
                 expires_in_hours=expires_in_hours,
             )
 
-        out = {
+        out: dict[str, object] = {
             "approval_id": approval.approval_id,
             "status": approval.status,
             "approval_type": approval.approval_type,
@@ -83,13 +96,13 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="approval_list")
     def approval_list(
         project: str,
-        status: str | None = None,
-        approval_type: str | None = None,
+        status: Annotated[ApprovalStatus | None, EMPTY_IS_NONE] = None,
+        approval_type: Annotated[ApprovalType | None, EMPTY_IS_NONE] = None,
         since: str | None = None,
         requested_by: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> dict[str, Any]:
+    ) -> ApprovalListPayload:
         """List approvals. Default: all, newest first.
 
         status: 'pending' | 'approved' | 'denied' | 'cancelled' | 'expired'
@@ -117,7 +130,7 @@ def register(mcp: FastMCP) -> None:
             )
 
     @mcp.tool(name="approval_get")
-    def approval_get(project: str, approval_id: str) -> dict[str, Any] | None:
+    def approval_get(project: str, approval_id: str) -> ApprovalPayload | None:
         """Get a single approval by its ID. Returns null if not found."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import approval_service
@@ -126,33 +139,17 @@ def register(mcp: FastMCP) -> None:
         with transactional(sf) as session:
             project_id = require_project_id(session, project)
             approval = approval_service.get(session, project_id, approval_id)
-        if approval is None:
-            return None
-        return {
-            "approval_id": approval.approval_id,
-            "approval_type": approval.approval_type,
-            "status": approval.status,
-            "requested_by": approval.requested_by,
-            "requested_at": approval.requested_at.isoformat() if approval.requested_at else None,
-            "resolved_by": approval.resolved_by,
-            "resolved_at": approval.resolved_at.isoformat() if approval.resolved_at else None,
-            "payload": approval.payload,
-            "expires_at": approval.expires_at.isoformat() if approval.expires_at else None,
-            "decision_comment": approval.decision_comment,
-            "run_id": approval.run_id,
-            "linked_task_refs": approval.linked_task_refs,
-            "linked_doc_revision_ids": approval.linked_doc_revision_ids,
-        }
+        return approval_service.to_dict(approval) if approval is not None else None
 
     @mcp.tool(name="approval_resolve")
     def approval_resolve(
         project: str,
         approval_id: str,
-        decision: str,
+        decision: ApprovalDecision,
         resolved_by: str,
         comment: str | None = None,
-        edited_args: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        edited_args: dict[str, object] | None = None,
+    ) -> ApprovalResolutionPayload:
         """Resolve an approval (approve or deny).
 
         decision: 'approve' | 'deny'
@@ -207,7 +204,7 @@ def register(mcp: FastMCP) -> None:
         approval_id: str,
         reason: str,
         cancelled_by: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ApprovalCancelledPayload:
         """Cancel a pending approval."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import approval_service

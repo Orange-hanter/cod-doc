@@ -97,7 +97,7 @@ import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import create_engine, text
 from sqlalchemy import inspect as sa_inspect
@@ -126,6 +126,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config, ProjectEntry
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject
     from cod_doc.services.project_service import MigrateResult
 
 __all__ = [
@@ -266,6 +268,36 @@ class InstallReport:
     path_tool: runtime_service.InstallVersion | None = None
 
 
+class PlanPayload(TypedDict):
+    """``UpdatePlan.as_dict``; вложенные словари — ``asdict`` соответствующих dataclass."""
+
+    ref: str
+    target_sha: str | None
+    target_version: str | None
+    current_version: str | None
+    runtime: str | None
+    repo: str | None
+    projects: list[str]
+    hub_projects: list[str]
+    repair: list[repair_service.RepairPlanPayload]
+    skip: dict[str, object]
+    ttl_minutes: int
+    has_irreversible: bool
+
+
+class ReportPayload(TypedDict):
+    """``UpdateReport.to_dict``."""
+
+    dry_run: bool
+    rolled_back: bool
+    exit_code: int
+    child_exit_code: int | None
+    phases: list[dict[str, object]]
+    install: JsonObject | None
+    migrate: list[dict[str, object]]
+    repair: list[repair_service.RepairResultPayload]
+
+
 @dataclass(slots=True)
 class UpdatePlan:
     """Одобряемый человеком план: классы действий и их объём, не поимённый список.
@@ -303,7 +335,7 @@ class UpdatePlan:
             for action in project.actions
         )
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> PlanPayload:
         """JSON-safe снимок плана — для ``--json`` и для печати из CLI."""
         return {
             "ref": self.ref,
@@ -327,7 +359,7 @@ class UpdateReport:
 
     dry_run: bool = False
     phases: list[PhaseReport] = field(default_factory=list)
-    install: InstallReport | dict[str, Any] | None = None
+    install: InstallReport | JsonObject | None = None
     migrate: list[MigrateResult] = field(default_factory=list)
     repair: list[repair_service.RepairResult] = field(default_factory=list)
     rolled_back: bool = False
@@ -336,7 +368,7 @@ class UpdateReport:
     #: знает родитель.
     child_exit_code: int | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> ReportPayload:
         """JSON-safe снимок: ни Path, ни datetime, ни dataclass наружу не уходят."""
         return {
             "dry_run": self.dry_run,
@@ -443,7 +475,7 @@ def run(cfg: Config, *, update_plan: UpdatePlan, dry_run: bool = False) -> Updat
 def run_post_swap(
     cfg: Config,
     *,
-    resumed: dict[str, Any],
+    resumed: JsonObject,
     projects: list[str] | None,
     ttl_minutes: int = repair_service.DEFAULT_TTL_MINUTES,
     skip: SkipFlags | None = None,
@@ -486,7 +518,7 @@ def run_post_swap(
 def relay_to_new_runtime(
     *,
     runtime: Path,
-    payload: dict[str, Any],
+    payload: JsonObject,
     argv_tail: list[str],
 ) -> subprocess.CompletedProcess[str]:
     """Запустить ``<runtime>/bin/cod-doc update --resume-json -`` и отдать его код.
@@ -642,7 +674,7 @@ def _relay(
     src: Path | None,
 ) -> None:
     """Передать управление новому бинарю и снять с него код выхода."""
-    payload: dict[str, Any] = {
+    payload: JsonObject = {
         **asdict(install),
         _KEY_SRC: str(src) if src is not None else None,
     }
@@ -1102,7 +1134,7 @@ def _since(started: float) -> float:
     return time.monotonic() - started
 
 
-def _project_id(session: Session, slug: str) -> int | None:
+def _project_id(session: Session, slug: str) -> ProjectId | None:
     row = ProjectRepository(session).get_by_slug(slug)
     return None if row is None else row.row_id
 
@@ -1122,7 +1154,7 @@ def _errors_of(result: repair_service.RepairResult) -> str:
     return "; ".join(details)
 
 
-def _install_as_dict(install: InstallReport | dict[str, Any] | None) -> dict[str, Any] | None:
+def _install_as_dict(install: InstallReport | JsonObject | None) -> JsonObject | None:
     """Отчёт фазы A словарём — из dataclass'а родителя или из JSON ребёнка."""
     if install is None:
         return None

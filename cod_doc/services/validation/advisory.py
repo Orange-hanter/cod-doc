@@ -9,7 +9,7 @@ decide whether to escalate them to errors.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType, TaskType
 
@@ -17,7 +17,7 @@ from ._errors import ValidationIssue
 from ._patterns import _FM007_REQUIRED_TYPES, _HTML_ENTITY_RE, _VERB_PATTERNS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 # Import default when the file has no `type:` key (import_service fallback).
 # A corpus that is still 100% this pair has not been classified — Orakul 2026-09.
@@ -100,7 +100,7 @@ def is_import_fallback(
     *,
     type: DocumentType | str,
     status: DocumentStatus | str,
-    frontmatter: dict[str, Any] | None,
+    frontmatter: Mapping[str, object] | None,
 ) -> bool:
     """True when the row still holds the silent import default.
 
@@ -116,8 +116,21 @@ def is_import_fallback(
     return type_str == _IMPORT_FALLBACK_TYPE and status_str == _IMPORT_FALLBACK_STATUS
 
 
+class _ImportedDoc(Protocol):
+    @property
+    def doc_key(self) -> str: ...
+    @property
+    def path(self) -> str: ...
+    @property
+    def type(self) -> DocumentType | str: ...
+    @property
+    def status(self) -> DocumentStatus | str: ...
+    @property
+    def frontmatter(self) -> Mapping[str, object] | None: ...
+
+
 def audit_import_fallback(
-    docs: Iterable[Any],
+    docs: Iterable[_ImportedDoc],
 ) -> list[ValidationIssue]:
     """TY-001: any document still on the import fallback pair.
 
@@ -125,17 +138,11 @@ def audit_import_fallback(
     import does not drown the audit table. ``cod-doc audit --strict``
     treats this as an error — classify in the DB, do not rewrite YAML.
     """
-    keys: list[str] = []
-    for doc in docs:
-        doc_type = getattr(doc, "type", None)
-        doc_status = getattr(doc, "status", None)
-        if not isinstance(doc_type, (DocumentType, str)):
-            continue
-        if not isinstance(doc_status, (DocumentStatus, str)):
-            continue
-        fm = getattr(doc, "frontmatter", None) or {}
-        if is_import_fallback(type=doc_type, status=doc_status, frontmatter=fm):
-            keys.append(str(getattr(doc, "doc_key", "") or getattr(doc, "path", "")))
+    keys = [
+        doc.doc_key or doc.path
+        for doc in docs
+        if is_import_fallback(type=doc.type, status=doc.status, frontmatter=doc.frontmatter)
+    ]
     if not keys:
         return []
     sample = keys[:_TY001_SAMPLE]
@@ -162,7 +169,7 @@ def audit_frontmatter(
     status: DocumentStatus | str,
     owner: str | None,
     source_of_truth: bool,
-    frontmatter: dict[str, Any] | None = None,
+    frontmatter: Mapping[str, object] | None = None,
     last_updated: datetime | None = None,
     now: datetime | None = None,
 ) -> list[ValidationIssue]:

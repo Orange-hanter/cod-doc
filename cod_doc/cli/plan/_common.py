@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.plan_service import ChainEntry
 
 console = Console()
@@ -50,7 +51,7 @@ def _make_session(project_name: str, cfg: Config) -> sessionmaker[Session]:
     return factory
 
 
-def _project_id(session: Session, project: str) -> int:
+def _project_id(session: Session, project: str) -> ProjectId:
     """Слаг → ``project.row_id``; нет проекта в БД — сообщение и exit 1."""
     return require_project_id(session, project)
 
@@ -99,7 +100,7 @@ def _guard() -> AbstractContextManager[None]:
     return _cm()
 
 
-def _require_plan_id(session: Session, project: str, plan_scope: str) -> tuple[int, int]:
+def _require_plan_id(session: Session, project: str, plan_scope: str) -> tuple[ProjectId, int]:
     """``(project_id, plan_id)`` плана ``plan_scope`` проекта; иначе сообщение и exit 1.
 
     scope уникален в проекте (STO-023), а сервисы плана требуют ``project_id``
@@ -128,20 +129,7 @@ def _render_chain(
     as_json: bool,
 ) -> None:
     if as_json:
-        click.echo(
-            _json.dumps(
-                [
-                    {
-                        "task_id": e.task_id,
-                        "title": e.title,
-                        "status": e.status.value,
-                        "depth": e.depth,
-                    }
-                    for e in chain
-                ],
-                indent=2,
-            )
-        )
+        click.echo(_json.dumps([e.to_payload() for e in chain], indent=2))
         return
 
     console.rule(f"[bold]{label} chain — {task_id}[/bold]")

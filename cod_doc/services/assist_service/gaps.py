@@ -57,6 +57,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.question_service import QuestionHintPayload
+
 __all__ = [
     "ADR_ALTERNATIVES",
     "ADR_CONSEQUENCES",
@@ -147,7 +150,7 @@ class _QuestionFacts:
     now: datetime
 
 
-def _question_facts(session: Session, project_id: int, ref: str) -> _QuestionFacts:
+def _question_facts(session: Session, project_id: ProjectId, ref: str) -> _QuestionFacts:
     q = question_service.get(session, project_id, ref)
     assert q is not None and q.row_id is not None
     try:
@@ -230,7 +233,7 @@ _QUESTION_RULES: Final[tuple[_Rule[_QuestionFacts], ...]] = (
 )
 
 
-def question_gaps(session: Session, project_id: int, ref: str) -> list[Gap]:
+def question_gaps(session: Session, project_id: ProjectId, ref: str) -> list[Gap]:
     return _apply(_QUESTION_RULES, _question_facts(session, project_id, ref))
 
 
@@ -258,7 +261,7 @@ def is_drifted(session: Session, doc: DocumentModel) -> bool:
     return report.status in _DRIFTED
 
 
-def _document_facts(session: Session, project_id: int, doc_key: str) -> _DocumentFacts:
+def _document_facts(session: Session, project_id: ProjectId, doc_key: str) -> _DocumentFacts:
     doc = session.scalars(
         select(DocumentModel).where(
             DocumentModel.project_id == project_id, DocumentModel.doc_key == doc_key
@@ -306,7 +309,7 @@ _DOCUMENT_RULES: Final[tuple[_Rule[_DocumentFacts], ...]] = (
 )
 
 
-def document_gaps(session: Session, project_id: int, doc_key: str) -> list[Gap]:
+def document_gaps(session: Session, project_id: ProjectId, doc_key: str) -> list[Gap]:
     return _apply(_DOCUMENT_RULES, _document_facts(session, project_id, doc_key))
 
 
@@ -314,7 +317,7 @@ def document_gaps(session: Session, project_id: int, doc_key: str) -> list[Gap]:
 
 
 def find_section(
-    session: Session, project_id: int, ref: str
+    session: Session, project_id: ProjectId, ref: str
 ) -> tuple[DocumentModel, SectionModel, int] | None:
     """``doc_key#anchor`` → документ, секция и её индекс в ``doc.sections``; нет — ``None``."""
     doc_key, _, anchor = ref.partition("#")
@@ -335,7 +338,7 @@ class _SectionFacts:
     links: list[Link]
 
 
-def _section_facts(session: Session, project_id: int, ref: str) -> _SectionFacts:
+def _section_facts(session: Session, project_id: ProjectId, ref: str) -> _SectionFacts:
     found = find_section(session, project_id, ref)
     assert found is not None
     sec = found[1]
@@ -364,7 +367,7 @@ _SECTION_RULES: Final[tuple[_Rule[_SectionFacts], ...]] = (
 )
 
 
-def section_gaps(session: Session, project_id: int, ref: str) -> list[Gap]:
+def section_gaps(session: Session, project_id: ProjectId, ref: str) -> list[Gap]:
     return _apply(_SECTION_RULES, _section_facts(session, project_id, ref))
 
 
@@ -378,11 +381,11 @@ def task_closed(status: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class _TaskFacts:
     task: Task
-    questions: list[dict[str, object]]
+    questions: list[QuestionHintPayload]
     open_blockers: list[str]
 
 
-def _task_facts(session: Session, project_id: int, task_id: str) -> _TaskFacts:
+def _task_facts(session: Session, project_id: ProjectId, task_id: str) -> _TaskFacts:
     task = task_service.get(session, task_id, project_id=project_id)
     assert task is not None and task.row_id is not None
     questions = question_service.linked_questions(
@@ -428,7 +431,7 @@ _TASK_RULES: Final[tuple[_Rule[_TaskFacts], ...]] = (
 )
 
 
-def task_gaps(session: Session, project_id: int, task_id: str) -> list[Gap]:
+def task_gaps(session: Session, project_id: ProjectId, task_id: str) -> list[Gap]:
     facts = _task_facts(session, project_id, task_id)
     if task_closed(facts.task.status):
         return []  # закрытую задачу не дорабатывают (RFC 37 §14.3)
@@ -449,7 +452,7 @@ class PlanFacts:
     isolated: list[str]  # открытые без рёбер blocks и вне критического пути
 
 
-def plan_facts(session: Session, project_id: int, scope: str) -> PlanFacts:
+def plan_facts(session: Session, project_id: ProjectId, scope: str) -> PlanFacts:
     plan = plan_service.get_by_scope(session, scope, project_id=project_id)
     assert plan is not None and plan.row_id is not None
     pid = plan.row_id
@@ -531,7 +534,7 @@ PLAN_RULES: Final[tuple[AggRule[PlanFacts], ...]] = (
 )
 
 
-def plan_gaps(session: Session, project_id: int, scope: str) -> list[Gap]:
+def plan_gaps(session: Session, project_id: ProjectId, scope: str) -> list[Gap]:
     return aggregate(PLAN_RULES, plan_facts(session, project_id, scope))
 
 
@@ -548,7 +551,7 @@ class StoryFacts:
     unverified: list[int]  # позиции критериев без сценария
 
 
-def _scenarios(session: Session, project_id: int, ref: str) -> dict[str, str | None]:
+def _scenarios(session: Session, project_id: ProjectId, ref: str) -> dict[str, str | None]:
     try:
         views = relation_service.relations(
             session, project_id=project_id, ref=ref, include_derived=False
@@ -562,7 +565,7 @@ def _scenarios(session: Session, project_id: int, ref: str) -> dict[str, str | N
     }
 
 
-def story_facts(session: Session, project_id: int, story_id: str) -> StoryFacts:
+def story_facts(session: Session, project_id: ProjectId, story_id: str) -> StoryFacts:
     story = story_service.get(session, story_id, project_id=project_id)
     assert story is not None
     sid = story.story_id
@@ -614,7 +617,7 @@ _STORY_AGG: Final[tuple[AggRule[StoryFacts], ...]] = (
 )
 
 
-def story_gaps(session: Session, project_id: int, story_id: str) -> list[Gap]:
+def story_gaps(session: Session, project_id: ProjectId, story_id: str) -> list[Gap]:
     facts = story_facts(session, project_id, story_id)
     return _apply(_STORY_RULES, facts) + aggregate(_STORY_AGG, facts)
 
@@ -666,7 +669,7 @@ _ADR_RULES: Final[tuple[_Rule[dict[str, str]], ...]] = (
 )
 
 
-def adr_gaps(session: Session, project_id: int, adr_id: str) -> list[Gap]:
+def adr_gaps(session: Session, project_id: ProjectId, adr_id: str) -> list[Gap]:
     adr = adr_service.get(session, project_id, adr_id)
     assert adr is not None
     return _apply(_ADR_RULES, _adr_sections(adr))

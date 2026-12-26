@@ -18,20 +18,21 @@ ORM здесь не трогается (RFC 26 §5.1). Ошибки и исхо�
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Final
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope
 from cod_doc.api.web.assist_ui import SCREEN_PROPOSALS, assist_target, assist_ui
 from cod_doc.api.web.snippets import diff_lines
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import ASSIST_AUTHOR, QuestionStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import (
     approval_service,
     curator_ops,
@@ -41,6 +42,12 @@ from cod_doc.services import (
     request_identity,
 )
 from cod_doc.services.assist_service import curator_items
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from cod_doc.services.approval_service import ApprovalListPayload, ApprovalPayload
+    from cod_doc.services.curator_payloads import PriorityItem
 
 router = APIRouter()
 
@@ -55,17 +62,18 @@ _SOURCES: Final[dict[str, tuple[str, str | None]]] = {
 }
 
 
-def _proposal_row(item: dict[str, Any]) -> dict[str, Any]:
-    payload = item.get("payload") or {}
-    extra = payload.get("extra") or {}
-    args = payload.get("args") or {}
+def _proposal_row(item: ApprovalPayload) -> dict[str, object]:
+    payload = item["payload"] or {}
+    raw_extra, raw_args = payload.get("extra"), payload.get("args")
+    extra = raw_extra if isinstance(raw_extra, dict) else {}
+    args = raw_args if isinstance(raw_args, dict) else {}
     op = str(payload.get("op", "?"))
     cop = curator_ops.CURATOR_OPS.get(op)
     subject = " · ".join(str(args[k]) for k in (cop.subject_keys if cop else ()) if k in args)
-    sid = str(extra.get("session_id") or "") if item.get("requested_by") == ASSIST_AUTHOR else ""
+    sid = str(extra.get("session_id") or "") if item["requested_by"] == ASSIST_AUTHOR else ""
     return {
         "approval_id": item["approval_id"],
-        "requested_at": item.get("requested_at"),
+        "requested_at": item["requested_at"],
         "op": op,
         "title": subject or str(args.get("title") or op),
         "args": args,
@@ -89,7 +97,7 @@ def _back(slug: str, *, error: str | None = None, notice: str | None = None) -> 
 def proposals_list(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     error: str | None = None,
     notice: str | None = None,
     source: str = "all",
@@ -99,7 +107,7 @@ def proposals_list(
     session, project_id = db
     source = source if source in _SOURCES else "all"
 
-    def pending(requested_by: str | None, limit: int) -> dict[str, Any]:
+    def pending(requested_by: str | None, limit: int) -> ApprovalListPayload:
         return approval_service.list_approvals(
             session, project_id, status=approval_service.PENDING,
             approval_type=approval_service.DOC_PATCH, requested_by=requested_by, limit=limit,
@@ -133,7 +141,7 @@ def proposals_list(
     )
 
 
-def _queue_row(slug: str, item: dict[str, str], *, assist: bool) -> dict[str, Any]:
+def _queue_row(slug: str, item: PriorityItem, *, assist: bool) -> dict[str, object]:
     """Строка очереди: ссылка на предмет и ``data-assist-*`` линзы пункта (только при ``assist``).
 
     ``curator_item`` открывает страница предмета пункта (документ или вопрос), а не сам
@@ -161,13 +169,13 @@ def _queue_row(slug: str, item: dict[str, str], *, assist: bool) -> dict[str, An
 def proposals_queue(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     limit: int = QUEUE_LIMIT,
 ) -> HTMLResponse:
     """Очередь куратора фрагментом; ``next`` дорогой (обход секций), поэтому не в странице."""
     session, project_id = db
     _slug, root = curator_items.paths_for(session, project_id)
-    ctx: dict[str, Any] = {"slug": slug, "rows": [], "more": 0, "missing_root": False}
+    ctx: dict[str, object] = {"slug": slug, "rows": [], "more": 0, "missing_root": False}
     if not root.is_dir():
         ctx["missing_root"] = True
     else:
@@ -176,8 +184,9 @@ def proposals_queue(
             limit=max(1, min(limit, _QUEUE_LIMIT_MAX)), project_slug=slug, skip_links=False,
         )  # fmt: skip
         assist = assist_ui(slug).enabled
-        ctx["rows"] = [_queue_row(slug, item, assist=assist) for item in card["priority"]]
-        ctx["more"] = card["meta"]["counts"]["priority_total"] - len(ctx["rows"])
+        rows = [_queue_row(slug, item, assist=assist) for item in card["priority"]]
+        ctx["rows"] = rows
+        ctx["more"] = card["meta"]["counts"]["priority_total"] - len(rows)
     return templates.TemplateResponse(request, "_frag/curator_queue.html", ctx)
 
 
@@ -191,13 +200,13 @@ class ProposalOutcome:
 
 def resolve_proposal(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     approval_id: str,
     *,
     decision: str,
     resolved_by: str,
     comment: str | None = None,
-    edited_args: dict[str, Any] | None = None,
+    edited_args: Mapping[str, object] | None = None,
 ) -> ProposalOutcome:
     """``approval_service.resolve`` и коммит; общая для «Предложений» и ленты ассистента (ASI-055).
 
@@ -225,7 +234,7 @@ def resolve_proposal(
 def _resolve(
     request: Request,
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     slug: str,
     approval_id: str,
     *,
@@ -256,7 +265,7 @@ def proposal_approve(
     request: Request,
     slug: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     session, project_id = db
     return _resolve(
@@ -269,7 +278,7 @@ def proposal_deny(
     request: Request,
     slug: str,
     approval_id: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     reason: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     session, project_id = db

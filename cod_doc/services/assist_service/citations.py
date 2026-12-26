@@ -11,10 +11,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, overload
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict, overload
+
+from pydantic import TypeAdapter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from cod_doc.domain.json_types import JsonMapping, JsonObject, JsonValue
 
 __all__ = [
     "CITE_RE",
@@ -77,6 +81,17 @@ class Block:
     confirmed: bool
 
 
+class _EvidenceRow(TypedDict):
+    id: str
+    kind: str
+    ref: str
+    revision: NotRequired[str | None]
+    tokens: NotRequired[int | None]
+
+
+_EVIDENCE_ROWS: Final = TypeAdapter(list[_EvidenceRow])
+
+
 class EvidenceRegistry:
     """Нумерация сквозная по сессии: цитата из прошлого хода остаётся валидной."""
 
@@ -90,18 +105,18 @@ class EvidenceRegistry:
             self._next = max(self._next, int(e.id[1:]) + 1)
 
     @classmethod
-    def from_payloads(cls, payloads: Iterable[Sequence[Mapping[str, Any]]]) -> EvidenceRegistry:
+    def from_payloads(cls, payloads: Iterable[list[JsonValue]]) -> EvidenceRegistry:
         """Payload реплик ``kind='evidence'``: ``[{id, kind, ref, revision, tokens}]``."""
         return cls(
             Evidence(
-                id=str(p["id"]),
-                kind=str(p["kind"]),
-                ref=str(p["ref"]),
+                id=p["id"],
+                kind=p["kind"],
+                ref=p["ref"],
                 revision=p.get("revision"),
-                tokens=int(p.get("tokens") or 0),
+                tokens=p.get("tokens") or 0,
             )
             for payload in payloads
-            for p in payload
+            for p in _EVIDENCE_ROWS.validate_python(payload)
         )
 
     def _add(self, e: Evidence) -> None:
@@ -176,12 +191,14 @@ def validate_ids(registry: EvidenceRegistry, ids: Sequence[str]) -> tuple[str, .
 
 
 def validate_blocks(
-    registry: EvidenceRegistry, raw: Sequence[Mapping[str, Any]]
+    registry: EvidenceRegistry, raw: Sequence[Mapping[str, object]]
 ) -> tuple[Block, ...]:
     blocks = []
     for item in raw:
         text = str(item.get("text") or "")
-        cites = validate_ids(registry, [*(item.get("cites") or ()), *extract_cites(text)])
+        given = item.get("cites")
+        given = given if isinstance(given, list | tuple) else ()
+        cites = validate_ids(registry, [*map(str, given), *extract_cites(text)])
         blocks.append(Block(text, cites, confirmed=bool(cites)))
     return tuple(blocks)
 
@@ -198,7 +215,7 @@ def render_blocks(blocks: Sequence[Block]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class StrictBody:
-    args: dict[str, Any]  # исходные args + собранные поля
+    args: JsonObject  # исходные args + собранные поля
     dropped: tuple[str, ...]  # тексты отброшенных блоков, в порядке появления
     cites: tuple[str, ...]  # цитаты вошедших блоков — в основание предложения
 
@@ -212,7 +229,7 @@ class StrictCiteError(ValueError):
 
 
 def assemble_strict(
-    op: str, args: Mapping[str, Any], body_blocks: Mapping[str, Sequence[Block]] | None
+    op: str, args: JsonMapping, body_blocks: Mapping[str, Sequence[Block]] | None
 ) -> StrictBody:
     """Собрать строгие поля ``op`` из подтверждённых блоков; у прочих операций args как есть."""
     spec = STRICT_CITE_OPS.get(op)

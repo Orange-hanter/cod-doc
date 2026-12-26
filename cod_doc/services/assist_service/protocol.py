@@ -15,11 +15,19 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from cod_doc.domain.entities import AssistMode
+from cod_doc.domain.json_types import JsonObject, JsonValue
 from cod_doc.services import curator_ops, model_catalog
 from cod_doc.services.assist_service import read_tools
 from cod_doc.services.assist_service.citations import STRICT_CITE_OPS, extract_cites
@@ -29,9 +37,17 @@ from cod_doc.services.assist_service.prompts import SCHEMA_START as _START
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from openai.types.chat import ChatCompletionUserMessageParam
     from pydantic_core import ErrorDetails
 
-    from cod_doc.agent.adapters.base import ChatChunk, ChatMessage, LLMAdapter, ToolCall
+    from cod_doc.agent.adapters.base import (
+        ChatChunk,
+        ChatMessage,
+        LLMAdapter,
+        MessageParam,
+        ToolCall,
+        ToolParam,
+    )
 
 MAX_READ_CALLS: Final = 4
 MIN_OPTIONS: Final = 2
@@ -54,9 +70,16 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+# Схема для модели — «любой объект»: рекурсивные ``$defs`` JsonObject ей не нужны.
+_Args = Annotated[
+    JsonObject,
+    WithJsonSchema({"additionalProperties": True, "title": "Args", "type": "object"}),
+]
+
+
 class ReadCall(_Strict):
     tool: str
-    args: dict[str, Any]
+    args: _Args
 
 
 class BlockIn(_Strict):
@@ -84,7 +107,7 @@ class Ask(_Strict):
 
 class ProposalIn(_Strict):
     op: str
-    args: dict[str, Any]
+    args: _Args
     rationale: str = Field(max_length=MAX_RATIONALE_CHARS)
     basis: list[_CiteId] = Field(min_length=1)
     # поле тела операции -> блоки; в ADR четыре текстовых поля
@@ -154,9 +177,9 @@ class Allowed:
 # --- разбор ------------------------------------------------------------------
 
 
-def _scan_objects(text: str) -> list[Any]:
+def _scan_objects(text: str) -> list[JsonObject]:
     """JSON-объекты верхнего уровня из текста: сбалансированные скобки с учётом строк."""
-    found: list[Any] = []
+    found: list[JsonObject] = []
     i = 0
     while (i := text.find("{", i)) != -1:
         depth, j, in_str, esc = 0, i, False, False
@@ -230,7 +253,7 @@ _DRAFT_READY: Final = ParseOutcome(
 )
 
 
-def _is_draft(cands: Sequence[dict[str, Any]], content: str, allowed: Allowed) -> bool:
+def _is_draft(cands: Sequence[JsonObject], content: str, allowed: Allowed) -> bool:
     """Ответ шага чтения — итог: answer/propose (любой формы), ready с ответом или проза.
 
     Шаг чтения — ready разрешён, итоговые действия нет: так только у отдельного lite-яруса.
@@ -257,9 +280,9 @@ _DSML_PARAM_END: Final = f"</{_DSML} parameter>"
 _ZERO_WIDTH: Final = dict.fromkeys(map(ord, "​‌‍⁠﻿"))
 
 
-def _dsml_params(body: str) -> dict[str, Any] | None:
+def _dsml_params(body: str) -> JsonObject | None:
     """``parameter``-теги тела invoke: ``string="true"`` — строка как есть, иначе JSON."""
-    params: dict[str, Any] = {}
+    params: JsonObject = {}
     pos = 0
     while (start := body.find(_DSML_PARAM, pos)) != -1:
         head_end = body.find(">", start)
@@ -279,7 +302,7 @@ def _dsml_params(body: str) -> dict[str, Any] | None:
     return params
 
 
-def _dsml_read(content: str) -> dict[str, Any] | None:
+def _dsml_read(content: str) -> JsonObject | None:
     """Разметка DSML -> действие read; ``None`` — не DSML или не ложится на read чисто.
 
     ``invoke name="read"`` с единственным параметром ``calls`` — список вызовов;
@@ -288,7 +311,7 @@ def _dsml_read(content: str) -> dict[str, Any] | None:
     if _DSML not in content or len(content) > MAX_DSML_CHARS:
         return None
     text = content.translate(_ZERO_WIDTH)
-    calls: list[Any] = []
+    calls: list[JsonValue] = []
     pos = 0
     while (start := text.find(_DSML_INVOKE, pos)) != -1:
         name_end = text.find('">', start)
@@ -359,7 +382,7 @@ def check(action: AnyAction, allowed: Allowed) -> ParseOutcome:
     return ParseOutcome(action)
 
 
-def repair_message(error: ActionParseError) -> dict[str, str]:
+def repair_message(error: ActionParseError) -> ChatCompletionUserMessageParam:
     return {"role": "user", "content": error.repair_text}
 
 
@@ -387,7 +410,8 @@ def _read_example(allowed: Allowed) -> Read:
     if not defs:  # блок SKILL.md: перечня тулов нет
         return Read(action="read", calls=[ReadCall(tool="doc_get", args={"doc_key": _ANY})])
     fn = defs[0]["function"]
-    args = dict.fromkeys(fn["parameters"].get("required", ()), _ANY)
+    required = fn["parameters"].get("required")
+    args: JsonObject = dict.fromkeys(required if isinstance(required, list) else (), _ANY)
     return Read(action="read", calls=[ReadCall(tool=fn["name"], args=args)])
 
 
@@ -397,7 +421,7 @@ def _propose_example(allowed: Allowed) -> Propose:
     params = curator_ops.CURATOR_OPS[op].params if op else None
     proposal = ProposalIn(
         op=op or _ANY,
-        args=dict.fromkeys(params.required, _ANY) if params else {},
+        args=dict[str, JsonValue].fromkeys(params.required, _ANY) if params else {},
         rationale=_ANY,
         basis=["E1"],
         body_blocks={(spec.required or spec.fields)[0]: [_CITED]} if spec else None,
@@ -439,11 +463,13 @@ def schema_text() -> str:
     return prompt_schema(every)
 
 
-def action_json_schema(allowed: Allowed | None = None) -> dict[str, Any]:
-    schema: dict[str, Any] = _ADAPTER.json_schema()
+def action_json_schema(allowed: Allowed | None = None) -> JsonObject:
+    schema: JsonObject = _ADAPTER.json_schema()
     if allowed is not None:
         keep = {f"#/$defs/{_MODELS[n].__name__}" for n in allowed.actions}
-        schema["oneOf"] = [v for v in schema["oneOf"] if v["$ref"] in keep]
+        variants = schema["oneOf"]
+        assert isinstance(variants, list)
+        schema["oneOf"] = [v for v in variants if isinstance(v, dict) and v["$ref"] in keep]
         schema.pop("discriminator", None)
     return schema
 
@@ -485,7 +511,7 @@ class TransportState:
             self.protocol = "json"
 
 
-def function_defs(allowed: Allowed) -> list[dict[str, Any]]:
+def function_defs(allowed: Allowed) -> list[ToolParam]:
     defs = read_tools.function_defs(allowed.tools) if "read" in allowed.actions else []
     for fn, action in _SERVICE_FN.items():
         if action not in allowed.actions:
@@ -507,7 +533,7 @@ def function_defs(allowed: Allowed) -> list[dict[str, Any]]:
     return defs
 
 
-def _load_args(call: ToolCall) -> dict[str, Any]:
+def _load_args(call: ToolCall) -> JsonObject:
     name = call.function.name
     try:
         args = json.loads(call.function.arguments.strip() or "{}")
@@ -550,12 +576,11 @@ def parse_tool_reply(message: ChatMessage, allowed: Allowed) -> ParseOutcome:
 
 def tool_result_messages(
     message: ChatMessage, results: Sequence[tuple[str, str]]
-) -> list[dict[str, Any]]:
+) -> list[MessageParam]:
     """Сообщение ассистента с tool_calls и по одному role=tool на вызов."""
-    return [
-        message.model_dump(),
-        *({"role": "tool", "tool_call_id": cid, "content": text} for cid, text in results),
-    ]
+    out: list[MessageParam] = [message.model_dump()]
+    out += [{"role": "tool", "tool_call_id": cid, "content": text} for cid, text in results]
+    return out
 
 
 # --- поток ответа (ASI-082) --------------------------------------------------

@@ -79,6 +79,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Mapper, Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import JsonValue, RemoteStore
 
 __all__ = [
@@ -205,14 +206,14 @@ def _mapper(table: str) -> Mapper[object]:
     return _MAPPERS[table]
 
 
-def _taken(session: Session, project_id: int, table: str, human_id: str) -> bool:
+def _taken(session: Session, project_id: ProjectId, table: str, human_id: str) -> bool:
     tbl = Base.metadata.tables[table]
     column = tbl.c[LEASED_COLUMNS[table]]
     stmt = select(tbl.c.row_id).where(tbl.c.project_id == project_id, column == human_id)
     return session.execute(stmt.limit(1)).first() is not None
 
 
-def _lease_row(session: Session, project_id: int, prefix: str) -> SyncLeaseModel | None:
+def _lease_row(session: Session, project_id: ProjectId, prefix: str) -> SyncLeaseModel | None:
     """Строка аренды из БД, а не из identity map: её двигают core-``UPDATE``."""
     return session.scalars(
         select(SyncLeaseModel)
@@ -225,7 +226,7 @@ def _remaining(row: SyncLeaseModel | None) -> int:
     return 0 if row is None else max(0, row.end_number - row.next_number + 1)
 
 
-def lease_status(session: Session, project_id: int) -> dict[str, tuple[int, int]]:
+def lease_status(session: Session, project_id: ProjectId) -> dict[str, tuple[int, int]]:
     """Остатки аренды проекта: ``{префикс: (следующий, последний)}`` (``sync status``)."""
     rows = session.scalars(select(SyncLeaseModel).where(SyncLeaseModel.project_id == project_id))
     return {row.prefix: (row.next_number, row.end_number) for row in rows}
@@ -238,7 +239,7 @@ def enabled_for(project: str) -> bool:
     return Config.has_project_remotes(project)
 
 
-def enabled(session: Session, project_id: int) -> bool:
+def enabled(session: Session, project_id: ProjectId) -> bool:
     """Генераторы проекта берут номера из аренды (remote настроен)."""
     slug = session.execute(
         select(ProjectModel.slug).where(ProjectModel.row_id == project_id)
@@ -249,7 +250,7 @@ def enabled(session: Session, project_id: int) -> bool:
 # --- выдача (в транзакции создания, без сети) -----------------------------------
 
 
-def _consume(session: Session, project_id: int, prefix: str, table: str) -> str | None:
+def _consume(session: Session, project_id: ProjectId, prefix: str, table: str) -> str | None:
     """Следующий свободный номер остатка; ``None`` — остаток пуст."""
     while True:
         row = _lease_row(session, project_id, prefix)
@@ -274,7 +275,7 @@ def _consume(session: Session, project_id: int, prefix: str, table: str) -> str 
 
 
 def _new_provisional(
-    session: Session, project_id: int, table: str, prefix: str, seed: str | None = None
+    session: Session, project_id: ProjectId, table: str, prefix: str, seed: str | None = None
 ) -> str:
     candidate = provisional_id(prefix, seed)
     for _ in range(_PROVISIONAL_TRIES):
@@ -285,7 +286,9 @@ def _new_provisional(
     raise RuntimeError(msg)
 
 
-def lease_number(session: Session, project_id: int, prefix: str, *, kind: str = "task") -> str:
+def lease_number(
+    session: Session, project_id: ProjectId, prefix: str, *, kind: str = "task"
+) -> str:
     """Номер из аренды (``ADO-241``) или провизорный (``ADO-~k3f2``) с ``SYNC-107``.
 
     ``kind`` — таблица сущности (``task``, ``adr``, ``user_story``, ``scenario``,
@@ -302,7 +305,7 @@ def lease_number(session: Session, project_id: int, prefix: str, *, kind: str = 
 
 
 def peek_number(
-    session: Session, project_id: int, prefix: str, *, kind: str = "task"
+    session: Session, project_id: ProjectId, prefix: str, *, kind: str = "task"
 ) -> str | None:
     """Какой номер выдаст следующий ``lease_number`` — подсказка, остаток не тратится."""
     row = _lease_row(session, project_id, prefix)
@@ -318,7 +321,7 @@ def peek_number(
 # --- алиасы ---------------------------------------------------------------------
 
 
-def current_id(session: Session, project_id: int, table: str, human_id: str) -> str | None:
+def current_id(session: Session, project_id: ProjectId, table: str, human_id: str) -> str | None:
     """Нынешний ID сущности, которую звали ``human_id`` до закрепления; ``None`` — алиаса нет.
 
     Сущность могла после закрепления склеиться с двойником (алиас ``merged``
@@ -347,7 +350,7 @@ def current_id(session: Session, project_id: int, table: str, human_id: str) -> 
 # --- аренда на remote (сеть, вне транзакции записи) ------------------------------
 
 
-def _floor(session: Session, project_id: int, prefix: str) -> int:
+def _floor(session: Session, project_id: ProjectId, prefix: str) -> int:
     """Первый номер, не занятый локально ни одной из пяти таблиц и своей арендой."""
     pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
     top = 0
@@ -377,7 +380,7 @@ def _remote_next(key: str, body: Mapping[str, JsonValue]) -> int:
 
 
 def _store_block(
-    session: Session, project_id: int, prefix: str, start: int, end: int
+    session: Session, project_id: ProjectId, prefix: str, start: int, end: int
 ) -> tuple[int, int]:
     """Записать блок в ``sync_lease``; блок, примыкающий к остатку, его продлевает."""
     row = _lease_row(session, project_id, prefix)
@@ -458,7 +461,7 @@ def claim_block(
     raise RemoteUnavailableError(msg)
 
 
-def _prefixes_in_use(session: Session, project_id: int) -> set[str]:
+def _prefixes_in_use(session: Session, project_id: ProjectId) -> set[str]:
     """Префиксы, номера которых проекту нужны: фиксированные, планов, задач, историй."""
     out = set(_FIXED_PREFIXES)
     out.update(lease_status(session, project_id))
@@ -510,7 +513,7 @@ def refill_quietly(sf: sessionmaker[Session], project: str, store: RemoteStore) 
 # --- закрепление ----------------------------------------------------------------
 
 
-def _provisional_rows(session: Session, project_id: int) -> list[tuple[str, str, str]]:
+def _provisional_rows(session: Session, project_id: ProjectId) -> list[tuple[str, str, str]]:
     """``(таблица, провизорный ID, uid)`` всех провизорных строк проекта."""
     out: list[tuple[str, str, str]] = []
     for table, column in sorted(LEASED_COLUMNS.items()):
@@ -524,7 +527,7 @@ def _provisional_rows(session: Session, project_id: int) -> list[tuple[str, str,
     return out
 
 
-def _shipped(session: Session, project_id: int, table: str, uid: str) -> bool:
+def _shipped(session: Session, project_id: ProjectId, table: str, uid: str) -> bool:
     found = session.execute(
         select(SyncOpModel.op_id)
         .where(
@@ -539,7 +542,7 @@ def _shipped(session: Session, project_id: int, table: str, uid: str) -> bool:
 
 
 def _record_alias(
-    session: Session, project_id: int, table: str, alias: str, uid: str, new: str, author: str
+    session: Session, project_id: ProjectId, table: str, alias: str, uid: str, new: str, author: str
 ) -> None:
     if session.get(EntityAliasModel, (project_id, table, alias)) is None:
         session.add(
@@ -601,7 +604,9 @@ def pin_provisional(
     return pinned
 
 
-def yield_number(session: Session, project_id: int, table: str, human_id: str, uid: str) -> str:
+def yield_number(
+    session: Session, project_id: ProjectId, table: str, human_id: str, uid: str
+) -> str:
     """Своя неуехавшая строка уступает номер двойнику: провизорный ID на месте.
 
     Зовёт ``keys.resolve_key`` внутри применения changeset'а. Следующий push
@@ -645,7 +650,7 @@ def _ref_targets(table: str) -> list[tuple[str, str, str | None, tuple[str, ...]
 
 
 def _rewrite_ref_rows(
-    session: Session, project_id: int, table: str, old: str, new: str
+    session: Session, project_id: ProjectId, table: str, old: str, new: str
 ) -> dict[tuple[str, str], str]:
     """Строковые ссылки на ``old`` в строках проекта; → новые uid рёбер."""
     uid_map: dict[tuple[str, str], str] = {}
@@ -724,7 +729,7 @@ def _rewrite_payload(
 
 def _rewrite_tail(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     table: str,
     old: str,
     new: str,
@@ -761,7 +766,7 @@ def _rewrite_tail(
     session.flush()
 
 
-def rename_in_tail(session: Session, project_id: int, table: str, old: str, new: str) -> None:
+def rename_in_tail(session: Session, project_id: ProjectId, table: str, old: str, new: str) -> None:
     """Переписать ID ``old`` → ``new`` на месте, без операций журнала.
 
     Строка сущности, строковые ссылки на неё (``human_id_refs``, uid рёбер с

@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _KEY_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _SCOPE = "persona"
 
@@ -80,7 +82,7 @@ def _title(title: str) -> str:
 
 def _check(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     names: Sequence[str],
     kind: PersonaKind,
@@ -100,7 +102,12 @@ def _check(
 
 
 def _emit(
-    session: Session, project_id: int, op: str, key: str, author: str, payload: Mapping[str, object]
+    session: Session,
+    project_id: ProjectId,
+    op: str,
+    key: str,
+    author: str,
+    payload: Mapping[str, object],
 ) -> None:
     activity_service.emit_for_write(
         session,
@@ -114,7 +121,7 @@ def _emit(
     )
 
 
-def _edges(session: Session, project_id: int, uid: str | None) -> list[RelationModel]:
+def _edges(session: Session, project_id: ProjectId, uid: str | None) -> list[RelationModel]:
     """Рёбра роли в обе стороны: ``relates_to`` симметричен и мог лечь от роли."""
     if uid is None:
         return []
@@ -130,20 +137,20 @@ def _edges(session: Session, project_id: int, uid: str | None) -> list[RelationM
     )
 
 
-def get(session: Session, project_id: int, key: str) -> PersonaModel | None:
+def get(session: Session, project_id: ProjectId, key: str) -> PersonaModel | None:
     return session.scalars(
         select(PersonaModel).where(PersonaModel.project_id == project_id, PersonaModel.key == key)
     ).first()
 
 
-def _require(session: Session, project_id: int, key: str) -> PersonaModel:
+def _require(session: Session, project_id: ProjectId, key: str) -> PersonaModel:
     persona = get(session, project_id, key)
     if persona is None:
         raise PersonaNotFoundError(f"роль {key!r} не найдена")
     return persona
 
 
-def list_for_project(session: Session, project_id: int) -> list[PersonaCount]:
+def list_for_project(session: Session, project_id: ProjectId) -> list[PersonaCount]:
     """Роли по названию; ``story_count`` — число историй с любым ребром к роли."""
     personas = all_for_project(session, project_id)
     stories: dict[str, set[str]] = {p.uid: set() for p in personas if p.uid}
@@ -171,7 +178,7 @@ def list_for_project(session: Session, project_id: int) -> list[PersonaCount]:
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     key: str,
     title: str,
     kind: str,
@@ -194,7 +201,7 @@ def create(
         project_id=project_id,
         key=key,
         title=clean_title,
-        kind=persona_kind.value,
+        kind=persona_kind,
         aliases=clean_aliases,
         description=(description or "").strip() or None,
     )
@@ -214,7 +221,7 @@ def create(
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     key: str,
     title: str | None = None,
     kind: str | None = None,
@@ -239,7 +246,7 @@ def update(
         name: value
         for name, value in (
             ("title", new_title),
-            ("kind", new_kind.value),
+            ("kind", new_kind),
             ("aliases", new_aliases),
             ("description", new_description),
         )
@@ -255,7 +262,7 @@ def update(
     return persona
 
 
-def delete(session: Session, *, project_id: int, key: str, author: str) -> None:
+def delete(session: Session, *, project_id: ProjectId, key: str, author: str) -> None:
     """Удалить роль без рёбер; роль с рёбрами сливают в другую (``merge``)."""
     persona = _require(session, project_id, key)
     if edges := _edges(session, project_id, persona.uid):
@@ -272,7 +279,7 @@ def delete(session: Session, *, project_id: int, key: str, author: str) -> None:
 
 
 def _story_sets(
-    session: Session, project_id: int, persona_uid: str | None
+    session: Session, project_id: ProjectId, persona_uid: str | None
 ) -> dict[str, dict[str, list[PersonaModel]]]:
     """Наборы acted_by/concerns (в порядке рёбер) каждой истории с таким ребром к роли."""
     touching = select(RelationModel.from_uid).where(
@@ -299,7 +306,7 @@ def _story_sets(
 
 
 def _merge_story_sets(
-    session: Session, project_id: int, src: PersonaModel, dst: PersonaModel, author: str
+    session: Session, project_id: ProjectId, src: PersonaModel, dst: PersonaModel, author: str
 ) -> None:
     """``src`` → ``dst`` в наборах историй через ``set_personas``, а не по ребру.
 
@@ -333,7 +340,7 @@ def _merge_story_sets(
 
 
 def merge(
-    session: Session, *, project_id: int, src_key: str, dst_key: str, author: str
+    session: Session, *, project_id: ProjectId, src_key: str, dst_key: str, author: str
 ) -> PersonaModel:
     """Рёбра ``src`` — на ``dst`` без дублей, имена ``src`` — в алиасы ``dst``, ``src`` удаляется."""
     if src_key == dst_key:

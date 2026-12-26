@@ -46,6 +46,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Статусы, для которых пустое решение — пробел: решение действует или
 #: вот-вот начнёт действовать.
 LIVE_STATUSES = frozenset({"proposed", "accepted"})
@@ -183,7 +185,7 @@ def _lifecycle_issues(r: ADRRow, today: date) -> list[ADRIssue]:
     return issues
 
 
-def _depends_on(session: Session, project_id: int) -> dict[str, list[tuple[str, str]]]:
+def _depends_on(session: Session, project_id: ProjectId) -> dict[str, list[tuple[str, str]]]:
     """``depends_on``-рёбра проекта: adr_id источника → [(adr_id цели, статус цели)]."""
     src = ADRModel.__table__.alias("src")
     dst = ADRModel.__table__.alias("dst")
@@ -200,7 +202,7 @@ def _depends_on(session: Session, project_id: int) -> dict[str, list[tuple[str, 
     return out
 
 
-def assess(session: Session, project_id: int) -> list[ADRIssue]:
+def assess(session: Session, project_id: ProjectId) -> list[ADRIssue]:
     deps = _depends_on(session, project_id)
     rows = [
         ADRRow(
@@ -250,7 +252,7 @@ def _seed_for(issue: ADRIssue) -> FindingSeed:
 def sync(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     project_slug: str,
     author: str = DEFAULT_AUTHOR,
 ) -> dict[str, int]:

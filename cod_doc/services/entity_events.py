@@ -21,6 +21,7 @@ from cod_doc.services.doc_events import MissingSubscriberError, publish, subscri
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.domain.relations import RefKind
 
 __all__ = [
@@ -45,7 +46,7 @@ class EntityDeleted:
     """
 
     session: Session
-    project_id: int
+    project_id: ProjectId
     kind: RefKind
     uid: str | None
     key: str | None
@@ -54,7 +55,7 @@ class EntityDeleted:
 
 def publish_deleted(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     kind: RefKind,
     uid: str | None,
     *,

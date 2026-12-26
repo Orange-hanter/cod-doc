@@ -13,7 +13,7 @@ import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from cod_doc.services.sensitivity_scanner import SECRET_PATTERNS
 
@@ -268,9 +268,9 @@ def _mask_any(policy: PrivacyPolicy, value: object) -> tuple[object, int]:
     return value, 0
 
 
-def guard_messages(
-    policy: PrivacyPolicy, messages: Sequence[Mapping[str, Any]]
-) -> tuple[list[dict[str, Any]], int]:
+def guard_messages[M: Mapping[str, object]](
+    policy: PrivacyPolicy, messages: Sequence[M]
+) -> tuple[list[M], int]:
     """Копия сообщений чата с замаскированными content и tool_calls[].function.arguments."""
     out = [copy.deepcopy(dict(m)) for m in messages]
     total = 0
@@ -284,9 +284,11 @@ def guard_messages(
         else:
             msg["content"], n = _mask_any(policy, content)
             total += n
-        for call in msg.get("tool_calls") or ():
+        calls = msg.get("tool_calls")
+        for call in calls if isinstance(calls, list) else ():
             fn = call.get("function") if isinstance(call, dict) else None
             if isinstance(fn, dict):
                 fn["arguments"], n = _mask_any(policy, fn.get("arguments"))
                 total += n
-    return out, total
+    # Ключи и формы сообщений не менялись — только строки внутри.
+    return cast("list[M]", out), total

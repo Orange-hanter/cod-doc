@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.errors import (
     ConflictWebError,
     NotFoundWebError,
@@ -18,6 +18,7 @@ from cod_doc.api.web.errors import (
 from cod_doc.api.web.markdown import render_markdown
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service as docs
 from cod_doc.services import revision_service as revisions
 from cod_doc.services.doc_service import SectionNotFoundError
@@ -25,11 +26,14 @@ from cod_doc.services.revision_service import RevisionConflictError
 
 from ._shared import _is_htmx
 
+if TYPE_CHECKING:
+    from cod_doc.domain.entities import Document, Section
+
 router = APIRouter()
 
 
 def _render_section_view(
-    request: Request, *, project_name: str, doc: Any, section: Any
+    request: Request, *, project_name: str, doc: Document, section: Section
 ) -> HTMLResponse:
     """Render the read-only section view fragment."""
     s_ctx = {
@@ -51,8 +55,8 @@ def _render_section_edit(
     request: Request,
     *,
     project_name: str,
-    doc: Any,
-    section: Any,
+    doc: Document,
+    section: Section,
     head_rev: str | None,
 ) -> HTMLResponse:
     s_ctx = {
@@ -72,8 +76,8 @@ def _render_section_edit(
 
 
 def _resolve_section(
-    session: Session, project_db_id: int, doc_key: str, anchor: str
-) -> tuple[Any, Any]:
+    session: Session, project_db_id: ProjectId, doc_key: str, anchor: str
+) -> tuple[Document, Section]:
     """Find (doc, section) for the given (project, doc_key, anchor) or raise NotFound."""
     doc = docs.get(session, project_db_id, doc_key)
     if doc is None or doc.row_id is None:
@@ -93,11 +97,12 @@ def section_edit_form(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     proj = get_project(slug)
     session, project_db_id = db
     doc, section = _resolve_section(session, project_db_id, doc_key, anchor)
+    assert section.row_id is not None
     head_rev = revisions.head_for_entity(
         session, EntityKind.SECTION, section.row_id, project_id=project_db_id
     )
@@ -119,7 +124,7 @@ def section_view_fragment(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> Response:
     """Cancel button on the edit form swaps back to this view fragment."""
     proj = get_project(slug)
@@ -142,7 +147,7 @@ def section_patch(
     slug: str,
     doc_key: str,
     anchor: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     body: str = Form(...),
     expected_parent_revision_id: str = Form(""),
 ) -> Response:
@@ -150,6 +155,7 @@ def section_patch(
     session, project_db_id = db
     doc, _section = _resolve_section(session, project_db_id, doc_key, anchor)
 
+    assert doc.row_id is not None
     expected: str | None = expected_parent_revision_id or None
     try:
         updated = docs.patch_section(
@@ -170,6 +176,7 @@ def section_patch(
         session.rollback()
         # Re-read current section so the user sees the latest state inline.
         _doc2, current = _resolve_section(session, project_db_id, doc_key, anchor)
+        assert current.row_id is not None
         raise ConflictWebError(
             f"Конфликт ревизий — секция была изменена другим автором. "
             f"Текущий head: {revisions.head_for_entity(session, EntityKind.SECTION, current.row_id, project_id=project_db_id)}"

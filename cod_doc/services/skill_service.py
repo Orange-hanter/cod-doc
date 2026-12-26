@@ -10,9 +10,7 @@ Read-only — skills are package-shipped markdown, not runtime state.
 
 from __future__ import annotations
 
-from typing import Any
-
-from cod_doc.core.skills import get_skill_record, iter_skill_records
+from cod_doc.core.skills import SkillRecord, get_skill_record, iter_skill_records
 
 #: Меню скиллов (``agent_capabilities``, карточка ``curator_next``) — строка
 #: на скилл: узнать имя, не больше. Правила живут в телах.
@@ -49,7 +47,7 @@ def one_liner(description: str | None, limit: int = ONE_LINER_LIMIT) -> str:
     return text[: limit - 1] + "…" if len(text) > limit else text
 
 
-def list_skills() -> list[dict[str, Any]]:
+def list_skills() -> list[SkillRecord]:
     """Return the catalog as a list of frontmatter records.
 
     Each record carries at least ``name``, ``description``, and ``path``
@@ -58,7 +56,7 @@ def list_skills() -> list[dict[str, Any]]:
     return iter_skill_records()
 
 
-def get_skill(name: str) -> dict[str, Any] | None:
+def get_skill(name: str) -> SkillRecord | None:
     """Return one skill record by name, or ``None`` if unknown."""
     for r in iter_skill_records():
         if r.get("name") == name:

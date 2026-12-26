@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Scenario
+    from cod_doc.domain.ids import ProjectId
 
 # A group that never describes a failure is not described. Everything past the
 # happy path and one error path is judgement, so only these two are expected.
@@ -50,12 +51,12 @@ def coverage_for_rows(group_key: str, scenarios: list[Scenario]) -> ScenarioCove
     )
 
 
-def group_coverage(session: Session, project_id: int, group_key: str) -> ScenarioCoverage:
+def group_coverage(session: Session, project_id: ProjectId, group_key: str) -> ScenarioCoverage:
     """Count live scenarios in one group and report which expected kinds are absent."""
     return coverage_for_rows(group_key, list_for_group(session, project_id, group_key))
 
 
-def project_coverage(session: Session, project_id: int) -> list[ScenarioCoverage]:
+def project_coverage(session: Session, project_id: ProjectId) -> list[ScenarioCoverage]:
     """Authoring coverage for every group in the project, ordered by group key.
 
     One query: the repository already returns rows ordered by

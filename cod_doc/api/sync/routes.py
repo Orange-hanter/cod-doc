@@ -24,13 +24,14 @@ FastAPI-шный ``{"detail"}``: клиент (``infra/remote/http.HttpRemote``)
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
 from fastapi import APIRouter, Body, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from cod_doc.domain.json_types import JsonObject, JsonValue
 from cod_doc.services.sync_service import server
 from cod_doc.services.sync_service.server import ROLE_ADMIN, ROLE_READER, ROLE_WRITER
 
@@ -62,7 +63,7 @@ _OCTET: Final = "application/octet-stream"
 UidPath = Annotated[str, "project.uid"]
 
 
-def _error(status: int, code: str, message: str, **details: Any) -> JSONResponse:
+def _error(status: int, code: str, message: str, **details: JsonValue) -> JSONResponse:
     return JSONResponse(
         {"error": {"code": code, "message": message, "details": details}}, status_code=status
     )
@@ -177,7 +178,7 @@ def get_ref(project_uid: UidPath, name: str) -> Response:
 def put_ref(
     project_uid: UidPath,
     name: str,
-    payload: Annotated[dict[str, Any], Body()],
+    payload: Annotated[JsonObject, Body()],
     if_match: Annotated[str | None, Header()] = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
@@ -211,14 +212,15 @@ def put_ref(
 
 
 @router.post("/projects/{project_uid}/objects/has")
-def has_objects(project_uid: UidPath, payload: Annotated[dict[str, Any], Body()]) -> Response:
+def has_objects(project_uid: UidPath, payload: Annotated[JsonObject, Body()]) -> Response:
     def run() -> Response:
         _check_uid(project_uid)
         server.require(project_uid, ROLE_READER)
         shas = payload.get("shas")
-        if not isinstance(shas, list) or not all(isinstance(s, str) for s in shas):
+        names = [s for s in shas if isinstance(s, str)] if isinstance(shas, list) else []
+        if not isinstance(shas, list) or len(names) != len(shas):
             return _error(_HTTP_BAD_REQUEST, "SYNC-110", "тело: {shas: [...]}")
-        present = server.store().has_objects(project_uid, shas)
+        present = server.store().has_objects(project_uid, names)
         return JSONResponse({"present": sorted(present)})
 
     return _guard(run)
@@ -353,7 +355,7 @@ def get_meta(project_uid: UidPath) -> Response:
 
 
 @router.put("/projects/{project_uid}/meta")
-def put_meta(project_uid: UidPath, payload: Annotated[dict[str, Any], Body()]) -> Response:
+def put_meta(project_uid: UidPath, payload: Annotated[JsonObject, Body()]) -> Response:
     """admin: поднять ``schema_min`` (§10.9). CAS по текущему ``meta.json``."""
 
     def run() -> Response:
@@ -455,7 +457,7 @@ def list_members(project_uid: UidPath) -> Response:
 
 @router.put("/projects/{project_uid}/members/{handle:path}")
 def put_member(
-    project_uid: UidPath, handle: str, payload: Annotated[dict[str, Any], Body()]
+    project_uid: UidPath, handle: str, payload: Annotated[JsonObject, Body()]
 ) -> Response:
     from cod_doc.services import access_service
 
@@ -527,7 +529,7 @@ def list_tokens(project_uid: UidPath) -> Response:
 
 
 @router.post("/projects/{project_uid}/tokens")
-def create_token(project_uid: UidPath, payload: Annotated[dict[str, Any], Body()]) -> Response:
+def create_token(project_uid: UidPath, payload: Annotated[JsonObject, Body()]) -> Response:
     """Токен себе или своему агенту: открытый текст — в ответе, один раз."""
     from cod_doc.services import access_service
 

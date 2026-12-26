@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
+
+# Рантайм-импорт: pydantic разворачивает ``AssistPayload`` в ответах тулов.
+from cod_doc.domain.json_types import JsonObject, JsonValue
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonObject, YamlValue
 
 
 class DocumentType(StrEnum):
@@ -273,6 +279,105 @@ class ADRStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class ADRRelationKind(StrEnum):
+    """Связи ADR→ADR (``adr_relation.kind``)."""
+
+    AMENDS = "amends"
+    DEPENDS_ON = "depends_on"
+
+
+class ADRTaskRelation(StrEnum):
+    """Роль задачи по отношению к ADR (``adr_task.relation``)."""
+
+    IMPLEMENTS = "implements"
+    INVALIDATES = "invalidates"
+    DISCOVERS = "discovers"
+    RELATES = "relates"
+
+
+class ApprovalType(StrEnum):
+    """Что решает человек (proposal 12; ``doc_patch`` — ACU-008)."""
+
+    PLAN_REVIEW = "plan_review"
+    RISKY_ACTION = "risky_action"
+    FM_ESCALATION = "fm_escalation"
+    BUDGET = "budget"
+    MANUAL = "manual"
+    DOC_PATCH = "doc_patch"
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class ApprovalDecision(StrEnum):
+    APPROVE = "approve"
+    DENY = "deny"
+
+
+class FindingStatus(StrEnum):
+    """RFC 22 §3.2; ``dismissed`` и ``promoted`` терминальны."""
+
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+    PROMOTED = "promoted"
+
+
+class FindingSeverity(StrEnum):
+    """Серьёзность, которую ставят производители cod-doc.
+
+    Колонка ``finding.severity`` остаётся строкой: внешние экспорты и старые
+    строки несут и другие написания.
+    """
+
+    CRITICAL = "critical"
+    MAJOR = "major"
+    MINOR = "minor"
+    INFO = "info"
+
+
+class RoutineTrigger(StrEnum):
+    CRON = "cron"
+    MANUAL = "manual"
+    EVENT = "event"
+
+
+class OnFinding(StrEnum):
+    CREATE_TASK = "create_task"
+    UPDATE_EXISTING_TASK = "update_existing_task"
+    COMMENT_ONLY = "comment_only"
+
+
+class RoutineConcurrency(StrEnum):
+    SKIP = "skip"
+    QUEUE = "queue"
+    PARALLEL = "parallel"
+
+
+class RoutineCatchUp(StrEnum):
+    SKIP = "skip"
+    RUN_LATEST = "run_latest"
+    RUN_ALL = "run_all"
+
+
+class RoutineRunStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class AgentRunStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class ScenarioKind(StrEnum):
     """Test-scenario shapes, taken verbatim from [RFC 24 §9].
 
@@ -433,6 +538,51 @@ class EntityKind(StrEnum):
     QUESTION = "question"
 
 
+class ContextTargetKind(StrEnum):
+    """Вид цели пакета ``context_get``."""
+
+    DOCUMENT = "document"
+    TASK = "task"
+    PLAN = "plan"
+    MODULE = "module"
+    QUESTION = "question"
+    ADR = "adr"
+    STORY = "story"
+
+
+class ContextDepth(StrEnum):
+    L0 = "L0"
+    L1 = "L1"
+    L2 = "L2"
+    L3 = "L3"
+
+
+class SearchScope(StrEnum):
+    """Виды записей полнотекстового индекса."""
+
+    TASK = "task"
+    DOC = "doc"
+    STORY = "story"
+    ADR = "adr"
+    FINDING = "finding"
+    QUESTION = "question"
+    ASSIST = "assist"
+
+
+class CommentStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    APPLIED = "applied"
+
+
+class SuggestionState(StrEnum):
+    """Предложение куратора, ссылки или связи структуры: ждёт решения человека."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
 class ActorKind(StrEnum):
     """ADR-012: канонический словарь ``activity_event.actor_kind``.
 
@@ -504,15 +654,15 @@ class Project:
     slug: str
     title: str
     root_path: str
-    row_id: int | None = None
+    row_id: ProjectId | None = None
     created: datetime | None = None
     updated: datetime | None = None
-    config: dict[str, Any] = field(default_factory=dict)
+    config: JsonObject = field(default_factory=dict)
 
 
 @dataclass(slots=True)
 class Document:
-    project_id: int
+    project_id: ProjectId
     doc_key: str
     path: str
     type: DocumentType
@@ -523,7 +673,7 @@ class Document:
     sensitivity: Sensitivity = Sensitivity.INTERNAL
     owner: str | None = None
     preamble: str = ""
-    frontmatter: dict[str, Any] = field(default_factory=dict)
+    frontmatter: dict[str, YamlValue] = field(default_factory=dict)
     # ADO-010/ADO-036: verbatim YAML frontmatter исходного файла (без ---),
     # был ли в теле `# H1`, и sha256 принятого файла — фиделность проекций.
     # NULL для DB-authored документов.
@@ -550,7 +700,7 @@ class DocNode:
     другого типа.
     """
 
-    project_id: int
+    project_id: ProjectId
     node_key: str
     title: str
     position: int
@@ -580,7 +730,7 @@ class Section:
 
 @dataclass(slots=True)
 class Link:
-    project_id: int
+    project_id: ProjectId
     from_section_id: int
     raw: str
     kind: LinkKind
@@ -596,7 +746,7 @@ class Link:
 
 @dataclass(slots=True)
 class Plan:
-    project_id: int
+    project_id: ProjectId
     scope: str
     row_id: int | None = None
     principle: str | None = None
@@ -628,7 +778,7 @@ class PlanSection:
 
 @dataclass(slots=True)
 class Task:
-    project_id: int
+    project_id: ProjectId
     task_id: str
     plan_id: int
     section_id: int
@@ -658,7 +808,7 @@ class StorySection:
     Поэтому допустимы только ``[a-z0-9-]`` — см. ``validate_section_key``.
     """
 
-    project_id: int
+    project_id: ProjectId
     key: str
     title: str
     position: int
@@ -675,7 +825,7 @@ class StorySection:
 
 @dataclass(slots=True)
 class UserStory:
-    project_id: int
+    project_id: ProjectId
     story_id: str
     narrative: str
     status: UserStoryStatus
@@ -719,7 +869,7 @@ class Scenario:
     modules are registered.
     """
 
-    project_id: int
+    project_id: ProjectId
     scenario_id: str
     title: str
     kind: ScenarioKind
@@ -776,7 +926,7 @@ class OpenQuestion:
     в документ смешала бы нерешённое с описанием системы.
     """
 
-    project_id: int
+    project_id: ProjectId
     question_id: str
     title: str
     question: str
@@ -823,7 +973,7 @@ class QuestionLink:
 
 @dataclass(slots=True)
 class Module:
-    project_id: int
+    project_id: ProjectId
     module_id: str
     name: str
     status: ModuleStatus
@@ -835,7 +985,7 @@ class Module:
 @dataclass(slots=True)
 class Revision:
     revision_id: str
-    project_id: int
+    project_id: ProjectId
     entity_kind: EntityKind
     entity_id: int
     author: str
@@ -848,6 +998,12 @@ class Revision:
     run_id: str | None = None
 
 
+class ToolCallTrace(TypedDict):
+    """Вызванный инструмент в строке трассы."""
+
+    name: str
+
+
 @dataclass(slots=True)
 class TraceCall:
     """One LLM round-trip — chat completion or embedding call (COD-063)."""
@@ -858,7 +1014,7 @@ class TraceCall:
     input_tokens: int = 0
     output_tokens: int = 0
     duration_ms: int = 0
-    tool_calls: list[dict[str, Any]] | None = None
+    tool_calls: list[ToolCallTrace] | None = None
     error: str | None = None
     ts: datetime | None = None
     row_id: int | None = None
@@ -942,9 +1098,28 @@ class AssistAccessLevel(StrEnum):
     DRAFT = "draft"
 
 
+#: Откуда элемент пакета контекста попал в ход.
+type ContextSource = Literal["target", "lens", "attached"]
+#: ``assist_message.payload_json``: форма зависит от ``kind`` реплики.
+type AssistPayload = JsonObject | list[JsonValue]
+
+
+class ContextChip(TypedDict):
+    """Чип контекста в ``assist_session.context_json``: без тела."""
+
+    ref: str | None
+    source: ContextSource
+    by: str
+    excluded: bool
+    # Чип предмета пишется без них: ход заполняет при первом пакете.
+    revision: NotRequired[str | None]
+    tokens: NotRequired[int]
+    title: NotRequired[str | None]
+
+
 @dataclass(slots=True)
 class AssistPolicy:
-    project_id: int
+    project_id: ProjectId
     access_level: AssistAccessLevel
     changed_by: str
     changed_at: datetime | None
@@ -958,7 +1133,7 @@ class AssistPolicy:
 @dataclass(slots=True)
 class AssistSession:
     row_id: int
-    project_id: int
+    project_id: ProjectId
     session_id: str
     target_kind: AssistTargetKind
     target_ref: str
@@ -970,7 +1145,7 @@ class AssistSession:
     updated_at: datetime
     target_uid: str | None = None
     summary: str | None = None
-    context: list[dict[str, Any]] = field(default_factory=list)
+    context: list[ContextChip] = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
     closed_at: datetime | None = None
@@ -1017,4 +1192,4 @@ class AssistMessage:
     body: str
     created_at: datetime
     turn_id: int | None = None
-    payload: dict[str, Any] | list[Any] | None = None
+    payload: AssistPayload | None = None

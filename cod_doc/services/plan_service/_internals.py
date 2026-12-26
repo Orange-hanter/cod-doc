@@ -21,6 +21,8 @@ from ._types import DerivedStatus, PlanNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 _PRIORITY_ORDER: dict[str, int] = {
     Priority.CRITICAL.value: 0,
@@ -30,7 +32,7 @@ _PRIORITY_ORDER: dict[str, int] = {
 }
 
 
-def _require_plan(session: Session, plan_id: int, project_id: int) -> PlanModel:
+def _require_plan(session: Session, plan_id: int, project_id: ProjectId) -> PlanModel:
     """План по row_id — только план проекта ``project_id`` (AFT-023).
 
     ``plan_id`` — row_id на всю hub-БД. План чужого проекта — тот же

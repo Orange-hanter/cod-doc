@@ -20,6 +20,7 @@ from ._group import story
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.services.persona_normalize import ApplySummaryPayload
 
 
 @story.command("persona-normalize")
@@ -99,7 +100,7 @@ def story_persona_normalize(
     )
 
 
-def _print_apply(summary: dict[str, object], *, dry_run: bool, as_json: bool) -> None:
+def _print_apply(summary: ApplySummaryPayload, *, dry_run: bool, as_json: bool) -> None:
     if as_json:
         click.echo(_json.dumps({"dry_run": dry_run, **summary}, ensure_ascii=False))
         return

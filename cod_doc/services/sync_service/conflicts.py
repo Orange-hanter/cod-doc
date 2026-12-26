@@ -96,6 +96,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import InstanceState, Session
 
+    from cod_doc.domain.ids import ProjectId
+
 __all__ = [
     "KINDS",
     "ConflictSpec",
@@ -169,7 +171,7 @@ def _opened_hlc(session: Session, spec: ConflictSpec) -> str | None:
 
 
 def open_conflict(
-    session: Session, project_id: int, spec: ConflictSpec, *, author: str
+    session: Session, project_id: ProjectId, spec: ConflictSpec, *, author: str
 ) -> str | None:
     """Записать открытый конфликт и событие ``sync.conflict_opened``; вернуть uid.
 
@@ -262,7 +264,7 @@ def _as_dict(row: SyncConflictModel) -> dict[str, object]:
 
 
 def list_conflicts(
-    session: Session, project_id: int, *, status: str = OPEN
+    session: Session, project_id: ProjectId, *, status: str = OPEN
 ) -> list[dict[str, object]]:
     """Конфликты проекта по ``status`` (``open`` | ``resolved`` | ``all``), старые раньше.
 
@@ -277,7 +279,7 @@ def list_conflicts(
     return [_as_dict(row) for row in session.scalars(stmt.order_by(SyncConflictModel.uid))]
 
 
-def count_open(session: Session, project_id: int) -> int:
+def count_open(session: Session, project_id: ProjectId) -> int:
     """Число открытых конфликтов проекта (``sync status``)."""
     return len(
         session.scalars(
@@ -288,7 +290,7 @@ def count_open(session: Session, project_id: int) -> int:
     )
 
 
-def _open_row(session: Session, project_id: int, conflict_uid: str) -> SyncConflictModel:
+def _open_row(session: Session, project_id: ProjectId, conflict_uid: str) -> SyncConflictModel:
     row = session.get(SyncConflictModel, conflict_uid)
     if row is None or row.project_id != project_id:
         msg = f"конфликта {conflict_uid} в проекте нет"
@@ -309,7 +311,7 @@ def _chosen(row: SyncConflictModel, take: str) -> tuple[object, str]:
     return take, _CUSTOM
 
 
-def _project(session: Session, project_id: int) -> _local.ProjectRef:
+def _project(session: Session, project_id: ProjectId) -> _local.ProjectRef:
     proj = session.get_one(ProjectModel, project_id)
     return _local.ProjectRef(row_id=proj.row_id, uid=str(proj.uid), slug=proj.slug)
 
@@ -491,7 +493,7 @@ def _resolve_double_checkout(
     return entity_id, diff
 
 
-def _journal_knows(session: Session, project_id: int, table: str, uid: str) -> bool:
+def _journal_knows(session: Session, project_id: ProjectId, table: str, uid: str) -> bool:
     found = session.scalars(
         select(SyncOpModel.op_id).where(
             SyncOpModel.project_id == project_id,
@@ -527,7 +529,7 @@ def _share(
 
 def resolve_conflict(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     conflict_uid: str,
     *,
     take: Literal["ours", "theirs"] | str,

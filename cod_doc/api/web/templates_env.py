@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 from urllib.parse import unquote
 
 from fastapi.templating import Jinja2Templates
@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
     TaskStatus,
     canonical_task_status,
 )
+from cod_doc.services.plan_service import ChainLayout
 from cod_doc.services.task_status_machine import ALLOWED_TRANSITIONS
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates" / "web"
@@ -91,7 +92,7 @@ def task_status_choices(current: str | None = None) -> list[tuple[str, str]]:
     return options
 
 
-def chain_done_count(chain: dict[str, Any]) -> int:
+def chain_done_count(chain: ChainLayout) -> int:
     """Сколько задач плана закрыто — счётчик, которого не хватало в шапке цепочек.
 
     Считается по тем же строкам, что рисуют карточки (`levels`), чтобы шапка и
@@ -102,8 +103,8 @@ def chain_done_count(chain: dict[str, Any]) -> int:
     return sum(
         1
         for level in chain.get("levels", ())
-        for task in level.get("tasks", ())
-        if canonical_task_status(str(task.get("status", ""))) == "done"
+        for task in level["tasks"]
+        if canonical_task_status(str(task["status"])) == "done"
     )
 
 

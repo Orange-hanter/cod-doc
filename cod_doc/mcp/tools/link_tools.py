@@ -2,15 +2,51 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
+
+from pydantic import TypeAdapter
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.link_service.semantic import SuggestionPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
-def _resolve_section_id(session: Any, project_id: int, doc_key: str, anchor: str) -> int:
+class LinkPayload(TypedDict):
+    raw: str
+    kind: str
+    resolved: bool
+    to_doc_key: str | None
+    to_task_id: str | None
+    to_story_id: str | None
+    broken_reason: str | None
+
+
+class LinkSyncPayload(TypedDict):
+    doc_key: str
+    anchor: str
+    synced: int
+    dry_run: NotRequired[bool]
+    idempotent_replay: NotRequired[bool]
+
+
+class LinkVerifyPayload(TypedDict):
+    doc_key: str
+    anchor: str
+    ok: int
+    broken: int
+    skipped: int
+
+
+#: Повтор по idempotency_key приходит из кэша нетипизированным.
+_REPLAY: TypeAdapter[LinkSyncPayload] = TypeAdapter(LinkSyncPayload)
+
+
+def _resolve_section_id(session: Session, project_id: ProjectId, doc_key: str, anchor: str) -> int:
     from sqlalchemy import select
 
     from cod_doc.infra.models import DocumentModel, SectionModel
@@ -43,7 +79,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         doc_key: str,
         anchor: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[LinkPayload]:
         """List links in a document (all sections) or a single section (anchor=<anchor>).
         Returns resolved/broken status, target, and kind for each link.
         """
@@ -100,7 +136,7 @@ def register(mcp: FastMCP) -> None:
         anchor: str,
         dry_run: bool = False,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> LinkSyncPayload:
         """Re-parse section body and sync link rows. Returns count of synced links."""
         from cod_doc.infra.db import transactional
         from cod_doc.mcp.tools import _idempotency
@@ -108,22 +144,22 @@ def register(mcp: FastMCP) -> None:
 
         cached = _idempotency.check("link_sync", idempotency_key)
         if cached is not None:
-            return dict(cached, idempotent_replay=True)
+            return _REPLAY.validate_python({**cached, "idempotent_replay": True})
 
         sf, _ = session_factory(project)
         with transactional(sf, commit=not dry_run) as session:
             project_id = require_project_id(session, project)
             sec_id = _resolve_section_id(session, project_id, doc_key, anchor)
             links = link_service.sync_section(session, sec_id)
-        out: dict[str, Any] = {"doc_key": doc_key, "anchor": anchor, "synced": len(links)}
+        out: LinkSyncPayload = {"doc_key": doc_key, "anchor": anchor, "synced": len(links)}
         if dry_run:
             out["dry_run"] = True
         else:
-            _idempotency.store("link_sync", idempotency_key, out)
+            _idempotency.store("link_sync", idempotency_key, {**out})
         return out
 
     @mcp.tool(name="link_verify")
-    def link_verify(project: str, doc_key: str, anchor: str) -> dict[str, Any]:
+    def link_verify(project: str, doc_key: str, anchor: str) -> LinkVerifyPayload:
         """Verify link resolution for a section. Returns ok/broken/skipped counts.
         broken > 0 indicates broken references that need attention.
         """
@@ -149,7 +185,7 @@ def register(mcp: FastMCP) -> None:
         doc_key: str,
         anchor: str,
         dry_run: bool = True,
-    ) -> list[dict[str, Any]]:
+    ) -> list[SuggestionPayload]:
         """PCA-422: Generate semantic link suggestions for one section.
 
         Uses the ChromaDB embedding index to find candidate link targets.

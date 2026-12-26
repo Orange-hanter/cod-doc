@@ -27,7 +27,7 @@ import hmac
 import json
 import secrets
 import time
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 from urllib.parse import urlencode
 
 import httpx
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.json_types import JsonObject
     from cod_doc.services.request_identity import Identity
 
 __all__ = [
@@ -82,7 +83,7 @@ _HTTP_OK: Final = 200
 #: Discovery-кэш: url → (monotonic-время, документ). Провайдер меняет документ
 #: редко; TTL держит и login, и callback одного входа в одном снимке.
 _DISCOVERY_TTL: Final = 600.0
-_DISCOVERY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_DISCOVERY_CACHE: dict[str, tuple[float, JsonObject]] = {}
 
 
 class OidcError(ValueError):
@@ -94,14 +95,14 @@ def oidc_configured(cfg: Config) -> bool:
     return bool(cfg.oidc_issuer and cfg.oidc_client_id and cfg.oidc_client_secret)
 
 
-def _json_body(response: httpx.Response, *, what: str) -> dict[str, Any]:
+def _json_body(response: httpx.Response, *, what: str) -> JsonObject:
     """Тело ответа как JSON-объект; провайдеру и прокси можно отдать HTML/пустоту.
 
     502 от прокси перед Pocket ID не должен превращаться в необработанный
     JSONDecodeError на пути логина — это ``OidcError`` и страница ошибки.
     """
     try:
-        body: Any = response.json()
+        body: object = response.json()
     except ValueError as exc:  # JSONDecodeError — его подкласс
         msg = f"{what}: HTTP {response.status_code}, тело не JSON"
         raise OidcError(msg) from exc
@@ -111,7 +112,7 @@ def _json_body(response: httpx.Response, *, what: str) -> dict[str, Any]:
     return body
 
 
-def discover(cfg: Config) -> dict[str, Any]:
+def discover(cfg: Config) -> JsonObject:
     """Документ ``/.well-known/openid-configuration`` провайдера.
 
     Кэш на TTL: логин ходит в discovery дважды (login и callback), а меняется
@@ -135,7 +136,7 @@ def discover(cfg: Config) -> dict[str, Any]:
     return doc
 
 
-def authorize_url(cfg: Config, discovery: dict[str, Any], *, state: str, challenge: str) -> str:
+def authorize_url(cfg: Config, discovery: JsonObject, *, state: str, challenge: str) -> str:
     """URL провайдера, на который редиректит ``/auth/oidc/login``."""
     endpoint = discovery.get("authorization_endpoint")
     if not endpoint:
@@ -157,7 +158,7 @@ def authorize_url(cfg: Config, discovery: dict[str, Any], *, state: str, challen
     return str(endpoint) + "?" + urlencode(params)
 
 
-def exchange_code(cfg: Config, discovery: dict[str, Any], *, code: str, verifier: str) -> str:
+def exchange_code(cfg: Config, discovery: JsonObject, *, code: str, verifier: str) -> str:
     """Обменять код авторизации на токены; вернуть ``access_token``.
 
     Клиентская пара — HTTP Basic (client_secret_basic); провайдер по
@@ -169,7 +170,7 @@ def exchange_code(cfg: Config, discovery: dict[str, Any], *, code: str, verifier
         raise OidcError(msg)
     try:
         response = httpx.post(
-            endpoint,
+            str(endpoint),
             data={
                 "grant_type": "authorization_code",
                 "code": code,
@@ -187,7 +188,7 @@ def exchange_code(cfg: Config, discovery: dict[str, Any], *, code: str, verifier
     if response.status_code != _HTTP_OK:
         # Тело отказа — что угодно: HTML прокси, JSON-массив, пустота.
         try:
-            body: Any = response.json()
+            body: object = response.json()
         except ValueError:
             body = None
         detail = (
@@ -197,7 +198,7 @@ def exchange_code(cfg: Config, discovery: dict[str, Any], *, code: str, verifier
         )
         msg = f"обмен кода не удался: {detail}"
         raise OidcError(msg)
-    raw_token: Any = _json_body(response, what="token endpoint").get("access_token")
+    raw_token = _json_body(response, what="token endpoint").get("access_token")
     # Не-строка (число, объект) — кривой провайдер, а не токен (ревью #282, раунд 5).
     if not isinstance(raw_token, str) or not raw_token:
         msg = "в ответе token endpoint нет access_token"
@@ -205,7 +206,7 @@ def exchange_code(cfg: Config, discovery: dict[str, Any], *, code: str, verifier
     return raw_token
 
 
-def fetch_userinfo(discovery: dict[str, Any], access_token: str) -> dict[str, Any]:
+def fetch_userinfo(discovery: JsonObject, access_token: str) -> JsonObject:
     """Claims по ``access_token``; ``sub`` обязателен."""
     endpoint = discovery.get("userinfo_endpoint")
     if not endpoint:
@@ -213,7 +214,7 @@ def fetch_userinfo(discovery: dict[str, Any], access_token: str) -> dict[str, An
         raise OidcError(msg)
     try:
         response = httpx.get(
-            endpoint, headers={"Authorization": "Bearer " + access_token}, timeout=10
+            str(endpoint), headers={"Authorization": "Bearer " + access_token}, timeout=10
         )
     except httpx.HTTPError as exc:
         msg = f"userinfo недоступен: {type(exc).__name__}"
@@ -271,7 +272,7 @@ def issue_session_value(key: bytes, *, actor_uid: str, handle: str) -> str:
     )
 
 
-def read_session(key: bytes, value: str | None) -> dict[str, Any] | None:
+def read_session(key: bytes, value: str | None) -> JsonObject | None:
     """Кука → payload; ``None`` — нет, битая подпись или истёкшая.
 
     Кука — клиентский вход: не-ASCII в ней не должен бросать
@@ -289,16 +290,16 @@ def read_session(key: bytes, value: str | None) -> dict[str, Any] | None:
     if not hmac.compare_digest(sig, expected):
         return None
     try:
-        payload: Any = json.loads(_b64decode(payload_b64))
+        payload: object = json.loads(_b64decode(payload_b64))
     except ValueError:  # JSONDecodeError и binascii.Error — оба его подклассы
         return None
     # JSON может быть невалидной формы: null, число, массив — не сессия.
     if not isinstance(payload, dict):
         return None
-    typed: dict[str, Any] = payload
-    if not isinstance(typed.get("exp"), int) or typed["exp"] < time.time():
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or exp < time.time():
         return None
-    return typed
+    return payload
 
 
 # --- ключ подписи -------------------------------------------------------------

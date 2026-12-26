@@ -39,8 +39,10 @@ from cod_doc.services.revision_service import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def revert(session: Session, revision_id: str, *, author: str, project_id: int) -> Revision:
+
+def revert(session: Session, revision_id: str, *, author: str, project_id: ProjectId) -> Revision:
     """Undo a revision by delegating to the entity-owning service.
 
     Dispatches based on `entity_kind` + the `op` field in `revision.diff`:
@@ -90,7 +92,7 @@ def revert(session: Session, revision_id: str, *, author: str, project_id: int) 
 
 
 def _require_same_project(
-    model: RevisionModel, entity: str, owner_project_id: int, project_id: int
+    model: RevisionModel, entity: str, owner_project_id: int, project_id: ProjectId
 ) -> None:
     """Сущность ревизии обязана лежать в проекте вызывающего (AFT-022).
 
@@ -103,7 +105,7 @@ def _require_same_project(
         raise LookupError(f"{entity} #{model.entity_id} not found in project #{project_id}")
 
 
-def _task_of_revision(session: Session, model: RevisionModel, project_id: int) -> TaskModel:
+def _task_of_revision(session: Session, model: RevisionModel, project_id: ProjectId) -> TaskModel:
     """Задача TASK-ревизии — только если она в проекте вызывающего ``project_id``.
 
     `revert` уже нашёл ревизию в скоупе ``project_id``; задача достаётся по
@@ -118,7 +120,9 @@ def _task_of_revision(session: Session, model: RevisionModel, project_id: int) -
     return task_model
 
 
-def _revert_task(session: Session, model: RevisionModel, *, author: str, project_id: int) -> None:
+def _revert_task(
+    session: Session, model: RevisionModel, *, author: str, project_id: ProjectId
+) -> None:
     diff_obj = json.loads(model.diff)
     op = diff_obj.get("op")
 
@@ -156,7 +160,12 @@ def _revert_task(session: Session, model: RevisionModel, *, author: str, project
 
 
 def _revert_task_affects_files(
-    session: Session, model: RevisionModel, *, old_paths: list[str], author: str, project_id: int
+    session: Session,
+    model: RevisionModel,
+    *,
+    old_paths: list[str],
+    author: str,
+    project_id: ProjectId,
 ) -> None:
     """AFT-021: вернуть набор ``affects_files``, сохранённый в ревизии как ``old``.
 
@@ -309,7 +318,7 @@ def _section_label_anchor(diff: str) -> str | None:
 
 
 def _revert_section(
-    session: Session, model: RevisionModel, *, author: str, project_id: int
+    session: Session, model: RevisionModel, *, author: str, project_id: ProjectId
 ) -> None:
     """Undo one section revision by applying its diff backwards to the current body.
 
@@ -364,7 +373,7 @@ def _revert_section(
 
 
 def _revert_document(
-    session: Session, model: RevisionModel, *, author: str, project_id: int
+    session: Session, model: RevisionModel, *, author: str, project_id: ProjectId
 ) -> None:
     doc = session.get(DocumentModel, model.entity_id)
     if doc is None:
@@ -392,7 +401,7 @@ def _revert_document(
 
 
 def _revert_task_doc(
-    session: Session, model: RevisionModel, *, author: str, project_id: int
+    session: Session, model: RevisionModel, *, author: str, project_id: ProjectId
 ) -> None:
     """PCA-917: Restore task-bound doc body from a revision snapshot.
 

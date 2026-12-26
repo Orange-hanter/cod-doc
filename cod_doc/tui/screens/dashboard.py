@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from textual import on
 from textual.binding import Binding, BindingType
@@ -71,7 +71,7 @@ class ProjectCard(Static):
         self.post_message(self.Selected(self.project))
 
 
-class AddProjectDialog(Screen[Any]):
+class AddProjectDialog(Screen[ProjectEntry | None]):
     """Диалог добавления нового проекта."""
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss", "Закрыть")]
@@ -119,7 +119,7 @@ class AddProjectDialog(Screen[Any]):
         self.dismiss(entry)
 
 
-class AddTaskDialog(Screen[Any]):
+class AddTaskDialog(Screen[Task | None]):
     """Диалог добавления задачи в проект."""
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss", "Закрыть")]
@@ -158,7 +158,7 @@ class AddTaskDialog(Screen[Any]):
         self.dismiss(task)
 
 
-class DashboardScreen(Screen[Any]):
+class DashboardScreen(Screen[None]):
     """Главный экран — список проектов."""
 
     BINDINGS: ClassVar[list[BindingType]] = [

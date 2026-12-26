@@ -38,16 +38,27 @@ Public API
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 from sqlalchemy import select
 
+from cod_doc.domain.entities import (
+    ApprovalStatus,
+    OnFinding,
+    RoutineCatchUp,
+    RoutineConcurrency,
+    RoutineRunStatus,
+    RoutineTrigger,
+)
+from cod_doc.domain.json_types import without_enums
 from cod_doc.infra.models import (
     ApprovalModel,
     RoutineModel,
@@ -60,10 +71,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-VALID_TRIGGERS = frozenset({"cron", "manual", "event"})
-VALID_ON_FINDING = frozenset({"create_task", "update_existing_task", "comment_only"})
-VALID_CONCURRENCY = frozenset({"skip", "queue", "parallel"})
-VALID_CATCH_UP = frozenset({"skip", "run_latest", "run_all"})
+VALID_TRIGGERS = frozenset(v.value for v in RoutineTrigger)
+VALID_ON_FINDING = frozenset(v.value for v in OnFinding)
+VALID_CONCURRENCY = frozenset(v.value for v in RoutineConcurrency)
+VALID_CATCH_UP = frozenset(v.value for v in RoutineCatchUp)
 
 
 class RoutineNotFoundError(LookupError):
@@ -73,16 +84,16 @@ class RoutineNotFoundError(LookupError):
 @dataclass
 class Routine:
     row_id: int
-    project_id: int
+    project_id: ProjectId
     name: str
     enabled: bool
-    trigger: str
+    trigger: RoutineTrigger
     cron: str | None
     check_name: str
-    check_args: dict[str, Any]
-    on_finding: str
-    concurrency: str
-    catch_up: str
+    check_args: dict[str, object]
+    on_finding: OnFinding
+    concurrency: RoutineConcurrency
+    catch_up: RoutineCatchUp
     created: datetime
     last_updated: datetime
 
@@ -93,7 +104,7 @@ class RoutineRun:
     routine_id: int
     started_at: datetime
     finished_at: datetime | None
-    status: str
+    status: RoutineRunStatus
     findings_count: int
     created_task_id: str | None
     error: str | None
@@ -137,14 +148,16 @@ def _run_to_domain(m: RoutineRunModel) -> RoutineRun:
 # --------------------------------------------------------------------------- #
 
 
-def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_approval_stale(
+    session: Session, project_id: ProjectId, **_: object
+) -> Mapping[str, object]:
     """Find pending approvals past expires_at and mark them expired."""
     now = datetime.now(UTC)
     rows = list(
         session.execute(
             select(ApprovalModel).where(
                 ApprovalModel.project_id == project_id,
-                ApprovalModel.status == "pending",
+                ApprovalModel.status == ApprovalStatus.PENDING,
                 ApprovalModel.expires_at.is_not(None),
                 ApprovalModel.expires_at < now,
             )
@@ -152,7 +165,7 @@ def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[s
     )
     expired_ids: list[str] = []
     for a in rows:
-        a.status = "expired"
+        a.status = ApprovalStatus.EXPIRED
         a.resolved_at = now
         a.decision_comment = "expired by routine"
         expired_ids.append(a.approval_id)
@@ -169,7 +182,7 @@ def _check_approval_stale(session: Session, project_id: int, **_: Any) -> dict[s
     return {"expired_count": len(expired_ids), "expired_ids": expired_ids}
 
 
-def _get_project_root(session: Session, project_id: int) -> Path | None:
+def _get_project_root(session: Session, project_id: ProjectId) -> Path | None:
     """Корень рабочей копии проекта (``project_root.resolve``); ``None`` — проекта нет."""
     from cod_doc.infra.models.project import ProjectModel
     from cod_doc.services import project_root
@@ -180,11 +193,11 @@ def _get_project_root(session: Session, project_id: int) -> Path | None:
 
 def _check_curator_sweep(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     max_auto: int | None = None,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """ACU-005 (RFC 28 §3.2): ночной прогон куратора как рутина.
 
     Режим — из реестра проектов, а не из аргументов рутины: включить запись
@@ -220,7 +233,7 @@ def _check_curator_sweep(
     }
 
 
-def _check_stale_refs(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_stale_refs(session: Session, project_id: ProjectId, **_: object) -> Mapping[str, object]:
     """PCA-920: Scan MASTER.md hybrid references; report stale/missing files.
 
     Проверка — :func:`hash_service.stale_refs` (DEBT-009: реестр из БД, если
@@ -240,11 +253,11 @@ def _check_stale_refs(session: Session, project_id: int, **_: Any) -> dict[str, 
 
 def _check_link_integrity(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 500,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """PCA-920: Verify resolved links for all sections; report broken ones.
 
     Delegates to ``link_service.verify_section`` for each section. ``limit``
@@ -268,7 +281,7 @@ def _check_link_integrity(
     )
 
     total_broken = 0
-    broken_detail: list[dict[str, Any]] = []
+    broken_detail: list[dict[str, int]] = []
     for sid in sec_ids:
         report = link_service.verify_section(session, int(sid))
         if report.broken:
@@ -285,11 +298,11 @@ def _check_link_integrity(
 
 def _check_doc_drift(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 200,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """PCA-920: Detect drift for all documents; report stale/missing exports.
 
     Delegates to ``projection_service.detect_project_drift``.
@@ -326,11 +339,11 @@ def _check_doc_drift(
 
 def _check_task_stale(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     threshold_hours: float = 24.0,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """PCA-920: List in-progress tasks idle longer than threshold_hours.
 
     Delegates to ``task_service.list_stale_in_progress``.
@@ -344,7 +357,9 @@ def _check_task_stale(
     return {"findings": findings, "findings_count": len(findings)}
 
 
-def _check_alembic_head(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_alembic_head(
+    session: Session, project_id: ProjectId, **_: object
+) -> Mapping[str, object]:
     """ADO-027 (F1): the working DB must sit on a head revision.
 
     Compares the ``alembic_version`` table against the head(s) of the
@@ -378,11 +393,11 @@ def _check_alembic_head(session: Session, project_id: int, **_: Any) -> dict[str
 
 def _check_doc_unplaced(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 50,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """ADO-116: документы, не разложенные по разделам дерева документации.
 
     Хаотичный импорт растворяется в корпусе бесследно, если про него никто не
@@ -409,7 +424,7 @@ def _check_doc_unplaced(
         }
 
     unplaced = doc_tree_service.unplaced(session, project_id)
-    findings: list[dict[str, Any]] = [
+    findings: list[dict[str, str | None]] = [
         {"kind": "unplaced", "doc_key": key} for key in unplaced[:limit]
     ]
     return {
@@ -422,9 +437,9 @@ def _check_doc_unplaced(
 
 def _check_doc_node_health(
     session: Session,
-    project_id: int,
-    **_: Any,
-) -> dict[str, Any]:
+    project_id: ProjectId,
+    **_: object,
+) -> Mapping[str, object]:
     """Пробелы в наполненности разделов: пусто, тонко, без намерения.
 
     Единственная проверка каталога, которая **пишет** — в таблицу ``finding``,
@@ -457,9 +472,9 @@ def _check_doc_node_health(
 
 def _check_graph_health(
     session: Session,
-    project_id: int,
-    **_: Any,
-) -> dict[str, Any]:
+    project_id: ProjectId,
+    **_: object,
+) -> Mapping[str, object]:
     """ADO-205: здоровье графа задач — циклы, рёбра, секции планов.
 
     Как и ``_check_doc_node_health``, пишет в таблицу ``finding`` (партиция
@@ -480,9 +495,9 @@ def _check_graph_health(
 
 def _check_adr_health(
     session: Session,
-    project_id: int,
-    **_: Any,
-) -> dict[str, Any]:
+    project_id: ProjectId,
+    **_: object,
+) -> Mapping[str, object]:
     """ADO-232/ARG-003: пробелы реестра ADR — accepted без даты, пустое решение,
     дата у proposed, долгий черновик, опора на снятое решение.
 
@@ -502,9 +517,9 @@ def _check_adr_health(
 
 def _check_story_persona_missing(
     session: Session,
-    project_id: int,
-    **_: Any,
-) -> dict[str, Any]:
+    project_id: ProjectId,
+    **_: object,
+) -> Mapping[str, object]:
     """PER-008: истории без исполнителя и правила системы без адресата.
 
     Пишет в ``finding`` (партиция ``source_ref='story_persona_missing'``),
@@ -525,11 +540,11 @@ def _check_story_persona_missing(
 
 def _check_question_links(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     limit: int = 50,
-    **_: Any,
-) -> dict[str, Any]:
+    **_: object,
+) -> Mapping[str, object]:
     """OQM-009: перепроверить ссылки всех вопросов проекта.
 
     ``curator_next`` показывает битые ссылки вопросов по штампам последней
@@ -542,7 +557,7 @@ def _check_question_links(
     from cod_doc.services import question_service
 
     report = question_service.verify_links(session, project_id=project_id)
-    findings: list[dict[str, Any]] = [
+    findings: list[dict[str, str | None]] = [
         {
             "question_id": b.question_id,
             "to_kind": b.to_kind,
@@ -561,24 +576,26 @@ def _check_question_links(
     }
 
 
-def _project_slug(session: Session, project_id: int) -> str:
+def _project_slug(session: Session, project_id: ProjectId) -> str:
     from cod_doc.infra.repositories import ProjectRepository
 
     project = ProjectRepository(session).get(project_id)
     return project.slug if project is not None else str(project_id)
 
 
-CheckFn = Callable[..., dict[str, Any]]
+CheckFn = Callable[..., Mapping[str, object]]
 
 
-def _check_sync(session: Session, project_id: int, **kwargs: Any) -> dict[str, Any]:
+def _check_sync(session: Session, project_id: ProjectId, **kwargs: str) -> Mapping[str, object]:
     """RFC 29 §3.9 (CLO-040): автосинк — ``pull``, затем ``push`` (``sync_service.routine``)."""
     from cod_doc.services.sync_service.routine import check_sync
 
     return check_sync(session, project_id, **kwargs)
 
 
-def _check_assist_sweep(session: Session, project_id: int, **_: Any) -> dict[str, Any]:
+def _check_assist_sweep(
+    session: Session, project_id: ProjectId, **_: object
+) -> Mapping[str, object]:
     """ASI-026: ``assist_service.sessions.sweep`` по срокам ``cfg.assist.retention``.
 
     Уровень доступа ``off`` — проверка ничего не делает и не пишет.
@@ -627,13 +644,13 @@ CHECK_CATALOG: dict[str, CheckFn] = {
 
 def create(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     name: str,
     check_name: str,
     trigger: str = "cron",
     cron: str | None = None,
-    check_args: dict[str, Any] | None = None,
+    check_args: dict[str, object] | None = None,
     on_finding: str = "comment_only",
     concurrency: str = "skip",
     catch_up: str = "run_latest",
@@ -656,20 +673,20 @@ def create(
         project_id=project_id,
         name=name,
         enabled=enabled,
-        trigger=trigger,
+        trigger=RoutineTrigger(trigger),
         cron=cron,
         check_name=check_name,
         check_args=check_args or {},
-        on_finding=on_finding,
-        concurrency=concurrency,
-        catch_up=catch_up,
+        on_finding=OnFinding(on_finding),
+        concurrency=RoutineConcurrency(concurrency),
+        catch_up=RoutineCatchUp(catch_up),
     )
     session.add(m)
     session.flush()
     return _to_domain(m)
 
 
-def get(session: Session, project_id: int, name: str) -> Routine | None:
+def get(session: Session, project_id: ProjectId, name: str) -> Routine | None:
     m = session.execute(
         select(RoutineModel).where(
             RoutineModel.project_id == project_id,
@@ -681,7 +698,7 @@ def get(session: Session, project_id: int, name: str) -> Routine | None:
 
 def list_routines(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     enabled_only: bool = False,
 ) -> list[Routine]:
@@ -694,7 +711,7 @@ def list_routines(
 
 def update_status(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     enabled: bool,
@@ -713,7 +730,7 @@ def update_status(
     return _to_domain(m)
 
 
-def delete(session: Session, project_id: int, name: str) -> None:
+def delete(session: Session, project_id: ProjectId, name: str) -> None:
     m = session.execute(
         select(RoutineModel).where(
             RoutineModel.project_id == project_id,
@@ -747,7 +764,7 @@ def _release_stale_run(run: RoutineRunModel, *, now: datetime | None = None) -> 
     moment = now or datetime.now(UTC)
     if moment - started <= STALE_RUN_AGE:
         return False
-    run.status = "failed"
+    run.status = RoutineRunStatus.FAILED
     run.finished_at = moment
     run.error = (
         f"stale: running since {started.isoformat()} without finishing; "
@@ -756,7 +773,18 @@ def _release_stale_run(run: RoutineRunModel, *, now: datetime | None = None) -> 
     return True
 
 
-def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
+def _findings(result: Mapping[str, object]) -> list[object]:
+    findings = result.get("findings")
+    return findings if isinstance(findings, list) else []
+
+
+def _findings_count(result: Mapping[str, object]) -> int:
+    """Счётчик находок из ответа проверки: явный, иначе длина списка."""
+    count = result.get("findings_count") or result.get("expired_count")
+    return count if isinstance(count, int) else len(_findings(result))
+
+
+def run_now(session: Session, project_id: ProjectId, name: str) -> RoutineRun:
     """Manually fire a routine and persist a RoutineRun row.
 
     Concurrency policy 'skip': if there's an existing 'running' run for
@@ -776,7 +804,7 @@ def run_now(session: Session, project_id: int, name: str) -> RoutineRun:
 
 def _run(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     triggered_by: str | None,
@@ -790,11 +818,11 @@ def _run(
     if routine is None:
         raise RoutineNotFoundError(f"Routine {name!r} not found.")
 
-    if routine.concurrency == "skip":
+    if routine.concurrency == RoutineConcurrency.SKIP:
         existing = session.execute(
             select(RoutineRunModel).where(
                 RoutineRunModel.routine_id == routine.row_id,
-                RoutineRunModel.status == "running",
+                RoutineRunModel.status == RoutineRunStatus.RUNNING,
             )
         ).scalar_one_or_none()
         if existing is not None and not _release_stale_run(existing):
@@ -802,7 +830,7 @@ def _run(
 
     run_row = RoutineRunModel(
         routine_id=routine.row_id,
-        status="running",
+        status=RoutineRunStatus.RUNNING,
         run_id=get_current_run_id(),
     )
     session.add(run_row)
@@ -826,13 +854,9 @@ def _run(
         session.commit()
     try:
         result = check_fn(session, project_id, **(routine.check_args or {}))
-        findings_count = int(
-            result.get("findings_count")
-            or result.get("expired_count")
-            or len(result.get("findings", []))
-        )
+        findings_count = _findings_count(result)
         run_row.findings_count = findings_count
-        run_row.status = "done"
+        run_row.status = RoutineRunStatus.DONE
         run_row.finished_at = datetime.now(UTC)
         if findings_count > 0:
             activity_service.emit(
@@ -847,7 +871,7 @@ def _run(
                 summary=f"Routine {routine.name!r}: {findings_count} finding(s)",
             )
             # PCA-922: on_finding policy
-            if routine.on_finding == "update_existing_task":
+            if routine.on_finding == OnFinding.UPDATE_EXISTING_TASK:
                 created_task_id = _update_or_create_finding_task(
                     session,
                     project_id,
@@ -856,7 +880,7 @@ def _run(
                 )
                 if created_task_id:
                     run_row.created_task_id = created_task_id
-            elif routine.on_finding == "create_task":
+            elif routine.on_finding == OnFinding.CREATE_TASK:
                 # ADO-054: previously validated but silently no-op.
                 created_task_id = _create_finding_task(
                     session,
@@ -867,7 +891,7 @@ def _run(
                 if created_task_id:
                     run_row.created_task_id = created_task_id
     except Exception as exc:  # defensive guard (covered by test_degraded_paths)
-        run_row.status = "failed"
+        run_row.status = RoutineRunStatus.FAILED
         run_row.error = repr(exc)
         run_row.finished_at = datetime.now(UTC)
         raise
@@ -962,7 +986,7 @@ def _as_utc(ts: datetime) -> datetime:
     return ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
 
 
-def tick(session: Session, project_id: int) -> list[str]:
+def tick(session: Session, project_id: ProjectId) -> list[str]:
     """PCA-919: Fire all overdue cron routines for a project.
 
     Called once per daemon cycle.  For each enabled routine with
@@ -981,7 +1005,7 @@ def tick(session: Session, project_id: int) -> list[str]:
         session.execute(
             select(RoutineModel).where(
                 RoutineModel.project_id == project_id,
-                RoutineModel.trigger == "cron",
+                RoutineModel.trigger == RoutineTrigger.CRON,
                 RoutineModel.enabled.is_(True),
             )
         ).scalars()
@@ -1015,7 +1039,7 @@ def tick(session: Session, project_id: int) -> list[str]:
 
 def history(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     name: str,
     *,
     limit: int = 20,
@@ -1049,9 +1073,9 @@ def _signature_for_routine(routine_name: str) -> str:
 
 def _update_or_create_finding_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     routine: RoutineModel,
-    result: dict[str, Any],
+    result: Mapping[str, object],
 ) -> str | None:
     """PCA-922: Find an open task with the routine's signature; update it.
 
@@ -1066,10 +1090,10 @@ def _update_or_create_finding_task(
     from cod_doc.infra.models import TaskModel
 
     sig = _signature_for_routine(routine.name)
-    findings = result.get("findings", [])
+    findings = _findings(result)
     summary = (
         f"Routine `{routine.name}` reported {len(findings)} finding(s).\n\n"
-        f"Latest result: {findings[:5]!r}\n\n{sig}"
+        f"Latest result: {without_enums(findings[:5])!r}\n\n{sig}"
     )
 
     # Look for an existing OPEN task with the signature in description.
@@ -1107,9 +1131,9 @@ def _update_or_create_finding_task(
 
 def _create_finding_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     routine: RoutineModel,
-    result: dict[str, Any],
+    result: Mapping[str, object],
 ) -> str | None:
     """ADO-054: always create a NEW task for the finding (no dedup).
 
@@ -1127,10 +1151,10 @@ def _create_finding_task(
     from cod_doc.services import task_service
 
     sig = _signature_for_routine(routine.name)
-    findings = result.get("findings", [])
+    findings = _findings(result)
     summary = (
         f"Routine `{routine.name}` reported {len(findings)} finding(s).\n\n"
-        f"Latest result: {findings[:5]!r}\n\n{sig}"
+        f"Latest result: {without_enums(findings[:5])!r}\n\n{sig}"
     )
     # План берётся у последней задачи проекта, чей план — этого же проекта:
     # `task_service.create` отвергает план чужого проекта (AFT-022), и легаси-

@@ -11,7 +11,7 @@ exists on only one surface is exactly what
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 
@@ -22,7 +22,67 @@ if TYPE_CHECKING:
     from cod_doc.services.doc_tree_service import NodeStat
 
 
-def _node_to_dict(node: DocNode) -> dict[str, Any]:
+class NodePayload(TypedDict):
+    node_key: str
+    title: str
+    intent: str
+    position: int
+    parent_id: int | None
+    expected_types: list[str]
+    min_docs: int
+    is_inbox: bool
+    dry_run: NotRequired[bool]
+
+
+class NodeStatPayload(NodePayload):
+    doc_count: int
+    under_filled: bool
+
+
+class TreePayload(TypedDict):
+    nodes: list[NodeStatPayload]
+    unplaced: int
+    seeded: bool
+
+
+class UnplacedPayload(TypedDict):
+    count: int
+    doc_keys: list[str]
+
+
+class TreeInitPayload(TypedDict):
+    created: list[NodePayload]
+    created_count: int
+    dry_run: NotRequired[bool]
+
+
+class UnplacedDoc(TypedDict):
+    doc_key: str
+    reason: str
+
+
+class ClassifyPayload(TypedDict):
+    placed: int
+    unplaced: int
+    by_node: dict[str, int]
+    unplaced_docs: list[UnplacedDoc]
+    dry_run: NotRequired[bool]
+
+
+class SetNodePayload(TypedDict):
+    doc_key: str
+    node_key: str | None
+    dry_run: NotRequired[bool]
+
+
+class NodeDeletePayload(TypedDict):
+    node_key: str
+    moved: int
+    reassign_to: str | None
+    dry_run: NotRequired[bool]
+
+
+def _node_to_dict(node: DocNode) -> NodePayload:
     return {
         "node_key": node.node_key,
         "title": node.title,
@@ -35,18 +95,19 @@ def _node_to_dict(node: DocNode) -> dict[str, Any]:
     }
 
 
-def _stat_to_dict(stat: NodeStat) -> dict[str, Any]:
-    out = _node_to_dict(stat.node)
-    out["doc_count"] = stat.doc_count
-    out["under_filled"] = stat.under_filled
-    return out
+def _stat_to_dict(stat: NodeStat) -> NodeStatPayload:
+    return {
+        **_node_to_dict(stat.node),
+        "doc_count": stat.doc_count,
+        "under_filled": stat.under_filled,
+    }
 
 
 def register(mcp: FastMCP) -> None:
     """Register doc_tree_* / doc_node_* tools on the given FastMCP instance."""
 
     @mcp.tool(name="doc_tree_get")
-    def doc_tree_get(project: str) -> dict[str, Any]:
+    def doc_tree_get(project: str) -> TreePayload:
         """Documentation tree: sections with document counts, plus what is unplaced.
 
         `unplaced` counts documents with no section — the Inbox. A non-zero
@@ -67,7 +128,7 @@ def register(mcp: FastMCP) -> None:
             }
 
     @mcp.tool(name="doc_tree_unplaced")
-    def doc_tree_unplaced(project: str) -> dict[str, Any]:
+    def doc_tree_unplaced(project: str) -> UnplacedPayload:
         """Documents that are not filed into any section yet — the Inbox queue."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_tree_service as tree
@@ -83,7 +144,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TreeInitPayload:
         """Seed the default section tree. Idempotent: existing keys are left alone.
 
         Returns the sections it created — an empty list means the tree was
@@ -96,7 +157,7 @@ def register(mcp: FastMCP) -> None:
         with transactional(sf, commit=not dry_run) as session:
             project_id = require_project_id(session, project)
             created = tree.init_tree(session, project_id=project_id, author=author)
-            out: dict[str, Any] = {
+            out: TreeInitPayload = {
                 "created": [_node_to_dict(n) for n in created],
                 "created_count": len(created),
             }
@@ -110,7 +171,7 @@ def register(mcp: FastMCP) -> None:
         dry_run: bool = True,
         only_unplaced: bool = True,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> ClassifyPayload:
         """File documents into sections by the deterministic rules.
 
         `dry_run=True` (the default) computes the placement and writes nothing.
@@ -130,7 +191,7 @@ def register(mcp: FastMCP) -> None:
                 dry_run=dry_run,
                 only_unplaced=only_unplaced,
             )
-            out: dict[str, Any] = {
+            out: ClassifyPayload = {
                 "placed": len(report.placed),
                 "unplaced": len(report.unplaced),
                 "by_node": report.by_node,
@@ -149,7 +210,7 @@ def register(mcp: FastMCP) -> None:
         node_key: str | None = None,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SetNodePayload:
         """File one document into a section. `node_key=null` returns it to the Inbox."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_tree_service as tree
@@ -164,7 +225,7 @@ def register(mcp: FastMCP) -> None:
                 node_key=node_key,
                 author=author,
             )
-            out: dict[str, Any] = {
+            out: SetNodePayload = {
                 "doc_key": doc_key,
                 "node_key": node.node_key if node is not None else None,
             }
@@ -183,7 +244,7 @@ def register(mcp: FastMCP) -> None:
         min_docs: int = 0,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> NodePayload:
         """Add a section to the tree. `intent` says what belongs in it — write it."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_tree_service as tree
@@ -202,7 +263,7 @@ def register(mcp: FastMCP) -> None:
                 min_docs=min_docs,
                 author=author,
             )
-            out = _node_to_dict(node)
+            out: NodePayload = {**_node_to_dict(node)}
         if dry_run:
             out["dry_run"] = True
         return out
@@ -217,7 +278,7 @@ def register(mcp: FastMCP) -> None:
         min_docs: int | None = None,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> NodePayload:
         """Edit a section. Omitted fields are left as they are; a no-op writes nothing."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import doc_tree_service as tree
@@ -235,7 +296,7 @@ def register(mcp: FastMCP) -> None:
                 min_docs=min_docs,
                 author=author,
             )
-            out = _node_to_dict(node)
+            out: NodePayload = {**_node_to_dict(node)}
         if dry_run:
             out["dry_run"] = True
         return out
@@ -248,7 +309,7 @@ def register(mcp: FastMCP) -> None:
         force: bool = False,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> NodeDeletePayload:
         """Remove a section.
 
         A section holding documents is not dropped silently: pass `reassign_to`
@@ -268,7 +329,7 @@ def register(mcp: FastMCP) -> None:
                 force=force,
                 author=author,
             )
-            out: dict[str, Any] = {
+            out: NodeDeletePayload = {
                 "node_key": node_key,
                 "moved": moved,
                 "reassign_to": reassign_to,

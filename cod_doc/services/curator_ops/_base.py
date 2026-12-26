@@ -1,6 +1,6 @@
 """Контракт операции реестра CURATOR_OPS (ASI-032, RFC 37 §14.3 и §22.2).
 
-Лист пакета: только stdlib и typing, чтобы модули операций и сам реестр
+Лист пакета: только stdlib, typing и pydantic, чтобы модули операций и сам реестр
 импортировали его без колец.
 
 У операции три половины:
@@ -22,27 +22,32 @@
 from __future__ import annotations
 
 import difflib
+from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import wraps
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
+
+from pydantic import TypeAdapter, ValidationError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
+    from enum import StrEnum
 
     from sqlalchemy.orm import Session
 
-Args = dict[str, Any]
+    from cod_doc.domain.ids import ProjectId
+
 HeadKind = Literal["revision", "token", "none"]
 
 _ID_CHARS = 8
-_ARGS_AT = 2  # сигнатура половин: (session, project_id, args, …)
 
 
 class CuratorOpError(ValueError):
     """Предложение нельзя исполнить: незнакомая операция или нет её предмета."""
 
 
-def check_keys(args: Args, *, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> None:
+def check_keys(
+    args: Mapping[str, object], *, required: tuple[str, ...], optional: tuple[str, ...] = ()
+) -> None:
     """Все ``required`` на месте, посторонних ключей нет (allowlist полей)."""
     if missing := [k for k in required if k not in args]:
         raise CuratorOpError(f"нет обязательных аргументов: {missing}")
@@ -57,23 +62,36 @@ class Params:
     required: Mapping[str, str]
     optional: Mapping[str, str]
 
-    def check(self, args: Args) -> None:
+    def check(self, args: Mapping[str, object]) -> None:
         check_keys(args, required=tuple(self.required), optional=tuple(self.optional))
 
 
-def _guarded[**P, R](fn: Callable[P, R], params: Params | None) -> Callable[P, R]:
-    """Сначала allowlist ``params``, если задан; оставшийся ``KeyError`` — ``CuratorOpError``."""
+def enum_arg[E: StrEnum](kind: type[E], raw: object) -> E:
+    """Значение аргумента как член ``kind``; не строка — та же ``ValueError``, что у enum."""
+    if not isinstance(raw, str):
+        raise ValueError(f"{raw!r} is not a valid {kind.__name__}")
+    return kind(raw)
 
-    @wraps(fn)
-    def wrapper(*a: P.args, **kw: P.kwargs) -> R:
-        if params is not None:
-            params.check(a[_ARGS_AT] if len(a) > _ARGS_AT else kw["args"])  # type: ignore[arg-type]
-        try:
-            return fn(*a, **kw)
-        except KeyError as exc:
-            raise CuratorOpError(f"нет обязательного аргумента {exc.args[0]!r}") from None
 
-    return wrapper
+@contextmanager
+def _missing_argument() -> Iterator[None]:
+    """Оставшийся ``KeyError`` — ``CuratorOpError``."""
+    try:
+        yield
+    except KeyError as exc:
+        raise CuratorOpError(f"нет обязательного аргумента {exc.args[0]!r}") from None
+
+
+def _parse[T](kind: type[T], args: Mapping[str, object]) -> T:
+    """Сырые аргументы → ``TypedDict`` операции: только JSON-значения, чужие ключи отброшены."""
+    try:
+        return TypeAdapter(kind).validate_python(dict(args))
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        name = ".".join(str(part) for part in error["loc"][:1])
+        if error["type"] == "missing":
+            raise CuratorOpError(f"нет обязательного аргумента {name!r}") from None
+        raise CuratorOpError(f"аргумент {name!r} — не JSON-значение") from None
 
 
 def field_diff(label: str, old: str | None, new: str | None) -> str:
@@ -98,17 +116,74 @@ class ApplyContext:
         return f"{text} (предложил {self.proposed_by})" if self.proposed_by else text
 
 
+class CuratorOp(Protocol):
+    """Операция реестра глазами исполнителя: аргументы ещё не разобраны."""
+
+    @property
+    def head_kind(self) -> HeadKind: ...
+
+    @property
+    def params(self) -> Params: ...
+
+    @property
+    def subject_keys(self) -> tuple[str, ...]:
+        """Ключи args, задающие предмет правки; их нельзя менять при правке (ASI-038)."""
+        ...
+
+    def head(
+        self, session: Session, project_id: ProjectId, args: Mapping[str, object]
+    ) -> str | None: ...
+
+    def preview(
+        self, session: Session, project_id: ProjectId, args: Mapping[str, object]
+    ) -> str: ...
+
+    def apply(
+        self,
+        session: Session,
+        project_id: ProjectId,
+        args: Mapping[str, object],
+        author: str,
+        ctx: ApplyContext,
+    ) -> Mapping[str, object]: ...
+
+
 @dataclass(frozen=True, slots=True)
-class CuratorOp:
-    head: Callable[[Session, int, Args], str | None]
-    apply: Callable[[Session, int, Args, str, ApplyContext], dict[str, Any]]
-    preview: Callable[[Session, int, Args], str]
+class Op[HeadT, ArgsT]:
+    """Операция с типом аргументов: ``preview`` и ``apply`` видят один ``ArgsT``.
+
+    ``head`` читает только предмет правки (``HeadT``): в сохранённом предложении
+    остальные аргументы для него необязательны.
+    """
+
+    head_args: type[HeadT]
+    args: type[ArgsT]
+    head_fn: Callable[[Session, ProjectId, HeadT], str | None]
+    preview_fn: Callable[[Session, ProjectId, ArgsT], str]
+    apply_fn: Callable[[Session, ProjectId, ArgsT, str, ApplyContext], Mapping[str, object]]
     head_kind: HeadKind
     params: Params
-    #: Ключи args, задающие предмет правки; их нельзя менять при правке предложения (ASI-038).
     subject_keys: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
-        for name in ("head", "apply", "preview"):
-            checked = self.params if name != "head" else None
-            object.__setattr__(self, name, _guarded(getattr(self, name), checked))
+    def head(
+        self, session: Session, project_id: ProjectId, args: Mapping[str, object]
+    ) -> str | None:
+        with _missing_argument():
+            return self.head_fn(session, project_id, _parse(self.head_args, args))
+
+    def preview(self, session: Session, project_id: ProjectId, args: Mapping[str, object]) -> str:
+        self.params.check(args)
+        with _missing_argument():
+            return self.preview_fn(session, project_id, _parse(self.args, args))
+
+    def apply(
+        self,
+        session: Session,
+        project_id: ProjectId,
+        args: Mapping[str, object],
+        author: str,
+        ctx: ApplyContext,
+    ) -> Mapping[str, object]:
+        self.params.check(args)
+        with _missing_argument():
+            return self.apply_fn(session, project_id, _parse(self.args, args), author, ctx)

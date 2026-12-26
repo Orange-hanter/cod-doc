@@ -22,6 +22,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cod_doc.domain.ids import ProjectId
+
 from .base import Base, _utcnow
 
 _PROJECT_FK = "project.row_id"
@@ -40,7 +42,7 @@ class ReplicaModel(Base):
     )
 
     uid: Mapped[str] = mapped_column(Text, primary_key=True)  # uuid7
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), nullable=False
     )
     is_self: Mapped[bool] = mapped_column(
@@ -66,7 +68,7 @@ class SyncOpModel(Base):
     )
 
     op_id: Mapped[str] = mapped_column(Text, primary_key=True)  # ULID
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), nullable=False
     )
     replica_uid: Mapped[str] = mapped_column(Text, nullable=False)
@@ -84,7 +86,7 @@ class ChangesetModel(Base):
     __tablename__ = "changeset"
 
     sha: Mapped[str] = mapped_column(Text, primary_key=True)
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), nullable=False
     )
     parents: Mapped[str] = mapped_column(Text, nullable=False)  # JSON-массив sha
@@ -99,7 +101,7 @@ class ChangesetModel(Base):
 class SyncRefModel(Base):
     __tablename__ = "sync_ref"
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), primary_key=True
     )
     remote: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -112,7 +114,7 @@ class SyncRefModel(Base):
 class SyncLeaseModel(Base):
     __tablename__ = "sync_lease"
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), primary_key=True
     )
     prefix: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -129,7 +131,7 @@ class EntityAliasModel(Base):
         CheckConstraint("reason IN ('pinned','merged')", name="ck_entity_alias_reason"),
     )
 
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), primary_key=True
     )
     entity_kind: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -172,7 +174,7 @@ class SyncConflictModel(Base):
     )
 
     uid: Mapped[str] = mapped_column(Text, primary_key=True)  # uuid7
-    project_id: Mapped[int] = mapped_column(
+    project_id: Mapped[ProjectId] = mapped_column(
         Integer, ForeignKey(_PROJECT_FK, ondelete="CASCADE"), nullable=False
     )
     entity_kind: Mapped[str] = mapped_column(Text, nullable=False)

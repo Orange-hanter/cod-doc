@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory, task_to_dict
+from cod_doc.mcp.tools._params import one_of
+from cod_doc.services.plan_service import (
+    ChainEntryPayload,
+    DerivedStatus,
+    PlanAuditPayload,
+    PlanSummaryPayload,
+)
+from cod_doc.services.serializers import TaskPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from sqlalchemy.orm import Session
 
-    from cod_doc.services.plan_service import PlanProgress
+    from cod_doc.domain.ids import ProjectId
 
 
-def _require_plan_id(session: Any, project_id: int, plan_scope: str) -> int:
+def _require_plan_id(session: Session, project_id: ProjectId, plan_scope: str) -> int:
     """``row_id`` плана ``plan_scope`` в проекте ``project_id``; иначе ``ValueError``.
 
     Делегирует ``plan_service.require_plan_in_project``: текст ошибки
@@ -28,31 +37,65 @@ def _require_plan_id(session: Any, project_id: int, plan_scope: str) -> int:
         raise ValueError(str(exc)) from None
 
 
-def _progress_to_dict(progress: PlanProgress, *, with_sections: bool) -> dict[str, Any]:
-    """Строка плана для ``plan_progress``: одна форма на оба режима тула."""
-    out: dict[str, Any] = {
-        "scope": progress.scope,
-        "total": progress.total,
-        "done": progress.done,
-        "in_progress": progress.in_progress,
-        "cancelled": progress.cancelled,
-        "remaining": progress.remaining,
-        "status": progress.status.value,
-    }
-    if with_sections:
-        out["sections"] = [
-            {
-                "letter": s.letter,
-                "title": s.title,
-                "total": s.total,
-                "done": s.done,
-                "cancelled": s.cancelled,
-                "remaining": s.remaining,
-                "status": s.status.value,
-            }
-            for s in progress.sections
-        ]
-    return out
+class SeededSectionPayload(TypedDict):
+    section_id: int | None
+    letter: str
+    title: str
+    slug: str
+    position: int
+
+
+class SectionListPayload(SeededSectionPayload):
+    plan_scope: str
+    task_count: int
+    done_count: int
+
+
+class SectionPositionPayload(TypedDict):
+    letter: str
+    position: int
+
+
+class SectionMovePayload(TypedDict):
+    plan_scope: str
+    letter: str
+    order: list[SectionPositionPayload]
+
+
+class PlanMovePayload(TypedDict):
+    scope: str
+    order: list[str]
+
+
+class SectionDeletePayload(TypedDict):
+    plan_scope: str
+    letter: str
+    deleted: bool
+    reassign_to: str | None
+    moved_tasks: int
+
+
+class PlanFreezePayload(TypedDict):
+    frozen_doc_key: str
+    document_id: int | None
+    title: str
+
+
+class PlanReadyPayload(TypedDict):
+    tasks: list[TaskPayload]
+    skipped_foreign: int
+
+
+class CriticalPathPayload(TypedDict):
+    length: int
+    task_ids: list[str]
+    chain: list[ChainEntryPayload]
+
+
+def _position(raw: object) -> int:
+    if not isinstance(raw, (int, float, str)):
+        raise ValueError(f"section position must be an integer (got {raw!r})")
+    return int(raw)
 
 
 def register(mcp: FastMCP) -> None:
@@ -63,11 +106,11 @@ def register(mcp: FastMCP) -> None:
         project: str,
         scope: str,
         principle: str = "from-rfc",
-        sections: list[dict[str, Any]] | None = None,
+        sections: list[dict[str, object]] | None = None,
         author: str = "mcp",
         reason: str | None = None,
         id_prefix: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a new Plan in the project, optionally with initial sections.
 
         Closes cycle-2 gap G1 (PCA-901): no MCP-API for bootstrapping a plan.
@@ -119,7 +162,7 @@ def register(mcp: FastMCP) -> None:
                 id_prefix=id_prefix,
             )
 
-            seeded: list[dict[str, Any]] = []
+            seeded: list[SeededSectionPayload] = []
             warnings: list[str] = []
             for index, spec in enumerate(sections or []):
                 if not spec.get("letter") or not spec.get("title"):
@@ -135,7 +178,7 @@ def register(mcp: FastMCP) -> None:
                     letter=str(spec["letter"]),
                     title=title,
                     slug=None if raw_slug is None else str(raw_slug),
-                    position=int(spec.get("position", index)),
+                    position=_position(spec.get("position", index)),
                     author=author,
                     reason=reason,
                 )
@@ -152,7 +195,7 @@ def register(mcp: FastMCP) -> None:
                     }
                 )
 
-            out: dict[str, Any] = {
+            out: dict[str, object] = {
                 "plan_id": plan.row_id,
                 "scope": plan.scope,
                 "principle": plan.principle,
@@ -169,7 +212,7 @@ def register(mcp: FastMCP) -> None:
         plan_scope: str,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> PlanFreezePayload:
         """COD-052: snapshot a plan's current projection into a frozen Document.
 
         Renders Progress Overview / Next Batch / Dependency Graph and stores
@@ -194,7 +237,9 @@ def register(mcp: FastMCP) -> None:
         }
 
     @mcp.tool(name="plan_list")
-    def plan_list(project: str, status: str | None = None) -> list[dict[str, Any]]:
+    def plan_list(
+        project: str, status: Annotated[str, one_of(DerivedStatus)] | None = None
+    ) -> list[PlanSummaryPayload]:
         """List the project's plans with progress counters (RFC 27 F8, AFT-007).
 
         Answers «which plans exist» without guessing ``plan_scope``. Before
@@ -219,7 +264,7 @@ def register(mcp: FastMCP) -> None:
             return plan_service.list_plans_summary(session, project_id, status=status)
 
     @mcp.tool(name="plan_sections_list")
-    def plan_sections_list(project: str, plan_scope: str | None = None) -> list[dict[str, Any]]:
+    def plan_sections_list(project: str, plan_scope: str | None = None) -> list[SectionListPayload]:
         """List plan sections with task counts (PCA-941, RFC 27 F8).
 
         Closes a discoverability gap: ``task_create`` under a plan needs a
@@ -296,7 +341,7 @@ def register(mcp: FastMCP) -> None:
         dry_run: bool = False,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Append a section to an existing plan.
 
         Closes cycle-2 gap G1 (PCA-901), section-create half. Position
@@ -339,7 +384,7 @@ def register(mcp: FastMCP) -> None:
                 raise ValueError(
                     f"Section letter '{letter}' already exists in plan '{plan_scope}'."
                 ) from None
-            out: dict[str, Any] = {
+            out: dict[str, object] = {
                 "section_id": sec.row_id,
                 "plan_scope": plan_scope,
                 "letter": sec.letter,
@@ -365,7 +410,7 @@ def register(mcp: FastMCP) -> None:
         doc_id: int | None = None,
         adopt: bool = False,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Edit a plan section through ``plan_service.update_section``.
 
         ``None`` means "leave this field as it is". A repeat call that changes
@@ -398,7 +443,7 @@ def register(mcp: FastMCP) -> None:
                 doc_id=doc_id,
                 adopt=adopt,
             )
-            out: dict[str, Any] = {
+            out: dict[str, object] = {
                 "section_id": sec.row_id,
                 "plan_scope": plan_scope,
                 "letter": sec.letter,
@@ -425,7 +470,7 @@ def register(mcp: FastMCP) -> None:
         after: str | None = None,
         position: int | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> SectionMovePayload:
         """Move a plan section through ``plan_service.move_section``.
 
         Pass exactly one of ``before`` / ``after`` (letter of another section
@@ -467,7 +512,7 @@ def register(mcp: FastMCP) -> None:
         after: str | None = None,
         author: str = "mcp",
         reason: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> PlanMovePayload:
         """Move a plan in the project queue through ``plan_service.move_plan`` (RFC 36).
 
         Plan order (``plan.rank``) is the order of ``plan_list`` and of the
@@ -503,7 +548,7 @@ def register(mcp: FastMCP) -> None:
         reason: str,
         reassign_to: str | None = None,
         author: str = "mcp",
-    ) -> dict[str, Any]:
+    ) -> SectionDeletePayload:
         """Delete a plan section through ``plan_service.delete_section``.
 
         An empty section is deleted at once. A section holding tasks is
@@ -541,7 +586,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(name="plan_progress")
     def plan_progress(
         project: str, plan_scope: str | None = None, by_section: bool = False
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Return derived progress: total/done/cancelled/remaining per plan and section.
 
         Two modes (RFC 27 F8):
@@ -576,11 +621,11 @@ def register(mcp: FastMCP) -> None:
                 )
                 return {
                     "project": project,
-                    "plans": [_progress_to_dict(p, with_sections=by_section) for p in plans],
+                    "plans": [p.to_payload(with_sections=by_section) for p in plans],
                 }
             plan_id = _require_plan_id(session, project_id, plan_scope)
             progress = plan_service.recalc(session, plan_id, project_id=project_id)
-        return _progress_to_dict(progress, with_sections=True)
+        return dict(progress.to_payload(with_sections=True))
 
     @mcp.tool(name="plan_ready")
     def plan_ready(
@@ -589,7 +634,7 @@ def register(mcp: FastMCP) -> None:
         limit: int = 10,
         include_body: bool = False,
         local_only: bool = True,
-    ) -> dict[str, Any]:
+    ) -> PlanReadyPayload:
         """List tasks ready to start: pending with all blocking deps done, priority-ordered.
 
         One plan only: the project queue does not affect this order. Project-wide
@@ -626,7 +671,7 @@ def register(mcp: FastMCP) -> None:
         return {"tasks": items, "skipped_foreign": batch.skipped_foreign}
 
     @mcp.tool(name="plan_audit")
-    def plan_audit(project: str, plan_scope: str) -> dict[str, Any]:
+    def plan_audit(project: str, plan_scope: str) -> PlanAuditPayload:
         """Run integrity checks: cycle detection + done-drift.
         Returns cycles (task_id lists) and done tasks with unfinished blocking deps.
         """
@@ -638,12 +683,7 @@ def register(mcp: FastMCP) -> None:
             project_id = require_project_id(session, project)
             plan_id = _require_plan_id(session, project_id, plan_scope)
             report = plan_service.audit(session, plan_id, project_id=project_id)
-        return {
-            "issues_total": report.issues_total,
-            "cycles": report.cycles,
-            "done_with_unfinished_blocks": report.done_with_unfinished_blocks,
-            "critical_path_length": report.critical_path_length,
-        }
+        return report.to_payload()
 
     @mcp.tool(name="plan_export")
     def plan_export(project: str, plan_scope: str) -> dict[str, str]:
@@ -660,7 +700,7 @@ def register(mcp: FastMCP) -> None:
             return plan_service.export(session, plan_id, project_id=project_id)
 
     @mcp.tool(name="plan_critical_path")
-    def plan_critical_path(project: str, plan_scope: str) -> dict[str, Any]:
+    def plan_critical_path(project: str, plan_scope: str) -> CriticalPathPayload:
         """Return the longest sequential dependency chain in the plan."""
         from cod_doc.infra.db import transactional
         from cod_doc.services import plan_service
@@ -673,19 +713,11 @@ def register(mcp: FastMCP) -> None:
         return {
             "length": result.length,
             "task_ids": result.task_ids,
-            "chain": [
-                {
-                    "task_id": e.task_id,
-                    "title": e.title,
-                    "status": e.status.value,
-                    "depth": e.depth,
-                }
-                for e in result.chain
-            ],
+            "chain": [e.to_payload() for e in result.chain],
         }
 
     @mcp.tool(name="plan_forward_chain")
-    def plan_forward_chain(project: str, task_id: str) -> list[dict[str, Any]]:
+    def plan_forward_chain(project: str, task_id: str) -> list[ChainEntryPayload]:
         """Return prerequisites of task_id: tasks that must complete BEFORE it.
         Each entry has task_id, title, status, depth (1 = direct prerequisite).
         """
@@ -701,13 +733,10 @@ def register(mcp: FastMCP) -> None:
                 )
         except TaskNotFoundInPlanError:
             raise ValueError(f"Task '{task_id}' not found.") from None
-        return [
-            {"task_id": e.task_id, "title": e.title, "status": e.status.value, "depth": e.depth}
-            for e in chain
-        ]
+        return [e.to_payload() for e in chain]
 
     @mcp.tool(name="plan_reverse_chain")
-    def plan_reverse_chain(project: str, task_id: str) -> list[dict[str, Any]]:
+    def plan_reverse_chain(project: str, task_id: str) -> list[ChainEntryPayload]:
         """Return dependents of task_id: tasks that become unblocked when it completes.
         Each entry has task_id, title, status, depth (1 = directly unblocked).
         """
@@ -723,7 +752,4 @@ def register(mcp: FastMCP) -> None:
                 )
         except TaskNotFoundInPlanError:
             raise ValueError(f"Task '{task_id}' not found.") from None
-        return [
-            {"task_id": e.task_id, "title": e.title, "status": e.status.value, "depth": e.depth}
-            for e in chain
-        ]
+        return [e.to_payload() for e in chain]

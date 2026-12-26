@@ -50,7 +50,8 @@ def adr_graph(ctx: click.Context, project: str, fmt: str) -> None:
     for edge in graph["edges"]:
         from_id = edge["from"].replace("-", "_")
         to_id = edge["to"].replace("-", "_")
-        label = f"|{edge['reason'][:30]}|" if edge.get("reason") else ""
+        reason = edge["reason"]
+        label = f"|{reason[:30]}|" if reason else ""
         lines.append(f"  {from_id} -->{label} {to_id}")
     lines.append("```")
     console.print("\n".join(lines))

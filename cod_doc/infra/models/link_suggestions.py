@@ -7,9 +7,10 @@ from datetime import datetime  # noqa: TC003 — runtime use by Mapped[datetime]
 from sqlalchemy import DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, _utcnow
+from cod_doc.domain.entities import SuggestionState
 
-_SUGGESTION_STATES = ("pending", "accepted", "rejected")
+from .base import Base, _utcnow
+from .types import StrEnumType
 
 
 class LinkSuggestionModel(Base):
@@ -31,7 +32,9 @@ class LinkSuggestionModel(Base):
     to_section_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     score: Mapped[float] = mapped_column(Float, nullable=False)
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON blob
-    state: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    state: Mapped[SuggestionState] = mapped_column(
+        StrEnumType(SuggestionState, 16), nullable=False, default=SuggestionState.PENDING
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

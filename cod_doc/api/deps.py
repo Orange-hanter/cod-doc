@@ -10,15 +10,16 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, TypedDict
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import (
     SchemaMismatchError,
     assert_schema_head,
@@ -35,9 +36,16 @@ from cod_doc.services.project_lookup import find_project_id
 logger = logging.getLogger("cod_doc.api")
 
 # Runtime-состояние (задаётся в lifespan)
-_daemon_task: asyncio.Task[Any] | None = None
+_daemon_task: asyncio.Task[object] | None = None
 _config: Config | None = None
-webhook_registry: dict[str, dict[str, Any]] = {}
+
+
+class WebhookEntry(TypedDict):
+    project: str
+    secret: str
+
+
+webhook_registry: dict[str, WebhookEntry] = {}
 
 
 def set_config(cfg: Config) -> None:
@@ -45,12 +53,12 @@ def set_config(cfg: Config) -> None:
     _config = cfg
 
 
-def set_daemon_task(task: asyncio.Task[Any] | None) -> None:
+def set_daemon_task(task: asyncio.Task[object] | None) -> None:
     global _daemon_task
     _daemon_task = task
 
 
-def get_daemon_task() -> asyncio.Task[Any] | None:
+def get_daemon_task() -> asyncio.Task[object] | None:
     return _daemon_task
 
 
@@ -342,7 +350,7 @@ def dispose_all_engines() -> None:
     dispose_cached_engines()
 
 
-def get_project_db(slug: str) -> Iterator[tuple[Session, int]]:
+def get_project_db(slug: str) -> Iterator[tuple[Session, ProjectId]]:
     """FastAPI dependency: yield (Session, project_db_id) or raise HTTPException.
 
     404 — проекта нет либо его БД не инициализирована; 503 с
@@ -374,8 +382,12 @@ def get_project_db(slug: str) -> Iterator[tuple[Session, int]]:
         session.close()
 
 
+#: Зависимость «сессия + проект из URL»: одна на все страницы и роуты.
+ProjectDb = Annotated[tuple[Session, ProjectId], Depends(get_project_db)]
+
+
 @contextmanager
-def try_open_project_db(slug: str) -> Iterator[tuple[Session | None, int | None]]:
+def try_open_project_db(slug: str) -> Iterator[tuple[Session | None, ProjectId | None]]:
     """Graceful context manager: yield (None, None) if DB unavailable.
 
     Used by list pages that show a 'DB not initialized' warning instead of 404.

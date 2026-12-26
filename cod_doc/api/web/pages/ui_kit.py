@@ -9,7 +9,7 @@ pencil-файле редизайна). Страница не читает БД: 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -18,11 +18,28 @@ from cod_doc.api.web.templates_env import templates
 
 router = APIRouter()
 
+
 # Образцы для строк: длины взяты по максимумам живых БД (narrative до 245
 # знаков, заголовок задачи до 170), чтобы line-clamp было видно сразу.
 # Кортежи, а не списки: модульные образцы живут весь процесс, и случайная
 # мутация из роута должна падать сразу, а не копиться между запросами.
-_STORIES: tuple[dict[str, Any], ...] = (
+class SampleStory(TypedDict):
+    id: str
+    narrative: str
+    status: str
+    priority: str
+    tasks_done: int
+    tasks_total: int
+
+
+class SampleTask(TypedDict):
+    id: str
+    title: str
+    status: str
+    who: str
+
+
+_STORIES: tuple[SampleStory, ...] = (
     {
         "id": "US-201",
         "narrative": (
@@ -49,19 +66,19 @@ _STORIES: tuple[dict[str, Any], ...] = (
         "tasks_total": 4,
     },
     *(
-        {
-            "id": f"US-{190 + i}",
-            "narrative": "Как агентство, я хочу видеть статус своей заявки и срок ответа партнёра",
-            "status": "accepted",
-            "priority": "medium",
-            "tasks_done": i,
-            "tasks_total": 6,
-        }
+        SampleStory(
+            id=f"US-{190 + i}",
+            narrative="Как агентство, я хочу видеть статус своей заявки и срок ответа партнёра",
+            status="accepted",
+            priority="medium",
+            tasks_done=i,
+            tasks_total=6,
+        )
         for i in range(6)
     ),
 )
 
-_TASKS: tuple[dict[str, Any], ...] = (
+_TASKS: tuple[SampleTask, ...] = (
     {
         "id": "KIT-010",
         "title": (

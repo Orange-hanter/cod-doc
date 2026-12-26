@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy.orm import Session
 
-from cod_doc.api.deps import get_config, get_project, get_project_db
+from cod_doc.api.deps import ProjectDb, get_config, get_project
 from cod_doc.api.web.assist_ui import SCREEN_SEARCH, assist_target, assist_ui
 from cod_doc.api.web.navigation import hit_url
 from cod_doc.api.web.snippets import fts_snippet
@@ -24,7 +22,7 @@ router = APIRouter()
 def search_page(
     request: Request,
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
     q: str = "",
     scope: str | None = None,
     limit: int = 20,
@@ -42,7 +40,7 @@ def search_page(
     proj = get_project(slug)
     session, project_id = db
 
-    result: dict[str, Any] | None = None
+    result: search_service.SearchResult | None = None
     error_message = index_error
     if q.strip():
         try:
@@ -85,7 +83,7 @@ def search_page(
 @router.post("/p/{slug}/search/reindex")
 def search_reindex(
     slug: str,
-    db: Annotated[tuple[Session, int], Depends(get_project_db)],
+    db: ProjectDb,
 ) -> RedirectResponse:
     """Rebuild FTS index for this project."""
     session, project_id = db

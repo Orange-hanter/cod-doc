@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 console = Console()
 
@@ -473,7 +474,7 @@ def sync_export_pending(ctx: click.Context, project: str, out: Path | None) -> N
     click.echo(f"{epochs.pending_phrase(count)} выгружено в {out}", err=True)
 
 
-def _project_id(session: Session, project: str) -> int:
+def _project_id(session: Session, project: str) -> ProjectId:
     from cod_doc.services.project_lookup import require_project_id
 
     try:

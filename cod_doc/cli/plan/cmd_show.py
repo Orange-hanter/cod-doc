@@ -35,28 +35,7 @@ def plan_show(ctx: click.Context, plan_scope: str, project: str, as_json: bool) 
     if as_json:
         click.echo(
             _json.dumps(
-                {
-                    "plan_id": progress.plan_id,
-                    "scope": progress.scope,
-                    "total": progress.total,
-                    "done": progress.done,
-                    "in_progress": progress.in_progress,
-                    "cancelled": progress.cancelled,
-                    "remaining": progress.remaining,
-                    "status": progress.status.value,
-                    "sections": [
-                        {
-                            "letter": s.letter,
-                            "title": s.title,
-                            "total": s.total,
-                            "done": s.done,
-                            "cancelled": s.cancelled,
-                            "remaining": s.remaining,
-                            "status": s.status.value,
-                        }
-                        for s in progress.sections
-                    ],
-                },
+                {"plan_id": progress.plan_id, **progress.to_payload(with_sections=True)},
                 indent=2,
             )
         )

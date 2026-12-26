@@ -12,6 +12,8 @@ from ._types import LinkNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _section_or_raise(session: Session, section_id: int) -> SectionModel:
     model = session.get(SectionModel, section_id)
@@ -20,7 +22,7 @@ def _section_or_raise(session: Session, section_id: int) -> SectionModel:
     return model
 
 
-def _project_id_for_section(session: Session, section_id: int) -> int:
+def _project_id_for_section(session: Session, section_id: int) -> ProjectId:
     sec = _section_or_raise(session, section_id)
     doc = session.get(DocumentModel, sec.document_id)
     assert doc is not None

@@ -10,7 +10,7 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import delete, select
 
@@ -45,6 +45,9 @@ if TYPE_CHECKING:
 
     from cod_doc.agent.adapters.base import LLMAdapter
     from cod_doc.config import Config
+    from cod_doc.domain.entities import ContextChip
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.json_types import JsonValue
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
 __all__ = [
@@ -82,7 +85,7 @@ class SessionView:
     pending_proposals: tuple[str, ...]  # в фазе B пусто; заполняет ASI-038…ASI-040
 
 
-def _row(session: Session, project_id: int, session_id: str) -> AssistSessionModel:
+def _row(session: Session, project_id: ProjectId, session_id: str) -> AssistSessionModel:
     row = store.session_by_id(session, project_id, session_id)
     if row is None:
         raise AssistTargetError("session", session_id)
@@ -99,7 +102,7 @@ def _last_turn(session: Session, row: AssistSessionModel) -> AssistTurnModel | N
 
 def open(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     target: TargetRef,
     caller: policy.Caller,
@@ -145,7 +148,7 @@ def _items(row: AssistSessionModel) -> tuple[ContextItem, ...]:
 
 def get(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     *,
     caller: policy.Caller,
@@ -171,7 +174,7 @@ def get(
 
 def list_sessions(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     caller: policy.Caller,
     cfg: Config,
@@ -196,7 +199,7 @@ def list_sessions(
 
 
 def own_project_session_id(
-    session: Session, project_id: int, *, caller: policy.Caller, cfg: Config
+    session: Session, project_id: ProjectId, *, caller: policy.Caller, cfg: Config
 ) -> str | None:
     """Открытая сессия ``project`` вызывающего — та, в которую запишет его ход (ASI-076).
 
@@ -208,8 +211,8 @@ def own_project_session_id(
 
 
 def _new_chip(
-    session: Session, project_id: int, raw: str, caller: policy.Caller, cfg: Config
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, raw: str, caller: policy.Caller, cfg: Config
+) -> ContextChip:
     try:
         parsed = parse_ref(raw)
     except RefSyntaxError as exc:
@@ -228,7 +231,7 @@ def _new_chip(
 
 def context_set(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     *,
     caller: policy.Caller,
@@ -245,7 +248,7 @@ def context_set(
     )  # fmt: skip
     if row.status != AssistSessionStatus.OPEN.value:
         raise AssistSessionClosedError(session_id)
-    chips = [dict(c) for c in row.context_json]
+    chips = [c.copy() for c in row.context_json]
     for ref in remove:
         chip = next((c for c in chips if c["ref"] == ref), None)
         if chip is None:
@@ -302,7 +305,7 @@ def _close(
 ) -> None:
     """Общая запись закрытия для ``close`` и ``sweep``: итог, реплика ``summary``, событие, индекс."""
     text = (summary or "").strip()[:SUMMARY_CHARS] or _deterministic_summary(session, row)
-    row.status = AssistSessionStatus.CLOSED.value
+    row.status = AssistSessionStatus.CLOSED
     row.closed_at = now
     row.summary = text
     store.append_message(
@@ -319,7 +322,7 @@ def _close(
 
 def close(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     *,
     caller: policy.Caller,
@@ -343,7 +346,7 @@ def close(
 
 async def summarize(
     session_factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
     session_id: str,
     *,
     caller: policy.Caller,
@@ -425,18 +428,18 @@ class SweepResult:
 _FINISHED_STOPS: Final = ("answered", "clarify", "max_steps")
 
 
-def _slim_evidence(payload: object) -> list[dict[str, Any]] | None:
+def _slim_evidence(payload: object) -> list[JsonValue] | None:
     """``[{id, ref, revision}]``; ``None`` — сводить уже нечего."""
     if not isinstance(payload, list):
         return None
-    slim = [
+    slim: list[JsonValue] = [
         {k: e.get(k) for k in ("id", "ref", "revision")} for e in payload if isinstance(e, dict)
     ]
     return None if slim == payload else slim
 
 
 def sweep(
-    session: Session, project_id: int, *, cfg: Config, now: datetime | None = None
+    session: Session, project_id: ProjectId, *, cfg: Config, now: datetime | None = None
 ) -> SweepResult:
     """Закрыть простаивающие сессии, удалить просроченные, ужать служебные реплики (§12.5).
 
@@ -468,7 +471,7 @@ def sweep(
             _close(session, row, summary=None, closed_by="system", now=now, cfg=cfg)
             closed += 1
         else:
-            row.status = AssistSessionStatus.ABANDONED.value
+            row.status = AssistSessionStatus.ABANDONED
             row.closed_at = now
             abandoned += 1
 

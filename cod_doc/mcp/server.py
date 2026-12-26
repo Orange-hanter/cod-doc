@@ -20,6 +20,7 @@ from mcp.server.fastmcp import FastMCP
 
 from cod_doc.logging_config import get_logger, setup_logging
 from cod_doc.mcp.profiles import VALID_PROFILES, keep_tool
+from cod_doc.mcp.sparse_output import use_pydantic_typeddicts
 from cod_doc.mcp.tools import (
     _workspace,
     activity_tools,
@@ -137,6 +138,7 @@ for _module in (
     assist_tools,
 ):
     _module.register(mcp)
+use_pydantic_typeddicts(mcp)
 
 
 _log = get_logger("mcp.profile")

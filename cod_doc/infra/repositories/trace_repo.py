@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -15,12 +15,14 @@ from .base import BaseRepository
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cod_doc.domain.entities import ToolCallTrace
+
 
 class TraceCallRepository(BaseRepository[TraceCall, TraceCallModel]):
     model_cls = TraceCallModel
 
     def _to_domain(self, model: TraceCallModel) -> TraceCall:
-        tool_calls: list[dict[str, Any]] | None = None
+        tool_calls: list[ToolCallTrace] | None = None
         if model.tool_calls:
             try:
                 tool_calls = json.loads(model.tool_calls)

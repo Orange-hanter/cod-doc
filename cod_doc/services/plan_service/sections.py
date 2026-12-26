@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import PlanSection
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import StorySectionModel
 
 
@@ -99,7 +100,7 @@ def _diff(op: str, **fields: object) -> str:
 def create_plan(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scope: str,
     principle: str | None,
     author: str,
@@ -160,7 +161,7 @@ def create_plan(
 def move_plan(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     author: str,
     before: str | None = None,
@@ -237,7 +238,7 @@ def move_plan(
 def create_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     letter: str,
     title: str,
@@ -335,7 +336,7 @@ def create_section(
 def update_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     letter: str,
     author: str,
@@ -439,7 +440,7 @@ def update_section(
 def move_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     letter: str,
     author: str,
@@ -552,7 +553,7 @@ def move_section(
 def delete_section(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     plan_scope: str,
     letter: str,
     author: str,
@@ -650,7 +651,7 @@ def delete_section(
     return len(moved_task_ids)
 
 
-def _require_plan(session: Session, plan_scope: str, *, project_id: int) -> PlanModel:
+def _require_plan(session: Session, plan_scope: str, *, project_id: ProjectId) -> PlanModel:
     # scope уникален в проекте (STO-018, миграция 0047): без project_id в
     # hub-БД с одинаковым scope в двух проектах запрос дал бы
     # MultipleResultsFound. Чужой план не раскрывается — его просто не видно.
@@ -663,7 +664,7 @@ def _require_plan(session: Session, plan_scope: str, *, project_id: int) -> Plan
 
 
 def _require_section(
-    session: Session, plan_id: int, letter: str, *, project_id: int
+    session: Session, plan_id: int, letter: str, *, project_id: ProjectId
 ) -> PlanSectionModel:
     # Секция ищется и по плану, и по проекту плана: голый plan_id чужого
     # проекта не должен открывать его секции (STO-023).

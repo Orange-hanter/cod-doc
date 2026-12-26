@@ -47,6 +47,7 @@ from cod_doc.services.sync_service.changeset import canonical_json, decode
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import RemoteStore
 
 __all__ = ["EXCLUDED_COLUMNS", "VerifyResult", "compute", "verify"]
@@ -77,7 +78,7 @@ def _line(table: str, uid: str, fields_json: str) -> bytes:
     return canonical_json([table, uid, fields]) + b"\n"
 
 
-def compute(session: Session, project_id: int) -> str:
+def compute(session: Session, project_id: ProjectId) -> str:
     """Дайджест уезжающего состояния проекта (§3.7), hex ``sha256``."""
     h = hashlib.sha256()
     # shipped_state выдаёт строки уже в порядке (entity_kind, uid) и потоком:
@@ -99,7 +100,7 @@ def _remote_digest(
     return None if digest == _local.DIGEST_PENDING else digest
 
 
-def pending_count(session: Session, project_id: int) -> int:
+def pending_count(session: Session, project_id: ProjectId) -> int:
     """Число неупакованных операций проекта."""
     stmt = (
         select(func.count())

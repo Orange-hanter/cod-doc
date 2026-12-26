@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.json_types import JsonValue  # noqa: TC001 — pydantic читает в рантайме
 from cod_doc.infra.models import SectionModel
 from cod_doc.services import (
     comment_service,
@@ -19,12 +20,13 @@ from cod_doc.services import (
 )
 from cod_doc.services.doc_errors import SectionAlreadyExistsError
 
-from ._base import ApplyContext, Args, CuratorOp, CuratorOpError, Params
+from ._base import ApplyContext, CuratorOp, CuratorOpError, Op, Params
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Section
+    from cod_doc.domain.ids import ProjectId
 
 _TOC_TOKEN_CHARS = 16
 _DEFAULT_LEVEL = 2
@@ -50,7 +52,63 @@ def retarget_links(body: str, old: str, new: str) -> str:
     return re.sub(rf"\[\[{target}(?=[\]|#])", lambda _m: f"[[{new}", body)
 
 
-def _section(session: Session, project_id: int, args: Args) -> SectionModel:
+class DocSubject(TypedDict):
+    doc_key: JsonValue
+
+
+class SectionSubject(DocSubject):
+    anchor: JsonValue
+
+
+class LinkRetargetArgs(SectionSubject):
+    old: JsonValue
+    new: JsonValue
+
+
+class SectionPatchArgs(SectionSubject):
+    new_body: JsonValue
+    comment_ids: NotRequired[JsonValue]
+
+
+class SetNodeArgs(DocSubject):
+    node_key: JsonValue
+
+
+class SectionAddArgs(DocSubject):
+    heading: JsonValue
+    body: JsonValue
+    anchor: NotRequired[JsonValue]
+    level: NotRequired[JsonValue]
+    after_anchor: NotRequired[JsonValue]
+
+
+class SectionResult(TypedDict):
+    doc_key: JsonValue
+    anchor: JsonValue
+
+
+class LinkRetargetResult(SectionResult):
+    new: JsonValue
+
+
+class SetNodeResult(TypedDict):
+    doc_key: JsonValue
+    node_key: str | None
+
+
+class SectionAddResult(SectionResult):
+    position: int
+
+
+class _SectionPlan(NamedTuple):
+    document_id: int
+    anchor: str
+    heading: str
+    level: int
+    position: int
+
+
+def _section(session: Session, project_id: ProjectId, args: SectionSubject) -> SectionModel:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None or doc.row_id is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
@@ -64,21 +122,21 @@ def _section(session: Session, project_id: int, args: Args) -> SectionModel:
     return section
 
 
-def _section_head(session: Session, project_id: int, args: Args) -> str | None:
+def _section_head(session: Session, project_id: ProjectId, args: SectionSubject) -> str | None:
     section = _section(session, project_id, args)
     return revision_service.head_for_entity(
         session, EntityKind.SECTION, section.row_id, project_id=project_id
     )
 
 
-def _retargeted(section: SectionModel, args: Args) -> str:
+def _retargeted(section: SectionModel, args: LinkRetargetArgs) -> str:
     new_body = retarget_links(section.body, str(args["old"]), str(args["new"]))
     if new_body == section.body:
         raise CuratorOpError(f"в {args['doc_key']}#{args['anchor']} нет ссылки на {args['old']!r}")
     return new_body
 
 
-def _link_retarget_preview(session: Session, project_id: int, args: Args) -> str:
+def _link_retarget_preview(session: Session, project_id: ProjectId, args: LinkRetargetArgs) -> str:
     section = _section(session, project_id, args)
     return doc_service.section_diff(
         section.body,
@@ -89,8 +147,8 @@ def _link_retarget_preview(session: Session, project_id: int, args: Args) -> str
 
 
 def _link_retarget_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: LinkRetargetArgs, author: str, ctx: ApplyContext
+) -> LinkRetargetResult:
     section = _section(session, project_id, args)
     new_body = _retargeted(section, args)
     doc_service.patch_section(
@@ -110,20 +168,27 @@ def _link_retarget_apply(
 # --------------------------------------------------------------------- #
 
 
-def _patched_body(section: SectionModel, args: Args) -> str:
+def _patched_body(section: SectionModel, args: SectionPatchArgs) -> str:
     new_body = args.get("new_body")
     if not isinstance(new_body, str) or not new_body.strip():
         raise CuratorOpError("new_body — непустая строка")
     if new_body == section.body:
         raise CuratorOpError(f"{args['doc_key']}#{args['anchor']}: нет изменений")
-    # ASI-063: комментарии, учтённые правкой; в отпечаток предложения не входят.
-    comment_ids = args.get("comment_ids", [])
-    if not isinstance(comment_ids, list) or not all(type(c) is int for c in comment_ids):
-        raise CuratorOpError("comment_ids — список целых id комментариев")
+    _comment_ids(args)
     return new_body
 
 
-def _section_patch_preview(session: Session, project_id: int, args: Args) -> str:
+def _comment_ids(args: SectionPatchArgs) -> list[int]:
+    """ASI-063: комментарии, учтённые правкой; в отпечаток предложения не входят."""
+    comment_ids = args.get("comment_ids", [])
+    if isinstance(comment_ids, list):
+        ids = [c for c in comment_ids if type(c) is int]
+        if len(ids) == len(comment_ids):
+            return ids
+    raise CuratorOpError("comment_ids — список целых id комментариев")
+
+
+def _section_patch_preview(session: Session, project_id: ProjectId, args: SectionPatchArgs) -> str:
     section = _section(session, project_id, args)
     return doc_service.section_diff(
         section.body,
@@ -134,8 +199,8 @@ def _section_patch_preview(session: Session, project_id: int, args: Args) -> str
 
 
 def _section_patch_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: SectionPatchArgs, author: str, ctx: ApplyContext
+) -> SectionResult:
     section = _section(session, project_id, args)
     # Проверка «нет изменений» повторяется: на равном теле patch_section молча
     # ничего не пишет, и approval стал бы approved без ревизии.
@@ -150,7 +215,7 @@ def _section_patch_apply(
     )
     # ASI-063: учтённые правкой комментарии закрывает применение — одинаково из веба,
     # CLI и MCP. Чужой документ и уже закрытые пропускаются: id пришли от модели.
-    for cid in args.get("comment_ids") or ():
+    for cid in _comment_ids(args):
         c = comment_service.get(session, cid, project_id=project_id)
         if c is not None and c.document_id == section.document_id and c.status == "open":
             comment_service.update_status(
@@ -165,14 +230,14 @@ def _section_patch_apply(
 # --------------------------------------------------------------------- #
 
 
-def _document_id(session: Session, project_id: int, args: Args) -> int:
+def _document_id(session: Session, project_id: ProjectId, args: DocSubject) -> int:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None or doc.row_id is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
     return doc.row_id
 
 
-def _doc_set_node_head(session: Session, project_id: int, args: Args) -> str | None:
+def _doc_set_node_head(session: Session, project_id: ProjectId, args: DocSubject) -> str | None:
     return revision_service.head_for_entity(
         session,
         EntityKind.DOCUMENT,
@@ -181,7 +246,7 @@ def _doc_set_node_head(session: Session, project_id: int, args: Args) -> str | N
     )
 
 
-def _doc_set_node_preview(session: Session, project_id: int, args: Args) -> str:
+def _doc_set_node_preview(session: Session, project_id: ProjectId, args: SetNodeArgs) -> str:
     doc = doc_service.get(session, project_id, str(args["doc_key"]))
     if doc is None:
         raise CuratorOpError(f"документа {args['doc_key']!r} больше нет")
@@ -196,8 +261,8 @@ def _doc_set_node_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _doc_set_node_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: SetNodeArgs, author: str, ctx: ApplyContext
+) -> SetNodeResult:
     _document_id(session, project_id, args)
     node = doc_tree_service.assign(
         session,
@@ -215,12 +280,14 @@ def _doc_set_node_apply(
 # --------------------------------------------------------------------- #
 
 
-def _sections(session: Session, project_id: int, args: Args) -> tuple[int, list[Section]]:
+def _sections(
+    session: Session, project_id: ProjectId, args: DocSubject
+) -> tuple[int, list[Section]]:
     document_id = _document_id(session, project_id, args)
     return document_id, doc_service.get_sections(session, document_id, project_id=project_id)
 
 
-def _section_add_head(session: Session, project_id: int, args: Args) -> str | None:
+def _section_add_head(session: Session, project_id: ProjectId, args: DocSubject) -> str | None:
     """Токен оглавления, а не ревизия: добавление секции ревизию DOCUMENT не пишет.
 
     Меняется при добавлении, удалении, переименовании якоря и перестановке
@@ -232,9 +299,9 @@ def _section_add_head(session: Session, project_id: int, args: Args) -> str | No
 
 
 def _section_add_plan(
-    session: Session, project_id: int, args: Args
-) -> tuple[int, str, str, int, int]:
-    """Проверить аргументы; вернуть ``(document_id, anchor, heading, level, position)``."""
+    session: Session, project_id: ProjectId, args: SectionAddArgs
+) -> _SectionPlan:
+    """Проверить аргументы и посчитать якорь с позицией вставки."""
     document_id, sections = _sections(session, project_id, args)
     heading, body = args.get("heading"), args.get("body")
     if not isinstance(heading, str) or not heading.strip():
@@ -252,7 +319,7 @@ def _section_add_plan(
     after = args.get("after_anchor")
     if after is None:
         position = max(positions.values(), default=-1) + 1
-    elif after in positions:
+    elif isinstance(after, str) and after in positions:
         # Не +1: add_section ставит строку после всех с позицией не больше
         # заявленной, а +1 унёс бы её за следующую секцию.
         # shortcut: при равных position (повторная вставка за тот же якорь) новая
@@ -260,10 +327,10 @@ def _section_add_plan(
         position = positions[after]
     else:
         raise CuratorOpError(f"секции {args['doc_key']}#{after} нет")
-    return document_id, anchor, heading, level, position
+    return _SectionPlan(document_id, anchor, heading, level, position)
 
 
-def _section_add_preview(session: Session, project_id: int, args: Args) -> str:
+def _section_add_preview(session: Session, project_id: ProjectId, args: SectionAddArgs) -> str:
     # Сам add_section здесь звать нельзя: его SAVEPOINT на pysqlite внешним
     # rollback не откатывается (STO-022).
     _, anchor, heading, level, _ = _section_add_plan(session, project_id, args)
@@ -274,8 +341,8 @@ def _section_add_preview(session: Session, project_id: int, args: Args) -> str:
 
 
 def _section_add_apply(
-    session: Session, project_id: int, args: Args, author: str, ctx: ApplyContext
-) -> dict[str, Any]:
+    session: Session, project_id: ProjectId, args: SectionAddArgs, author: str, ctx: ApplyContext
+) -> SectionAddResult:
     document_id, anchor, heading, level, position = _section_add_plan(session, project_id, args)
     try:
         doc_service.add_section(
@@ -299,10 +366,12 @@ _DOC = "doc_key документа"
 _ANCHOR = "якорь секции"
 
 OPS: dict[str, CuratorOp] = {
-    "link_retarget": CuratorOp(
-        head=_section_head,
-        apply=_link_retarget_apply,
-        preview=_link_retarget_preview,
+    "link_retarget": Op(
+        head_args=SectionSubject,
+        args=LinkRetargetArgs,
+        head_fn=_section_head,
+        apply_fn=_link_retarget_apply,
+        preview_fn=_link_retarget_preview,
         head_kind="revision",
         params=Params(
             {"doc_key": _DOC, "anchor": _ANCHOR, "old": "прежняя цель ссылки", "new": "новая цель"},
@@ -310,10 +379,12 @@ OPS: dict[str, CuratorOp] = {
         ),
         subject_keys=("doc_key", "anchor"),
     ),
-    "section_patch": CuratorOp(
-        head=_section_head,
-        apply=_section_patch_apply,
-        preview=_section_patch_preview,
+    "section_patch": Op(
+        head_args=SectionSubject,
+        args=SectionPatchArgs,
+        head_fn=_section_head,
+        apply_fn=_section_patch_apply,
+        preview_fn=_section_patch_preview,
         head_kind="revision",
         params=Params(
             {"doc_key": _DOC, "anchor": _ANCHOR, "new_body": "новое тело секции целиком"},
@@ -321,10 +392,12 @@ OPS: dict[str, CuratorOp] = {
         ),
         subject_keys=("doc_key", "anchor"),
     ),
-    "section_add": CuratorOp(
-        head=_section_add_head,
-        apply=_section_add_apply,
-        preview=_section_add_preview,
+    "section_add": Op(
+        head_args=DocSubject,
+        args=SectionAddArgs,
+        head_fn=_section_add_head,
+        apply_fn=_section_add_apply,
+        preview_fn=_section_add_preview,
         head_kind="token",
         params=Params(
             {"doc_key": _DOC, "heading": "заголовок новой секции", "body": "тело секции"},
@@ -336,10 +409,12 @@ OPS: dict[str, CuratorOp] = {
         ),
         subject_keys=("doc_key",),
     ),
-    "doc_set_node": CuratorOp(
-        head=_doc_set_node_head,
-        apply=_doc_set_node_apply,
-        preview=_doc_set_node_preview,
+    "doc_set_node": Op(
+        head_args=DocSubject,
+        args=SetNodeArgs,
+        head_fn=_doc_set_node_head,
+        apply_fn=_doc_set_node_apply,
+        preview_fn=_doc_set_node_preview,
         head_kind="revision",
         params=Params({"doc_key": _DOC, "node_key": "ключ раздела дерева"}, {}),
         subject_keys=("doc_key",),

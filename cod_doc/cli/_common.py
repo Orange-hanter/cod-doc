@@ -15,6 +15,8 @@ from rich.console import Console
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 console = Console()
 
 
@@ -31,7 +33,7 @@ def printable(text: str) -> str:
     )
 
 
-def require_project_id(session: Session, project_name: str) -> int:
+def require_project_id(session: Session, project_name: str) -> ProjectId:
     """Слаг → ``project.row_id``; нет проекта в БД — сообщение и exit 1.
 
     В пишущей транзакции за ``_guard`` вместо него зовут
@@ -49,7 +51,7 @@ def require_project_id(session: Session, project_name: str) -> int:
         sys.exit(1)
 
 
-def require_project_id_click(session: Session, project_name: str) -> int:
+def require_project_id_click(session: Session, project_name: str) -> ProjectId:
     """То же, но ``click.ClickException`` вместо печати и exit (SVC-008).
 
     Для команд, которые сообщают об ошибках через click: он печатает

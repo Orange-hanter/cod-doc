@@ -41,6 +41,8 @@ from ._types import ScenarioAlreadyExistsError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Поля, из которых складывается подтверждаемый текст (``confirmation.text_of``).
 _TEXT_FIELDS = frozenset({"title", "preconditions", "expected"})
 
@@ -48,7 +50,7 @@ _TEXT_FIELDS = frozenset({"title", "preconditions", "expected"})
 def create(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     title: str,
     kind: ScenarioKind,
     preconditions: str,
@@ -166,7 +168,7 @@ def create(
     return scenario
 
 
-def get(session: Session, project_id: int, scenario_id: str) -> Scenario | None:
+def get(session: Session, project_id: ProjectId, scenario_id: str) -> Scenario | None:
     """Сценарий проекта; закреплённый провизорный ``SCN-~xxxx`` — по алиасу (CLO-030)."""
     repo = ScenarioRepository(session)
     found = repo.get_by_scenario_id(project_id, scenario_id)
@@ -177,18 +179,18 @@ def get(session: Session, project_id: int, scenario_id: str) -> Scenario | None:
     return found
 
 
-def list_for_project(session: Session, project_id: int) -> list[Scenario]:
+def list_for_project(session: Session, project_id: ProjectId) -> list[Scenario]:
     return ScenarioRepository(session).list_for_project(project_id)
 
 
-def list_for_group(session: Session, project_id: int, group_key: str) -> list[Scenario]:
+def list_for_group(session: Session, project_id: ProjectId, group_key: str) -> list[Scenario]:
     return ScenarioRepository(session).list_for_group(project_id, group_key)
 
 
 def update(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     author: str,
     title: str | None = None,
@@ -214,7 +216,7 @@ def update(
     if kind is not None and kind.value != model.kind:
         validation.validate_scenario_kind(kind.value)
         changed["kind"] = kind.value
-        model.kind = kind.value
+        model.kind = kind
     if preconditions is not None and preconditions != model.preconditions:
         changed["preconditions"] = preconditions
         model.preconditions = preconditions
@@ -227,7 +229,7 @@ def update(
     if status is not None and status.value != model.status:
         validation.validate_scenario_status(status.value)
         changed["status"] = status.value
-        model.status = status.value
+        model.status = status
     if section_anchor is not None and section_anchor != model.section_anchor:
         _, doc_content_hash = _resolve_doc_anchor(
             session,
@@ -281,7 +283,7 @@ def update(
 def retire(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     author: str,
     reason: str | None = None,
@@ -295,7 +297,7 @@ def retire(
         return current
 
     old_status = model.status
-    model.status = ScenarioStatus.RETIRED.value
+    model.status = ScenarioStatus.RETIRED
     model.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -323,7 +325,7 @@ def retire(
     return retired
 
 
-def group_keys(session: Session, project_id: int) -> list[str]:
+def group_keys(session: Session, project_id: ProjectId) -> list[str]:
     """Distinct group keys present in the project, in stable order."""
     stmt = (
         select(ScenarioModel.group_key)

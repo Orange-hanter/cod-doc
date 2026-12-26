@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.remote.base import RefValue, RemoteStore
 
 #: Ref, который двигает push (§3.5: ``refs/main``).
@@ -61,7 +62,7 @@ MAX_PARENTS: Final = 16
 
 @dataclass(frozen=True, slots=True)
 class ProjectRef:
-    row_id: int
+    row_id: ProjectId
     uid: str
     slug: str
 
@@ -78,7 +79,9 @@ def project_ref(session: Session, slug: str) -> ProjectRef:
     return ProjectRef(row_id=row.row_id, uid=row.uid, slug=slug)
 
 
-def _ref_row(session: Session, project_id: int, remote: str, name: str) -> SyncRefModel | None:
+def _ref_row(
+    session: Session, project_id: ProjectId, remote: str, name: str
+) -> SyncRefModel | None:
     """Строка ``sync_ref`` из БД, а не из identity map.
 
     Пишут её core-запросами (``_upsert_ref``, ``cas_local_head``) — объект,
@@ -95,16 +98,18 @@ def _ref_row(session: Session, project_id: int, remote: str, name: str) -> SyncR
     ).one_or_none()
 
 
-def local_head(session: Session, project_id: int) -> str | None:
+def local_head(session: Session, project_id: ProjectId) -> str | None:
     row = _ref_row(session, project_id, LOCAL_REMOTE, MAIN)
     return row.sha if row is not None else None
 
 
-def set_local_head(session: Session, project_id: int, sha: str) -> None:
+def set_local_head(session: Session, project_id: ProjectId, sha: str) -> None:
     _upsert_ref(session, project_id, LOCAL_REMOTE, sha, None)
 
 
-def set_remote_ref(session: Session, project_id: int, remote: str, ref: RefValue | None) -> None:
+def set_remote_ref(
+    session: Session, project_id: ProjectId, remote: str, ref: RefValue | None
+) -> None:
     """Запомнить увиденную голову remote вместе с etag для следующего CAS."""
     _upsert_ref(
         session,
@@ -130,7 +135,7 @@ _REF_KEY: Final = ("project_id", "remote", "name")
 
 
 def _upsert_ref(
-    session: Session, project_id: int, remote: str, sha: str | None, etag: str | None
+    session: Session, project_id: ProjectId, remote: str, sha: str | None, etag: str | None
 ) -> None:
     """Записать ref одним ``INSERT … ON CONFLICT DO UPDATE``.
 
@@ -251,7 +256,7 @@ def op_of(row: SyncOpModel) -> Op:
     )
 
 
-def pending_ops(session: Session, project_id: int) -> list[Op]:
+def pending_ops(session: Session, project_id: ProjectId) -> list[Op]:
     """Неупакованные операции проекта по ``(hlc, op_id)``, время — в форме §10.4."""
     rows = session.scalars(
         select(SyncOpModel)
@@ -272,7 +277,7 @@ def journal_ops(session: Session, op_ids: list[str]) -> dict[str, tuple[Op, str 
     return out
 
 
-def ensure_local_head(session_factory: sessionmaker[Session], project_id: int) -> None:
+def ensure_local_head(session_factory: sessionmaker[Session], project_id: ProjectId) -> None:
     """Строка головы (``sha`` пуст) — чтобы её сдвигал CAS.
 
     ``ON CONFLICT DO NOTHING``: строку, вставленную параллельным pull, не
@@ -290,7 +295,7 @@ def ensure_local_head(session_factory: sessionmaker[Session], project_id: int) -
         session.execute(stmt.on_conflict_do_nothing(index_elements=list(_REF_KEY)))
 
 
-def cas_local_head(session: Session, project_id: int, expected: str | None, new: str) -> bool:
+def cas_local_head(session: Session, project_id: ProjectId, expected: str | None, new: str) -> bool:
     """Сдвинуть голову с ``expected`` на ``new`` одним UPDATE; ``False`` — голова ушла.
 
     UPDATE — первая запись транзакции: на SQLite он берёт замок записи, и всё

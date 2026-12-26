@@ -24,6 +24,7 @@ from ._types import (
     CoverageStatusNotOwnedError,
     ScenarioAlreadyExistsError,
     ScenarioCoverage,
+    ScenarioCoveragePayload,
     ScenarioGroupError,
     ScenarioNotFoundError,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "ScenarioAlreadyExistsError",
     "ScenarioConfirmationError",
     "ScenarioCoverage",
+    "ScenarioCoveragePayload",
     "ScenarioGroupError",
     "ScenarioNotFoundError",
     "add_step",

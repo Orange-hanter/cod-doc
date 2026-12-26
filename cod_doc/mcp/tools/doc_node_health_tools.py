@@ -9,32 +9,27 @@ Findings land in the shared ``finding`` table, so a gap shows up in
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.doc_node_health import HealthIssuePayload, SyncCounts
+from cod_doc.services.doc_node_intent import IntentCounts
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
-    from cod_doc.services.doc_node_health import HealthIssue
 
-
-def _issue_to_dict(issue: HealthIssue) -> dict[str, Any]:
-    return {
-        "code": issue.code,
-        "scope_kind": issue.scope_kind,
-        "scope_id": issue.scope_id,
-        "title": issue.title,
-        "body": issue.body,
-        "severity": issue.severity,
-    }
+class HealthPayload(TypedDict):
+    seeded: bool
+    count: int
+    issues: list[HealthIssuePayload]
 
 
 def register(mcp: FastMCP) -> None:
     """Register doc_node_health_* tools on the given FastMCP instance."""
 
     @mcp.tool(name="doc_node_health_get")
-    def doc_node_health_get(project: str) -> dict[str, Any]:
+    def doc_node_health_get(project: str) -> HealthPayload:
         """Gaps in section fill-level, computed now. Read-only, no LLM.
 
         `seeded=false` means the tree was never created — then "no gaps" says
@@ -53,7 +48,7 @@ def register(mcp: FastMCP) -> None:
             return {
                 "seeded": seeded,
                 "count": len(issues),
-                "issues": [_issue_to_dict(i) for i in issues],
+                "issues": [i.as_payload() for i in issues],
             }
 
     @mcp.tool(name="doc_node_health_sync")
@@ -61,7 +56,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SyncCounts:
         """Persist the gaps as findings; close the ones that got fixed.
 
         Idempotent: a second run bumps `times_seen` instead of duplicating
@@ -80,7 +75,7 @@ def register(mcp: FastMCP) -> None:
                 project_slug=project,
                 author=author,
             )
-            out: dict[str, Any] = dict(result.as_dict())
+            out: SyncCounts = {**result.as_dict()}
         if dry_run:
             out["dry_run"] = True
         return out
@@ -90,7 +85,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> IntentCounts:
         """Ask the model whether each section's documents cover its `intent`.
 
         The one question rules cannot answer. Everything countable — empty,
@@ -124,14 +119,14 @@ def register(mcp: FastMCP) -> None:
         sf, _ = session_factory(project)
         with transactional(sf, commit=not dry_run) as session:
             project_id = require_project_id(session, project)
-            out: dict[str, Any] = dict(
-                doc_node_intent.analyze(
+            out: IntentCounts = {
+                **doc_node_intent.analyze(
                     session,
                     project_id=project_id,
                     cfg=get_config(),
                     author=author,
                 )
-            )
+            }
         if dry_run:
             out["dry_run"] = True
         return out

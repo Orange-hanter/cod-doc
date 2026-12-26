@@ -56,6 +56,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 logger = logging.getLogger("cod_doc.services.structure")
 
 _DEFAULT_BRANCHES = frozenset({"main", "master"})
@@ -83,7 +85,7 @@ def _header(row: CodeStructureSnapshotModel) -> dict[str, object]:
 
 def get_snapshot_by_fingerprint(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     fingerprint: str,
 ) -> CodeStructureSnapshotModel | None:
     return session.execute(
@@ -105,7 +107,7 @@ def get_assessment_payload(row: StructureAssessmentModel) -> dict[str, object]:
 
 def _get_or_create_snapshot(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     payload: dict[str, object],
     *,
     trust_tier: str,
@@ -302,7 +304,7 @@ def materialize_indexes(session: Session, snapshot: CodeStructureSnapshotModel) 
 
 def _upsert_current(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     slot: str,
     slot_key: str,
@@ -360,7 +362,7 @@ def _publish_current(session: Session, snapshot: CodeStructureSnapshotModel) -> 
     return True
 
 
-def _gc_branch(session: Session, project_id: int, branch_ref: str, scope: str = "") -> int:
+def _gc_branch(session: Session, project_id: ProjectId, branch_ref: str, scope: str = "") -> int:
     # Ретеншн считается на (ветку, партицию): иначе N партиций делили бы одну
     # квоту в RETENTION_PER_BRANCH снапшотов и вытесняли бы друг друга.
     rows = list(
@@ -406,7 +408,7 @@ def _gc_branch(session: Session, project_id: int, branch_ref: str, scope: str = 
 
 def _bootstrap_draft_claims(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     snapshot: CodeStructureSnapshotModel,
 ) -> int:
     payload = get_snapshot_payload(snapshot)
@@ -452,7 +454,7 @@ def _bootstrap_draft_claims(
 
 def ingest_structure(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     facts: dict[str, object],
     assessment: dict[str, object] | None = None,
@@ -532,7 +534,7 @@ def ingest_structure(
 
 def _ingest_assessment(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     snapshot: CodeStructureSnapshotModel,
     payload: dict[str, object],
     *,
@@ -635,7 +637,7 @@ def _ingest_assessment(
     return header, drift
 
 
-def replay_snapshot(session: Session, project_id: int, snapshot_id: int) -> dict[str, object]:
+def replay_snapshot(session: Session, project_id: ProjectId, snapshot_id: int) -> dict[str, object]:
     row = session.get(CodeStructureSnapshotModel, snapshot_id)
     if row is None or row.project_id != project_id:
         raise StructureProtocolError("snapshot not found")
@@ -649,7 +651,7 @@ def replay_snapshot(session: Session, project_id: int, snapshot_id: int) -> dict
 
 def get_latest(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     head_sha: str | None = None,
     branch_ref: str | None = None,
@@ -691,7 +693,7 @@ def get_latest(
 
 def require_pinned_snapshot(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     head_sha: str | None = None,
     snapshot_fingerprint: str | None = None,
@@ -753,7 +755,7 @@ def list_contracts(
 
 def diff_snapshots(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     left_id: int,
     right_id: int,
 ) -> dict[str, object]:

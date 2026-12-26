@@ -38,15 +38,7 @@ def plan_critical_path(ctx: click.Context, plan_scope: str, project: str, as_jso
                     "plan_id": result.plan_id,
                     "length": result.length,
                     "task_ids": result.task_ids,
-                    "chain": [
-                        {
-                            "task_id": e.task_id,
-                            "title": e.title,
-                            "status": e.status.value,
-                            "depth": e.depth,
-                        }
-                        for e in result.chain
-                    ],
+                    "chain": [e.to_payload() for e in result.chain],
                 },
                 indent=2,
             )

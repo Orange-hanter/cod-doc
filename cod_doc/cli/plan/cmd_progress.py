@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json as _json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import click
 from rich.table import Table
@@ -21,37 +21,10 @@ from ._group import plan
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
-    from cod_doc.services.plan_service import PlanProgress
+    from cod_doc.services.plan_service import PlanProgressPayload
 
 
-def _progress_to_dict(progress: PlanProgress, *, with_sections: bool) -> dict[str, Any]:
-    """Строка плана — та же форма, что у MCP ``plan_progress``."""
-    out: dict[str, Any] = {
-        "scope": progress.scope,
-        "total": progress.total,
-        "done": progress.done,
-        "in_progress": progress.in_progress,
-        "cancelled": progress.cancelled,
-        "remaining": progress.remaining,
-        "status": progress.status.value,
-    }
-    if with_sections:
-        out["sections"] = [
-            {
-                "letter": s.letter,
-                "title": s.title,
-                "total": s.total,
-                "done": s.done,
-                "cancelled": s.cancelled,
-                "remaining": s.remaining,
-                "status": s.status.value,
-            }
-            for s in progress.sections
-        ]
-    return out
-
-
-def _sections_table(row: dict[str, Any]) -> Table:
+def _sections_table(row: PlanProgressPayload) -> Table:
     table = Table(show_header=True, box=None, padding=(0, 2))
     table.add_column("Section", style="cyan")
     table.add_column("Total", justify="right")
@@ -71,7 +44,7 @@ def _sections_table(row: dict[str, Any]) -> Table:
     return table
 
 
-def _render(rows: list[dict[str, Any]], *, with_sections: bool) -> None:
+def _render(rows: list[PlanProgressPayload], *, with_sections: bool) -> None:
     table = Table(show_header=True, box=None, padding=(0, 2))
     table.add_column("Scope", style="cyan", no_wrap=True)
     table.add_column("Total", justify="right")
@@ -145,7 +118,7 @@ def plan_progress(
     if plan_scope is None:
         with transactional(sf) as session:
             plans = plan_service.progress_for_project(session, pid, by_section=by_section)
-        rows = [_progress_to_dict(p, with_sections=by_section) for p in plans]
+        rows = [p.to_payload(with_sections=by_section) for p in plans]
         if as_json:
             click.echo(_json.dumps({"project": project, "plans": rows}, ensure_ascii=False))
             return
@@ -158,7 +131,7 @@ def plan_progress(
     with _guard(), transactional(sf) as session:
         plan_id = plan_service.require_plan_in_project(session, pid, plan_scope)
         progress = plan_service.recalc(session, plan_id, project_id=pid)
-    row = _progress_to_dict(progress, with_sections=True)
+    row = progress.to_payload(with_sections=True)
     if as_json:
         click.echo(_json.dumps(row, ensure_ascii=False))
         return

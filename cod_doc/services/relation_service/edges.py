@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -37,6 +37,7 @@ from ._vocab import Loaded, check_backend, load, unknown_type_error
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.domain.relation_types import RelationType
 
 _MAX_AUTHOR = 128
@@ -115,7 +116,7 @@ def _find_type(
 
 def _prepare(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     from_raw: str,
     token: str,
     to_raw: str,
@@ -174,7 +175,7 @@ def _prepare(
     return _Plan(rt, rev, src, src_res, dst, dst_res, None if dst_res else dst.key)
 
 
-def _find_edge(session: Session, project_id: int, plan: _Plan) -> RelationModel | None:
+def _find_edge(session: Session, project_id: ProjectId, plan: _Plan) -> RelationModel | None:
     stmt = select(RelationModel).where(
         RelationModel.project_id == project_id,
         RelationModel.from_uid == plan.from_res.uid,
@@ -190,7 +191,9 @@ def _find_edge(session: Session, project_id: int, plan: _Plan) -> RelationModel 
     return session.scalars(stmt.order_by(RelationModel.row_id)).first()
 
 
-def _reaches(session: Session, project_id: int, type_name: str, start: str, target: str) -> bool:
+def _reaches(
+    session: Session, project_id: ProjectId, type_name: str, start: str, target: str
+) -> bool:
     """Есть ли путь `start → … → target` по рёбрам типа (обход в ширину)."""
     seen = {start}
     frontier = {start}
@@ -212,7 +215,7 @@ def _reaches(session: Session, project_id: int, type_name: str, start: str, targ
     return False
 
 
-def _edge_uid(session: Session, project_id: int, plan: _Plan) -> str | None:
+def _edge_uid(session: Session, project_id: ProjectId, plan: _Plan) -> str | None:
     """Детерминированный uid ребра (реестр синхронизации); `None` — у проекта ещё нет uid."""
     project_uid = session.get_one(ProjectModel, project_id).uid
     if project_uid is None:
@@ -233,7 +236,7 @@ def _edge_uid(session: Session, project_id: int, plan: _Plan) -> str | None:
 def record(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     op: str,
     author: str,
     type_name: str,
@@ -250,7 +253,7 @@ def record(
     Источник без ревизий (criterion, finding) или уже удалённый (`source=None`)
     даёт только событие.
     """
-    payload: dict[str, Any] = {
+    payload: dict[str, object] = {
         "type": type_name,
         "from": {"uid": from_uid, "ref": str(from_ref)},
         "to": {"uid": to_uid, "ref": str(to_ref)},
@@ -313,7 +316,7 @@ def _check_author(author: str) -> list[str]:
 def relate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_ref: str,
     type: str,
     to_ref: str,
@@ -386,7 +389,7 @@ def relate(
 def unrelate(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     from_ref: str,
     type: str,
     to_ref: str,

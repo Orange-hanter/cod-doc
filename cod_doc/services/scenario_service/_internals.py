@@ -16,12 +16,16 @@ from ._types import ScenarioNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _SCENARIO_ID_RE = re.compile(r"^SCN-(\d{3})$")
 _ID_WIDTH = 3
 _PREFIX = "SCN"
 
 
-def _find_scenario(session: Session, project_id: int, scenario_id: str) -> ScenarioModel | None:
+def _find_scenario(
+    session: Session, project_id: ProjectId, scenario_id: str
+) -> ScenarioModel | None:
     """Сценарий проекта; закреплённый провизорный ``SCN-~xxxx`` — по алиасу (CLO-030)."""
     for value in (scenario_id, leases.current_id(session, project_id, "scenario", scenario_id)):
         if value is None:
@@ -36,14 +40,14 @@ def _find_scenario(session: Session, project_id: int, scenario_id: str) -> Scena
     return None
 
 
-def _require_scenario(session: Session, project_id: int, scenario_id: str) -> ScenarioModel:
+def _require_scenario(session: Session, project_id: ProjectId, scenario_id: str) -> ScenarioModel:
     m = _find_scenario(session, project_id, scenario_id)
     if m is None:
         raise ScenarioNotFoundError(scenario_id)
     return m
 
 
-def _next_scenario_id(session: Session, project_id: int) -> str:
+def _next_scenario_id(session: Session, project_id: ProjectId) -> str:
     """Allocate ``SCN-NNN`` as max+1 within the project (mirrors ``_next_adr_id``).
 
     CLO-030: с настроенным remote — номер из аренды или провизорный ``SCN-~xxxx``.
@@ -70,7 +74,7 @@ def _derive_group_key(doc_key: str) -> str:
 def _resolve_doc_anchor(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str | None,
     section_anchor: str | None,
 ) -> tuple[int | None, str | None]:

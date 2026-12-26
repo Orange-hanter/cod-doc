@@ -12,9 +12,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlsplit
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service, relation_service
 
 if TYPE_CHECKING:
@@ -129,7 +130,41 @@ def href(slug: str, ref: str) -> str:
     return ""
 
 
-def _row(slug: str, view: RelationView) -> dict[str, Any]:
+class _SectionRef(TypedDict):
+    title: str
+    href: str
+
+
+class _Row(TypedDict):
+    ref: str
+    kind: str
+    kind_label: str
+    key: str
+    title: str
+    href: str
+    external: bool
+    source: str
+    resolved: bool
+    note: str | None
+    sections: list[_SectionRef]
+
+
+class _Group(TypedDict):
+    label: str
+    code: str
+    count: int
+    rows: list[_Row]
+
+
+class _Panel(TypedDict):
+    ref: str
+    back: str
+    groups: list[_Group]
+    total: int
+    types: list[str]
+
+
+def _row(slug: str, view: RelationView) -> _Row:
     kind, _, key = view.other_ref.partition(":")
     title = view.other_title or ""
     if kind == "url":
@@ -160,19 +195,19 @@ def _row(slug: str, view: RelationView) -> dict[str, Any]:
 
 def _bundle_sections(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     slug: str,
-    rows: list[dict[str, Any]],
+    rows: list[_Row],
     titles: dict[str, str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[_Row]:
     """Разделы одного документа — одна строка документа со ссылками на разделы.
 
     Строка встаёт на место первого раздела документа: порядок ленты сохраняется.
     `titles` — кэш заголовков `doc_key → title` на всю панель: документ из
     нескольких групп читается один раз.
     """
-    out: list[dict[str, Any]] = []
-    docs: dict[str, dict[str, Any]] = {}
+    out: list[_Row] = []
+    docs: dict[str, _Row] = {}
     titles = {} if titles is None else titles
     for r in rows:
         if r["kind"] != "section":
@@ -204,12 +239,12 @@ def _bundle_sections(
     return out
 
 
-def relations_panel(session: Session, project_id: int, slug: str, ref: str) -> dict[str, Any]:
+def relations_panel(session: Session, project_id: ProjectId, slug: str, ref: str) -> _Panel:
     """Контекст панели: группы по `label` и допустимые типы для формы «добавить»."""
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[str, list[_Row]] = {}
     for v in relation_service.relations(session, project_id=project_id, ref=ref):
         grouped.setdefault(v.label, []).append(_row(slug, v))
-    groups = []
+    groups: list[_Group] = []
     titles: dict[str, str] = {}
     for label, rows in grouped.items():
         bundled = _bundle_sections(session, project_id, slug, rows, titles)

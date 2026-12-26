@@ -44,18 +44,7 @@ def scenario_coverage(
             if group_key
             else scenario_service.project_coverage(session, project_id)
         )
-        rows = [
-            {
-                "group_key": c.group_key,
-                "total": c.total,
-                "draft": c.draft,
-                "confirmed": c.confirmed,
-                "retired": c.retired,
-                "by_kind": c.by_kind,
-                "missing_kinds": c.missing_kinds,
-            }
-            for c in report
-        ]
+        rows = [c.to_payload() for c in report]
         printable = [
             (
                 c.group_key,

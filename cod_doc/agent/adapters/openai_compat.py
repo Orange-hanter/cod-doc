@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from cod_doc.agent.adapters.base import (
     AdapterCapabilities,
@@ -29,7 +29,29 @@ from cod_doc.agent.adapters.base import (
 from cod_doc.agent.retry import LLMError, with_retry
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncGenerator, Iterator
+
+    from openai.types.chat import ChatCompletion, ChatCompletionStreamOptionsParam
+    from openai.types.chat.chat_completion_chunk import ChoiceDelta
+    from openai.types.shared_params import ResponseFormatJSONObject
+
+    from cod_doc.agent.adapters.base import MessageParam, ToolParam
+    from cod_doc.domain.json_types import JsonObject
+
+
+class _Request(TypedDict):
+    """Аргументы ``chat.completions.create``, которые мы передаём."""
+
+    model: str
+    messages: list[MessageParam]
+    max_tokens: int
+    tools: NotRequired[list[ToolParam]]
+    tool_choice: NotRequired[Literal["auto"]]
+    temperature: NotRequired[float]
+    extra_body: NotRequired[JsonObject]
+    response_format: NotRequired[ResponseFormatJSONObject]
+    stream_options: NotRequired[ChatCompletionStreamOptionsParam]
+
 
 _HTTP_BAD_REQUEST = 400
 
@@ -51,7 +73,7 @@ class OpenAICompatAdapter:
         parallel_tool_calls=False,
     )
 
-    def __init__(self, *, api_key: str, base_url: str, **kwargs: Any) -> None:
+    def __init__(self, *, api_key: str, base_url: str, **_ignored: object) -> None:
         from openai import AsyncOpenAI
 
         self._client = AsyncOpenAI(
@@ -67,8 +89,8 @@ class OpenAICompatAdapter:
 
     async def chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
@@ -86,14 +108,14 @@ class OpenAICompatAdapter:
 
     async def stream_chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
         temperature: float | None = None,
         reasoning: Reasoning | None = None,
-    ) -> AsyncIterator[ChatChunk]:
+    ) -> AsyncGenerator[ChatChunk]:
         """ASI-081: поток чанков; повтор (``with_retry``) — только при открытии потока.
 
         Последний чанк несёт ``finish_reason`` и ``usage``; провайдер без usage —
@@ -101,17 +123,20 @@ class OpenAICompatAdapter:
         (``delta.reasoning``) в поток не идёт.
         """
         kwargs = _request(messages, tools, model, max_tokens, temperature, reasoning)
-        kwargs["stream"] = True
         if self._stream_usage:
             kwargs["stream_options"] = {"include_usage": True}
         try:
-            stream = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
+            stream = await with_retry(
+                lambda: self._client.chat.completions.create(**kwargs, stream=True)
+            )
         except LLMError as exc:
             if exc.status_code != _HTTP_BAD_REQUEST or "stream_options" not in str(exc):
                 raise
             self._stream_usage = False  # провайдер параметра не знает: не тратить запрос впредь
             kwargs.pop("stream_options")
-            stream = await with_retry(lambda: self._client.chat.completions.create(**kwargs))
+            stream = await with_retry(
+                lambda: self._client.chat.completions.create(**kwargs, stream=True)
+            )
         out: list[str] = []
         finish, usage = "stop", None
         try:
@@ -195,7 +220,7 @@ _PRICING_USD_PER_MTOK: dict[str, tuple[Decimal, Decimal]] = {
 }
 
 
-def _from_openai(raw: Any) -> ChatResponse:
+def _from_openai(raw: ChatCompletion) -> ChatResponse:
     """Convert an OpenAI SDK response to the neutral ChatResponse."""
     choices: list[ChatChoice] = []
     for ch in raw.choices:
@@ -212,6 +237,8 @@ def _from_openai(raw: Any) -> ChatResponse:
                     ),
                 )
                 for tc in msg.tool_calls
+                # Кастомные тулы мы не объявляем: у такого вызова нет ``function``.
+                if tc.type != "custom"
             ]
         choices.append(
             ChatChoice(
@@ -220,7 +247,8 @@ def _from_openai(raw: Any) -> ChatResponse:
                     tool_calls=tool_calls,
                     role=msg.role,
                 ),
-                finish_reason=ch.finish_reason or "stop",
+                # совместимые провайдеры присылают null вопреки типу SDK
+                finish_reason=ch.finish_reason or "stop",  # type: ignore[unreachable]
                 index=ch.index,
             )
         )
@@ -235,14 +263,14 @@ def _from_openai(raw: Any) -> ChatResponse:
 
 
 def _request(
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]],
+    messages: list[MessageParam],
+    tools: list[ToolParam],
     model: str,
     max_tokens: int,
     temperature: float | None,
     reasoning: Reasoning | None,
-) -> dict[str, Any]:
-    kwargs: dict[str, Any] = dict(model=model, messages=messages, max_tokens=max_tokens)
+) -> _Request:
+    kwargs: _Request = {"model": model, "messages": messages, "max_tokens": max_tokens}
     # OpenAI отклоняет `tools: []` — для вызова без тулов ключи опускаем.
     if tools:
         kwargs["tools"] = tools
@@ -259,7 +287,7 @@ def _request(
     return kwargs
 
 
-def _chunks(delta: Any) -> Iterator[ChatChunk]:
+def _chunks(delta: ChoiceDelta) -> Iterator[ChatChunk]:
     """Дельта чанка SDK → нейтральные чанки: текст, затем фрагменты вызовов."""
     if content := getattr(delta, "content", None):
         yield ChatChunk(content_delta=content)

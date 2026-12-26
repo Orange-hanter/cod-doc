@@ -15,11 +15,21 @@ question``, MCP ``question_*`` и веб ``/p/<slug>/questions``.
 
 from ._internals import split_code_ref, validate_question_id, validate_ref
 from ._types import (
+    AnsweredQuestionPayload,
+    CodeExcerptPayload,
+    ExcerptLine,
+    ImportedQuestionPayload,
+    ImportResultPayload,
     LinkCheck,
+    OptionPayload,
     QuestionAlreadyExistsError,
+    QuestionHintPayload,
+    QuestionLinkPayload,
     QuestionNotFoundError,
     QuestionOptionNotFoundError,
+    QuestionPayload,
     QuestionStateError,
+    QuestionSummaryPayload,
     VerifyReport,
 )
 from .crud import create, delete, drop, get, list_for_project, reopen, resolve, update
@@ -53,15 +63,25 @@ from .verify import broken_links, check_edge, code_excerpt, verify_links
 
 __all__ = [
     "AlreadyImportedError",
+    "AnsweredQuestionPayload",
+    "CodeExcerptPayload",
+    "ExcerptLine",
     "ImportPlan",
     "ImportResult",
+    "ImportResultPayload",
+    "ImportedQuestionPayload",
     "LinkCheck",
     "NotAQuestionDocumentError",
+    "OptionPayload",
     "PlannedQuestion",
     "QuestionAlreadyExistsError",
+    "QuestionHintPayload",
+    "QuestionLinkPayload",
     "QuestionNotFoundError",
     "QuestionOptionNotFoundError",
+    "QuestionPayload",
     "QuestionStateError",
+    "QuestionSummaryPayload",
     "VerifyReport",
     "add_option",
     "answered_by_tasks",

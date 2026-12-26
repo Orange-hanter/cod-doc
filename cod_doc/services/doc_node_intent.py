@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from cod_doc.services import activity_service, finding_service
 from cod_doc.services.activity_service import _uuid7
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.config import Config
+    from cod_doc.domain.ids import ProjectId
 
 FINDING_SOURCE_REF = "doc_node_health_ai"
 DEFAULT_AUTHOR = "agent:doc_node_intent"
@@ -119,7 +120,31 @@ class Verdict:
     note: str
 
 
-def build_prompt(sections: list[dict[str, Any]]) -> str:
+class IntentSection(TypedDict):
+    """Раздел дерева в том виде, в каком о нём спрашивают модель."""
+
+    node_key: str
+    title: str
+    intent: str
+    total: int
+    docs: list[str]
+
+
+class IntentCounts(TypedDict):
+    sections: int
+    issues: int
+    unanswered: int
+    created: int
+    updated: int
+    resolved: int
+    reopened: int
+    missed: int
+    skipped: int
+    #: Дописывает тул ``doc_node_intent_analyze``.
+    dry_run: NotRequired[bool]
+
+
+def build_prompt(sections: list[IntentSection]) -> str:
     """Собрать промпт. Отдельно от вызова — чтобы его можно было проверить."""
     blocks: list[str] = []
     for section in sections:
@@ -133,7 +158,7 @@ def build_prompt(sections: list[dict[str, Any]]) -> str:
     return _PROMPT.format(sections="\n\n".join(blocks))
 
 
-def collect_sections(session: Session, project_id: int) -> list[dict[str, Any]]:
+def collect_sections(session: Session, project_id: ProjectId) -> list[IntentSection]:
     """Состав разделов для промпта: назначение плюс что в них лежит.
 
     Модели показывают только наполненный раздел, на который нет
@@ -156,7 +181,7 @@ def collect_sections(session: Session, project_id: int) -> list[dict[str, Any]]:
         entry = f"[{doc.type}] {doc.title}" + (f" — {preamble}" if preamble else "")
         docs_by_node.setdefault(doc.node_id, []).append(entry)
 
-    sections: list[dict[str, Any]] = []
+    sections: list[IntentSection] = []
     for stat in stats:
         if stat.node.is_inbox or stat.node.row_id is None:
             # Инбокс — очередь разбора, а не раздел с назначением.
@@ -272,10 +297,10 @@ def _seed_for(issue: HealthIssue) -> FindingSeed:
 def analyze(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     cfg: Config,
     author: str = DEFAULT_AUTHOR,
-) -> dict[str, int]:
+) -> IntentCounts:
     """Спросить модель и записать вердикты в свою партицию находок.
 
     Бросает :class:`AIBackendError`, если модель недоступна, и
@@ -366,7 +391,10 @@ def analyze(
         "unanswered": len(asked - answered),
         "created": ingested.created,
         "updated": ingested.updated,
-        **reconciled,
+        "resolved": reconciled["resolved"],
+        "reopened": reconciled["reopened"],
+        "missed": reconciled["missed"],
+        "skipped": reconciled["skipped"],
     }
 
 

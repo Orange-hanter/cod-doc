@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from textual import on
 from textual.binding import Binding, BindingType
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 log = get_logger("tui.wizard")
 
 
-class WizardScreen(Screen[Any]):
+class WizardScreen(Screen[None]):
     """Интерактивный экран первоначальной настройки."""
 
     BINDINGS: ClassVar[list[BindingType]] = [

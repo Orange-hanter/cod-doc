@@ -29,6 +29,8 @@ from ._internals import _diff, _require_scenario
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def list_links(session: Session, scenario_row_id: int) -> list[ScenarioLink]:
     return ScenarioLinkRepository(session).list_for_scenario(scenario_row_id)
@@ -37,7 +39,7 @@ def list_links(session: Session, scenario_row_id: int) -> list[ScenarioLink]:
 def link(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     to_kind: ScenarioLinkKind,
     to_ref: str,
@@ -100,7 +102,7 @@ def link(
 def unlink(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     to_kind: ScenarioLinkKind,
     to_ref: str,

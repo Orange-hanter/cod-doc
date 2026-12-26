@@ -14,8 +14,10 @@ from .crud import list_tasks
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def coverage(session: Session, story_id: str, *, project_id: int) -> StoryCoverage:
+
+def coverage(session: Session, story_id: str, *, project_id: ProjectId) -> StoryCoverage:
     """Derive a coverage snapshot for a story. See [user-stories-graph.md §4]."""
     model = _require_story(session, story_id, project_id=project_id)
 

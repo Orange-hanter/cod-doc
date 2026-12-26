@@ -17,7 +17,7 @@ import logging
 import os
 import sys
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import ClassVar
 
 
 class JsonFormatter(logging.Formatter):
@@ -32,7 +32,7 @@ class JsonFormatter(logging.Formatter):
     }
 
     def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "ts": datetime.now(UTC).isoformat(),
             "level": self.LEVEL_MAP.get(record.levelno, record.levelname.lower()),
             "logger": record.name,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
     from cod_doc.domain.entities import StorySection
@@ -71,6 +71,18 @@ class CoverageStatus(StrEnum):
     DEFERRED = "deferred"
 
 
+class StoryCoveragePayload(TypedDict):
+    story_id: str
+    status: CoverageStatus
+    tasks_total: int
+    tasks_done: int
+    tasks_in_progress: int
+    tasks_cancelled: int
+    acceptance_total: int
+    acceptance_met: int
+    acceptance_superseded: int
+
+
 @dataclass(slots=True)
 class StoryCoverage:
     story_id: str
@@ -86,3 +98,17 @@ class StoryCoverage:
     acceptance_total: int
     acceptance_met: int
     acceptance_superseded: int = 0
+
+    def to_payload(self) -> StoryCoveragePayload:
+        """Одна форма на MCP и CLI."""
+        return {
+            "story_id": self.story_id,
+            "status": self.status,
+            "tasks_total": self.tasks_total,
+            "tasks_done": self.tasks_done,
+            "tasks_in_progress": self.tasks_in_progress,
+            "tasks_cancelled": self.tasks_cancelled,
+            "acceptance_total": self.acceptance_total,
+            "acceptance_met": self.acceptance_met,
+            "acceptance_superseded": self.acceptance_superseded,
+        }

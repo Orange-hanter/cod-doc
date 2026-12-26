@@ -8,10 +8,10 @@ rebuild-metrics``.
 
 from __future__ import annotations
 
-import dataclasses
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.metrics_service import RebuildPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -23,7 +23,7 @@ def register(mcp: FastMCP) -> None:
         project: str,
         author: str = "mcp",
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> RebuildPayload:
         """Recompute ``task_metrics`` of every closed task from the transition journal.
 
         Time in ``in_progress`` / ``blocked`` is rebuilt from ``activity_event``
@@ -47,4 +47,4 @@ def register(mcp: FastMCP) -> None:
                 author=author,
                 dry_run=dry_run,
             )
-        return {**dataclasses.asdict(report), "dry_run": dry_run}
+        return report.to_payload(dry_run=dry_run)

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Scenario
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.infra.models import ScenarioModel
 
 
@@ -62,7 +63,7 @@ def is_confirmed(model: ScenarioModel, text: str) -> bool:
 
 def stamp(session: Session, model: ScenarioModel, author: str) -> None:
     """Записать подтверждение текущего текста. Право проверяет вызывающий."""
-    model.status = ScenarioStatus.CONFIRMED.value
+    model.status = ScenarioStatus.CONFIRMED
     model.confirmed_by = author
     model.confirmed_at = datetime.now(UTC)
     model.confirmed_text = current_text(session, model)
@@ -72,14 +73,14 @@ def drop_after_edit(model: ScenarioModel, text: str) -> bool:
     """Снять подтверждение, если текст ушёл от подтверждённого. ``True`` — снято."""
     if model.status != ScenarioStatus.CONFIRMED.value or model.confirmed_text == text:
         return False
-    model.status = ScenarioStatus.DRAFT.value
+    model.status = ScenarioStatus.DRAFT
     return True
 
 
 def confirm(
     session: Session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     scenario_id: str,
     author: str,
     reason: str | None = None,

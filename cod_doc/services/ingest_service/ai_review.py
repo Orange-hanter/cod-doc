@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TextIO
 
+from cod_doc.domain.entities import FindingSeverity
 from cod_doc.services.ingest_service.models import RawFinding
 
 _KNOWN_VERSIONS = frozenset({1, 2})
@@ -92,16 +93,16 @@ class AiReviewAdapter:
         )
 
     @staticmethod
-    def _normalize_severity(value: object) -> str:
+    def _normalize_severity(value: object) -> FindingSeverity:
         mapping = {
-            "critical": "critical",
-            "major": "major",
-            "minor": "minor",
-            "nit": "info",
+            "critical": FindingSeverity.CRITICAL,
+            "major": FindingSeverity.MAJOR,
+            "minor": FindingSeverity.MINOR,
+            "nit": FindingSeverity.INFO,
         }
         if isinstance(value, str) and value in mapping:
             return mapping[value]
-        return "info"
+        return FindingSeverity.INFO
 
     @staticmethod
     def _normalize_confidence(value: object) -> float | None:

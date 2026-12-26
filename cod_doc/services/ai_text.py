@@ -10,12 +10,13 @@ client, so the prompt text in this module is free to evolve.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.services import llm_gateway, llm_privacy
 
 if TYPE_CHECKING:
     from cod_doc.config import Config
+    from cod_doc.domain.json_types import JsonObject
     from cod_doc.services.llm_privacy import PrivacyPolicy
 
 
@@ -45,7 +46,7 @@ class ImproveResult:
     input_tokens: int = 0
     output_tokens: int = 0
     duration_ms: int = 0
-    tool_calls: list[dict[str, Any]] | None = field(default=None)
+    tool_calls: list[JsonObject] | None = field(default=None)
 
 
 _SYSTEM_PROMPT = (

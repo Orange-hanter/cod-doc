@@ -9,9 +9,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
+from cod_doc.services.serializers import RoadmapPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -26,7 +27,7 @@ def register(mcp: FastMCP) -> None:
         plan_scope: str | None = None,
         seed: int = 0,
         asof: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> RoadmapPayload:
         """Roadmap of the project: work order and a throughput forecast (RFC 36).
 
         Order is the contract: in-progress first, then the work queue
