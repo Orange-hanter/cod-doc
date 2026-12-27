@@ -134,6 +134,8 @@ def _cut_selection(text: str) -> str:
     чтобы от секрета, который узнаёт только своя маска, не осталось начала.
     """
     masked = llm_privacy.mask(llm_privacy.load_policy(None), text).text
+    if len(masked) <= SELECTION_MAX_CHARS:  # маска короче секрета: резать уже нечего
+        return masked
     return llm_privacy.cut_words(masked, SELECTION_MAX_CHARS - 1) + "…"
 
 

@@ -214,3 +214,13 @@ def test_selection_does_not_keep_the_beginning_of_a_secret(secret: str) -> None:
     assert selection is not None
     assert secret[:5] not in selection
     assert len(selection) <= SELECTION_MAX_CHARS
+
+
+def test_selection_that_fits_after_the_mask_has_no_ellipsis() -> None:
+    text = f"{_KEY} " * (SELECTION_MAX_CHARS // len(_KEY) + 1) + "конец"
+    assert len(text) > SELECTION_MAX_CHARS
+
+    selection = TargetRef("question", "Q-1", selection=text).selection
+
+    assert selection is not None
+    assert selection.endswith("конец")

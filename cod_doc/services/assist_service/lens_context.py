@@ -149,6 +149,8 @@ _JSON_PATH_KEYS: Final = frozenset(
 )
 #: Линза project (ASI-076): выдержка MASTER, пункты очереди куратора, хиты FTS по реплике.
 MASTER_TOKENS: Final = 1500
+#: Сколько MASTER.md читать под маску: с запасом к выдержке, но не файл любого размера.
+MASTER_READ_CHARS: Final = 100_000
 PROJECT_QUEUE: Final = 5
 PROJECT_HITS: Final = 8
 _MASTER: Final = "MASTER.md"
@@ -1126,7 +1128,9 @@ def _master_cand(
         return None
     try:
         with path.open(encoding="utf-8", errors="replace") as f:
-            text = llm_privacy.cut(policy, f.read(), MASTER_TOKENS * _CHARS_PER_TOKEN)
+            text = llm_privacy.cut(
+                policy, f.read(MASTER_READ_CHARS), MASTER_TOKENS * _CHARS_PER_TOKEN
+            )
     except OSError:
         return None
     key = next((r.partition(":")[2] for r in refs if r.startswith("document:")), None)
