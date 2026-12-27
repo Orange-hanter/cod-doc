@@ -109,8 +109,11 @@ related_docs:
 
 - `pre-commit` — формат гибридных ссылок `📁 … | 🗃️ … | 🔑 sha:…` в staged
   `.md` и строки 🔴 STALE/BROKEN в `MASTER.md`;
-- `pre-push` — `scripts/gate.sh` (обойти — `SKIP_GATE=1`); гейт идёт ~5–6
-  минут (почти всё — pytest): пушить в фоне или с таймаутом от 10 минут.
+- `pre-push` — ветка: `scripts/gate.sh --affected` (ruff, format, mypy и тесты,
+  до которых правка достаёт по импортам); `main`, `develop` и теги — полный
+  `scripts/gate.sh`. Полный для ветки — `GATE_FULL=1 git push`, обойти —
+  `SKIP_GATE=1`. Гейт идёт минуты: пушить в фоне или с таймаутом от 10 минут.
+  Полный набор тестов на каждом PR гоняет CI.
   Шаг pytest идёт на arch через `test-remote`, если тот есть в PATH; на CI,
   при `GATE_LOCAL=1`/`TEST_LOCAL=1` и при недоступном arch — локально.
 
