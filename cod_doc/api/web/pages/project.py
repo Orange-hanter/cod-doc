@@ -233,7 +233,9 @@ def project_init_db(request: Request, slug: str) -> Response:
 
 _DOC_EXTS = {".md", ".rst", ".txt"}
 _IMPORT_SCAN_LIMIT = 40
-_IMPORT_FILE_BYTES = 4000
+#: Предел чтения файла. До размера промпта режет генератор, после маски: обрезка здесь
+#: до тысяч символов оставляла бы от секрета на границе начало, которое маска не узнает.
+_IMPORT_FILE_BYTES = 100_000
 _IMPORT_SKIP_DIRS = {
     ".git",
     ".venv",
