@@ -113,9 +113,15 @@ def test_master_import_skips_closed_files_and_names_them(
     client, entry, project_id = stories_client[:3]
     docs: Path = entry.root / "docs"
     docs.mkdir()
-    for key in (*_LABELS, "byfile", "legacy", "fresh"):
+    for key in (*_LABELS, "byfile", "legacy", "fresh", "twin"):
         (docs / f"{key}.md").write_text(f"тело-{key}", encoding="utf-8")
     (docs / "alias.md").symlink_to(docs / "secret.md")
+    (docs / "label.md").write_text(
+        "---\nsensitivity: restricted\n---\nтело-label", encoding="utf-8"
+    )
+    (docs / "broken.md").write_text(
+        "---\nsensitivity: [restricted\n---\nтело-broken", encoding="utf-8"
+    )
     (docs / "by#hash.md").write_text("тело-by#hash", encoding="utf-8")
     outside = entry.root.parent / "outside.md"
     outside.write_text("тело-escape", encoding="utf-8")
@@ -123,6 +129,12 @@ def test_master_import_skips_closed_files_and_names_them(
     _seed(entry, project_id, {k: (f"docs/{k}.md", label) for k, label in _LABELS.items()})
     # Документ прежнего импорта: ни ключ, ни путь не содержат `docs/`.
     _seed(entry, project_id, {"legacy": ("legacy.md", "restricted")})
+    # Два документа на один файл: закрывает любой, а не первый найденный.
+    _seed(
+        entry,
+        project_id,
+        {"docs/twin": ("docs/twin.md", "internal"), "twin": ("docs/twin.md", "restricted")},
+    )
     _ignore(entry, "doc:hidden", "doc:docs/fresh", "docs/byfile.md", "docs/by#hash.md")
 
     page = client.post("/p/demo/import_master/scan", data={"intent": ""}).text
@@ -130,7 +142,8 @@ def test_master_import_skips_closed_files_and_names_them(
     (prompt,) = prompts
     assert "тело-open" in prompt
     by_file = dict.fromkeys(("byfile", "by#hash", "escape", "fresh"), "llm-ignore")
-    closed = _REASONS | by_file | {"alias": "restricted", "legacy": "restricted"}
+    by_label = dict.fromkeys(("alias", "legacy", "twin", "label", "broken"), "restricted")
+    closed = _REASONS | by_file | by_label
     assert {k for k in closed if f"docs/{k}.md" in prompt or f"тело-{k}" in prompt} == set()
     for key, why in closed.items():
         assert f"docs/{key}.md ({why})" in page

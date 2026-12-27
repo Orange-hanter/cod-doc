@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 __all__ = ["closed_note", "ensure_loopback_client"]
 
-_CLOSED_SHOWN = 10
+_CLOSED_SHOWN = 20
 
 
 def closed_note(closed: Mapping[str, DocRefusal]) -> str:

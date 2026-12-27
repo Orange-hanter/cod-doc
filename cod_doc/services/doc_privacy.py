@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import Sensitivity
 from cod_doc.infra.models import DocumentModel, ProjectModel
-from cod_doc.services import import_service, llm_privacy, project_root
+from cod_doc.services import import_service, llm_privacy, markdown_parse, project_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -71,13 +71,28 @@ def closed_keys(
     return set(keys) - opened
 
 
+def _frontmatter_label(file: Path) -> str:
+    """Метка из frontmatter файла; без метки — ``internal``, как при импорте.
+
+    Блок, который не разобрался, но метку упоминает, читается как restricted.
+    """
+    try:
+        parsed = markdown_parse.parse_markdown(file.read_text("utf-8-sig", errors="replace"))
+    except OSError:
+        return Sensitivity.RESTRICTED
+    if not parsed.frontmatter and "sensitivity" in (parsed.frontmatter_raw or ""):
+        return Sensitivity.RESTRICTED
+    return str(parsed.frontmatter.get("sensitivity") or "").strip() or Sensitivity.INTERNAL
+
+
 def file_gate(
     session: Session, project_id: ProjectId, root: Path, policy: llm_privacy.PrivacyPolicy
 ) -> Callable[[Path], DocRefusal | None]:
     """Проверка файла под ``root`` (путь разрешённый): почему он не идёт модели.
 
-    Файл закрыт и своим путём в ``llm-ignore``, и закрытым документом, чья это проекция:
-    иначе restricted-документ, снятый с чтения из БД, уходил бы текстом с диска.
+    Файл закрыт своим путём в ``llm-ignore``, меткой в своём frontmatter и любым закрытым
+    документом, чья это проекция: иначе restricted-документ, снятый с чтения из БД,
+    уходил бы текстом с диска.
     Символьная ссылка закрыта, если закрыт хотя бы один её конец или она ведёт за корень.
     """
     files = import_service.ProjectFiles(session, project_id, root)
@@ -89,12 +104,14 @@ def file_gate(
         for name in sorted({p.relative_to(root).as_posix() for p in (file, target)}):
             if llm_privacy.is_path_ignored(policy, name):
                 return "llm-ignore"
-            # Документ узнаётся так же, как при импорте: у старых ключей нет `docs/`.
             # Файл ещё не импортирован — правило `doc:` сверяется с его будущим ключом.
-            doc = files.match(name)
-            key = doc.doc_key if doc is not None else import_service.doc_key_for_path(name)
-            if why := refusal(key, doc.sensitivity if doc else Sensitivity.INTERNAL, policy):
-                return why
-        return None
+            labels = {d.doc_key: d.sensitivity for d in files.candidates(name)} or {
+                import_service.doc_key_for_path(name): Sensitivity.INTERNAL
+            }
+            for key, label in labels.items():
+                if why := refusal(key, label, policy):
+                    return why
+        # Метка в самом файле: он не импортирован или правлен после импорта.
+        return None if _frontmatter_label(target) in OPEN_SENSITIVITIES else "restricted"
 
     return _refusal
