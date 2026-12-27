@@ -58,13 +58,28 @@ def test_question_code_link_resolves_and_shows_code(server: tuple[Session, int, 
     assert reason is not None and "file not found" in reason
 
 
-@pytest.mark.parametrize("ref", ["../../outside.txt", "src/../../../outside.txt", "src/link.txt"])
+@pytest.mark.parametrize(
+    "ref", ["../../outside.txt", "src/../../../outside.txt", "src/link.txt", "pkg.py"]
+)
 def test_code_ref_never_leaves_project(server: tuple[Session, int, Path], ref: str) -> None:
     """Корень на сервере стал настоящим: ``..`` и симлинк показали бы чужой файл."""
     session, pid, root = server
     (root / "src" / "link.txt").symlink_to(root.parent.parent / "outside.txt")
-    assert (root / ref).is_file()
+    (root / "pkg").mkdir()
+    (root / "pkg" / "__init__.py").symlink_to(root.parent.parent / "outside.txt")
+    assert ref == "pkg.py" or (root / ref).is_file()
     assert link_service.resolve_code_ref(session, pid, ref, None)[0] is False
+    assert question_service.code_excerpt(session, pid, ref) is None
+
+
+@pytest.mark.parametrize("ref", [".git/config", ".cod-doc/x", "app/.env.local", "src/alias"])
+def test_excerpt_does_not_show_service_files(server: tuple[Session, int, Path], ref: str) -> None:
+    session, pid, root = server
+    for name in (".git/config", ".cod-doc/x", "app/.env.local"):
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text("token\n", encoding="utf-8")
+    (root / "src" / "alias").symlink_to(root / ".git" / "config")
+    assert (root / ref).is_file()
     assert question_service.code_excerpt(session, pid, ref) is None
 
 
@@ -115,6 +130,6 @@ def test_section_links_do_not_judge_by_stale_copy(server: tuple[Session, int, Pa
         author=AUTHOR,
     )
     assert section.row_id is not None
-    link_service.sync_section(session, section.row_id)
+    link_service.verify_section(session, section.row_id)
     link = session.scalars(select(LinkModel)).one()
     assert (link.kind, link.resolved) == ("code", True)

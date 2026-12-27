@@ -416,12 +416,12 @@ def _resolve_code_ref(
     matched_path: str | None = None
     for candidate in _candidate_paths(file_path, source_doc_key):
         candidate_target = root / candidate
-        if not candidate_target.resolve().is_relative_to(real_root):
-            continue
         if not candidate_target.exists() and candidate_target.suffix == ".py":
             package_init = candidate_target.with_suffix("") / "__init__.py"
             if package_init.exists():
                 candidate_target = package_init
+        if not candidate_target.resolve().is_relative_to(real_root):
+            continue
         if candidate_target.exists():
             target = candidate_target
             matched_path = candidate_target.relative_to(root).as_posix()
