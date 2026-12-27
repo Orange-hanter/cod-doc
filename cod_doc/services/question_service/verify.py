@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -193,32 +192,21 @@ _SYMBOL_CONTEXT = 6
 _WHOLE_FILE_HEAD = 12
 
 
-def _is_service_file(rel: Path) -> bool:
-    """Не исходник: внутренности git и cod-doc, файлы окружения с секретами."""
-    return any(p in {".git", ".cod-doc"} or p.startswith(".env") for p in rel.parts)
-
-
 def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> CodeExcerptPayload | None:
     """Строки файла, на которые указывает code-ссылка: для показа рядом с вопросом.
 
     ``path#L10-L20`` — этот диапазон (не длиннее ``_EXCERPT_MAX_LINES``),
     ``path#symbol`` — окрестность первого вхождения, ``path`` — голова файла.
-    ``None``, если ссылка не резолвится (причину уже показывает бейдж verify) или
-    ведёт в служебный файл (``_is_service_file``), в том числе через симлинк.
+    ``None``, если ссылка не резолвится: причину уже показывает бейдж verify. Файлы за
+    корнем и служебные отсекает ``resolve_code_ref``.
     """
     path, fragment = split_code_ref(to_ref)
     ok, matched, _ = link_service.resolve_code_ref(session, project_id, path, fragment)
     root = project_root.of(session, project_id)
     if not ok or matched is None or root is None:
         return None
-    root = root.resolve()
-    target = (root / matched).resolve()
-    if not target.is_relative_to(root) or any(
-        _is_service_file(rel) for rel in (Path(matched), target.relative_to(root))
-    ):
-        return None
     try:
-        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = (root / matched).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
 

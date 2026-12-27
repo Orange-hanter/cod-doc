@@ -362,6 +362,14 @@ def _resolve_wiki(
     return True, doc_key, None
 
 
+def _is_service_file(rel: Path) -> bool:
+    """Не исходник: внутренности git и cod-doc, файлы окружения с секретами (не образцы)."""
+    parts = [p.casefold() for p in rel.parts]
+    return any(p in {".git", ".cod-doc"} for p in parts) or any(
+        p.startswith(".env") and not p.endswith((".example", ".sample", ".template")) for p in parts
+    )
+
+
 def resolve_code_ref(
     session: Session,
     project_id: ProjectId,
@@ -375,7 +383,8 @@ def resolve_code_ref(
     пределах файла, символ — подстрокой. Документа-источника у них нет,
     поэтому относительные к документу кандидаты не пробуются. Корень — копия
     проекта на этой машине (``project_root.of``): ``root_path`` на сервере — путь
-    другой машины (DEBT-094).
+    другой машины (DEBT-094). Служебный файл (``_is_service_file``) — «не найден»:
+    проверка символа иначе подсказывала бы содержимое ``.env`` по кускам.
     """
     return _resolve_code_ref(project_root.of(session, project_id), file_path, symbol)
 
@@ -420,7 +429,13 @@ def _resolve_code_ref(
             package_init = candidate_target.with_suffix("") / "__init__.py"
             if package_init.exists():
                 candidate_target = package_init
-        if not candidate_target.resolve().is_relative_to(real_root):
+        real = candidate_target.resolve()
+        if not real.is_relative_to(real_root):
+            continue
+        # Ссылка секции (lenient) остаётся как была: её корень — ``root_path``.
+        if not lenient_without_checkout and (
+            _is_service_file(Path(candidate)) or _is_service_file(real.relative_to(real_root))
+        ):
             continue
         if candidate_target.exists():
             target = candidate_target

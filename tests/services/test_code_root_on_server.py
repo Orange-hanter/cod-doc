@@ -72,15 +72,24 @@ def test_code_ref_never_leaves_project(server: tuple[Session, int, Path], ref: s
     assert question_service.code_excerpt(session, pid, ref) is None
 
 
-@pytest.mark.parametrize("ref", [".git/config", ".cod-doc/x", "app/.env.local", "src/alias"])
-def test_excerpt_does_not_show_service_files(server: tuple[Session, int, Path], ref: str) -> None:
+@pytest.mark.parametrize(
+    "ref", [".git/config", ".cod-doc/x", "app/.env.local", "src/alias", ".GIT/config"]
+)
+def test_service_files_are_not_found(server: tuple[Session, int, Path], ref: str) -> None:
+    """Ни фрагмента, ни подсказки: ``.env#кусок`` угадывал бы секрет по ответу проверки."""
     session, pid, root = server
-    for name in (".git/config", ".cod-doc/x", "app/.env.local"):
+    for name in (".git/config", ".GIT/config", ".cod-doc/x", "app/.env.local", "app/.env.example"):
         (root / name).parent.mkdir(exist_ok=True)
         (root / name).write_text("token\n", encoding="utf-8")
     (root / "src" / "alias").symlink_to(root / ".git" / "config")
     assert (root / ref).is_file()
     assert question_service.code_excerpt(session, pid, ref) is None
+    answers = {
+        link_service.resolve_code_ref(session, pid, ref, sym) for sym in ("token", "нет", None)
+    }
+    assert len(answers) == 1
+    assert next(iter(answers))[0] is False
+    assert link_service.resolve_code_ref(session, pid, "app/.env.example", "token")[0]
 
 
 def test_ignore_file_is_read_from_the_same_root(server: tuple[Session, int, Path]) -> None:
