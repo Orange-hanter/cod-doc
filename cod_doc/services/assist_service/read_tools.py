@@ -274,7 +274,7 @@ def _gate_doc(ctx: ReadContext, key: str) -> None:
     why = lens_context.doc_refusal(ctx.session, ctx.project_id, key, ctx.policy)
     if why == "not-found":
         raise LookupError(why)
-    if why == "llm-ignore" or why == "restricted":
+    if why is not None:  # любая причина — отказ: новая не должна открыть документ
         raise _Refused(why)
 
 

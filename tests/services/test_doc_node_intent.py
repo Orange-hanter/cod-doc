@@ -517,8 +517,10 @@ def test_section_of_closed_documents_is_neither_asked_nor_healed(
         ]
 
         assert len(prompts) == len(runs)
-        assert all("vision" not in p for p in prompts)
+        assert all("## architecture" in p for p in prompts)
+        assert not any("## vision" in p or "docs/VISION" in p for p in prompts)
         assert [(r["sections"], r["skipped"]) for r in runs] == [(1, 1)] * len(runs)
+        assert not any(r["updated"] or r["reopened"] or r["resolved"] for r in runs)
         assert [f["scope_id"] for f in _payloads(session, pid)] == ["vision"]
 
 
