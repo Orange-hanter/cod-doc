@@ -237,13 +237,14 @@ def reindex_project(
     начало текста индекс отдаёт в выдачу поиска (DEBT-103).
 
     Записи проекта, которых в этом прогоне нет, удаляются до отправки новых: так из уже
-    построенного индекса уходят файлы, закрытые позже, а с ними — удалённые с диска.
+    построенного индекса уходят файлы, закрытые позже, а с ними — удалённые с диска. Файл,
+    который не удалось проверить или прочитать, тоже: закрыт ли он, неизвестно, а прежняя
+    запись могла быть без маски. Он назван в ``errors`` и вернётся следующим прогоном.
     """
     collection = get_collection(chroma_path, settings)
     indexed = 0
     closed = 0
     errors: list[str] = []
-    unread: set[str] = set()
 
     batch_ids: list[str] = []
     batch_docs: list[str] = []
@@ -264,10 +265,9 @@ def reindex_project(
             batch_metas.append({"path": rel, "hash": h, "project": str(repo_root)})
         except Exception as e:
             errors.append(f"{f}: {e}")
-            unread.add(vid)
 
     known = collection.get(where={"project": str(repo_root)}, include=[])["ids"]
-    stale = sorted(set(known) - set(batch_ids) - unread)
+    stale = sorted(set(known) - set(batch_ids))
     for i in range(0, len(stale), UPSERT_BATCH_SIZE):
         collection.delete(ids=stale[i : i + UPSERT_BATCH_SIZE])
 

@@ -159,8 +159,11 @@ def test_reindex_removes_what_was_closed_or_deleted_later(root: Path, sent: list
 def test_reindex_reports_a_file_it_could_not_check(
     root: Path, sent: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Сбой проверки одного файла: он не отправлен и назван, остальные проиндексированы."""
+    """Сбой проверки одного файла: он назван, не отправлен и убран из индекса."""
     _write(root, "broken")
+    _reindex()
+    assert "docs/broken.md" in _indexed()
+    sent.clear()
     file_gate = doc_privacy.file_gate
 
     def _gate(*args: Any) -> Callable[[Path], object]:
@@ -180,6 +183,7 @@ def test_reindex_reports_a_file_it_could_not_check(
     assert result["indexed"] == 1
     assert ["broken.md: нет доступа" in e for e in as_json(result["errors"])] == [True]
     assert "тело-broken" not in "".join(sent)
+    assert _indexed() == {"docs/open.md"}
 
 
 def test_reindex_keeps_other_projects(root: Path, sent: list[str]) -> None:
