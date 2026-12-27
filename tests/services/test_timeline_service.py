@@ -29,7 +29,7 @@ HOUR = timedelta(hours=1)
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 

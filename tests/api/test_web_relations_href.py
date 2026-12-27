@@ -19,6 +19,7 @@ from cod_doc.api.web.relations import href
         "url:data:text/html,<script>alert(1)</script>",
         "url:vbscript:msgbox(1)",
         "url://evil.example/x",
+        "url:http://[",
     ],
 )
 def test_non_http_url_gets_no_href(ref: str) -> None:

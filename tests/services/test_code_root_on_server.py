@@ -27,11 +27,13 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "tester"
 
 
 @pytest.fixture
-def server(engine_with_schema: Engine, tmp_path: Path) -> Iterator[tuple[Session, int, Path]]:
+def server(engine_with_schema: Engine, tmp_path: Path) -> Iterator[tuple[Session, ProjectId, Path]]:
     root = tmp_path / "projects" / "p"
     (root / "src").mkdir(parents=True)
     (root / "src" / "a.py").write_text("x = 1\ndef f():\n    pass\n", encoding="utf-8")
@@ -44,7 +46,9 @@ def server(engine_with_schema: Engine, tmp_path: Path) -> Iterator[tuple[Session
         yield session, project.row_id, root
 
 
-def test_question_code_link_resolves_and_shows_code(server: tuple[Session, int, Path]) -> None:
+def test_question_code_link_resolves_and_shows_code(
+    server: tuple[Session, ProjectId, Path],
+) -> None:
     session, pid, _root = server
     assert question_service.check_edge(session, pid, QuestionLinkKind.CODE, "src/a.py#f") == (
         True,
@@ -61,7 +65,7 @@ def test_question_code_link_resolves_and_shows_code(server: tuple[Session, int, 
 @pytest.mark.parametrize(
     "ref", ["../../outside.txt", "src/../../../outside.txt", "src/link.txt", "pkg.py"]
 )
-def test_code_ref_never_leaves_project(server: tuple[Session, int, Path], ref: str) -> None:
+def test_code_ref_never_leaves_project(server: tuple[Session, ProjectId, Path], ref: str) -> None:
     """Корень на сервере стал настоящим: ``..`` и симлинк показали бы чужой файл."""
     session, pid, root = server
     (root / "src" / "link.txt").symlink_to(root.parent.parent / "outside.txt")
@@ -75,7 +79,7 @@ def test_code_ref_never_leaves_project(server: tuple[Session, int, Path], ref: s
 @pytest.mark.parametrize(
     "ref", [".git/config", ".cod-doc/x", "app/.env.local", "src/alias", ".GIT/config"]
 )
-def test_service_files_are_not_found(server: tuple[Session, int, Path], ref: str) -> None:
+def test_service_files_are_not_found(server: tuple[Session, ProjectId, Path], ref: str) -> None:
     """Ни фрагмента, ни подсказки: ``.env#кусок`` угадывал бы секрет по ответу проверки."""
     session, pid, root = server
     for name in (".git/config", ".GIT/config", ".cod-doc/x", "app/.env.local", "app/.env.example"):
@@ -92,7 +96,7 @@ def test_service_files_are_not_found(server: tuple[Session, int, Path], ref: str
     assert link_service.resolve_code_ref(session, pid, "app/.env.example", "token")[0]
 
 
-def test_ignore_file_is_read_from_the_same_root(server: tuple[Session, int, Path]) -> None:
+def test_ignore_file_is_read_from_the_same_root(server: tuple[Session, ProjectId, Path]) -> None:
     session, pid, root = server
     (root / ".cod-doc").mkdir()
     (root / llm_privacy.IGNORE_FILE).write_text("src/a.py\n", encoding="utf-8")
@@ -101,7 +105,7 @@ def test_ignore_file_is_read_from_the_same_root(server: tuple[Session, int, Path
     assert not llm_privacy.is_ignored(policy, "code:src/b.py")
 
 
-def test_root_is_unknown_without_registry_and_path(server: tuple[Session, int, Path]) -> None:
+def test_root_is_unknown_without_registry_and_path(server: tuple[Session, ProjectId, Path]) -> None:
     """Пустой ``root_path`` не превращается в текущий каталог процесса."""
     session, pid, root = server
     session.get_one(ProjectModel, pid).root_path = ""
@@ -111,7 +115,7 @@ def test_root_is_unknown_without_registry_and_path(server: tuple[Session, int, P
     assert link_service.resolve_code_ref(session, pid, "src/a.py", None)[0] is False
 
 
-def test_section_links_do_not_judge_by_stale_copy(server: tuple[Session, int, Path]) -> None:
+def test_section_links_do_not_judge_by_stale_copy(server: tuple[Session, ProjectId, Path]) -> None:
     """Копия на сервере отстаёт: ссылка секции на новый файл — не находка."""
     session, pid, root = server
     (root / ".git").mkdir()
