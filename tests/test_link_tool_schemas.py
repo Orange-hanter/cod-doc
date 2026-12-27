@@ -38,6 +38,7 @@ from cod_doc.infra.models.adrs import (
 )
 from cod_doc.mcp.tools import adr_tools, question_tools, scenario_tools, story_tools
 from cod_doc.services import adr_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from enum import StrEnum
@@ -101,7 +102,7 @@ def test_adr_enums_match_storage(model: type[Base], constraint: str, enum: type[
     """Enum'ы ADR повторяют CHECK-ограничения; расхождение ловится здесь."""
     checks = {
         c.name: str(c.sqltext)
-        for c in model.__table__.constraints
+        for c in as_json(model.__table__).constraints
         if isinstance(c, CheckConstraint)
     }
     assert frozenset(re.findall(r"'(\w+)'", checks[constraint])) == frozenset(enum)

@@ -216,7 +216,7 @@ fi
 TOTAL_START=$SECONDS
 run_step "ruff"   "$RUFF" check cod_doc/ tests/
 run_step "format" "$RUFF" format --check cod_doc/ tests/
-run_step "mypy"   "$MYPY" cod_doc/
+run_step "mypy"   "$MYPY" cod_doc/ tests/
 if [[ ${#pytest_targets[@]} -eq 0 ]]; then
   :
 elif [[ $REMOTE -eq 1 ]]; then

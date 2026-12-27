@@ -12,21 +12,22 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import DocumentModel, ProjectModel
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def only_project_id(session: Session) -> int:
+def only_project_id(session: Session) -> ProjectId:
     """``row_id`` единственного проекта БД; ноль или два и больше — ошибка
     (``scalar_one``), а не молча первый попавшийся."""
-    return int(session.execute(select(ProjectModel.row_id)).scalar_one())
+    return ProjectId(session.execute(select(ProjectModel.row_id)).scalar_one())
 
 
-def doc_project_id(session: Session, doc_id: int) -> int:
+def doc_project_id(session: Session, doc_id: int) -> ProjectId:
     """``project_id`` документа ``doc_id`` — скоуп для его ревизий и секций."""
-    return int(
+    return ProjectId(
         session.execute(
             select(DocumentModel.project_id).where(DocumentModel.row_id == doc_id)
         ).scalar_one()

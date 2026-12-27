@@ -25,7 +25,7 @@ def _get_tool(mcp: FastMCP, name: str) -> Any:
 
 def test_plan_sections_list_returns_letters_titles_and_counts(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
 
@@ -110,7 +110,7 @@ def test_plan_sections_list_returns_letters_titles_and_counts(
 
 def test_plan_sections_list_unknown_plan_raises(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

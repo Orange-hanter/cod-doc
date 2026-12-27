@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity, saved_row_id
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service as docs
@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 # ============================================================================ #
@@ -242,14 +244,14 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
     engine.dispose()
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     p = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     p.created = now
@@ -260,7 +262,11 @@ def _seed_project(session: Session) -> int:
 
 
 def _create_doc(
-    session: Session, project_id: int, *, sensitivity: Sensitivity, body: str = "secret content"
+    session: Session,
+    project_id: ProjectId,
+    *,
+    sensitivity: Sensitivity,
+    body: str = "secret content",
 ) -> int:
     doc = docs.create(
         session,
@@ -276,7 +282,7 @@ def _create_doc(
     docs.add_section(
         session,
         project_id=project_id,
-        document_id=doc.row_id,
+        document_id=saved_row_id(doc),
         anchor="i",
         heading="I",
         level=2,
@@ -287,7 +293,7 @@ def _create_doc(
     return doc.row_id  # type: ignore[return-value]
 
 
-def test_render_markdown_no_audience_returns_full_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_no_audience_returns_full_body(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -296,7 +302,7 @@ def test_render_markdown_no_audience_returns_full_body(engine_with_schema) -> No
         assert "secret-payload" in rendered
 
 
-def test_render_markdown_public_audience_redacts_confidential(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_public_audience_redacts_confidential(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -307,7 +313,7 @@ def test_render_markdown_public_audience_redacts_confidential(engine_with_schema
         assert "confidential" in rendered  # marker mentions the level
 
 
-def test_render_markdown_internal_audience_sees_internal(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_internal_audience_sees_internal(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -316,7 +322,7 @@ def test_render_markdown_internal_audience_sees_internal(engine_with_schema) -> 
         assert "internal-doc" in rendered
 
 
-def test_render_markdown_redaction_is_reproducible(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_redaction_is_reproducible(engine_with_schema) -> None:
     """Calling render twice with the same audience yields identical output."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -327,7 +333,7 @@ def test_render_markdown_redaction_is_reproducible(engine_with_schema) -> None: 
         assert a == b
 
 
-def test_export_with_public_audience_does_not_overwrite_projection_hash(  # type: ignore[no-untyped-def]
+def test_export_with_public_audience_does_not_overwrite_projection_hash(
     engine_with_schema, tmp_path: Path
 ) -> None:
     """Audience-specific export must NOT clobber the canonical projection_hash."""
@@ -339,7 +345,7 @@ def test_export_with_public_audience_does_not_overwrite_projection_hash(  # type
         proj.export_document(session, did, root_path=tmp_path, author="human:test")
         from cod_doc.infra.models import DocumentModel
 
-        canonical_hash = session.get(DocumentModel, did).projection_hash
+        canonical_hash = session.get_one(DocumentModel, did).projection_hash
         assert canonical_hash is not None
 
         # Audience export to a sibling directory must not change the hash.
@@ -348,7 +354,7 @@ def test_export_with_public_audience_does_not_overwrite_projection_hash(  # type
         result = proj.export_document(
             session, did, root_path=public_dir, audience="public", author="human:test"
         )
-        assert session.get(DocumentModel, did).projection_hash == canonical_hash
+        assert session.get_one(DocumentModel, did).projection_hash == canonical_hash
         # And the public file must NOT contain the secret body. ADO-053: it
         # lives at the audience-suffixed path, not the canonical one.
         public_file = result.path.read_text(encoding="utf-8")
@@ -357,7 +363,7 @@ def test_export_with_public_audience_does_not_overwrite_projection_hash(  # type
         assert "content redacted" in public_file
 
 
-def test_audience_export_same_root_keeps_canonical_and_drift_in_sync(  # type: ignore[no-untyped-def]
+def test_audience_export_same_root_keeps_canonical_and_drift_in_sync(
     engine_with_schema, tmp_path: Path
 ) -> None:
     """ADO-053: audience export into the SAME root must not touch the canonical file.
@@ -372,7 +378,7 @@ def test_audience_export_same_root_keeps_canonical_and_drift_in_sync(  # type: i
         pid = _seed_project(session)
         did = _create_doc(session, pid, sensitivity=Sensitivity.CONFIDENTIAL, body="secret-stuff")
         proj.export_document(session, did, root_path=tmp_path, author="human:test")
-        canonical_path = tmp_path / session.get(DocumentModel, did).path
+        canonical_path = tmp_path / session.get_one(DocumentModel, did).path
         canonical_text = canonical_path.read_text(encoding="utf-8")
         assert "secret-stuff" in canonical_text
 
@@ -389,7 +395,7 @@ def test_audience_export_same_root_keeps_canonical_and_drift_in_sync(  # type: i
         assert drift.status is proj.DriftStatus.IN_SYNC
 
 
-def test_import_after_audience_export_keeps_canonical_body(  # type: ignore[no-untyped-def]
+def test_import_after_audience_export_keeps_canonical_body(
     engine_with_schema, tmp_path: Path
 ) -> None:
     """ADO-053: re-importing the canonical path must not drag the redacted body in."""
@@ -405,7 +411,7 @@ def test_import_after_audience_export_keeps_canonical_body(  # type: ignore[no-u
             session, did, root_path=tmp_path, audience="public", author="human:test"
         )
 
-        canonical_path = tmp_path / session.get(DocumentModel, did).path
+        canonical_path = tmp_path / session.get_one(DocumentModel, did).path
         import_service.import_or_update_markdown(
             session,
             project_id=pid,

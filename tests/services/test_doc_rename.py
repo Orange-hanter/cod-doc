@@ -14,7 +14,9 @@ from cod_doc.domain.entities import (
     DocumentType,
     EntityKind,
     Sensitivity,
+    saved_row_id,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service as docs
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _add_project(session, slug: str = "p") -> int:
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -35,7 +37,7 @@ def _add_project(session, slug: str = "p") -> int:
 
 
 def _new_doc(
-    session: Session, project_id: int, doc_key: str = "modules/M1-auth/overview"
+    session: Session, project_id: ProjectId, doc_key: str = "modules/M1-auth/overview"
 ) -> Document:
     return docs.create(
         session,
@@ -51,7 +53,7 @@ def _new_doc(
     )
 
 
-def test_rename_updates_doc_key_and_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_updates_doc_key_and_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -61,14 +63,16 @@ def test_rename_updates_doc_key_and_writes_revision(engine_with_schema) -> None:
         renamed = docs.rename(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             new_doc_key="modules/M1-auth/spec",
             author="human:dakh",
         )
         assert renamed.doc_key == "modules/M1-auth/spec"
         assert renamed.path == "modules/M1-auth/spec.md"
 
-        history = rev.list_for_entity(session, EntityKind.DOCUMENT, doc.row_id, project_id=proj_id)
+        history = rev.list_for_entity(
+            session, EntityKind.DOCUMENT, saved_row_id(doc), project_id=proj_id
+        )
         assert len(history) == 2  # create + rename
         rename_rev = history[1]
         payload = json.loads(rename_rev.diff)
@@ -77,20 +81,20 @@ def test_rename_updates_doc_key_and_writes_revision(engine_with_schema) -> None:
         assert payload["to"]["doc_key"] == "modules/M1-auth/spec"
 
 
-def test_rename_unknown_document_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_unknown_document_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session, pytest.raises(docs.DocumentNotFoundError):
         docs.rename(
             session,
-            project_id=999_999,  # проекта нет — как и документа
+            project_id=ProjectId(999_999),  # проекта нет — как и документа
             document_id=99999,
             new_doc_key="x",
             author="x",
         )
 
 
-def test_rename_no_op_when_target_equals_current(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_no_op_when_target_equals_current(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -100,12 +104,14 @@ def test_rename_no_op_when_target_equals_current(engine_with_schema) -> None:  #
         result = docs.rename(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             new_doc_key=doc.doc_key,
             new_path=doc.path,
             author="x",
         )
         assert result.row_id == doc.row_id
 
-        history = rev.list_for_entity(session, EntityKind.DOCUMENT, doc.row_id, project_id=proj_id)
+        history = rev.list_for_entity(
+            session, EntityKind.DOCUMENT, saved_row_id(doc), project_id=proj_id
+        )
         assert len(history) == 1  # only create

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ADRSupersedeModel,
@@ -22,7 +23,7 @@ from cod_doc.services.adr_service import (
 )
 
 
-def _seed(session) -> int:
+def _seed(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="adrs", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -37,7 +38,7 @@ def _seed(session) -> int:
 # ----------------------------------------------------------------- #
 
 
-def test_create_auto_assigns_first_adr_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_auto_assigns_first_adr_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -45,7 +46,7 @@ def test_create_auto_assigns_first_adr_id(engine_with_schema) -> None:  # type: 
     assert r.adr_id == "ADR-001"
 
 
-def test_create_auto_increments_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_auto_increments_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -55,7 +56,7 @@ def test_create_auto_increments_id(engine_with_schema) -> None:  # type: ignore[
     assert r.adr_id == "ADR-003"
 
 
-def test_create_explicit_id_validates_format(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_explicit_id_validates_format(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -63,7 +64,7 @@ def test_create_explicit_id_validates_format(engine_with_schema) -> None:  # typ
             adr_service.create(session, project_id=pid, title="X", adr_id="ADR-1")
 
 
-def test_create_duplicate_explicit_id_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_duplicate_explicit_id_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -73,7 +74,7 @@ def test_create_duplicate_explicit_id_raises(engine_with_schema) -> None:  # typ
         adr_service.create(session, project_id=pid, title="dup", adr_id="ADR-099")
 
 
-def test_create_with_full_payload(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_full_payload(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -97,25 +98,25 @@ def test_create_with_full_payload(engine_with_schema) -> None:  # type: ignore[n
 # ----------------------------------------------------------------- #
 
 
-def test_get_returns_full_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_returns_full_row(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="X")
     with transactional(factory) as session:
-        r = adr_service.get(session, 1, "ADR-001")
+        r = adr_service.get(session, ProjectId(1), "ADR-001")
     assert r is not None and r.title == "X"
 
 
-def test_get_miss_returns_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_miss_returns_none(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
     with transactional(factory) as session:
-        assert adr_service.get(session, 1, "ADR-999") is None
+        assert adr_service.get(session, ProjectId(1), "ADR-999") is None
 
 
-def test_list_filters_by_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_filters_by_status(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -123,13 +124,13 @@ def test_list_filters_by_status(engine_with_schema) -> None:  # type: ignore[no-
         adr_service.create(session, project_id=pid, title="a2", status="accepted")
         adr_service.create(session, project_id=pid, title="p1", status="proposed")
     with transactional(factory) as session:
-        accepted = adr_service.list_for_project(session, 1, status="accepted")
-        proposed = adr_service.list_for_project(session, 1, status="proposed")
+        accepted = adr_service.list_for_project(session, ProjectId(1), status="accepted")
+        proposed = adr_service.list_for_project(session, ProjectId(1), status="proposed")
     assert len(accepted) == 2
     assert len(proposed) == 1
 
 
-def test_update_changes_fields(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_changes_fields(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -137,7 +138,7 @@ def test_update_changes_fields(engine_with_schema) -> None:  # type: ignore[no-u
     with transactional(factory) as session:
         r = adr_service.update(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             title="new",
             status="accepted",
@@ -146,12 +147,12 @@ def test_update_changes_fields(engine_with_schema) -> None:  # type: ignore[no-u
     assert r.status == "accepted"
 
 
-def test_update_unknown_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_unknown_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
     with pytest.raises(ADRNotFoundError), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-999", title="x")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-999", title="x")
 
 
 # ----------------------------------------------------------------- #
@@ -159,17 +160,25 @@ def test_update_unknown_raises(engine_with_schema) -> None:  # type: ignore[no-u
 # ----------------------------------------------------------------- #
 
 
-def test_add_diagram_appends(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_diagram_appends(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x")
     with transactional(factory) as session:
         d1 = adr_service.add_diagram(
-            session, project_id=1, adr_id="ADR-001", mermaid="graph TD;A-->B", title="first"
+            session,
+            project_id=ProjectId(1),
+            adr_id="ADR-001",
+            mermaid="graph TD;A-->B",
+            title="first",
         )
         d2 = adr_service.add_diagram(
-            session, project_id=1, adr_id="ADR-001", mermaid="graph LR;X-->Y", title="second"
+            session,
+            project_id=ProjectId(1),
+            adr_id="ADR-001",
+            mermaid="graph LR;X-->Y",
+            title="second",
         )
     assert d1.position == 0
     assert d2.position == 1
@@ -180,7 +189,7 @@ def test_add_diagram_appends(engine_with_schema) -> None:  # type: ignore[no-unt
 # ----------------------------------------------------------------- #
 
 
-def test_supersede_creates_edge_and_flips_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_supersede_creates_edge_and_flips_status(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -189,14 +198,16 @@ def test_supersede_creates_edge_and_flips_status(engine_with_schema) -> None:  #
     with transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-002",
             superseded_adr_id="ADR-001",
             reason="better approach",
         )
     with transactional(factory) as session:
-        old = adr_service.get(session, 1, "ADR-001")
-        new = adr_service.get(session, 1, "ADR-002")
+        old = adr_service.get(session, ProjectId(1), "ADR-001")
+        assert old is not None
+        new = adr_service.get(session, ProjectId(1), "ADR-002")
+        assert new is not None
         edges = list(session.execute(select(ADRSupersedeModel)).scalars())
     assert old.status == "superseded"
     assert new.status == "accepted"
@@ -204,7 +215,7 @@ def test_supersede_creates_edge_and_flips_status(engine_with_schema) -> None:  #
     assert "better" in (edges[0].reason or "")
 
 
-def test_supersede_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_supersede_idempotent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -213,14 +224,14 @@ def test_supersede_idempotent(engine_with_schema) -> None:  # type: ignore[no-un
     with transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-002",
             superseded_adr_id="ADR-001",
         )
     with transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-002",
             superseded_adr_id="ADR-001",
         )
@@ -229,7 +240,7 @@ def test_supersede_idempotent(engine_with_schema) -> None:  # type: ignore[no-un
     assert len(edges) == 1
 
 
-def test_supersede_self_loop_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_supersede_self_loop_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -237,7 +248,7 @@ def test_supersede_self_loop_raises(engine_with_schema) -> None:  # type: ignore
     with pytest.raises(ValueError, match="itself"), transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-001",
             superseded_adr_id="ADR-001",
         )
@@ -248,20 +259,20 @@ def test_supersede_self_loop_raises(engine_with_schema) -> None:  # type: ignore
 # ----------------------------------------------------------------- #
 
 
-def test_link_task_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_task_idempotent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x")
     with transactional(factory) as session:
-        adr_service.link_task(session, project_id=1, adr_id="ADR-001", task_id="COD-001")
-        adr_service.link_task(session, project_id=1, adr_id="ADR-001", task_id="COD-001")
+        adr_service.link_task(session, project_id=ProjectId(1), adr_id="ADR-001", task_id="COD-001")
+        adr_service.link_task(session, project_id=ProjectId(1), adr_id="ADR-001", task_id="COD-001")
     with transactional(factory) as session:
         links = list(session.execute(select(ADRTaskModel)).scalars())
     assert len(links) == 1
 
 
-def test_link_task_invalid_relation(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_task_invalid_relation(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -269,7 +280,7 @@ def test_link_task_invalid_relation(engine_with_schema) -> None:  # type: ignore
     with pytest.raises(ValueError, match="invalid relation"), transactional(factory) as session:
         adr_service.link_task(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             task_id="t",
             relation="weird",
@@ -281,7 +292,7 @@ def test_link_task_invalid_relation(engine_with_schema) -> None:  # type: ignore
 # ----------------------------------------------------------------- #
 
 
-def test_graph_returns_nodes_and_edges(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_graph_returns_nodes_and_edges(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -295,7 +306,7 @@ def test_graph_returns_nodes_and_edges(engine_with_schema) -> None:  # type: ign
             superseded_adr_id="ADR-001",
         )
     with transactional(factory) as session:
-        g = adr_service.graph(session, project_id=1)
+        g = adr_service.graph(session, project_id=ProjectId(1))
     assert len(g["nodes"]) == 3
     assert len(g["edges"]) == 1
     edge = g["edges"][0]
@@ -308,7 +319,7 @@ def test_graph_returns_nodes_and_edges(engine_with_schema) -> None:  # type: ign
 # ----------------------------------------------------------------- #
 
 
-def _adr_revisions(session, *, project_id: int) -> list[RevisionModel]:
+def _adr_revisions(session, *, project_id: ProjectId) -> list[RevisionModel]:
     return list(
         session.execute(
             select(RevisionModel)
@@ -321,33 +332,33 @@ def _adr_revisions(session, *, project_id: int) -> list[RevisionModel]:
     )
 
 
-def test_create_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="X", author="human:test")
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     assert len(revs) == 1
     assert revs[0].author == "human:test"
     assert '"op": "create"' in revs[0].diff
 
 
-def test_update_writes_revision_only_for_changes(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_writes_revision_only_for_changes(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="X")
     with transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", title="X")  # no-op
-        adr_service.update(session, project_id=1, adr_id="ADR-001", title="Y")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", title="X")  # no-op
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", title="Y")
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     assert len(revs) == 2  # create + 1 real update
     assert '"op": "update"' in revs[-1].diff
 
 
-def test_supersede_writes_revision_on_old_adr(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_supersede_writes_revision_on_old_adr(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -356,7 +367,7 @@ def test_supersede_writes_revision_on_old_adr(engine_with_schema) -> None:  # ty
     with transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-002",
             superseded_adr_id="ADR-001",
             reason="r",
@@ -375,7 +386,7 @@ def test_supersede_writes_revision_on_old_adr(engine_with_schema) -> None:  # ty
     assert '"op": "supersede"' in revs[-1].diff
 
 
-def test_supersede_rejects_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_supersede_rejects_cycle(engine_with_schema) -> None:
     """A → B, then B → A must be rejected."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -391,29 +402,31 @@ def test_supersede_rejects_cycle(engine_with_schema) -> None:  # type: ignore[no
     with pytest.raises(ValueError, match="cycle"), transactional(factory) as session:
         adr_service.supersede(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             superseding_adr_id="ADR-001",
             superseded_adr_id="ADR-002",
         )
 
 
-def test_link_task_writes_revision_once(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_task_writes_revision_once(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x")
     with transactional(factory) as session:
-        adr_service.link_task(session, project_id=1, adr_id="ADR-001", task_id="T-1")
-        adr_service.link_task(session, project_id=1, adr_id="ADR-001", task_id="T-1")  # dup
+        adr_service.link_task(session, project_id=ProjectId(1), adr_id="ADR-001", task_id="T-1")
+        adr_service.link_task(
+            session, project_id=ProjectId(1), adr_id="ADR-001", task_id="T-1"
+        )  # dup
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     create_revs = [r for r in revs if '"op": "create"' in r.diff]
     link_revs = [r for r in revs if '"op": "link_task"' in r.diff]
     assert len(create_revs) == 1
     assert len(link_revs) == 1
 
 
-def test_add_diagram_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_diagram_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -421,13 +434,13 @@ def test_add_diagram_writes_revision(engine_with_schema) -> None:  # type: ignor
     with transactional(factory) as session:
         adr_service.add_diagram(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             mermaid="graph TD; A-->B",
             title="d",
         )
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     diagram_revs = [r for r in revs if '"op": "add_diagram"' in r.diff]
     assert len(diagram_revs) == 1
 
@@ -437,7 +450,7 @@ def test_add_diagram_writes_revision(engine_with_schema) -> None:  # type: ignor
 # ----------------------------------------------------------------- #
 
 
-def test_render_markdown_returns_full_md(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_returns_full_md(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -452,7 +465,7 @@ def test_render_markdown_returns_full_md(engine_with_schema) -> None:  # type: i
             consequences="+ testable",
         )
     with transactional(factory) as session:
-        md = adr_service.render_markdown(session, project_id=1, adr_id="ADR-001")
+        md = adr_service.render_markdown(session, project_id=ProjectId(1), adr_id="ADR-001")
     assert "ADR-001: Layered arch" in md
     assert "✅ accepted" in md
     assert "DI needed" in md
@@ -460,7 +473,7 @@ def test_render_markdown_returns_full_md(engine_with_schema) -> None:  # type: i
     assert "+ testable" in md
 
 
-def test_render_markdown_includes_diagrams_and_supersedes(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_includes_diagrams_and_supersedes(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -481,14 +494,14 @@ def test_render_markdown_includes_diagrams_and_supersedes(engine_with_schema) ->
             title="flow",
         )
     with transactional(factory) as session:
-        md = adr_service.render_markdown(session, project_id=1, adr_id="ADR-002")
+        md = adr_service.render_markdown(session, project_id=ProjectId(1), adr_id="ADR-002")
     assert "graph TD;A-->B" in md
     assert "```mermaid" in md
     assert "ADR-001" in md  # supersedes section
     assert "perf" in md  # supersedes reason
 
 
-def test_export_to_disk_idempotent(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_export_to_disk_idempotent(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -496,8 +509,8 @@ def test_export_to_disk_idempotent(engine_with_schema, tmp_path) -> None:  # typ
         adr_service.create(session, project_id=pid, title="Y")
     out = tmp_path / "adr_export"
     with transactional(factory) as session:
-        written1 = adr_service.export_to_disk(session, project_id=1, out_dir=out)
-        written2 = adr_service.export_to_disk(session, project_id=1, out_dir=out)
+        written1 = adr_service.export_to_disk(session, project_id=ProjectId(1), out_dir=out)
+        written2 = adr_service.export_to_disk(session, project_id=ProjectId(1), out_dir=out)
     # First pass writes both, second pass is no-op.
     assert {p.name for p in written1} == {"ADR-001.md", "ADR-002.md"}
     assert written2 == []
@@ -511,7 +524,7 @@ def test_export_to_disk_idempotent(engine_with_schema, tmp_path) -> None:  # typ
 from cod_doc.services.adr_service import ADRImmutableError  # noqa: E402
 
 
-def test_proposed_update_allowed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_proposed_update_allowed(engine_with_schema) -> None:
     """PROPOSED ADRs are fully mutable (baseline)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -520,7 +533,7 @@ def test_proposed_update_allowed(engine_with_schema) -> None:  # type: ignore[no
     with transactional(factory) as session:
         r = adr_service.update(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             title="new",
             context="ctx",
@@ -531,35 +544,35 @@ def test_proposed_update_allowed(engine_with_schema) -> None:  # type: ignore[no
     assert r.status == "accepted"
 
 
-def test_accepted_body_change_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_accepted_body_change_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="accepted")
     with pytest.raises(ADRImmutableError, match="frozen"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", context="new ctx")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", context="new ctx")
 
 
-def test_accepted_title_change_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_accepted_title_change_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="accepted")
     with pytest.raises(ADRImmutableError, match="frozen"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", title="y")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", title="y")
 
 
-def test_accepted_status_change_via_update_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_accepted_status_change_via_update_rejected(engine_with_schema) -> None:
     """ACCEPTED → SUPERSEDED/DEPRECATED must go through dedicated ops."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="accepted")
     with pytest.raises(ADRImmutableError, match="supersede"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", status="deprecated")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", status="deprecated")
 
 
-def test_accepted_noop_update_is_silent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_accepted_noop_update_is_silent(engine_with_schema) -> None:
     """Passing the same values to update() on ACCEPTED must NOT raise."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -568,7 +581,7 @@ def test_accepted_noop_update_is_silent(engine_with_schema) -> None:  # type: ig
     with transactional(factory) as session:
         r = adr_service.update(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             title="x",
             context="c",
@@ -577,16 +590,16 @@ def test_accepted_noop_update_is_silent(engine_with_schema) -> None:  # type: ig
     assert r.status == "accepted"
 
 
-def test_terminal_status_update_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_terminal_status_update_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="superseded")
     with pytest.raises(ADRImmutableError, match="terminal"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", title="y")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", title="y")
 
 
-def test_deprecate_transitions_accepted_to_deprecated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_deprecate_transitions_accepted_to_deprecated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -594,50 +607,50 @@ def test_deprecate_transitions_accepted_to_deprecated(engine_with_schema) -> Non
     with transactional(factory) as session:
         r = adr_service.deprecate(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             reason="obsolete",
         )
     assert r.status == "deprecated"
 
 
-def test_deprecate_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_deprecate_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="accepted")
     with transactional(factory) as session:
-        adr_service.deprecate(session, project_id=1, adr_id="ADR-001")
+        adr_service.deprecate(session, project_id=ProjectId(1), adr_id="ADR-001")
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     dep_revs = [r for r in revs if '"op": "deprecate"' in r.diff]
     assert len(dep_revs) == 1
 
 
-def test_deprecate_idempotent_on_deprecated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_deprecate_idempotent_on_deprecated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="deprecated")
     with transactional(factory) as session:
-        r = adr_service.deprecate(session, project_id=1, adr_id="ADR-001")
+        r = adr_service.deprecate(session, project_id=ProjectId(1), adr_id="ADR-001")
     assert r.status == "deprecated"
     with transactional(factory) as session:
-        revs = _adr_revisions(session, project_id=1)
+        revs = _adr_revisions(session, project_id=ProjectId(1))
     # Only create revision; deprecate was no-op.
     assert all('"op": "deprecate"' not in r.diff for r in revs)
 
 
-def test_deprecate_rejects_superseded(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_deprecate_rejects_superseded(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_service.create(session, project_id=pid, title="x", status="superseded")
     with pytest.raises(ADRImmutableError, match="terminal"), transactional(factory) as session:
-        adr_service.deprecate(session, project_id=1, adr_id="ADR-001")
+        adr_service.deprecate(session, project_id=ProjectId(1), adr_id="ADR-001")
 
 
-def test_add_diagram_rejected_on_terminal(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_diagram_rejected_on_terminal(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -645,13 +658,13 @@ def test_add_diagram_rejected_on_terminal(engine_with_schema) -> None:  # type: 
     with pytest.raises(ADRImmutableError, match="terminal"), transactional(factory) as session:
         adr_service.add_diagram(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             mermaid="graph TD;A-->B",
         )
 
 
-def test_add_diagram_allowed_on_accepted(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_diagram_allowed_on_accepted(engine_with_schema) -> None:
     """Per vision §4: diagrams may still be attached to ACCEPTED ADRs."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -660,7 +673,7 @@ def test_add_diagram_allowed_on_accepted(engine_with_schema) -> None:  # type: i
     with transactional(factory) as session:
         d = adr_service.add_diagram(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             mermaid="graph TD;A-->B",
             title="post-accept",
@@ -673,7 +686,7 @@ def test_add_diagram_allowed_on_accepted(engine_with_schema) -> None:  # type: i
 # ----------------------------------------------------------------- #
 
 
-def _revisions(session, adr_row_id: int) -> list[str]:  # type: ignore[no-untyped-def]
+def _revisions(session, adr_row_id: int) -> list[str]:
     return list(
         session.execute(
             select(RevisionModel.diff).where(
@@ -684,7 +697,7 @@ def _revisions(session, adr_row_id: int) -> list[str]:  # type: ignore[no-untype
     )
 
 
-def test_sync_body_updates_accepted_adr(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_updates_accepted_adr(engine_with_schema) -> None:
     """The body of an ACCEPTED ADR follows its markdown; update() still refuses."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -693,7 +706,7 @@ def test_sync_body_updates_accepted_adr(engine_with_schema) -> None:  # type: ig
     with transactional(factory) as session:
         r = adr_service.sync_body(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             adr_id="ADR-001",
             decision="corrected in the file",
             alternatives="section the parser missed",
@@ -703,7 +716,7 @@ def test_sync_body_updates_accepted_adr(engine_with_schema) -> None:  # type: ig
     assert r.status == "accepted"
 
 
-def test_sync_body_updates_terminal_adr(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_updates_terminal_adr(engine_with_schema) -> None:
     """A DEPRECATED ADR is still a record that can fall behind its file."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -712,20 +725,20 @@ def test_sync_body_updates_terminal_adr(engine_with_schema) -> None:  # type: ig
         adr_service.deprecate(session, project_id=pid, adr_id="ADR-001")
     with transactional(factory) as session:
         r = adr_service.sync_body(
-            session, project_id=1, adr_id="ADR-001", decision="retired, but documented"
+            session, project_id=ProjectId(1), adr_id="ADR-001", decision="retired, but documented"
         )
     assert r.decision == "retired, but documented"
     assert r.status == "deprecated"
 
 
-def test_sync_body_does_not_take_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_does_not_take_status(engine_with_schema) -> None:
     """Status stays a decision-level act — not something a projection can set."""
     import inspect
 
     assert "status" not in inspect.signature(adr_service.sync_body).parameters
 
 
-def test_update_still_gated_after_sync(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_still_gated_after_sync(engine_with_schema) -> None:
     """The immutability guarantee for hand edits survives the new path."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -734,15 +747,15 @@ def test_update_still_gated_after_sync(engine_with_schema) -> None:  # type: ign
         adr_service.create(session, project_id=pid, title="y", status="accepted")
         adr_service.deprecate(session, project_id=pid, adr_id="ADR-002")
     with transactional(factory) as session:
-        adr_service.sync_body(session, project_id=1, adr_id="ADR-001", context="c")
-        adr_service.sync_body(session, project_id=1, adr_id="ADR-002", context="c")
+        adr_service.sync_body(session, project_id=ProjectId(1), adr_id="ADR-001", context="c")
+        adr_service.sync_body(session, project_id=ProjectId(1), adr_id="ADR-002", context="c")
     with pytest.raises(ADRImmutableError, match="frozen"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-001", context="by hand")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-001", context="by hand")
     with pytest.raises(ADRImmutableError, match="terminal"), transactional(factory) as session:
-        adr_service.update(session, project_id=1, adr_id="ADR-002", context="by hand")
+        adr_service.update(session, project_id=ProjectId(1), adr_id="ADR-002", context="by hand")
 
 
-def test_sync_body_audit_trail_is_distinguishable(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_audit_trail_is_distinguishable(engine_with_schema) -> None:
     """A projection sync must never read as a hand edit of a decision."""
     from cod_doc.infra.models import ActivityEventModel
 
@@ -752,7 +765,7 @@ def test_sync_body_audit_trail_is_distinguishable(engine_with_schema) -> None:  
         row = adr_service.create(session, project_id=pid, title="x", status="accepted")
         adr_row_id = row.row_id
     with transactional(factory) as session:
-        adr_service.sync_body(session, project_id=1, adr_id="ADR-001", decision="d")
+        adr_service.sync_body(session, project_id=ProjectId(1), adr_id="ADR-001", decision="d")
     with transactional(factory) as session:
         diffs = _revisions(session, adr_row_id)
         kinds = list(
@@ -766,7 +779,7 @@ def test_sync_body_audit_trail_is_distinguishable(engine_with_schema) -> None:  
     assert "adr.updated" not in kinds
 
 
-def test_sync_body_noop_writes_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_noop_writes_nothing(engine_with_schema) -> None:
     """Re-running an importer over unchanged files must not spam the journal."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -778,14 +791,14 @@ def test_sync_body_noop_writes_nothing(engine_with_schema) -> None:  # type: ign
     with transactional(factory) as session:
         before = len(_revisions(session, adr_row_id))
     with transactional(factory) as session:
-        adr_service.sync_body(session, project_id=1, adr_id="ADR-001", decision="same")
+        adr_service.sync_body(session, project_id=ProjectId(1), adr_id="ADR-001", decision="same")
     with transactional(factory) as session:
         assert len(_revisions(session, adr_row_id)) == before
 
 
-def test_sync_body_unknown_adr_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_body_unknown_adr_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
     with pytest.raises(ADRNotFoundError), transactional(factory) as session:
-        adr_service.sync_body(session, project_id=1, adr_id="ADR-404", decision="d")
+        adr_service.sync_body(session, project_id=ProjectId(1), adr_id="ADR-404", decision="d")

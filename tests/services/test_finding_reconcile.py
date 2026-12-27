@@ -21,9 +21,12 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, FindingModel, ProjectModel
 from cod_doc.services import finding_service
 from cod_doc.services.finding_service import FindingSeed
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _SOURCE = "routine"
 _REF = "doc_node_health"
@@ -31,11 +34,11 @@ _OTHER_REF = "doc_node_health_ai"
 
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -46,7 +49,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _ingest(session: Session, project_id: int, fps: list[str], *, ref: str = _REF) -> None:
+def _ingest(session: Session, project_id: ProjectId, fps: list[str], *, ref: str = _REF) -> None:
     finding_service.ingest_findings(
         session,
         project_id=project_id,
@@ -67,22 +70,24 @@ def _ingest(session: Session, project_id: int, fps: list[str], *, ref: str = _RE
 
 def _reconcile(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     fps: set[str],
     *,
     ref: str = _REF,
     close_after_misses: int = 1,
     unjudged: set[str] | None = None,
 ) -> dict:
-    return finding_service.reconcile_partition(
-        session,
-        project_id=project_id,
-        source=_SOURCE,
-        source_ref=ref,
-        seen_fingerprints=fps,
-        author="routine:doc_node_health",
-        close_after_misses=close_after_misses,
-        unjudged_fingerprints=unjudged,
+    return as_json(
+        finding_service.reconcile_partition(
+            session,
+            project_id=project_id,
+            source=_SOURCE,
+            source_ref=ref,
+            seen_fingerprints=fps,
+            author="routine:doc_node_health",
+            close_after_misses=close_after_misses,
+            unjudged_fingerprints=unjudged,
+        )
     )
 
 
@@ -105,7 +110,7 @@ def _status(session: Session, fp: str) -> str:
     return f.status
 
 
-def test_healed_finding_is_resolved(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_healed_finding_is_resolved(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         _ingest(session, pid, ["a", "b"])
@@ -117,7 +122,7 @@ def test_healed_finding_is_resolved(session_factory) -> None:  # type: ignore[no
         assert _status(session, "b") == "resolved"
 
 
-def test_recurrence_reopens_a_resolved_finding(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_recurrence_reopens_a_resolved_finding(session_factory) -> None:
     """Раздел наполнили, потом он снова просел — находка обязана вернуться.
 
     Без переоткрытия она осталась бы `resolved` навсегда: `ingest_findings`
@@ -136,7 +141,7 @@ def test_recurrence_reopens_a_resolved_finding(session_factory) -> None:  # type
         assert _status(session, "a") == "open"
 
 
-def test_dismissed_survives_both_directions(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_dismissed_survives_both_directions(session_factory) -> None:
     """Решение человека автоматика не отменяет — ни закрытием, ни возвратом."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -165,7 +170,7 @@ def test_dismissed_survives_both_directions(session_factory) -> None:  # type: i
         assert _status(session, "a") == "dismissed"
 
 
-def test_other_partition_is_untouched(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_other_partition_is_untouched(session_factory) -> None:
     """Упавший LLM-проход не вправе закрывать детерминированные находки."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -178,7 +183,7 @@ def test_other_partition_is_untouched(session_factory) -> None:  # type: ignore[
         assert _status(session, "b") == "resolved"
 
 
-def test_reconcile_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_reconcile_is_idempotent(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         _ingest(session, pid, ["a"])
@@ -192,7 +197,7 @@ def test_reconcile_is_idempotent(session_factory) -> None:  # type: ignore[no-un
         )
 
 
-def test_status_change_leaves_an_event(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_status_change_leaves_an_event(session_factory) -> None:
     """ADO-040: у находок нет ревизий, поэтому след — событие."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -220,7 +225,7 @@ def test_status_change_leaves_an_event(session_factory) -> None:  # type: ignore
 # давал бы пару событий resolved/reopened на прогон.
 
 
-def test_one_miss_keeps_the_finding_open(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_one_miss_keeps_the_finding_open(session_factory) -> None:
     """Первый промах при N=2 не закрывает и не шумит событием.
 
     Негативная проверка встроена: поставь N=1 (или убери гистерезис) — упадут
@@ -238,7 +243,7 @@ def test_one_miss_keeps_the_finding_open(session_factory) -> None:  # type: igno
         assert _events(session, "finding.resolved") == 0
 
 
-def test_second_consecutive_miss_closes(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_second_consecutive_miss_closes(session_factory) -> None:
     """Гистерезис — отсрочка, а не запрет: второй промах подряд закрывает."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -252,7 +257,7 @@ def test_second_consecutive_miss_closes(session_factory) -> None:  # type: ignor
         assert _streak(session, "b") == 0, "у закрытой находки серия обнуляется"
 
 
-def test_return_between_misses_resets_the_streak(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_return_between_misses_resets_the_streak(session_factory) -> None:
     """Тот самый флап с живого корпуса, в юнит-масштабе.
 
     Промах → возврат → промах: серия считается заново, поэтому находка не
@@ -276,7 +281,7 @@ def test_return_between_misses_resets_the_streak(session_factory) -> None:  # ty
         assert _events(session, "finding.reopened") == 0
 
 
-def test_dismissed_does_not_accumulate_misses(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_dismissed_does_not_accumulate_misses(session_factory) -> None:
     """Решение человека автоматика не трогает — в том числе счётчиком."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -295,7 +300,7 @@ def test_dismissed_does_not_accumulate_misses(session_factory) -> None:  # type:
         assert _streak(session, "b") == 0
 
 
-def test_close_after_misses_must_be_positive(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_close_after_misses_must_be_positive(session_factory) -> None:
     """Ноль закрывал бы находку, которую производитель только что видел."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -308,7 +313,7 @@ def test_close_after_misses_must_be_positive(session_factory) -> None:  # type: 
 # ── Частичная сверка: прогон рассмотрел не всю партицию ────────────────
 
 
-def test_unjudged_finding_is_left_alone(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_unjudged_finding_is_left_alone(session_factory) -> None:
     """Находка, о которой прогон не смог судить, не закрывается и не копит промахи.
 
     Негативная проверка встроена: убери `unjudged_fingerprints` — и `b`
@@ -325,7 +330,7 @@ def test_unjudged_finding_is_left_alone(session_factory) -> None:  # type: ignor
         assert _streak(session, "b") == 0, "нерассмотренное не производит улику"
 
 
-def test_the_judged_part_of_the_run_still_works(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_the_judged_part_of_the_run_still_works(session_factory) -> None:
     """Частично полезный прогон не пропадает целиком.
 
     То, о чём судить удалось, сверяется как обычно — иначе неполный ответ
@@ -342,7 +347,7 @@ def test_the_judged_part_of_the_run_still_works(session_factory) -> None:  # typ
         assert _status(session, "b") == "open", "нерассмотренный остался нетронутым"
 
 
-def test_unknown_finding_is_still_closed(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_finding_is_still_closed(session_factory) -> None:
     """Находка вне поля зрения прогона закрывается как обычно.
 
     Это и есть довод за запретный список вместо разрешительного: производитель
@@ -360,7 +365,7 @@ def test_unknown_finding_is_still_closed(session_factory) -> None:  # type: igno
         assert result["skipped"] == 1
 
 
-def test_none_means_the_whole_partition(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_none_means_the_whole_partition(session_factory) -> None:
     """Дефолт не изменился: производитель отвечает за всю партицию."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)

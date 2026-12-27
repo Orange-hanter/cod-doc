@@ -179,3 +179,38 @@ def test_cli_table_prints_titles_literally() -> None:
         engine.dispose()
     out = _cli(["roadmap", "show", "-p", SLUG, "--asof", ASOF])
     assert "[/bold]" in out  # разметка не съедена (ширина CliRunner переносит строку)
+
+
+# --- COR-055: timeline_get и ``roadmap timeline`` ---------------------------------------
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize("plan", [None, "first"])
+def test_timeline_is_the_same_on_mcp_and_cli(plan: str | None) -> None:
+    from cod_doc.mcp.tools import roadmap_tools
+
+    mcp = FastMCP("test")
+    roadmap_tools.register(mcp)
+    mcp_out = mcp._tool_manager._tools["timeline_get"].fn(project=SLUG, plan_scope=plan)
+    args = ["roadmap", "timeline", "-p", SLUG, "--json", *(["--plan", plan] if plan else [])]
+    cli_out = json.loads(_cli(args))
+
+    assert mcp_out.pop("now") <= cli_out.pop("now")  # разные вызовы — разные секунды
+    assert mcp_out == cli_out
+    assert [p["scope"] for p in mcp_out["plans"]] == ([plan] if plan else ["first", "second"])
+    assert all(("tasks" in p) is (plan is not None) for p in mcp_out["plans"])
+    assert "not deadlines" in mcp_out["meaning"]
+
+
+@pytest.mark.usefixtures("project")
+def test_timeline_human_output_and_unknown_plan() -> None:
+    assert "RD-001" in _cli(["roadmap", "timeline", "-p", SLUG, "--plan", "first"])
+    result = CliRunner().invoke(main, ["roadmap", "timeline", "-p", SLUG, "--plan", "nope"])
+    assert result.exit_code == 1
+    assert "Plan not found: nope" in result.output
+
+
+def test_timeline_get_is_a_reader_tool_outside_curator_profiles() -> None:
+    assert keep_tool("timeline_get", "standard") is True
+    assert keep_tool("timeline_get", "agent") is False
+    assert "timeline_get" in READER_TOOLS

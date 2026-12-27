@@ -17,6 +17,7 @@ from click.testing import CliRunner
 
 from cod_doc.cli.doc import doc
 from cod_doc.config import Config, ProjectEntry
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_service, import_service
@@ -117,7 +118,7 @@ def _anchors(cfg: Config) -> list[str]:
     factory = make_session_factory(engine)
     try:
         with transactional(factory) as session:
-            d = doc_service.get(session, 1, "master")
+            d = doc_service.get(session, ProjectId(1), "master")
             assert d is not None and d.row_id is not None
             return [
                 s.anchor

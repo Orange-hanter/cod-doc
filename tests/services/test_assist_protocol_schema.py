@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from cod_doc.domain.entities import AssistMode
 from cod_doc.services.assist_service import protocol as p
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,7 +54,9 @@ def test_json_schema_has_five_variants_and_limits() -> None:
     assert consts == set(p.ACTION_NAMES)
     assert {4, 5}.issubset({n["maxItems"] for n in nodes if "maxItems" in n})
     assert {300, 120, 600}.issubset({n["maxLength"] for n in nodes if "maxLength" in n})
-    only = p.action_json_schema(
-        p.Allowed(frozenset({"ask"}), frozenset(), frozenset(), AssistMode.DISCUSS)
+    only = as_json(
+        p.action_json_schema(
+            p.Allowed(frozenset({"ask"}), frozenset(), frozenset(), AssistMode.DISCUSS)
+        )
     )
     assert len(only["oneOf"]) == 1

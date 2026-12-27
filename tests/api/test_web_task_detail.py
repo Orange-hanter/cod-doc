@@ -31,6 +31,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -43,6 +44,7 @@ from cod_doc.infra.repositories import (
     ProjectRepository,
 )
 from cod_doc.services import task_service as tasks
+from tests._json import as_json
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
@@ -78,7 +80,7 @@ def task_detail_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="payments", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="payments", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -86,7 +88,7 @@ def task_detail_client(tmp_path: Path, migrate_db):
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Schema",
                 slug="schema",
@@ -98,7 +100,7 @@ def task_detail_client(tmp_path: Path, migrate_db):
         # Three tasks: t1 blocks t2 blocks t3 (chain).
         t1 = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Set up DB schema",
@@ -111,7 +113,7 @@ def task_detail_client(tmp_path: Path, migrate_db):
         )
         t2 = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Wire intent endpoint",
@@ -122,7 +124,7 @@ def task_detail_client(tmp_path: Path, migrate_db):
         )
         t3 = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Stripe webhook handler",
@@ -604,7 +606,7 @@ def test_task_detail_trace_section_lists_calls(task_detail_client) -> None:
             input_tokens=120,
             output_tokens=42,
             duration_ms=850,
-            tool_calls=[{"name": "task.list", "args": {"project": "demo"}}],
+            tool_calls=as_json([{"name": "task.list", "args": {"project": "demo"}}]),
         )
         trace_svc.record(
             session,
@@ -633,7 +635,7 @@ def test_task_detail_trace_section_lists_calls(task_detail_client) -> None:
     assert '<span class="l-tag l-tag-signal">rate limited</span>' in body
 
 
-def _patch_field_service(monkeypatch, exc: Exception) -> None:  # type: ignore[no-untyped-def]
+def _patch_field_service(monkeypatch, exc: Exception) -> None:
     from cod_doc.api.web.fragments import tasks_fields
 
     def boom(*_a: object, **_kw: object) -> None:
@@ -645,7 +647,7 @@ def _patch_field_service(monkeypatch, exc: Exception) -> None:  # type: ignore[n
 
 def test_field_patch_integrity_error_text_stays_server_side(
     task_detail_client, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """str() от IntegrityError несёт SQL и параметры — в ответ идёт общий текст."""
     from sqlalchemy.exc import IntegrityError
 
@@ -665,7 +667,7 @@ def test_field_patch_integrity_error_text_stays_server_side(
     assert "secret-param" not in r.text
 
 
-def test_field_patch_domain_validation_message_is_kept(task_detail_client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_field_patch_domain_validation_message_is_kept(task_detail_client, monkeypatch) -> None:
     from cod_doc.services.validation import ValidationError
 
     _patch_field_service(monkeypatch, ValidationError("too_long", "описание слишком длинное"))
@@ -908,7 +910,7 @@ def _set_repo_url(url: str | None) -> None:
     Config.load().set_project_repo_url("demo", url)
 
 
-def _close_via_web(client, **fields: str):  # type: ignore[no-untyped-def]
+def _close_via_web(client, **fields: str):
     return client.post(
         "/p/demo/tasks/DET-001/complete",
         data={"view": "detail", **fields},
@@ -1011,7 +1013,7 @@ def test_pr_number_with_space_after_hash_is_accepted(task_detail_client) -> None
 
 
 def test_file_url_drops_dot_segments_and_encodes() -> None:
-    from cod_doc.api.web.task_detail import file_url
+    from cod_doc.api.web.repo_links import file_url
 
     base = "https://github.com/o/r"
     assert file_url(base, "4b770e4", "docs/a.md") == f"{base}/blob/4b770e4/docs/a.md"
@@ -1023,7 +1025,7 @@ def test_file_url_drops_dot_segments_and_encodes() -> None:
 
 
 def test_commit_and_pr_urls_reject_garbage() -> None:
-    from cod_doc.api.web.task_detail import commit_url, pr_url
+    from cod_doc.api.web.repo_links import commit_url, pr_url
 
     base = "https://github.com/o/r"
     assert commit_url(base, "ABC1234") == f"{base}/commit/abc1234"
@@ -1036,7 +1038,7 @@ def test_commit_and_pr_urls_reject_garbage() -> None:
 
 def test_links_survive_hand_edited_repo_url() -> None:
     """Реестр правят руками: адрес без схемы — нет ссылок, а не 500."""
-    from cod_doc.api.web.task_detail import commit_url, file_url, pr_url
+    from cod_doc.api.web.repo_links import commit_url, file_url, pr_url
 
     for bad in ("github.com/o/r", "o/r", "https://gitlab.com"):
         assert commit_url(bad, "4b770e4") is None, bad
@@ -1045,7 +1047,7 @@ def test_links_survive_hand_edited_repo_url() -> None:
 
 
 def test_gitlab_links() -> None:
-    from cod_doc.api.web.task_detail import commit_url, file_url, pr_url
+    from cod_doc.api.web.repo_links import commit_url, file_url, pr_url
 
     base = "https://gitlab.example.com/g/sub/r"
     assert commit_url(base, "4b770e4") == f"{base}/-/commit/4b770e4"

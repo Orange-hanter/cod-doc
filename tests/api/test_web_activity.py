@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def feed_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def feed_client(tmp_path: Path, migrate_db):
     from datetime import UTC, datetime
 
     from cod_doc.domain.entities import Project as ProjectEntity
@@ -83,7 +83,7 @@ def feed_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         yield client
 
 
-def test_default_feed_shows_people_and_folds_routines(feed_client) -> None:  # type: ignore[no-untyped-def]
+def test_default_feed_shows_people_and_folds_routines(feed_client) -> None:
     r = feed_client.get("/p/demo/activity")
     assert r.status_code == 200
     assert 'data-event-kind="task.completed"' in r.text
@@ -95,7 +95,7 @@ def test_default_feed_shows_people_and_folds_routines(feed_client) -> None:  # t
     assert 'href="/p/demo/tasks/PAY-001"' in r.text
 
 
-def test_routines_view_lists_noise_rows(feed_client) -> None:  # type: ignore[no-untyped-def]
+def test_routines_view_lists_noise_rows(feed_client) -> None:
     r = feed_client.get("/p/demo/activity?who=routines")
     assert r.status_code == 200
     assert r.text.count('data-event-kind="link.verified"') == 5
@@ -103,7 +103,7 @@ def test_routines_view_lists_noise_rows(feed_client) -> None:  # type: ignore[no
     assert "link.verified ×5" not in r.text  # сводка не дублирует строки
 
 
-def test_unknown_who_falls_back_to_people(feed_client) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_who_falls_back_to_people(feed_client) -> None:
     r = feed_client.get("/p/demo/activity?who=bogus")
     assert r.status_code == 200
     assert 'data-event-kind="task.completed"' in r.text

@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     UserStory,
     UserStoryStatus,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -25,9 +26,10 @@ from cod_doc.infra.models import (
 )
 from cod_doc.infra.repositories import UserStoryRepository
 from cod_doc.services import agent_service, doc_service, task_service
+from tests._json import as_json
 
 
-def _seed(session) -> tuple[int, int, int]:
+def _seed(session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="agwf", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -62,18 +64,18 @@ def _make_task(session, pid, plid, sid, tid):
 # ----------------------------------------------------------------- #
 
 
-def test_agent_get_unknown_what_returns_legal_list(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_get_unknown_what_returns_legal_list(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
     with transactional(factory) as session:
-        r = agent_service.get(session, project_id=1, task_id="x", what="weird")
+        r = agent_service.get(session, project_id=ProjectId(1), task_id="x", what="weird")
     assert r["found"] is False
     assert "legal_what" in r
     assert "full_doc_body" in r["legal_what"]
 
 
-def test_agent_get_full_doc_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_get_full_doc_body(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -90,13 +92,13 @@ def test_agent_get_full_doc_body(engine_with_schema) -> None:  # type: ignore[no
         )
     with transactional(factory) as session:
         r = agent_service.get(
-            session, project_id=1, task_id="X", what="full_doc_body", ref="guide/x"
+            session, project_id=ProjectId(1), task_id="X", what="full_doc_body", ref="guide/x"
         )
     assert r["found"] is True
     assert "body" in r["payload"]
 
 
-def test_agent_get_story_full(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_get_story_full(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -110,7 +112,11 @@ def test_agent_get_story_full(engine_with_schema) -> None:  # type: ignore[no-un
             )
         )
     with transactional(factory) as session:
-        r = agent_service.get(session, project_id=1, task_id="X", what="story_full", ref="US-1")
+        r = as_json(
+            agent_service.get(
+                session, project_id=ProjectId(1), task_id="X", what="story_full", ref="US-1"
+            )
+        )
     assert r["found"] is True
     assert r["payload"]["story_id"] == "US-1"
     assert "acceptance_criteria" in r["payload"]
@@ -121,7 +127,7 @@ def test_agent_get_story_full(engine_with_schema) -> None:  # type: ignore[no-un
 # ----------------------------------------------------------------- #
 
 
-def test_agent_report_progress(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_report_progress(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -129,7 +135,7 @@ def test_agent_report_progress(engine_with_schema) -> None:  # type: ignore[no-u
     with transactional(factory) as session:
         r = agent_service.report(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             task_id="REP-001",
             kind="progress",
             message="halfway done",
@@ -139,7 +145,7 @@ def test_agent_report_progress(engine_with_schema) -> None:  # type: ignore[no-u
     assert r["kind"] == "progress"
 
 
-def test_agent_report_blocker_sets_blocked_reason(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_report_blocker_sets_blocked_reason(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -147,7 +153,7 @@ def test_agent_report_blocker_sets_blocked_reason(engine_with_schema) -> None:  
     with transactional(factory) as session:
         r = agent_service.report(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             task_id="REP-002",
             kind="blocker",
             message="waiting on stakeholder",
@@ -160,7 +166,7 @@ def test_agent_report_blocker_sets_blocked_reason(engine_with_schema) -> None:  
     assert "stakeholder" in (row.blocked_reason or "")
 
 
-def test_agent_report_unknown_kind_returns_legal_list(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_report_unknown_kind_returns_legal_list(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -168,7 +174,7 @@ def test_agent_report_unknown_kind_returns_legal_list(engine_with_schema) -> Non
     with transactional(factory) as session:
         r = agent_service.report(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             task_id="REP-003",
             kind="weird",
             message="x",
@@ -183,19 +189,19 @@ def test_agent_report_unknown_kind_returns_legal_list(engine_with_schema) -> Non
 # ----------------------------------------------------------------- #
 
 
-def test_agent_complete_marks_done_and_releases(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_complete_marks_done_and_releases(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
         _make_task(session, pid, plid, sid, "CMP-001")
     # First pick it (this transitions to in_progress + sets checkout).
     with transactional(factory) as session:
-        agent_service.pick(session, project_id=1, agent_id="alpha")
+        agent_service.pick(session, project_id=ProjectId(1), agent_id="alpha")
     # Now complete.
     with transactional(factory) as session:
         r = agent_service.complete(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             task_id="CMP-001",
             agent_id="alpha",
             commit_sha="abc123",
@@ -209,17 +215,17 @@ def test_agent_complete_marks_done_and_releases(engine_with_schema) -> None:  # 
     assert row.checked_out_by is None  # lock released
 
 
-def test_agent_release_drops_lock_without_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_release_drops_lock_without_done(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
         _make_task(session, pid, plid, sid, "REL-001")
     with transactional(factory) as session:
-        agent_service.pick(session, project_id=1, agent_id="alpha")
+        agent_service.pick(session, project_id=ProjectId(1), agent_id="alpha")
     with transactional(factory) as session:
         r = agent_service.release(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             task_id="REL-001",
             agent_id="alpha",
             reason="rethinking approach",
@@ -233,7 +239,7 @@ def test_agent_release_drops_lock_without_done(engine_with_schema) -> None:  # t
 
 @pytest.mark.parametrize(("agent_id", "kind"), [("agent:alpha", "agent"), ("human:dakh", "human")])
 def test_agent_release_reverts_status_through_status_machine(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     agent_id: str,
     kind: str,
 ) -> None:
@@ -264,7 +270,7 @@ def test_agent_release_reverts_status_through_status_machine(
     assert {k for e, k in events if e == "task.released"} == {kind}
 
 
-def test_agent_report_rejects_unknown_approval_type(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_report_rejects_unknown_approval_type(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)

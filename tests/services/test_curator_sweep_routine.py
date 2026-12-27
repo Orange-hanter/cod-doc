@@ -17,12 +17,15 @@ from cod_doc.config import Config
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import curator_sync_service, projection_service, routine_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "nightly"
 _FM = "---\ntype: standard\nstatus: active\nowner: dakh\n---\n"
@@ -57,14 +60,14 @@ def _set_flags(**flags: bool) -> None:
     Config.clear_cache()
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id
 
 
 def _check(session: Session) -> dict[str, Any]:
-    return routine_service.CHECK_CATALOG["curator_sweep"](session, _pid(session))
+    return as_json(routine_service.CHECK_CATALOG["curator_sweep"](session, _pid(session)))
 
 
 def _alpha_status(session: Session, root: Path) -> projection_service.DriftStatus:
@@ -120,7 +123,7 @@ def test_curator_sync_wires_the_clone_under_cod_doc_home(
     seen: dict[str, Any] = {}
 
     def _fake_export_sync(
-        session: Session, project_id: int, **kwargs: Any
+        session: Session, project_id: ProjectId, **kwargs: Any
     ) -> curator_sync_service.SyncReport:
         del session, project_id
         seen.update(kwargs)

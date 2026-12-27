@@ -15,7 +15,7 @@ import pytest
 from cod_doc.mcp.tools import _db, _workspace
 
 
-def test_session_factory_empty_string_falls_back_to_default(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_session_factory_empty_string_falls_back_to_default(tmp_path, monkeypatch) -> None:
     """If a tool is called with ``project=""``, _db._resolve picks up
     the workspace default and the rest of the path proceeds normally.
 
@@ -49,13 +49,13 @@ def test_session_factory_empty_string_falls_back_to_default(tmp_path, monkeypatc
     assert captured["resolved"] == "from-default-ws"
 
 
-def test_session_factory_no_default_no_arg_gives_actionable_error(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_session_factory_no_default_no_arg_gives_actionable_error(monkeypatch) -> None:
     _workspace.clear()
     with pytest.raises(ValueError, match="set_default_project"):
         _db.session_factory("")
 
 
-def test_session_factory_explicit_overrides_default(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_session_factory_explicit_overrides_default(tmp_path, monkeypatch) -> None:
     """Explicit ``project="x"`` wins over workspace default."""
     captured: dict = {}
 
@@ -84,7 +84,7 @@ def test_session_factory_explicit_overrides_default(tmp_path, monkeypatch) -> No
     assert captured["resolved"] == "explicit-arg"
 
 
-def test_session_factory_unknown_project_keeps_add_hint(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_session_factory_unknown_project_keeps_add_hint(monkeypatch) -> None:
     """Слага нет в реестре — подсказка та же, что при отсутствии в БД."""
 
     class _EmptyCfg:
@@ -97,7 +97,7 @@ def test_session_factory_unknown_project_keeps_add_hint(monkeypatch) -> None:  #
         _db.session_factory("ghost")
 
 
-def test_require_project_id_unknown_project_keeps_add_hint(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_require_project_id_unknown_project_keeps_add_hint(engine_with_schema) -> None:
     """Слаг есть в реестре, а в БД нет — подсказка сохраняется через сервис."""
     from cod_doc.infra.db import make_session_factory, transactional
 

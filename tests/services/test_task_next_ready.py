@@ -66,7 +66,7 @@ def _setup(monkeypatch, factory):
     return _get_tool(mcp, "task_next_ready")
 
 
-def test_task_next_ready_skips_blocked(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_next_ready_skips_blocked(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, plan_id, sec_id = _seed(session)
@@ -82,7 +82,7 @@ def test_task_next_ready_skips_blocked(engine_with_schema, monkeypatch) -> None:
 
 def test_task_next_ready_skips_checkout_locked(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -100,7 +100,7 @@ def test_task_next_ready_skips_checkout_locked(
     assert result["task_id"] == "NRD-002"
 
 
-def test_task_next_ready_empty_returns_none(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_next_ready_empty_returns_none(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -112,7 +112,7 @@ def test_task_next_ready_empty_returns_none(engine_with_schema, monkeypatch) -> 
 
 def test_task_next_ready_plan_scope_filters_and_unknown_scope_is_none(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, plan_id, sec_id = _seed(session)
@@ -123,7 +123,7 @@ def test_task_next_ready_plan_scope_filters_and_unknown_scope_is_none(
     assert task_next_ready(project="nr", plan_scope="no-such-plan") is None
 
 
-def test_task_next_ready_unknown_project_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_next_ready_unknown_project_raises(engine_with_schema, monkeypatch) -> None:
     """Проекта нет в БД — ошибка, как у соседних тулов, а не «готовых задач нет»."""
     from cod_doc.services.project_lookup import ProjectNotFoundError
 
@@ -141,7 +141,7 @@ def test_task_next_ready_unknown_project_raises(engine_with_schema, monkeypatch)
     assert task_next_ready(project="nr") is None
 
 
-def test_next_ready_skips_foreign_by_default(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_next_ready_skips_foreign_by_default(engine_with_schema, monkeypatch) -> None:
     """AFT-012 / RFC 27 F13: foreign task (all files outside root_path) is
     skipped even with a higher priority; skipped_foreign counts it."""
     factory = make_session_factory(engine_with_schema)
@@ -164,7 +164,7 @@ def test_next_ready_skips_foreign_by_default(engine_with_schema, monkeypatch) ->
     assert result["skipped_foreign"] == 1
 
 
-def test_next_ready_local_only_false_returns_foreign(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_next_ready_local_only_false_returns_foreign(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, plan_id, sec_id = _seed(session)
@@ -185,7 +185,7 @@ def test_next_ready_local_only_false_returns_foreign(engine_with_schema, monkeyp
     assert result["skipped_foreign"] == 0
 
 
-def test_next_ready_none_when_only_foreign(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_next_ready_none_when_only_foreign(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, plan_id, sec_id = _seed(session)

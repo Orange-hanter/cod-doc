@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 SECRET = "ghp_" + "a1B2c3D4e5" * 4
 READ_TOKENS = 400
@@ -56,7 +58,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "structure"
 Ctx = tuple[rt.ReadContext, str]
 
 
-def _doc(s: Session, pid: int, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
+def _doc(s: Session, pid: ProjectId, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
     doc = doc_service.create(
         s,
         project_id=pid,
@@ -230,8 +232,8 @@ def test_ignored_ref_is_refused_without_reading(
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("документ под llm-ignore прочитан")
 
-    monkeypatch.setattr(rt.doc_service, "get", boom)
-    monkeypatch.setattr(rt.doc_service, "read_sections", boom)
+    monkeypatch.setattr(doc_service, "get", boom)
+    monkeypatch.setattr(doc_service, "read_sections", boom)
     for name, args in (
         ("doc_get", {"doc_key": "d/secret"}),
         ("doc_section_get", {"doc_key": "d/secret", "anchor": "intro"}),
@@ -389,10 +391,10 @@ def test_tool_schemas_are_valid_function_defs() -> None:
 def test_code_excerpt_gates_the_file_actually_read(
     env: tuple[rt.ReadContext, dict[str, str]],
 ) -> None:
-    # symlink внутри корня на закрытый файл; и symlink наружу корня
+    # symlink внутри корня на закрытый файл — отказ; symlink наружу — такого файла в проекте нет
     assert _call(env, "code_excerpt", {"ref": "src/alias.txt"}).refused is not None
     res = _call(env, "code_excerpt", {"ref": "src/escape.txt"})
-    assert res.refused is not None and "outside" not in res.text
+    assert (res.error, res.text) == ("not-found", "")
 
 
 def test_activity_list_hides_every_document_scope_kind(

@@ -9,7 +9,13 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import (
+    AssistAccessLevel,
+    AssistMode,
+    DocumentStatus,
+    DocumentType,
+    Sensitivity,
+)
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -39,12 +45,16 @@ from cod_doc.services.assist_service.lenses import TargetInfo, resolve_target
 from cod_doc.services.assist_service.policy import Caller
 from cod_doc.services.curator_ops import CURATOR_OPS
 from cod_doc.services.request_identity import Identity
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
+
 
 UID = "proj-uid-prop"
 DOC = TargetRef("document", "d/one")
@@ -116,7 +126,7 @@ def _token(role: str) -> Iterator[None]:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, **kw: Any
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, **kw: Any
 ) -> TurnResult:
     kw.setdefault("text", "Поправь секцию")
     kw.setdefault("mode", AssistMode.GENERATE)
@@ -127,12 +137,12 @@ async def _turn(
     return res
 
 
-def _approvals(s: Session, pid: int) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = approval_service.list_approvals(s, pid)["items"]
+def _approvals(s: Session, pid: ProjectId) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = as_json(approval_service.list_approvals(s, pid)["items"])
     return items
 
 
-def _body(s: Session, pid: int) -> str:
+def _body(s: Session, pid: ProjectId) -> str:
     doc = doc_service.get(s, pid, "d/one")
     assert doc is not None and doc.row_id is not None
     (section,) = doc_service.get_sections(s, doc.row_id, project_id=pid)
@@ -144,7 +154,11 @@ def _thread(s: Session) -> list[AssistMessageModel]:
 
 
 def _direct(
-    s: Session, pid: int, *drafts: tuple[str, dict[str, Any]], target: TargetRef = DOC, **kw: Any
+    s: Session,
+    pid: ProjectId,
+    *drafts: tuple[str, dict[str, Any]],
+    target: TargetRef = DOC,
+    **kw: Any,
 ) -> list[proposals.ProposalOutcome]:
     """``proposals.propose`` без цикла: ход поставлен ``turn_start``, предложения даны готовыми."""
     row = s.scalars(select(AssistSessionModel)).first()
@@ -167,7 +181,7 @@ def _direct(
 
 
 async def test_generate_turn_creates_pending_doc_patch(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     adapter = _script(READY, _propose(("section_patch", PATCH)))
     with _token("writer"):  # событие approval.requested пишет сервер от agent:assist
@@ -197,7 +211,7 @@ async def test_generate_turn_creates_pending_doc_patch(
         (event,) = s.scalars(
             select(ActivityEventModel).where(ActivityEventModel.kind == "assist.turn")
         )
-        assert event.payload["returned"]["proposals"] == [approval["approval_id"]]
+        assert as_json(event.payload)["returned"]["proposals"] == [approval["approval_id"]]
     kinds = [m.kind.value for m in res.messages]
     assert kinds.count("proposal") == 1 and kinds[-1] == "text"
     card = next(m for m in res.messages if m.kind.value == "proposal")
@@ -213,7 +227,7 @@ async def test_generate_turn_creates_pending_doc_patch(
 
 
 async def test_level_lowered_after_turn_start_creates_no_proposal(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         ticket = turn_start(
@@ -222,7 +236,7 @@ async def test_level_lowered_after_turn_start_creates_no_proposal(
     with transactional(factory) as s:  # фоновый ход ещё не исполнен, а проект уже read
         policy = s.get(AssistPolicyModel, pid)
         assert policy is not None
-        policy.access_level = "read"
+        policy.access_level = AssistAccessLevel.READ
     adapter = _script(READY, _propose(("section_patch", PATCH)))
     res = await turn_run(factory, pid, ticket.turn_id, adapter=adapter, cfg=_cfg())
 
@@ -236,7 +250,7 @@ async def test_level_lowered_after_turn_start_creates_no_proposal(
 
 
 async def test_applied_proposal_is_authored_by_resolver(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     res = await _turn(factory, pid, _script(READY, _propose(("section_patch", PATCH))))
     (approval_id,) = res.proposals
@@ -249,7 +263,9 @@ async def test_applied_proposal_is_authored_by_resolver(
             select(RevisionModel).where(RevisionModel.revision_id == out["revision_id"])
         ).one()
         assert revision.author == "human:dakh"
-        assert approval_id[:8] in (revision.reason or "") and "agent:assist" in revision.reason
+        assert approval_id[:8] in (revision.reason or "") and "agent:assist" in (
+            revision.reason or ""
+        )
         assert _body(s, pid) == PATCH["new_body"]
         event = s.scalars(
             select(ActivityEventModel).where(ActivityEventModel.kind == "approval.resolved")
@@ -258,7 +274,7 @@ async def test_applied_proposal_is_authored_by_resolver(
         assert event.payload["session_id"] == res.session_id
 
 
-async def test_stale_proposal_expires(factory: sessionmaker[Session], pid: int) -> None:
+async def test_stale_proposal_expires(factory: sessionmaker[Session], pid: ProjectId) -> None:
     res = await _turn(factory, pid, _script(READY, _propose(("section_patch", PATCH))))
 
     with transactional(factory) as s:
@@ -276,7 +292,7 @@ async def test_stale_proposal_expires(factory: sessionmaker[Session], pid: int) 
 
 
 async def test_op_outside_lens_or_mode_is_rejected(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     patch = _propose(("section_patch", PATCH))
     discuss = _script(READY, patch, ANSWER)
@@ -304,7 +320,9 @@ async def test_op_outside_lens_or_mode_is_rejected(
         assert _approvals(s, pid) == []
 
 
-def test_invalid_args_are_reported_per_proposal(factory: sessionmaker[Session], pid: int) -> None:
+def test_invalid_args_are_reported_per_proposal(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     with transactional(factory) as s:
         good, bad = _direct(
             s, pid, ("section_patch", PATCH), ("section_patch", {**PATCH, "anchor": "нет"})
@@ -318,7 +336,7 @@ def test_invalid_args_are_reported_per_proposal(factory: sessionmaker[Session], 
 
 
 async def test_rejected_proposal_gets_one_repair_and_writes_nothing_before_it(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     mixed = _propose(("section_patch", PATCH), ("section_patch", {**PATCH, "anchor": "нет"}))
     adapter = _script(READY, mixed, mixed)
@@ -335,7 +353,7 @@ async def test_rejected_proposal_gets_one_repair_and_writes_nothing_before_it(
         assert (row.repairs, row.invalid_actions) == (1, 1)
 
 
-def test_max_pending_caps_session(factory: sessionmaker[Session], pid: int) -> None:
+def test_max_pending_caps_session(factory: sessionmaker[Session], pid: ProjectId) -> None:
     cap = _cfg().assist.max_pending
     drafts = [("section_patch", {**PATCH, "new_body": f"Вариант {i}.\n"}) for i in range(cap + 1)]
     with transactional(factory) as s:
@@ -345,7 +363,7 @@ def test_max_pending_caps_session(factory: sessionmaker[Session], pid: int) -> N
         assert (again.outcome, again.approval_id) == ("max_pending", None)
         assert len(_approvals(s, pid)) == cap
         last = _thread(s)[-1]
-        assert (last.kind, last.payload_json["code"]) == ("error", "max_pending")
+        assert (last.kind, as_json(last.payload_json)["code"]) == ("error", "max_pending")
 
         first = _approvals(s, pid)[-1]["approval_id"]
         approval_service.resolve(s, pid, first, decision="deny", resolved_by="human:dakh")
@@ -353,15 +371,15 @@ def test_max_pending_caps_session(factory: sessionmaker[Session], pid: int) -> N
         assert freed.outcome == "created"  # считаются ждущие, а не все предложения сессии
 
 
-def test_duplicate_and_suppressed_outcomes(factory: sessionmaker[Session], pid: int) -> None:
+def test_duplicate_and_suppressed_outcomes(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with transactional(factory) as s:
         (first,) = _direct(s, pid, ("section_patch", PATCH))
         (second,) = _direct(s, pid, ("section_patch", PATCH))
         assert (second.outcome, second.approval_id) == ("duplicate", first.approval_id)
         card = _thread(s)[-1]
         assert card.kind == "proposal"
-        assert card.payload_json["approval_id"] == first.approval_id
-        assert card.payload_json["outcome"] == "duplicate"
+        assert as_json(card.payload_json)["approval_id"] == first.approval_id
+        assert as_json(card.payload_json)["outcome"] == "duplicate"
         assert proposals.pending_ids(s, s.scalars(select(AssistSessionModel)).one()) == [
             first.approval_id
         ]
@@ -373,12 +391,12 @@ def test_duplicate_and_suppressed_outcomes(factory: sessionmaker[Session], pid: 
         (third,) = _direct(s, pid, ("section_patch", PATCH))
         assert (third.outcome, third.approval_id) == ("suppressed", None)
         note = _thread(s)[-1]
-        assert (note.kind, note.payload_json["code"]) == ("error", "suppressed")
+        assert (note.kind, as_json(note.payload_json)["code"]) == ("error", "suppressed")
         assert len(_approvals(s, pid)) == 1
 
 
 def test_args_naming_closed_object_are_gated_before_the_op(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     """ASI-089: аргументы с чужим объектом проходят гейт предмета до preview: ошибка операции
     не подтверждает тело, якорь или ссылку закрытого документа."""
@@ -406,7 +424,9 @@ def test_args_naming_closed_object_are_gated_before_the_op(
         assert _approvals(s, pid) == []
 
 
-def test_subject_is_injected_for_question_create(factory: sessionmaker[Session], pid: int) -> None:
+def test_subject_is_injected_for_question_create(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     ask = {"title": "Какой формат?", "question": "JSON или YAML?"}
     with transactional(factory) as s:
         (out,) = _direct(s, pid, ("question_create", ask))

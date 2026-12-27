@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
 from cod_doc.domain.roadmap import QueueItemKind
 from cod_doc.mcp.server import mcp
 from cod_doc.services.plan_service import DerivedStatus
+from tests._json import as_json
 
 CLOSED_NAMES = frozenset(
     {
@@ -47,10 +48,10 @@ type Schema = dict[str, object]
 def _enum(schema: Schema, defs: dict[str, Schema]) -> list[object] | None:
     """Значения ``enum`` параметра, в том числе за ``$ref``, ``anyOf`` и ``items``."""
     if "enum" in schema:
-        return list(schema["enum"])
+        return list(as_json(schema)["enum"])
     if "$ref" in schema:
         return _enum(defs[str(schema["$ref"]).rsplit("/", 1)[1]], defs)
-    nested = [*schema.get("anyOf", []), *([schema["items"]] if "items" in schema else [])]
+    nested = [*as_json(schema).get("anyOf", []), *([schema["items"]] if "items" in schema else [])]
     return next((found for part in nested if (found := _enum(part, defs)) is not None), None)
 
 
@@ -95,7 +96,7 @@ async def test_enum_equals_the_domain_vocabulary(tool: str, param: str, vocabula
 async def test_task_status_aliases_stay_in_the_schema() -> None:
     """``pending`` и ``in-progress`` принимались и раньше (STATUS_ALIASES)."""
     params = await _closed_params()
-    assert {"pending", "in-progress", "in_progress"} <= set(params["task_list", "status"])
+    assert {"pending", "in-progress", "in_progress"} <= set(params["task_list", "status"] or [])
 
 
 async def test_every_output_schema_is_an_object() -> None:

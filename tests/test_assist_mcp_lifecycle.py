@@ -22,8 +22,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _stale_turn(s: Session, pid: int) -> None:
+
+def _stale_turn(s: Session, pid: ProjectId) -> None:
     turn_start(
         s, pid, text="x", mode=AssistMode.DISCUSS, caller=LOCAL,
         target=TargetRef("question", "Q-001"), cfg=Config.load(),

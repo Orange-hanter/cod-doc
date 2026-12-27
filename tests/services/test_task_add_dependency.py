@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import func, select, text
 
-from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.entities import Priority, TaskStatus, TaskType
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -34,10 +34,12 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
-def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
+def _seed_project(session: Session, slug: str) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -53,7 +55,7 @@ def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _seed_plan(session: Session, project_id: int, scope: str) -> tuple[int, int, int]:
+def _seed_plan(session: Session, project_id: ProjectId, scope: str) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=scope, created=now, last_updated=now)
     session.add(plan)
@@ -66,7 +68,7 @@ def _seed_plan(session: Session, project_id: int, scope: str) -> tuple[int, int,
 
 def _make(
     session: Session,
-    ids: tuple[int, int, int],
+    ids: tuple[ProjectId, int, int],
     tid: str,
     *,
     blocked_by: list[str] | None = None,
@@ -86,7 +88,7 @@ def _make(
     )
 
 
-def _row_id(session: Session, project_id: int, task_id: str) -> int:
+def _row_id(session: Session, project_id: ProjectId, task_id: str) -> int:
     return session.execute(
         select(TaskModel.row_id).where(
             TaskModel.project_id == project_id, TaskModel.task_id == task_id
@@ -130,7 +132,9 @@ def _last_task_diff(session: Session) -> dict[str, Any]:
     return dict(json.loads(raw))
 
 
-def _add(session: Session, project_id: int, task: str, blocker: str, note: str, **kw: Any) -> Any:
+def _add(
+    session: Session, project_id: ProjectId, task: str, blocker: str, note: str, **kw: Any
+) -> Any:
     return task_service.add_dependency(
         session,
         project_id=project_id,
@@ -355,7 +359,7 @@ def test_event_bus_symmetry(engine_with_schema: Engine, monkeypatch: pytest.Monk
         assert "queue_emit" not in _calls_in(fn_name, tree)
 
 
-def _codes(session: Session, project_id: int, task: str, blocker: str) -> list[str]:
+def _codes(session: Session, project_id: ProjectId, task: str, blocker: str) -> list[str]:
     return [
         w["code"]
         for w in task_service.dependency_warnings(
@@ -374,20 +378,20 @@ def test_dependency_warnings_codes(engine_with_schema: Engine) -> None:
 
         blocker = session.get(TaskModel, _row_id(session, alpha[0], "TA-001"))
         assert blocker is not None
-        blocker.status = "done"
+        blocker.status = TaskStatus.DONE
         session.flush()
         assert _codes(session, alpha[0], "TA-002", "TA-001") == ["blocker_closed"]
-        blocker.status = "cancelled"
+        blocker.status = TaskStatus.CANCELLED
         session.flush()
         assert _codes(session, alpha[0], "TA-002", "TA-001") == ["blocker_closed"]
-        blocker.status = "todo"
+        blocker.status = TaskStatus.TODO
 
         task = session.get(TaskModel, _row_id(session, alpha[0], "TA-002"))
         assert task is not None
-        task.status = "in_progress"
+        task.status = TaskStatus.IN_PROGRESS_NEW
         session.flush()
         assert "task_in_progress" in _codes(session, alpha[0], "TA-002", "TA-001")
-        task.status = "todo"
+        task.status = TaskStatus.TODO
         task.checked_out_by = "agent:x"
         session.flush()
         assert "task_in_progress" in _codes(session, alpha[0], "TA-002", "TA-001")

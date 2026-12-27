@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
@@ -32,6 +32,9 @@ from cod_doc.infra.models import (
 from cod_doc.mcp.tools import doc_tools, task_tools
 from cod_doc.services import checkout_service, task_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 
 def _get_tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
@@ -44,7 +47,7 @@ def _stub(monkeypatch, factory, *, module) -> None:
     monkeypatch.setattr(module, "session_factory", lambda project: (factory, None))
 
 
-def _seed(session) -> tuple[int, int, int]:
+def _seed(session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -60,7 +63,7 @@ def _seed(session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def test_task_create_dry_run_does_not_persist(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_create_dry_run_does_not_persist(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -90,7 +93,7 @@ def test_task_create_dry_run_does_not_persist(engine_with_schema, monkeypatch) -
     assert rows == [], "dry_run=True committed the task to DB"
 
 
-def test_task_create_real_run_persists(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_create_real_run_persists(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -118,7 +121,7 @@ def test_task_create_real_run_persists(engine_with_schema, monkeypatch) -> None:
 
 def test_task_update_status_dry_run_does_not_change_status(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -152,7 +155,7 @@ def test_task_update_status_dry_run_does_not_change_status(
         assert row.status != TaskStatus.CANCELLED
 
 
-def test_doc_create_dry_run_does_not_persist(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_doc_create_dry_run_does_not_persist(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)

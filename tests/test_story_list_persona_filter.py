@@ -23,7 +23,7 @@ def _t(name: str) -> Callable[..., Any]:
     mcp = FastMCP("test")
     story_tools.register(mcp)
     persona_tools.register(mcp)
-    return mcp._tool_manager._tools[name].fn  # type: ignore[no-any-return]
+    return mcp._tool_manager._tools[name].fn
 
 
 @pytest.fixture

@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi import HTTPException
 
+from tests._json import as_json
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -100,7 +102,7 @@ def test_session_factory_for_slug(fixture: str, request: pytest.FixtureRequest) 
     entry, db_path = request.getfixturevalue(fixture)
     factory = deps.session_factory_for_slug(entry.name)
     with factory() as session:
-        assert session.get_bind().url.database == str(db_path)
+        assert as_json(session.get_bind()).url.database == str(db_path)
         assert ProjectRepository(session).get_by_slug(entry.name) is not None
     with pytest.raises(HTTPException) as raised:
         deps.session_factory_for_slug("ghost")
@@ -129,7 +131,7 @@ def test_hub_project_visible_through_get_project_db(hub_project) -> None:
         assert isinstance(project_id, int)
         assert ProjectRepository(session).get_by_slug(entry.name) is not None
     finally:
-        gen.close()
+        as_json(gen).close()
 
 
 def test_hub_project_engine_is_cached(hub_project) -> None:

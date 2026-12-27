@@ -39,10 +39,12 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
-def _story(session: Session, pid: int, story_id: str, acceptance: list[str]) -> int:
+def _story(session: Session, pid: ProjectId, story_id: str, acceptance: list[str]) -> int:
     s = stories.create(
         session,
         project_id=pid,
@@ -58,7 +60,7 @@ def _story(session: Session, pid: int, story_id: str, acceptance: list[str]) -> 
     return s.row_id
 
 
-def _supersede(session: Session, pid: int, position: int, by: str | None) -> Any:
+def _supersede(session: Session, pid: ProjectId, position: int, by: str | None) -> Any:
     return stories.set_criterion_superseded(
         session,
         project_id=pid,

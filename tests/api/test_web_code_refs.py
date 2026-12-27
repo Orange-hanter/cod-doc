@@ -102,7 +102,7 @@ def code_refs_client(tmp_path: Path, migrate_db):
         yield client, entry
 
 
-def test_index_lists_refs_grouped_by_file(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_index_lists_refs_grouped_by_file(code_refs_client) -> None:
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}/code-refs")
     assert r.status_code == 200
@@ -112,14 +112,14 @@ def test_index_lists_refs_grouped_by_file(code_refs_client) -> None:  # type: ig
     assert "1 broken" in r.text
 
 
-def test_index_shows_status_icons(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_index_shows_status_icons(code_refs_client) -> None:
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}/code-refs")
     assert "✅" in r.text  # resolved
     assert "⚠️" in r.text  # broken
 
 
-def test_preview_returns_first_lines_of_real_file(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_preview_returns_first_lines_of_real_file(code_refs_client) -> None:
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}/code-refs/preview?path=real.py")
     assert r.status_code == 200
@@ -129,21 +129,21 @@ def test_preview_returns_first_lines_of_real_file(code_refs_client) -> None:  # 
     assert "    print('hi')" in data["lines"]
 
 
-def test_preview_missing_file_returns_missing_true(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_preview_missing_file_returns_missing_true(code_refs_client) -> None:
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}/code-refs/preview?path=ghost.py")
     assert r.status_code == 200
     assert r.json()["missing"] is True
 
 
-def test_preview_rejects_path_escape(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_preview_rejects_path_escape(code_refs_client) -> None:
     """Path traversal must be refused — security invariant."""
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}/code-refs/preview?path=../../../etc/passwd")
     assert r.status_code == 400
 
 
-def test_code_refs_tab_in_navigation(code_refs_client) -> None:  # type: ignore[no-untyped-def]
+def test_code_refs_tab_in_navigation(code_refs_client) -> None:
     client, entry = code_refs_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200

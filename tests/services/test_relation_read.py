@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def w(engine_with_schema: Engine, tmp_path: Path):  # type: ignore[no-untyped-def]
+def w(engine_with_schema: Engine, tmp_path: Path):
     with Session(engine_with_schema) as s:
         yield W(s, tmp_path)
 

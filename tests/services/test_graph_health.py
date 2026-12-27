@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.entities import Priority, TaskStatus, TaskType
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -30,6 +30,8 @@ from cod_doc.services.graph_health import EdgeRow, SectionRow
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 NOW = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
 AUTHOR = "human:test"
@@ -179,11 +181,11 @@ def test_section_rules_literals() -> None:
 
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _project(session: Session, slug: str) -> int:
+def _project(session: Session, slug: str) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -194,7 +196,7 @@ def _project(session: Session, slug: str) -> int:
     return proj.row_id
 
 
-def _plan(session: Session, pid: int, scope: str) -> tuple[int, int]:
+def _plan(session: Session, pid: ProjectId, scope: str) -> tuple[int, int]:
     plan = plan_service.create_plan(
         session, project_id=pid, scope=scope, principle=None, author=AUTHOR
     )
@@ -206,7 +208,7 @@ def _plan(session: Session, pid: int, scope: str) -> tuple[int, int]:
     return plan.row_id, section.row_id
 
 
-def _task(session: Session, pid: int, plan_sec: tuple[int, int], task_id: str) -> int:
+def _task(session: Session, pid: ProjectId, plan_sec: tuple[int, int], task_id: str) -> int:
     task = task_service.create(
         session,
         project_id=pid,
@@ -227,7 +229,7 @@ def _raw_edge(session: Session, frm: int, to: int, note: str | None = None) -> N
     session.flush()
 
 
-def _findings(session: Session, pid: int) -> list[tuple[str | None, str | None, str, int]]:
+def _findings(session: Session, pid: ProjectId) -> list[tuple[str | None, str | None, str, int]]:
     return [
         (r.source_ref, r.kind, r.status, r.times_seen)
         for r in session.execute(
@@ -236,7 +238,7 @@ def _findings(session: Session, pid: int) -> list[tuple[str | None, str | None, 
     ]
 
 
-def _seed_problems(session: Session) -> int:
+def _seed_problems(session: Session) -> ProjectId:
     """Проект с циклом, немым ребром и легаси-секцией."""
     pid = _project(session, "alpha")
     ps = _plan(session, pid, "alpha-plan")
@@ -259,7 +261,7 @@ def _seed_problems(session: Session) -> int:
     return pid
 
 
-def test_assess_on_db_finds_seeded_problems(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assess_on_db_finds_seeded_problems(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_problems(session)
         assert _codes(gh.assess(session, pid, now=NOW)) == {
@@ -269,7 +271,7 @@ def test_assess_on_db_finds_seeded_problems(session_factory) -> None:  # type: i
         }
 
 
-def test_dead_and_cross_plan_on_db(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_dead_and_cross_plan_on_db(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _project(session, "alpha")
         p1 = _plan(session, pid, "alpha-one")
@@ -286,7 +288,7 @@ def test_dead_and_cross_plan_on_db(session_factory) -> None:  # type: ignore[no-
         )
         row = session.get(TaskModel, blocker)
         assert row is not None
-        row.status = "done"
+        row.status = TaskStatus.DONE
         row.completed_at = NOW - timedelta(days=31)
         session.flush()
 
@@ -296,7 +298,7 @@ def test_dead_and_cross_plan_on_db(session_factory) -> None:  # type: ignore[no-
         }
 
 
-def test_empty_plan_is_silent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_empty_plan_is_silent(session_factory) -> None:
     with transactional(session_factory) as session:
         bare = _project(session, "bare")
         assert gh.assess(session, bare, now=NOW) == []
@@ -314,7 +316,7 @@ def test_empty_plan_is_silent(session_factory) -> None:  # type: ignore[no-untyp
         assert count == 0
 
 
-def test_sync_repeat_bumps_times_seen(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_repeat_bumps_times_seen(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_problems(session)
         gh.sync(session, project_id=pid, project_slug="alpha", now=NOW)
@@ -330,7 +332,7 @@ def test_sync_repeat_bumps_times_seen(session_factory) -> None:  # type: ignore[
         assert [r[3] for r in second] == [2, 2, 2]
 
 
-def test_resolved_then_reopened(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_resolved_then_reopened(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _project(session, "alpha")
         ps = _plan(session, pid, "alpha-plan")
@@ -358,7 +360,7 @@ def test_resolved_then_reopened(session_factory) -> None:  # type: ignore[no-unt
         assert [tuple(r) for r in rows] == [(row_id, "open")]
 
 
-def test_partition_is_graph_health(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_partition_is_graph_health(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_problems(session)
         fingerprint, _ = finding_service.fingerprint_routine(
@@ -396,7 +398,7 @@ def test_partition_is_graph_health(session_factory) -> None:  # type: ignore[no-
         }
 
 
-def test_assess_is_project_scoped(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assess_is_project_scoped(session_factory) -> None:
     with transactional(session_factory) as session:
         alpha = _project(session, "alpha")
         pa = _plan(session, alpha, "alpha-plan")

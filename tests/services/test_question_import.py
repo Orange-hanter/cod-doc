@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 BASE = "docs/billing"
 SINGLE_KEY = f"{BASE}/open-questions/oq-ru-provider"
@@ -148,11 +150,11 @@ owner: Product Team
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed(session: Session, root: Path) -> int:
+def _seed(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="oq", title="P", root_path=str(root), config_json={})
     proj.created = now
@@ -195,7 +197,7 @@ def _seed(session: Session, root: Path) -> int:
     return pid
 
 
-def _edges(session: Session, qid: str, pid: int) -> set[tuple[str, str, str]]:
+def _edges(session: Session, qid: str, pid: ProjectId) -> set[tuple[str, str, str]]:
     q = question_service.get(session, pid, qid)
     assert q is not None and q.row_id is not None
     return {
@@ -204,9 +206,7 @@ def _edges(session: Session, qid: str, pid: int) -> set[tuple[str, str, str]]:
     }
 
 
-def test_single_document_maps_question_options_links_and_context(  # type: ignore[no-untyped-def]
-    factory, tmp_path: Path
-) -> None:
+def test_single_document_maps_question_options_links_and_context(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         result = question_service.import_document(
@@ -250,7 +250,7 @@ def test_single_document_maps_question_options_links_and_context(  # type: ignor
     assert not (tmp_path / f"{SINGLE_KEY}.md").exists()
 
 
-def test_nested_headings_are_split_like_sections(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_nested_headings_are_split_like_sections(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         result = question_service.import_document(
@@ -265,7 +265,7 @@ def test_nested_headings_are_split_like_sections(factory, tmp_path: Path) -> Non
     assert q.context is not None and "Колонки нет." in q.context
 
 
-def test_registry_becomes_one_question_per_item(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_registry_becomes_one_question_per_item(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         result = question_service.import_document(
@@ -298,7 +298,7 @@ def test_registry_becomes_one_question_per_item(factory, tmp_path: Path) -> None
     assert edges["OQ-001 Registration fields"] == {("task", "BIL-004", "blocks")}
 
 
-def test_dry_run_writes_nothing_and_reimport_is_refused(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_dry_run_writes_nothing_and_reimport_is_refused(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         plan = question_service.import_document(
@@ -329,7 +329,7 @@ def test_dry_run_writes_nothing_and_reimport_is_refused(factory, tmp_path: Path)
     assert events == 1
 
 
-def test_imported_links_verify_against_the_project(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_imported_links_verify_against_the_project(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         question_service.import_document(session, project_id=pid, doc_key=SINGLE_KEY, author=AUTHOR)

@@ -6,6 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from cod_doc.config import Config, ProjectEntry
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -19,7 +20,7 @@ def _write_project_db(root: Path, *, slug: str = "cod-doc") -> None:
         conn.execute("insert into project values (?, ?)", (slug, str(root)))
 
 
-def test_get_project_discovers_workspace_db(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_get_project_discovers_workspace_db(tmp_path: Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _write_project_db(repo)
@@ -32,7 +33,7 @@ def test_get_project_discovers_workspace_db(tmp_path: Path, monkeypatch) -> None
     assert entry.root == repo.resolve()
 
 
-def test_config_registry_wins_over_workspace_discovery(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_config_registry_wins_over_workspace_discovery(tmp_path: Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     configured = tmp_path / "configured"
     repo.mkdir()
@@ -42,10 +43,10 @@ def test_config_registry_wins_over_workspace_discovery(tmp_path: Path, monkeypat
 
     cfg = Config(projects=[ProjectEntry(name="cod-doc", path=str(configured)).model_dump()])
 
-    assert cfg.get_project("cod-doc").root == configured.resolve()
+    assert as_json(cfg.get_project("cod-doc")).root == configured.resolve()
 
 
-def test_get_project_does_not_return_wrong_workspace_slug(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_get_project_does_not_return_wrong_workspace_slug(tmp_path: Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _write_project_db(repo, slug="other")
@@ -54,7 +55,7 @@ def test_get_project_does_not_return_wrong_workspace_slug(tmp_path: Path, monkey
     assert Config(projects=[]).get_project("cod-doc") is None
 
 
-def test_list_projects_includes_workspace_db(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_list_projects_includes_workspace_db(tmp_path: Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _write_project_db(repo)

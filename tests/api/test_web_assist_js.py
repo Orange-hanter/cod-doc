@@ -27,6 +27,8 @@ from tests.api.test_web_assist import _gate, _wait_idle
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cod_doc.domain.ids import ProjectId
+
 JS_DIR = Path(__file__).resolve().parents[2] / "cod_doc" / "static"
 JS = (JS_DIR / "cod_doc_assist.js").read_text(encoding="utf-8")
 HX = {"HX-Request": "true"}
@@ -34,7 +36,7 @@ HX = {"HX-Request": "true"}
 
 @pytest.fixture
 def client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         doc_service.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.DRAFT, title="Guide", author="human:a",

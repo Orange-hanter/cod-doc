@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.entities import DocumentStatus, DocumentType, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -21,14 +21,17 @@ from cod_doc.services import approval_service as approvals
 from cod_doc.services import doc_service, projection_service
 from cod_doc.services import routine_service as routines
 from cod_doc.services.routine_service import RoutineNotFoundError
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str = "rt", root_path: str | None = None) -> int:
+
+def _seed_project(session: Session, slug: str = "rt", root_path: str | None = None) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(
         slug=slug,
@@ -43,7 +46,7 @@ def _seed_project(session: Session, slug: str = "rt", root_path: str | None = No
     return proj.row_id
 
 
-def test_create_persists_routine(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_persists_routine(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -61,7 +64,7 @@ def test_create_persists_routine(engine_with_schema) -> None:  # type: ignore[no
         assert r.enabled is True
 
 
-def test_create_validates_check_name(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_validates_check_name(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -69,7 +72,7 @@ def test_create_validates_check_name(engine_with_schema) -> None:  # type: ignor
             routines.create(session, proj_id, name="x", check_name="not_a_check", trigger="manual")
 
 
-def test_create_cron_requires_cron_expr(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_cron_requires_cron_expr(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -78,7 +81,7 @@ def test_create_cron_requires_cron_expr(engine_with_schema) -> None:  # type: ig
 
 
 @pytest.mark.parametrize("cron", ["каждый день", "* * *", "61 * * * *", "0 0 31 2 *"])
-def test_create_rejects_unusable_cron(engine_with_schema, cron: str) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_unusable_cron(engine_with_schema, cron: str) -> None:
     """WRK-014: такая рутина запускалась бы каждый час."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -88,7 +91,7 @@ def test_create_rejects_unusable_cron(engine_with_schema, cron: str) -> None:  #
         assert routines.list_routines(session, proj_id) == []
 
 
-def test_tick_keeps_hourly_fallback_for_stored_bad_cron(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_tick_keeps_hourly_fallback_for_stored_bad_cron(engine_with_schema) -> None:
     """Строка, записанная до проверки, работает как раньше: раз в час."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -105,7 +108,7 @@ def test_tick_keeps_hourly_fallback_for_stored_bad_cron(engine_with_schema) -> N
         assert routines.tick(session, proj_id) == ["old"]
 
 
-def test_create_validates_on_finding(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_validates_on_finding(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -120,7 +123,7 @@ def test_create_validates_on_finding(engine_with_schema) -> None:  # type: ignor
             )
 
 
-def test_list_filters_enabled_only(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_filters_enabled_only(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -134,7 +137,7 @@ def test_list_filters_enabled_only(engine_with_schema) -> None:  # type: ignore[
         assert {r.name for r in all_routines} == {"r1", "r2"}
 
 
-def test_update_status_unknown_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_unknown_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -142,7 +145,7 @@ def test_update_status_unknown_raises(engine_with_schema) -> None:  # type: igno
             routines.update_status(session, proj_id, "no-such", enabled=False)
 
 
-def test_delete_cascades_to_runs(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_cascades_to_runs(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -152,7 +155,7 @@ def test_delete_cascades_to_runs(engine_with_schema) -> None:  # type: ignore[no
         assert routines.get(session, proj_id, "r1") is None
 
 
-def test_run_now_emits_routine_fired_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_now_emits_routine_fired_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -172,7 +175,7 @@ def test_run_now_emits_routine_fired_event(engine_with_schema) -> None:  # type:
         assert events[0].scope_id == "r1"
 
 
-def test_run_now_skip_concurrency_returns_existing_running(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_now_skip_concurrency_returns_existing_running(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -203,7 +206,7 @@ def test_run_now_skip_concurrency_returns_existing_running(engine_with_schema) -
         assert result.status == "running"
 
 
-def test_approval_stale_check_expires_pending_approvals(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_approval_stale_check_expires_pending_approvals(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -225,11 +228,12 @@ def test_approval_stale_check_expires_pending_approvals(engine_with_schema) -> N
 
     with transactional(factory) as session:
         a_after = approvals.get(session, proj_id, a.approval_id)
+        assert a_after is not None
         assert a_after.status == "expired"
         assert a_after.decision_comment == "expired by routine"
 
 
-def test_doc_drift_routine_payload_contains_project_summary(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_doc_drift_routine_payload_contains_project_summary(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session, root_path=str(tmp_path))
@@ -254,7 +258,7 @@ def test_doc_drift_routine_payload_contains_project_summary(engine_with_schema, 
             author="human:test",
         )
         projection_service.export_document(
-            session, synced.row_id, root_path=tmp_path, author="human:test"
+            session, saved_row_id(synced), root_path=tmp_path, author="human:test"
         )
         routines.create(
             session, proj_id, name="doc_drift", check_name="doc_drift", trigger="manual"
@@ -268,14 +272,14 @@ def test_doc_drift_routine_payload_contains_project_summary(engine_with_schema, 
         event = session.execute(
             select(ActivityEventModel).where(ActivityEventModel.kind == "routine.found_issue")
         ).scalar_one()
-        result = event.payload["result"]
+        result = as_json(event.payload)["result"]
         assert result["total_docs"] == 2
         assert result["counts"]["in_sync"] == 1
         assert result["counts"]["missing"] == 1
         assert result["findings"][0]["doc_key"] == "missing"
 
 
-def test_doc_drift_routine_findings_use_drift_payload_shape(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_doc_drift_routine_findings_use_drift_payload_shape(engine_with_schema, tmp_path) -> None:
     """AFT-001: findings рутины — та же строка дрейфа, что у MCP и CLI."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -299,7 +303,7 @@ def test_doc_drift_routine_findings_use_drift_payload_shape(engine_with_schema, 
         event = session.execute(
             select(ActivityEventModel).where(ActivityEventModel.kind == "routine.found_issue")
         ).scalar_one()
-        finding = event.payload["result"]["findings"][0]
+        finding = as_json(event.payload)["result"]["findings"][0]
         assert set(finding) == {
             "doc_key",
             "path",
@@ -314,7 +318,7 @@ def test_doc_drift_routine_findings_use_drift_payload_shape(engine_with_schema, 
         assert isinstance(finding["orphan_sections"], list)
 
 
-def test_doc_drift_routine_limit_caps_findings_not_count(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_doc_drift_routine_limit_caps_findings_not_count(engine_with_schema, tmp_path) -> None:
     """AFT-003: limit режет строки findings, findings_count — по всему корпусу."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -341,10 +345,10 @@ def test_doc_drift_routine_limit_caps_findings_not_count(engine_with_schema, tmp
                 author="human:test",
             )
         projection_service.export_document(
-            session, synced.row_id, root_path=tmp_path, author="human:test"
+            session, saved_row_id(synced), root_path=tmp_path, author="human:test"
         )
 
-        result = routines._check_doc_drift(session, proj_id, limit=1)
+        result = as_json(routines._check_doc_drift(session, proj_id, limit=1))
 
     assert len(result["findings"]) == 1
     assert result["findings_count"] == 2
@@ -360,7 +364,9 @@ def _register(slug: str, root: Path) -> None:
     cfg.save()
 
 
-def _exported_doc(session: Session, project_id: int, root: Path, body: str | None = None) -> int:
+def _exported_doc(
+    session: Session, project_id: ProjectId, root: Path, body: str | None = None
+) -> int:
     doc = doc_service.create(
         session,
         project_id=project_id,
@@ -376,7 +382,7 @@ def _exported_doc(session: Session, project_id: int, root: Path, body: str | Non
             doc_service.add_section(
                 session,
                 project_id=project_id,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 position=n,
                 anchor=f"s{n}",
                 heading=f"S{n}",
@@ -384,11 +390,13 @@ def _exported_doc(session: Session, project_id: int, root: Path, body: str | Non
                 body=body,
                 author="human:test",
             )
-    projection_service.export_document(session, doc.row_id, root_path=root, author="human:test")
-    return doc.row_id
+    projection_service.export_document(
+        session, saved_row_id(doc), root_path=root, author="human:test"
+    )
+    return saved_row_id(doc)
 
 
-def test_disk_checks_use_the_registry_root(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_disk_checks_use_the_registry_root(engine_with_schema, tmp_path) -> None:
     """DEBT-070: ``root_path`` остался от другой машины — корень даёт реестр."""
     from cod_doc.services.assist_service import curator_items
 
@@ -399,7 +407,7 @@ def test_disk_checks_use_the_registry_root(engine_with_schema, tmp_path) -> None
     with transactional(factory) as session:
         proj_id = _seed_project(session, slug="moved", root_path=str(tmp_path / "other-machine"))
         _exported_doc(session, proj_id, root)
-        before = routines._check_doc_drift(session, proj_id)
+        before = as_json(routines._check_doc_drift(session, proj_id))
         assert before["counts"]["missing"] == 1  # в реестре проекта нет — прежнее поведение
 
         _register("moved", root)
@@ -408,7 +416,7 @@ def test_disk_checks_use_the_registry_root(engine_with_schema, tmp_path) -> None
         assert curator_items.paths_for(session, proj_id) == ("moved", root.resolve())
 
 
-def test_registry_root_absent_on_disk_falls_back(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_registry_root_absent_on_disk_falls_back(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session, slug="stale", root_path=str(tmp_path))
@@ -417,13 +425,13 @@ def test_registry_root_absent_on_disk_falls_back(engine_with_schema, tmp_path) -
         assert routines._check_doc_drift(session, proj_id)["findings_count"] == 0
 
 
-def test_link_integrity_limit_caps_rows_not_scan(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_link_integrity_limit_caps_rows_not_scan(engine_with_schema, tmp_path) -> None:
     """DEBT-070: хвост секций за ``limit`` раньше не проверялся вовсе."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session, root_path=str(tmp_path))
         _exported_doc(session, proj_id, tmp_path, body="see [x](nowhere.md)")
-        result = routines._check_link_integrity(session, proj_id, limit=1)
+        result = as_json(routines._check_link_integrity(session, proj_id, limit=1))
 
     assert result["sections_checked"] == 3
     assert result["findings_count"] == 3
@@ -431,7 +439,7 @@ def test_link_integrity_limit_caps_rows_not_scan(engine_with_schema, tmp_path) -
     assert result["truncated"] is True
 
 
-def test_doc_unplaced_routine_reports_the_inbox(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_doc_unplaced_routine_reports_the_inbox(engine_with_schema, tmp_path) -> None:
     """ADO-116: хаотичный импорт не должен копиться молча.
 
     Документ вне разделов находим поиском, но в навигации его нет. Рутина
@@ -467,12 +475,12 @@ def test_doc_unplaced_routine_reports_the_inbox(engine_with_schema, tmp_path) ->
         event = session.execute(
             select(ActivityEventModel).where(ActivityEventModel.kind == "routine.found_issue")
         ).scalar_one()
-        result = event.payload["result"]
+        result = as_json(event.payload)["result"]
         assert result["unplaced"] == 1
         assert {"kind": "unplaced", "doc_key": "loose"} in result["findings"]
 
 
-def test_doc_unplaced_routine_is_silent_without_a_tree(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_doc_unplaced_routine_is_silent_without_a_tree(engine_with_schema, tmp_path) -> None:
     """Разделов нет — раскладывать не по чему; это не находка."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -496,7 +504,7 @@ def test_doc_unplaced_routine_is_silent_without_a_tree(engine_with_schema, tmp_p
         assert run.findings_count == 0
 
 
-def test_history_returns_recent_runs_newest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_history_returns_recent_runs_newest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -509,7 +517,7 @@ def test_history_returns_recent_runs_newest_first(engine_with_schema) -> None:  
         assert history[0].started_at >= history[-1].started_at
 
 
-def test_tick_handles_sqlite_naive_last_run(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_tick_handles_sqlite_naive_last_run(engine_with_schema) -> None:
     """SQLite may round-trip timezone-aware datetimes as naive values."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -540,7 +548,7 @@ def test_tick_handles_sqlite_naive_last_run(engine_with_schema) -> None:  # type
         assert routines.tick(session, proj_id) == []
 
 
-def test_alembic_head_check_clean_on_migrated_db(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_alembic_head_check_clean_on_migrated_db(engine_with_schema) -> None:
     """ADO-027 (F1): на свежемигрированной БД чек не даёт находок."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -558,7 +566,7 @@ def test_alembic_head_check_clean_on_migrated_db(engine_with_schema) -> None:  #
         assert run.findings_count == 0
 
 
-def test_alembic_head_check_flags_stale_db(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_alembic_head_check_flags_stale_db(engine_with_schema) -> None:
     """ADO-027 (F1): version_num, которого нет среди heads, → finding."""
     from sqlalchemy import text
 
@@ -613,7 +621,7 @@ def test_cron_next_fire_invalid_returns_none() -> None:
     assert _cron_next_fire("* * *", after) is None
 
 
-def test_tick_daily_cron_does_not_fire_an_hour_later(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_tick_daily_cron_does_not_fire_an_hour_later(engine_with_schema) -> None:
     """F2 regression: `47 9 * * *` must NOT degrade into 'every hour' — an
     hour after the last run the routine is not due."""
     factory = make_session_factory(engine_with_schema)
@@ -633,7 +641,7 @@ def test_tick_daily_cron_does_not_fire_an_hour_later(engine_with_schema) -> None
         assert routines.tick(session, proj_id) == []
 
 
-def test_tick_step_cron_still_fires_when_due(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_tick_step_cron_still_fires_when_due(engine_with_schema) -> None:
     """`*/1 * * * *` due сразу после прогона — step-формы не сломаны."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -660,9 +668,7 @@ def test_tick_step_cron_still_fires_when_due(engine_with_schema) -> None:  # typ
         assert routines.tick(session, proj_id) == ["every_min"]
 
 
-def test_run_now_create_task_policy_creates_new_task_each_run(  # type: ignore[no-untyped-def]
-    engine_with_schema, tmp_path
-) -> None:
+def test_run_now_create_task_policy_creates_new_task_each_run(engine_with_schema, tmp_path) -> None:
     """ADO-054: on_finding='create_task' lands a FRESH task per firing (no dedup).
 
     Pre-fix the policy was accepted by validation but run_now never handled
@@ -736,7 +742,7 @@ def test_run_now_create_task_policy_creates_new_task_each_run(  # type: ignore[n
         assert all("<!-- routine:drift_creator -->" in (t.description or "") for t in tasks)
 
 
-def test_run_now_releases_stale_running_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_now_releases_stale_running_row(engine_with_schema) -> None:
     """Брошенный ``running`` (процесс умер посреди проверки) не глушит рутину навсегда."""
     from cod_doc.infra.models import RoutineRunModel
 

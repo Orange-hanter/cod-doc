@@ -46,11 +46,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _ROOT = "/repo/proj"
 _TASK = "AFF-001"
 
 
-def _seed(session: Session, affected: list[str] | None = None) -> tuple[int, int]:
+def _seed(session: Session, affected: list[str] | None = None) -> tuple[ProjectId, int]:
     """Проект с root '/repo/proj', план, одна todo-задача ``AFF-001``."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="af", title="AF", root_path=_ROOT, config_json={})
@@ -80,12 +82,12 @@ def _seed(session: Session, affected: list[str] | None = None) -> tuple[int, int
     return proj.row_id, task.row_id
 
 
-def _update(session: Session, *, project_id: int, **kwargs: Any) -> tasks.AffectsFilesChange:
+def _update(session: Session, *, project_id: ProjectId, **kwargs: Any) -> tasks.AffectsFilesChange:
     """``update_affects_files`` в скоупе явно переданного проекта (AFT-023)."""
     return tasks.update_affects_files(session, project_id=project_id, **kwargs)
 
 
-def _other_project(session: Session) -> int:
+def _other_project(session: Session) -> ProjectId:
     """Второй проект без задач — для проверок скоупа по проекту."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="other", title="O", root_path="/repo/other", config_json={})
@@ -104,7 +106,7 @@ def _paths(session: Session, row_id: int) -> list[str]:
     )
 
 
-def _revisions(session: Session, row_id: int, project_id: int) -> int:
+def _revisions(session: Session, row_id: int, project_id: ProjectId) -> int:
     return len(rev.list_for_entity(session, EntityKind.TASK, row_id, project_id=project_id))
 
 
@@ -113,7 +115,7 @@ def _revisions(session: Session, row_id: int, project_id: int) -> int:
 # --------------------------------------------------------------------------- #
 
 
-def test_replace_swaps_whole_set_and_leaves_trail(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_swaps_whole_set_and_leaves_trail(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py", "src/b.py"])
@@ -158,7 +160,7 @@ def test_replace_swaps_whole_set_and_leaves_trail(engine_with_schema) -> None:  
         assert events[0].payload["removed"] == ["src/a.py"]
 
 
-def test_add_appends_only_new_paths(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_appends_only_new_paths(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -176,7 +178,7 @@ def test_add_appends_only_new_paths(engine_with_schema) -> None:  # type: ignore
         assert _paths(session, row_id) == ["src/a.py", "src/z.py"]
 
 
-def test_remove_drops_listed_paths_and_ignores_absent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_drops_listed_paths_and_ignores_absent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py", "src/b.py"])
@@ -194,7 +196,7 @@ def test_remove_drops_listed_paths_and_ignores_absent(engine_with_schema) -> Non
         assert _paths(session, row_id) == ["src/b.py"]
 
 
-def test_same_set_is_noop_without_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_same_set_is_noop_without_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py", "src/b.py"])
@@ -239,7 +241,7 @@ def test_same_set_is_noop_without_revision(engine_with_schema) -> None:  # type:
         )
 
 
-def test_replace_with_empty_list_clears_set(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_with_empty_list_clears_set(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -253,7 +255,7 @@ def test_replace_with_empty_list_clears_set(engine_with_schema) -> None:  # type
         assert _paths(session, row_id) == []
 
 
-def test_duplicates_collapse(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_duplicates_collapse(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session)
@@ -271,7 +273,7 @@ def test_duplicates_collapse(engine_with_schema) -> None:  # type: ignore[no-unt
         assert _paths(session, row_id) == ["src/a.py", "src/b.py"]
 
 
-def test_blank_path_is_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_blank_path_is_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session)
@@ -286,7 +288,7 @@ def test_blank_path_is_rejected(engine_with_schema) -> None:  # type: ignore[no-
             )
 
 
-def test_paths_are_stripped_before_dedup(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_paths_are_stripped_before_dedup(engine_with_schema) -> None:
     """``" src/a.py "`` и ``"src/a.py"`` — один путь, а не визуальный дубль."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -330,9 +332,7 @@ def test_paths_are_stripped_before_dedup(engine_with_schema) -> None:  # type: i
         (["src/\ud800.py"], "невидим"),
     ],
 )
-def test_invalid_paths_are_rejected(  # type: ignore[no-untyped-def]
-    engine_with_schema, paths: list[str], match: str
-) -> None:
+def test_invalid_paths_are_rejected(engine_with_schema, paths: list[str], match: str) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/keep.py"])
@@ -358,7 +358,7 @@ def test_invalid_paths_are_rejected(  # type: ignore[no-untyped-def]
         (["src/a\u2028b.py"], "невидим"),
     ],
 )
-def test_create_rejects_the_same_invalid_paths(  # type: ignore[no-untyped-def]
+def test_create_rejects_the_same_invalid_paths(
     engine_with_schema, affected: list[str], match: str
 ) -> None:
     """`create()` и `update_affects_files()` проверяют путь одним правилом: NUL не
@@ -368,7 +368,7 @@ def test_create_rejects_the_same_invalid_paths(  # type: ignore[no-untyped-def]
         _seed(session, affected)
 
 
-def test_create_keeps_unusual_paths_as_given(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_keeps_unusual_paths_as_given(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["../outside.py", "..\\win.py", " src/padded.py "])
@@ -387,7 +387,7 @@ def test_create_keeps_unusual_paths_as_given(engine_with_schema) -> None:  # typ
         "docs/\U0001f1fa\U0001f1e6.md",
     ],
 )
-def test_unusual_paths_are_stored_as_given(engine_with_schema, path: str) -> None:  # type: ignore[no-untyped-def]
+def test_unusual_paths_are_stored_as_given(engine_with_schema, path: str) -> None:
     """Контракт: путь — строка-метка для локальности, файловых операций по нему нет.
 
     Как и `create()`, сервис его не нормализует и не отвергает; путь вне
@@ -403,7 +403,7 @@ def test_unusual_paths_are_stored_as_given(engine_with_schema, path: str) -> Non
         assert bool(change.warnings) == path.startswith("/")
 
 
-def test_foreign_project_id_raises_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_foreign_project_id_raises_not_found(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -420,7 +420,7 @@ def test_foreign_project_id_raises_not_found(engine_with_schema) -> None:  # typ
         assert _paths(session, row_id) == ["src/a.py"]
 
 
-def test_unknown_mode_is_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_mode_is_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session)
@@ -430,7 +430,7 @@ def test_unknown_mode_is_rejected(engine_with_schema) -> None:  # type: ignore[n
             )
 
 
-def test_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session)
@@ -445,7 +445,7 @@ def test_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-unt
             )
 
 
-def test_out_of_root_path_warns_but_is_written(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_out_of_root_path_warns_but_is_written(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session)
@@ -466,7 +466,7 @@ def test_out_of_root_path_warns_but_is_written(engine_with_schema) -> None:  # t
         assert _paths(session, row_id) == ["/elsewhere/x.py", "/repo/proj/in.py", "rel.py"]
 
 
-def test_absolute_path_without_project_root_warns(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_absolute_path_without_project_root_warns(engine_with_schema) -> None:
     """Без ``root_path`` локальность абсолютного пути не проверить — об этом говорится явно."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -492,9 +492,7 @@ def test_absolute_path_without_project_root_warns(engine_with_schema) -> None:  
 
 
 @pytest.mark.parametrize("mode", ["replace", "add"])
-def test_already_stored_foreign_path_does_not_warn_again(  # type: ignore[no-untyped-def]
-    engine_with_schema, mode: str
-) -> None:
+def test_already_stored_foreign_path_does_not_warn_again(engine_with_schema, mode: str) -> None:
     """Предупреждение — только о реально добавленных путях: no-op не шумит (ревью PR #190)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -513,7 +511,7 @@ def test_already_stored_foreign_path_does_not_warn_again(  # type: ignore[no-unt
         assert change.warnings == []
 
 
-def test_remove_mode_never_warns(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_mode_never_warns(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session, ["/elsewhere/x.py", "/elsewhere/y.py"])
@@ -530,7 +528,7 @@ def test_remove_mode_never_warns(engine_with_schema) -> None:  # type: ignore[no
         assert change.warnings == []
 
 
-def test_revision_revert_restores_previous_set(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_restores_previous_set(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py", "src/b.py"])
@@ -560,7 +558,7 @@ def test_revision_revert_restores_previous_set(engine_with_schema) -> None:  # t
         }
 
 
-def test_revision_revert_of_add_restores_set(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_of_add_restores_set(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session)
@@ -582,7 +580,7 @@ def test_revision_revert_of_add_restores_set(engine_with_schema) -> None:  # typ
 
 
 @pytest.mark.parametrize("old", ["src/a.py", None, [1, 2]])
-def test_revision_revert_rejects_malformed_old(engine_with_schema, old: object) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_rejects_malformed_old(engine_with_schema, old: object) -> None:
     """``old`` не список строк — отказ, а не набор из символов строки."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -614,7 +612,7 @@ def test_revision_revert_rejects_malformed_old(engine_with_schema, old: object) 
         assert _paths(session, row_id) == ["src/b.py"]
 
 
-def test_kept_paths_keep_their_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_kept_paths_keep_their_kind(engine_with_schema) -> None:
     """Строки, оставшиеся в наборе, не пересоздаются: их ``kind`` не сбрасывается в source."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -622,7 +620,7 @@ def test_kept_paths_keep_their_kind(engine_with_schema) -> None:  # type: ignore
         kept = session.execute(
             select(AffectedFileModel).where(AffectedFileModel.path == "tests/test_a.py")
         ).scalar_one()
-        kept.kind = AffectedFileKind.TEST.value
+        kept.kind = AffectedFileKind.TEST
         session.flush()
 
         _update(
@@ -643,7 +641,7 @@ def test_kept_paths_keep_their_kind(engine_with_schema) -> None:  # type: ignore
         assert kinds == {"tests/test_a.py": "test", "src/new.py": "source"}
 
 
-def test_activity_summary_is_ascii_counts(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_activity_summary_is_ascii_counts(engine_with_schema) -> None:
     """``+N -M`` ASCII-дефисом: summary грепают, а U+2212 под ``-`` не находится."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -669,7 +667,7 @@ def test_activity_summary_is_ascii_counts(engine_with_schema) -> None:  # type: 
 
 
 @pytest.mark.parametrize("field", ["description", "acceptance", "priority"])
-def test_grooming_fields_are_scoped_by_project(engine_with_schema, field: str) -> None:  # type: ignore[no-untyped-def]
+def test_grooming_fields_are_scoped_by_project(engine_with_schema, field: str) -> None:
     """Тот же скоуп, что у ``affects_files``: задача чужого проекта — «не найдена»."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -701,7 +699,7 @@ def test_grooming_fields_are_scoped_by_project(engine_with_schema, field: str) -
         assert task.priority is Priority.MEDIUM
 
 
-def test_revision_revert_is_scoped_by_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_is_scoped_by_project(engine_with_schema) -> None:
     """Ревизия чужого проекта под ``project_id`` — LookupError, набор не тронут."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -728,7 +726,7 @@ def test_revision_revert_is_scoped_by_project(engine_with_schema) -> None:  # ty
 
 
 @pytest.mark.parametrize("limit", [None, 1])
-def test_list_for_entity_is_scoped_by_project(engine_with_schema, limit: int | None) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_entity_is_scoped_by_project(engine_with_schema, limit: int | None) -> None:
     """История сущности проекта A под ``project_id`` проекта B пуста — в обеих ветках."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -751,7 +749,7 @@ def test_list_for_entity_is_scoped_by_project(engine_with_schema, limit: int | N
         assert foreign == []
 
 
-def test_revision_revert_refuses_task_of_another_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_refuses_task_of_another_project(engine_with_schema) -> None:
     """Ревизия проекта B, чья ``entity_id`` указывает на задачу проекта A (рассинхрон
     легаси-импорта), не откатывается на задачу A."""
     factory = make_session_factory(engine_with_schema)
@@ -781,7 +779,7 @@ def test_revision_revert_refuses_task_of_another_project(engine_with_schema) -> 
         assert _paths(session, row_id) == ["src/b.py"]
 
 
-def test_revision_revert_refuses_task_doc_of_another_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_refuses_task_doc_of_another_project(engine_with_schema) -> None:
     """Тот же сторож у TASK_DOC: документ задачи A не откатывается ревизией проекта B."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -809,7 +807,7 @@ def test_revision_revert_refuses_task_doc_of_another_project(engine_with_schema)
         assert current.body == "v2\n"
 
 
-def test_revision_revert_wraps_rejected_old_paths(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_revert_wraps_rejected_old_paths(engine_with_schema) -> None:
     """Набор ``old`` из легаси-ревизии не проходит правило путей — ошибка называет ревизию."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -855,7 +853,7 @@ def _tool(mcp: FastMCP, name: str) -> Callable[..., Any]:
 
     def call(**arguments: Any) -> Any:
         try:
-            _content, structured = asyncio.run(mcp.call_tool(name, arguments))  # type: ignore[misc]
+            _content, structured = asyncio.run(mcp.call_tool(name, arguments))
         except ToolError as exc:
             if isinstance(exc.__cause__, Exception):
                 raise exc.__cause__ from None
@@ -883,7 +881,7 @@ def _routed(factory: Any) -> Any:
     return session_factory
 
 
-def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, factory) -> FastMCP:
     from cod_doc.mcp.tools import task_tools
 
     monkeypatch.setattr(task_tools, "session_factory", _routed(factory))
@@ -892,7 +890,7 @@ def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
     return mcp
 
 
-def test_mcp_task_update_replaces_affects_files(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_replaces_affects_files(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -909,7 +907,7 @@ def test_mcp_task_update_replaces_affects_files(engine_with_schema, monkeypatch)
         assert _paths(session, row_id) == ["src/x.py", "src/y.py"]
 
 
-def test_mcp_task_update_add_and_remove_modes(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_add_and_remove_modes(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, _row_id = _seed(session, ["src/a.py", "src/b.py"])
@@ -929,7 +927,7 @@ def test_mcp_task_update_add_and_remove_modes(engine_with_schema, monkeypatch) -
     assert out["affects_files"] == ["src/b.py"]
 
 
-def test_mcp_task_update_empty_list_clears(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_empty_list_clears(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -943,7 +941,7 @@ def test_mcp_task_update_empty_list_clears(engine_with_schema, monkeypatch) -> N
         assert _paths(session, row_id) == []
 
 
-def test_mcp_task_update_none_leaves_affects_files(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_none_leaves_affects_files(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -958,7 +956,7 @@ def test_mcp_task_update_none_leaves_affects_files(engine_with_schema, monkeypat
         assert _revisions(session, row_id, _pid) == before + 1, "только ревизия приоритета"
 
 
-def test_mcp_task_update_same_set_writes_no_revision(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_same_set_writes_no_revision(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -972,7 +970,7 @@ def test_mcp_task_update_same_set_writes_no_revision(engine_with_schema, monkeyp
         assert _revisions(session, row_id, _pid) == before
 
 
-def test_mcp_task_update_foreign_project_not_found(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_foreign_project_not_found(engine_with_schema, monkeypatch) -> None:
     """Задача проекта A через ``project=B`` — «не найдена», набор A не тронут."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -987,7 +985,7 @@ def test_mcp_task_update_foreign_project_not_found(engine_with_schema, monkeypat
         assert _paths(session, row_id) == ["src/a.py"]
 
 
-def test_mcp_task_update_foreign_project_leaves_priority(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_foreign_project_leaves_priority(engine_with_schema, monkeypatch) -> None:
     """Не только ``affects_files``: priority задачи проекта A через ``project=B`` не меняется."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -1004,7 +1002,7 @@ def test_mcp_task_update_foreign_project_leaves_priority(engine_with_schema, mon
         assert task.priority is Priority.MEDIUM
 
 
-def test_mcp_revision_revert_foreign_project_not_found(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_revision_revert_foreign_project_not_found(engine_with_schema, monkeypatch) -> None:
     """``revision_revert(project=B)`` с ревизией проекта A — not found, набор A не откатан."""
     from cod_doc.mcp.tools import revision_tools
 
@@ -1034,7 +1032,7 @@ def test_mcp_revision_revert_foreign_project_not_found(engine_with_schema, monke
         assert _paths(session, row_id) == ["src/b.py"]
 
 
-def test_mcp_revision_get_foreign_project_is_null(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_revision_get_foreign_project_is_null(engine_with_schema, monkeypatch) -> None:
     """``revision_get(project=B)`` не отдаёт diff/автора ревизии проекта A."""
     from cod_doc.mcp.tools import revision_tools
 
@@ -1066,7 +1064,7 @@ def test_mcp_revision_get_foreign_project_is_null(engine_with_schema, monkeypatc
     assert got["revision_id"] == target
 
 
-def test_mcp_revision_get_unknown_project_and_revision(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_revision_get_unknown_project_and_revision(engine_with_schema, monkeypatch) -> None:
     """Ошибки ``revision_get`` — штатные: неизвестный проект — ValueError с
     подсказкой (как у всех DB-тулов), неизвестная ревизия — null."""
     from cod_doc.mcp.tools import revision_tools
@@ -1085,7 +1083,7 @@ def test_mcp_revision_get_unknown_project_and_revision(engine_with_schema, monke
     assert revision_get(project="af", revision_id="01HQX5Z9F0K8R0000000000000")["result"] is None
 
 
-def test_mcp_task_update_out_of_root_warns(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_out_of_root_warns(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session)
@@ -1099,7 +1097,7 @@ def test_mcp_task_update_out_of_root_warns(engine_with_schema, monkeypatch) -> N
         assert _paths(session, row_id) == ["/elsewhere/x.py"]
 
 
-def test_mcp_task_update_rejects_unknown_mode(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_rejects_unknown_mode(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, _row_id = _seed(session)
@@ -1109,7 +1107,7 @@ def test_mcp_task_update_rejects_unknown_mode(engine_with_schema, monkeypatch) -
         task_update(project="af", task_id=_TASK, affects_files=["a"], affects_files_mode="x")
 
 
-def test_mcp_task_update_dry_run_keeps_set(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_dry_run_keeps_set(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _pid, row_id = _seed(session, ["src/a.py"])
@@ -1128,7 +1126,7 @@ def test_mcp_task_update_dry_run_keeps_set(engine_with_schema, monkeypatch) -> N
 # --------------------------------------------------------------------------- #
 
 
-def test_task_turns_local_after_paths_change(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_turns_local_after_paths_change(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _row_id = _seed(session, ["/elsewhere/a.py", "/elsewhere/b.py"])
@@ -1153,7 +1151,7 @@ def test_task_turns_local_after_paths_change(engine_with_schema, monkeypatch) ->
     assert _tool(mcp, "task_next_ready")(project="af")["result"]["task_id"] == _TASK
 
 
-def test_task_turns_foreign_after_paths_change(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_turns_foreign_after_paths_change(engine_with_schema) -> None:
     """Зеркало теста выше: после правки путей задача уходит из ready в ``skipped_foreign``."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

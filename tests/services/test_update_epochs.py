@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.infra import sync_epochs
 from cod_doc.infra.models import ProjectModel, SyncOpModel
-from cod_doc.services import update_service
+from cod_doc.services import project_service, update_service
 from cod_doc.services.update_service import SkipFlags
 from tests._alembic import run_alembic
 
@@ -174,7 +174,7 @@ def test_unreadable_db_stops_the_migration_without_leaking_the_url(
     cfg.set_project_remote(SLUG, "origin", {"url": f"file://{tmp_path}/remote", "kind": "file"})
     migrated: list[str] = []
     monkeypatch.setattr(
-        update_service.project_service,
+        project_service,
         "migrate_entry",
         lambda entry: migrated.append(entry.name),
     )

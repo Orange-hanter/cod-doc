@@ -36,8 +36,9 @@ from cod_doc.agent.adapters.base import (
 from cod_doc.agent.retry import LLMError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping, Sequence
 
+    from cod_doc.agent.adapters.base import MessageParam, ToolParam
     from cod_doc.config import Config
 
     Step = ChatResponse | BaseException | Callable[[], Awaitable[ChatResponse]]
@@ -104,8 +105,8 @@ class ScriptedAdapter:
 
     async def chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
@@ -140,14 +141,14 @@ class ScriptedAdapter:
 
     async def stream_chat(
         self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
+        messages: list[MessageParam],
+        tools: list[ToolParam],
         *,
         model: str,
         max_tokens: int,
         temperature: float | None = None,
         reasoning: Reasoning | None = None,
-    ) -> AsyncIterator[ChatChunk]:
+    ) -> AsyncGenerator[ChatChunk]:
         """Шаг сценария потоком: текст и аргументы по ``chunk_chars``, пауза ``delay_ms``.
 
         Первый чанк вызова несёт id и имя с пустыми аргументами, как у OpenAI; последний —

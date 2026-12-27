@@ -76,7 +76,7 @@ def test_extract_keywords_skips_prose_connectives_and_shorts() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _names_of(paths) -> set[str]:  # type: ignore[no-untyped-def]
+def _names_of(paths) -> set[str]:
     return {p.parent.name for p in paths}
 
 

@@ -21,6 +21,7 @@ from cod_doc.infra.models import TaskModel
 from cod_doc.infra.remote.errors import RemoteUnavailableError
 from cod_doc.services import routine_service
 from cod_doc.services.sync_service import _local, pull
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ def _last_result(rep: r.Replica) -> dict[str, Any]:
             .where(ActivityEventModel.kind == "routine.found_issue")
             .order_by(ActivityEventModel.row_id.desc())
         ).first()
-        return dict(ev.payload["result"]) if ev is not None else {}
+        return as_json(ev.payload)["result"] if ev is not None else {}
 
 
 def test_sync_pulls_then_pushes_both_replicas_converge(world: tuple) -> None:

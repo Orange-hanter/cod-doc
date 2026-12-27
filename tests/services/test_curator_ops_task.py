@@ -12,11 +12,14 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel
 from cod_doc.services import approval_service, revision_service, task_service
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
+from tests._json import as_json
 from tests.services.test_task_create import _seed_plan
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _CREATE = {
     "plan_scope": "p-plan",
@@ -27,7 +30,7 @@ _CREATE = {
 }
 
 
-def _task(session: Session, pid: int, plan: int, sec: int, tid: str, title: str) -> None:
+def _task(session: Session, pid: ProjectId, plan: int, sec: int, tid: str, title: str) -> None:
     task_service.create(
         session,
         project_id=pid,
@@ -43,7 +46,7 @@ def _task(session: Session, pid: int, plan: int, sec: int, tid: str, title: str)
     )
 
 
-def _propose(session: Session, pid: int, op: str, args: dict[str, Any]) -> str:
+def _propose(session: Session, pid: ProjectId, op: str, args: dict[str, Any]) -> str:
     spec = CURATOR_OPS[op]
     result = approval_service.request_doc_patch(
         session,
@@ -58,9 +61,11 @@ def _propose(session: Session, pid: int, op: str, args: dict[str, Any]) -> str:
     return result.approval.approval_id
 
 
-def _approve(session: Session, pid: int, approval_id: str) -> dict[str, Any]:
-    return approval_service.resolve(
-        session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+def _approve(session: Session, pid: ProjectId, approval_id: str) -> dict[str, Any]:
+    return as_json(
+        approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
     )
 
 
@@ -80,7 +85,7 @@ def test_task_create_resolves_plan_and_section(engine_with_schema: Engine) -> No
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid, plan, sec = _seed_plan(session)
         op = CURATOR_OPS["task_create"]
-        result = op.apply(session, pid, dict(_CREATE), "human:dakh", ApplyContext())
+        result = as_json(op.apply(session, pid, dict(_CREATE), "human:dakh", ApplyContext()))
         task = task_service.get(session, result["task_id"], project_id=pid)
         assert task is not None
         assert (task.plan_id, task.section_id) == (plan, sec)

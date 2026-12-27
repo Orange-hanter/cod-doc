@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     DocumentType,
     EntityKind,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -59,7 +60,7 @@ def section_client(tmp_path: Path, migrate_db):
 
         doc = docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="modules/M1/notes",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -72,7 +73,7 @@ def section_client(tmp_path: Path, migrate_db):
         sec = docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="overview",
             heading="Overview",
             level=2,

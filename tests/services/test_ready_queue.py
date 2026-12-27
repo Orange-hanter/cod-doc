@@ -12,7 +12,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import event, select
 
-from cod_doc.domain.entities import Priority
+from cod_doc.domain.entities import Priority, TaskStatus
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DependencyModel, TaskModel
 from cod_doc.mcp.tools import task_tools
@@ -163,7 +163,7 @@ def test_foreign_and_locked_tasks_are_skipped(w: World, next_ready: Callable[[],
     w.support("срочная", priority=Priority.CRITICAL)
     checkout_service.checkout(w.s, locked, project_id=w.pid, agent="agent:x")
     # Замок на todo-задаче: статус сбросили мимо release.
-    w.s.scalars(select(TaskModel).where(TaskModel.task_id == locked)).one().status = "todo"
+    w.s.scalars(select(TaskModel).where(TaskModel.task_id == locked)).one().status = TaskStatus.TODO
     w.s.flush()
     assert next_ready() == "rfc-a-0"
     assert _pick(w, "agent:a") == "rfc-a-0"

@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 SOURCE_BODY = (
     "Canonical [[doc:arch/target#data-model]].\n"
     "Relative [model](target.md#data-model).\n"
@@ -34,7 +36,7 @@ SOURCE_BODY = (
 )
 
 
-def _doc(session: Session, pid: int, key: str, sections: list[tuple[str, str]]) -> int:
+def _doc(session: Session, pid: ProjectId, key: str, sections: list[tuple[str, str]]) -> int:
     d = docs.create(
         session,
         project_id=pid,
@@ -60,7 +62,7 @@ def _doc(session: Session, pid: int, key: str, sections: list[tuple[str, str]]) 
     return d.row_id
 
 
-def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[int, int]:
+def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[ProjectId, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=root, config_json={})
     proj.created = now
@@ -79,7 +81,7 @@ def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[int,
     return pid, target
 
 
-def _body(session: Session, pid: int, key: str, anchor: str) -> str:
+def _body(session: Session, pid: ProjectId, key: str, anchor: str) -> str:
     d = docs.get(session, pid, key)
     assert d is not None
     assert d.row_id is not None
@@ -88,7 +90,7 @@ def _body(session: Session, pid: int, key: str, anchor: str) -> str:
     )
 
 
-def _broken_links(session: Session, pid: int) -> int:
+def _broken_links(session: Session, pid: ProjectId) -> int:
     broken = 0
     for key in ("other", "arch/target", "arch/source"):
         d = docs.get(session, pid, key)
@@ -100,7 +102,7 @@ def _broken_links(session: Session, pid: int) -> int:
     return broken
 
 
-def test_rename_rewrites_links_and_keeps_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_rewrites_links_and_keeps_section(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid, target = _seed(s)
@@ -138,7 +140,7 @@ def test_rename_rewrites_links_and_keeps_section(engine_with_schema) -> None:  #
         assert _broken_links(s, pid) == 0
 
 
-def test_explicit_anchor_keeps_links_untouched(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_anchor_keeps_links_untouched(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid, target = _seed(s)
@@ -156,7 +158,7 @@ def test_explicit_anchor_keeps_links_untouched(engine_with_schema) -> None:  # t
         assert _body(s, pid, "arch/source", "refs") == SOURCE_BODY
 
 
-def test_collision_empty_heading_and_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_collision_empty_heading_and_noop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid, target = _seed(s)
@@ -185,7 +187,7 @@ def test_collision_empty_heading_and_noop(engine_with_schema) -> None:  # type: 
         assert len(rev.list_for_entity(s, EntityKind.DOCUMENT, target, project_id=pid)) == n
 
 
-def test_mcp_dry_run_reports_without_writing(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_dry_run_reports_without_writing(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import doc_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -250,7 +252,7 @@ def test_cli_rename_section_json(tmp_path: Path) -> None:
         ("Ok", "line\n## Pwned"),
     ],
 )
-def test_anchor_outside_slug_alphabet_is_refused(  # type: ignore[no-untyped-def]
+def test_anchor_outside_slug_alphabet_is_refused(
     engine_with_schema, heading: str, new_anchor: str | None
 ) -> None:
     """ai-review #208: якорь уходит фрагментом в тела чужих документов — только [\\w-]+."""

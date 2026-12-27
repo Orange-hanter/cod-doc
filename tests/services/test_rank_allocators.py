@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import select
@@ -36,6 +36,7 @@ from cod_doc.services import (
     scenario_service,
 )
 from tests._alembic import run_alembic
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -43,10 +44,12 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
-def _project(session: Session, slug: str = "rk") -> int:
+def _project(session: Session, slug: str = "rk") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title="P", root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -57,7 +60,7 @@ def _project(session: Session, slug: str = "rk") -> int:
 
 
 def _ranks(session: Session, model: type, **parent: object) -> dict[int, str | None]:
-    return {r.row_id: r.rank for r in ordering.siblings(session, model, **parent)}
+    return {r.row_id: r.rank for r in as_json(ordering.siblings(session, model, **parent))}
 
 
 def _one_changed(before: dict[int, str | None], after: dict[int, str | None]) -> int:
@@ -67,7 +70,7 @@ def _one_changed(before: dict[int, str | None], after: dict[int, str | None]) ->
     return changed[0]
 
 
-def _doc(session: Session, pid: int, anchors: list[str]) -> int:
+def _doc(session: Session, pid: ProjectId, anchors: list[str]) -> int:
     doc = doc_service.create(
         session,
         project_id=pid,
@@ -220,7 +223,7 @@ def _replica(tmp_path: Path, name: str) -> Engine:
     return make_engine(url)
 
 
-def _seed_scn081(session: Session) -> tuple[int, int]:
+def _seed_scn081(session: Session) -> tuple[ProjectId, int]:
     """SCN-081 с пятью шагами на рангах a0, b5, c0, c5, d0 (предусловие SCN-093)."""
     pid = _project(session, "scn")
     scenario = scenario_service.create(
@@ -257,7 +260,7 @@ def test_scn_093_parallel_step_inserts_merge_by_rank(tmp_path: Path) -> None:
     """
     engines = {"A": _replica(tmp_path, "a"), "B": _replica(tmp_path, "b")}
     factories = {k: make_session_factory(e) for k, e in engines.items()}
-    ids: dict[str, tuple[int, int]] = {}
+    ids: dict[str, tuple[ProjectId, int]] = {}
     for name, factory in factories.items():
         with transactional(factory) as session:
             ids[name] = _seed_scn081(session)
@@ -299,11 +302,11 @@ def test_scn_093_parallel_step_inserts_merge_by_rank(tmp_path: Path) -> None:
     for name, factory in factories.items():
         _, row_id = ids[name]
         with transactional(factory) as session:
-            steps = ScenarioStepRepository(session).list_for_scenario(row_id)
+            steps: list[Any] = list(ScenarioStepRepository(session).list_for_scenario(row_id))
             assert [s.text for s in steps] == expected, name
             assert [s.position for s in steps] == list(range(7)), name
-            old = [s.rank for s in steps if s.text in {"1", "2", "3", "4", "5"}]
-            assert old == list(_SCN_RANKS), name
+            old_ranks = [step.rank for step in steps if step.text in {"1", "2", "3", "4", "5"}]
+            assert old_ranks == list(_SCN_RANKS), name
     for engine in engines.values():
         engine.dispose()
 

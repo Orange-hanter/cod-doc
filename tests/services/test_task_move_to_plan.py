@@ -24,7 +24,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType
+from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -45,8 +45,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _plan(session: Session, project_id: int, scope: str, letters: str = "A") -> dict[str, int]:
+
+def _plan(
+    session: Session, project_id: ProjectId, scope: str, letters: str = "A"
+) -> dict[str, int]:
     """План с секциями по буквам. Возвращает {"plan": id, "A": section_id, ...}."""
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=scope, created=now, last_updated=now)
@@ -67,7 +71,7 @@ def _plan(session: Session, project_id: int, scope: str, letters: str = "A") -> 
     return out
 
 
-def _seed(session: Session) -> tuple[int, dict[str, int], dict[str, int]]:
+def _seed(session: Session) -> tuple[ProjectId, dict[str, int], dict[str, int]]:
     """Проект, исходный план `old` (A, B) и целевой `new` (A, B)."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="mp", title="MP", root_path="/tmp/mp", config_json={})
@@ -82,7 +86,7 @@ def _seed(session: Session) -> tuple[int, dict[str, int], dict[str, int]]:
     )
 
 
-def _task(session: Session, p: int, plan: dict[str, int], letter: str, task_id: str) -> Task:
+def _task(session: Session, p: ProjectId, plan: dict[str, int], letter: str, task_id: str) -> Task:
     return tasks.create(
         session,
         project_id=p,
@@ -96,7 +100,9 @@ def _task(session: Session, p: int, plan: dict[str, int], letter: str, task_id: 
     )
 
 
-def _move(session: Session, task_id: str, section_id: int, *, project_id: int, **kw: Any) -> Task:
+def _move(
+    session: Session, task_id: str, section_id: int, *, project_id: ProjectId, **kw: Any
+) -> Task:
     # Задачи двигаются только в проекте `mp` из `_seed`; чужой проект в
     # отдельных тестах — лишь место назначения.
     return tasks._move_one_to_plan(
@@ -114,7 +120,7 @@ def _move(session: Session, task_id: str, section_id: int, *, project_id: int, *
 # --------------------------------------------------------------------------- #
 
 
-def test_move_keeps_row_id_task_id_status_and_history(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_keeps_row_id_task_id_status_and_history(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -152,7 +158,7 @@ def test_move_keeps_row_id_task_id_status_and_history(engine_with_schema) -> Non
         assert history[-1].reason == "распил плана"
 
 
-def test_move_keeps_task_documents(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_keeps_task_documents(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -175,7 +181,7 @@ def test_move_keeps_task_documents(engine_with_schema) -> None:  # type: ignore[
         assert doc.body == "тело контракта"
 
 
-def test_move_keeps_dependency_and_warns_about_the_cross_plan_edge(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_keeps_dependency_and_warns_about_the_cross_plan_edge(engine_with_schema) -> None:
     """Ребро разрешено (ready_tasks глобален), но графы плана его не видят."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -202,7 +208,7 @@ def test_move_keeps_dependency_and_warns_about_the_cross_plan_edge(engine_with_s
         assert "ADO-001 (old)" in warnings[0]
 
 
-def test_same_plan_edge_gives_no_warning(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_same_plan_edge_gives_no_warning(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -227,7 +233,7 @@ def test_same_plan_edge_gives_no_warning(engine_with_schema) -> None:  # type: i
         )
 
 
-def test_totals_of_both_plans_follow_the_move(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_totals_of_both_plans_follow_the_move(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -240,7 +246,7 @@ def test_totals_of_both_plans_follow_the_move(engine_with_schema) -> None:  # ty
         assert totals == {"old": 1, "new": 1}
 
 
-def test_move_emits_event_and_bumps_both_plans(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_emits_event_and_bumps_both_plans(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -273,7 +279,7 @@ def test_move_emits_event_and_bumps_both_plans(engine_with_schema) -> None:  # t
             assert plan_model.last_updated.replace(tzinfo=UTC) > stamp
 
 
-def test_done_task_moves_too(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_done_task_moves_too(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -297,7 +303,7 @@ def test_done_task_moves_too(engine_with_schema) -> None:  # type: ignore[no-unt
 # --------------------------------------------------------------------------- #
 
 
-def test_foreign_lock_refuses_the_move(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_foreign_lock_refuses_the_move(engine_with_schema) -> None:
     """Задачу нельзя вырвать из-под исполнителя — сначала явный task_release."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -314,7 +320,7 @@ def test_foreign_lock_refuses_the_move(engine_with_schema) -> None:  # type: ign
         assert row.plan_id == old["plan"]
 
 
-def test_own_lock_moves_and_keeps_the_lock(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_own_lock_moves_and_keeps_the_lock(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -330,7 +336,7 @@ def test_own_lock_moves_and_keeps_the_lock(engine_with_schema) -> None:  # type:
         assert row.checked_out_by == "agent:groom"
 
 
-def test_same_plan_target_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_same_plan_target_is_refused(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -340,7 +346,7 @@ def test_same_plan_target_is_refused(engine_with_schema) -> None:  # type: ignor
             _move(session, "ADO-001", old["B"], project_id=p)
 
 
-def test_other_project_target_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_other_project_target_is_refused(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -357,7 +363,7 @@ def test_other_project_target_is_refused(engine_with_schema) -> None:  # type: i
             _move(session, "ADO-001", foreign["A"], project_id=p)
 
 
-def test_unknown_section_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_section_is_refused(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -367,7 +373,7 @@ def test_unknown_section_is_refused(engine_with_schema) -> None:  # type: ignore
             _move(session, "ADO-001", 999_999, project_id=p)
 
 
-def test_revert_of_a_plan_move_is_an_explicit_refusal(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_of_a_plan_move_is_an_explicit_refusal(engine_with_schema) -> None:
     """Откат — обратный перенос, а не revision_revert."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -386,7 +392,7 @@ def test_revert_of_a_plan_move_is_an_explicit_refusal(engine_with_schema) -> Non
 # --------------------------------------------------------------------------- #
 
 
-def test_explicit_plan_prefix_beats_the_moved_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_plan_prefix_beats_the_moved_tasks(engine_with_schema) -> None:
     """Ровно сценарий распила: ADO-* переехали в план WEB — новые задачи WEB-*."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -410,12 +416,12 @@ def test_explicit_plan_prefix_beats_the_moved_tasks(engine_with_schema) -> None:
         )
         for n in (1, 2, 3):
             _task(session, p, old, "A", f"ADO-00{n}")
-            _move(session, f"ADO-00{n}", sec.row_id, project_id=p)
+            _move(session, f"ADO-00{n}", saved_row_id(sec), project_id=p)
 
         assert tasks.id_prefix_for_plan(session, web.row_id) == "WEB"
 
 
-def test_without_explicit_prefix_the_moved_tasks_win(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_without_explicit_prefix_the_moved_tasks_win(engine_with_schema) -> None:
     """Фолбэк прежний: по самому частому префиксу задач плана."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -427,7 +433,7 @@ def test_without_explicit_prefix_the_moved_tasks_win(engine_with_schema) -> None
         assert tasks.id_prefix_for_plan(session, new["plan"]) == "ADO"
 
 
-def test_invalid_plan_prefix_is_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_invalid_plan_prefix_is_rejected(engine_with_schema) -> None:
     from cod_doc.services.validation import ValidationError
 
     factory = make_session_factory(engine_with_schema)
@@ -453,7 +459,7 @@ def _tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, factory) -> FastMCP:
     """task-тулы на тестовой БД. ``require_project_id`` настоящий: слаг «mp»
     из ``_seed`` резолвится резолвером, а не подставленным id (AFT-023)."""
     from cod_doc.mcp.tools import task_tools
@@ -468,7 +474,7 @@ def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
     return mcp
 
 
-def test_mcp_moves_a_batch_with_one_event_per_task(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_moves_a_batch_with_one_event_per_task(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -499,7 +505,7 @@ def test_mcp_moves_a_batch_with_one_event_per_task(engine_with_schema, monkeypat
         assert n_events == 3
 
 
-def test_mcp_from_section_moves_the_whole_section(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_from_section_moves_the_whole_section(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -518,7 +524,7 @@ def test_mcp_from_section_moves_the_whole_section(engine_with_schema, monkeypatc
         assert stays != out["moved"][0]["plan_id"]
 
 
-def test_mcp_requires_exactly_one_selector(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_requires_exactly_one_selector(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -537,7 +543,7 @@ def test_mcp_requires_exactly_one_selector(engine_with_schema, monkeypatch) -> N
         )
 
 
-def test_mcp_dry_run_writes_nothing(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_dry_run_writes_nothing(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -566,7 +572,7 @@ def test_mcp_dry_run_writes_nothing(engine_with_schema, monkeypatch) -> None:  #
         )
 
 
-def test_mcp_foreign_lock_rolls_back_the_whole_batch(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_foreign_lock_rolls_back_the_whole_batch(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -589,7 +595,7 @@ def test_mcp_foreign_lock_rolls_back_the_whole_batch(engine_with_schema, monkeyp
         assert plans == {old["plan"]}, "первая задача не должна была переехать в одиночку"
 
 
-def test_mcp_continue_on_error_moves_the_rest(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_continue_on_error_moves_the_rest(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)
@@ -612,7 +618,7 @@ def test_mcp_continue_on_error_moves_the_rest(engine_with_schema, monkeypatch) -
     assert out["committed"] is True
 
 
-def test_mcp_already_there_is_skipped(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_already_there_is_skipped(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, new = _seed(session)
@@ -625,7 +631,7 @@ def test_mcp_already_there_is_skipped(engine_with_schema, monkeypatch) -> None: 
     assert out["skipped"] == ["ADO-001"]
 
 
-def test_mcp_unknown_target_plan_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_unknown_target_plan_raises(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, old, _new = _seed(session)

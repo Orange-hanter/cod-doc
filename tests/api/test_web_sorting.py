@@ -56,7 +56,7 @@ SPEC = SortSpec(
     default="id",
     tiebreak=lambda r: r["id"],
 )
-ROWS = [
+ROWS: list[Any] = [
     {"id": 3, "when": "2026-01-02"},
     {"id": 1, "when": None},
     {"id": 2, "when": "2026-01-05"},

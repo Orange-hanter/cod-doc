@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel, ApiTokenModel
+from cod_doc.infra.models.access import ActorModel, ProjectMemberModel
 from cod_doc.services import access_service as acc
 from cod_doc.services.access_service import AccessError
 
@@ -208,7 +209,7 @@ def test_responder_role_round_trips(store: sessionmaker[Session]) -> None:
     assert ROLES.index(ROLE_RESPONDER) < ROLES.index("writer")
     with transactional(store) as s:
         acc.add_member(s, handle="po", project_uid=P1, role=ROLE_RESPONDER, author=ADMIN)
-        actor_uid = s.scalar(select(acc.ActorModel.uid).where(acc.ActorModel.handle == "po"))
-        row = s.get(acc.ProjectMemberModel, (P1, actor_uid))
+        actor_uid = s.scalar(select(ActorModel.uid).where(ActorModel.handle == "po"))
+        row = s.get(ProjectMemberModel, (P1, actor_uid))
         assert row is not None
         assert row.role == "responder"

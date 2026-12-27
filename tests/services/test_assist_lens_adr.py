@@ -38,11 +38,15 @@ from cod_doc.services.assist_service import gaps as gap_card
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service.citations import Block
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
@@ -52,7 +56,7 @@ ALTS = "- Postgres\n- SQLite"
 CONS = "Один файл БД.\n\n### Критерии пересмотра\n\nБольше 10 писателей."
 
 
-def _adr(s: Session, pid: int, adr_id: str, status: str = "proposed", **kw: Any) -> None:
+def _adr(s: Session, pid: ProjectId, adr_id: str, status: str = "proposed", **kw: Any) -> None:
     adr_service.create(
         s, project_id=pid, adr_id=adr_id, title=f"Решение {adr_id}", status=status,
         decision=f"Берём SQLite ({adr_id}).", author=AUTHOR, **kw,
@@ -116,19 +120,19 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _packet(s: Session, pid: int, budget: int = 50_000) -> lc.PacketResult:
+def _packet(s: Session, pid: ProjectId, budget: int = 50_000) -> lc.PacketResult:
     lens, info = lenses.resolve_target(s, pid, A1)
     return lc.build(
         s, pid, lens, info, A1, chips=(), policy=POLICY, budget=lc.ContextBudget(budget)
     )
 
 
-def test_context_packet(s: Session, pid: int) -> None:
+def test_context_packet(s: Session, pid: ProjectId) -> None:
     lens, info = lenses.resolve_target(s, pid, A1)
     assert (lens.name, info.ref, info.graph_ref, info.state) == (
         "adr", "ADR-001", "adr:ADR-001", "proposed",
@@ -150,11 +154,11 @@ def test_context_packet(s: Session, pid: int) -> None:
         assert small.items[0].ref == "adr:ADR-001"
 
 
-def _rules(s: Session, pid: int, adr_id: str) -> set[str]:
+def _rules(s: Session, pid: ProjectId, adr_id: str) -> set[str]:
     return {g.rule for g in gap_card(s, pid, TargetRef("adr", adr_id)).gaps}
 
 
-def test_gaps(s: Session, pid: int) -> None:
+def test_gaps(s: Session, pid: ProjectId) -> None:
     assert _rules(s, pid, "ADR-001") == set()
     assert _rules(s, pid, "ADR-002") == {
         "adr.few_alternatives", "adr.no_consequences", "adr.no_revisit_criteria",
@@ -173,7 +177,7 @@ def test_gaps(s: Session, pid: int) -> None:
 
 
 @pytest.mark.parametrize("status", ["proposed", "accepted", "deprecated", "superseded"])
-def test_generate_ops_depend_on_status(s: Session, pid: int, status: str) -> None:
+def test_generate_ops_depend_on_status(s: Session, pid: ProjectId, status: str) -> None:
     _adr(s, pid, "ADR-009", status=status)
     lens, info = lenses.resolve_target(s, pid, TargetRef("adr", "ADR-009"))
     ops = lenses.ops_for(lens, info, lens.ops["generate"])
@@ -187,7 +191,7 @@ def test_generate_ops_depend_on_status(s: Session, pid: int, status: str) -> Non
 
 
 def test_unconfirmed_blocks_dropped_from_adr_update(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     cfg = Config(api_key="k", model="main-m", lite_model="lite-m")
     blocks = {
@@ -209,7 +213,7 @@ def test_unconfirmed_blocks_dropped_from_adr_update(
         )  # fmt: skip
         assert out.outcome == "created", out.detail
         assert out.dropped_blocks == ("- Redis: наверное, тоже",)
-        (approval,) = approval_service.list_approvals(s, pid)["items"]
+        (approval,) = as_json(approval_service.list_approvals(s, pid))["items"]
         args = approval["payload"]["args"]
         assert args["adr_id"] == "ADR-001"
         assert "MySQL" in args["alternatives"] and "Redis" not in args["alternatives"]

@@ -142,11 +142,11 @@ def test_move_from_every_surface(client: TestClient) -> None:
     assert out["position"] == 2
     response = client.post(
         f"/p/{SLUG}/queue/move",
-        data={"item": "plan:rfc", "position": "1", "history": "true"},
+        data={"item": "plan:rfc", "position": "1"},
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert response.headers["location"] == f"/p/{SLUG}/roadmap?history=1#work-queue"
+    assert response.headers["location"] == f"/p/{SLUG}/roadmap#work-queue"
     assert _on_page(_page(client))[:3] == ["plan:rfc", "story:US-002", "story:US-001"]
 
 

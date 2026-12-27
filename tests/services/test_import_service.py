@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from cod_doc.domain.entities import DocumentType
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel
@@ -17,10 +18,11 @@ from cod_doc.services import import_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.import_service import ImportReport
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
         ProjectEntity(slug="demo", title="Demo", root_path="/tmp/demo", config={})
@@ -38,7 +40,7 @@ def _sha(raw: str) -> str:
 
 def test_import_or_update_syncs_existing_document_frontmatter(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     first = """---
 title: Old title
 type: guide
@@ -114,7 +116,7 @@ Body v2.
 
 def test_import_stores_effective_sensitivity_in_frontmatter_json(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     raw = "# Plain\n\n## Intro\n\nBody.\n"
 
     factory = make_session_factory(engine_with_schema)
@@ -142,7 +144,7 @@ def test_import_stores_effective_sensitivity_in_frontmatter_json(
 # ============================================================================ #
 
 
-def _import(session: Session, project_id: int, doc_key: str, raw: str) -> ImportReport:
+def _import(session: Session, project_id: ProjectId, doc_key: str, raw: str) -> ImportReport:
     return import_service.import_or_update_markdown(
         session,
         project_id=project_id,
@@ -152,7 +154,7 @@ def _import(session: Session, project_id: int, doc_key: str, raw: str) -> Import
     )
 
 
-def test_corpus_types_are_stored_as_authored(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_corpus_types_are_stored_as_authored(engine_with_schema) -> None:
     """`capability` / `audit-report` reach the DB intact, with nothing to report.
 
     These two are this repository's own documents — 13 and 23 of them — and
@@ -180,7 +182,7 @@ def test_corpus_types_are_stored_as_authored(engine_with_schema) -> None:  # typ
             assert report.warnings == []
 
 
-def test_unstorable_type_falls_back_but_says_so(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unstorable_type_falls_back_but_says_so(engine_with_schema) -> None:
     """A type no enum member matches still falls back — loudly.
 
     `kickoff-brief` exists in this repo's docs and is not a cod-doc type. The
@@ -205,7 +207,7 @@ def test_unstorable_type_falls_back_but_says_so(engine_with_schema) -> None:  # 
         ]
 
 
-def test_diataxis_frontmatter_maps_to_document_type(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_diataxis_frontmatter_maps_to_document_type(engine_with_schema) -> None:
     """ADO-060 (friction #14): Orakul-style frontmatter without `type:` must
     not silently flatten to module-spec — `diataxis`/`quadrant` map loudly."""
     factory = make_session_factory(engine_with_schema)
@@ -229,7 +231,7 @@ def test_diataxis_frontmatter_maps_to_document_type(engine_with_schema) -> None:
             ]
 
 
-def test_diataxis_unknown_value_is_a_plain_unknown(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_diataxis_unknown_value_is_a_plain_unknown(engine_with_schema) -> None:
     raw = "---\ndiataxis: marinated\n---\n\n# T\n\nBody.\n"
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -244,7 +246,7 @@ def test_diataxis_unknown_value_is_a_plain_unknown(engine_with_schema) -> None: 
         ]
 
 
-def test_explicit_type_wins_over_diataxis(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_type_wins_over_diataxis(engine_with_schema) -> None:
     raw = "---\ntype: vision\ndiataxis: tutorial\n---\n\n# T\n\nBody.\n"
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -257,7 +259,7 @@ def test_explicit_type_wins_over_diataxis(engine_with_schema) -> None:  # type: 
         assert report.warnings == []
 
 
-def test_foreign_statuses_map_through_the_alias_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_foreign_statuses_map_through_the_alias_table(engine_with_schema) -> None:
     """`final` / `living` / `completed` / `stable` are renames, not draft documents.
 
     `done` and `resolved` used to be in this list; ADO-218 made them values of
@@ -278,7 +280,7 @@ def test_foreign_statuses_map_through_the_alias_table(engine_with_schema) -> Non
             ]
 
 
-def test_status_outside_the_alias_table_is_a_plain_unknown(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_status_outside_the_alias_table_is_a_plain_unknown(engine_with_schema) -> None:
     raw = "---\nstatus: marinated\n---\n\n# T\n\nBody.\n"
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -302,7 +304,7 @@ def test_status_outside_the_alias_table_is_a_plain_unknown(engine_with_schema) -
         ("adr", "decision"),
     ],
 )
-def test_foreign_types_map_through_the_alias_table(  # type: ignore[no-untyped-def]
+def test_foreign_types_map_through_the_alias_table(
     engine_with_schema, alien: str, expected: str
 ) -> None:
     """ZeusLogic's own vocabulary, which its `docs_check` forbids rewriting.
@@ -323,7 +325,7 @@ def test_foreign_types_map_through_the_alias_table(  # type: ignore[no-untyped-d
         ]
 
 
-def test_reimport_maps_a_foreign_type_over_the_old_fallback(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reimport_maps_a_foreign_type_over_the_old_fallback(engine_with_schema) -> None:
     """The update path takes the alias too, not the type already in the row.
 
     Rows imported before the table existed hold `module-spec`; a re-import of
@@ -336,7 +338,7 @@ def test_reimport_maps_a_foreign_type_over_the_old_fallback(engine_with_schema) 
         first = _import(session, project_id, "conv", raw)
         model = session.get(DocumentModel, first.document.row_id)
         assert model is not None
-        model.type = "module-spec"
+        model.type = DocumentType.MODULE_SPEC
         session.flush()
 
         second = _import(session, project_id, "conv", raw.replace("Body.", "Body, edited."))
@@ -347,7 +349,7 @@ def test_reimport_maps_a_foreign_type_over_the_old_fallback(engine_with_schema) 
         assert ("type", "convention", "standard", "alias") in reported
 
 
-def test_reimport_of_an_unstorable_type_keeps_reporting(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reimport_of_an_unstorable_type_keeps_reporting(engine_with_schema) -> None:
     """The update path reports too — it was the one that made damage permanent.
 
     `_update_existing_document_metadata` defaults to the type already in the
@@ -368,7 +370,7 @@ def test_reimport_of_an_unstorable_type_keeps_reporting(engine_with_schema) -> N
 
 
 def test_zairgrush_shaped_frontmatter_imports_without_coercing_the_type(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """The pilot's own shape: `type: journal` + `status: living`, no owner.
 
@@ -412,7 +414,7 @@ version: 0.18
 
 def test_full_file_sha_import_reports_in_sync_for_large_files(
     tmp_path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """ADO-026: web bulk apply / scan_folder hash the FULL file, so a >4 KB
     doc imported with the file's sha reports in_sync in drift and unchanged
@@ -453,7 +455,7 @@ def test_full_file_sha_import_reports_in_sync_for_large_files(
 
 def test_import_makes_doc_searchable_without_reindex(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """ADO-030 (friction #5): import_or_update_markdown refreshes the FTS row
     in the same transaction — `search` finds the doc with no manual reindex,
     on both the create and the update path."""
@@ -517,7 +519,7 @@ Body v1.
 
 def test_update_path_reports_patch_failure(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Реальный сбой patch_section (не «секции нет») — warning, не молчание."""
     from cod_doc.services import doc_service
@@ -533,7 +535,7 @@ def test_update_path_reports_patch_failure(
             author="human:test",
         )
 
-        def _broken_patch(*args, **kwargs):  # type: ignore[no-untyped-def]
+        def _broken_patch(*args, **kwargs):
             raise RuntimeError("disk on fire")
 
         monkeypatch.setattr(doc_service, "patch_section", _broken_patch)
@@ -554,7 +556,7 @@ def test_update_path_reports_patch_failure(
 
 def test_update_path_reports_add_failure(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Новая секция, которую не удалось добавить, видна в warnings."""
     from cod_doc.services import doc_service
@@ -570,7 +572,7 @@ def test_update_path_reports_add_failure(
             author="human:test",
         )
 
-        def _broken_add(*args, **kwargs):  # type: ignore[no-untyped-def]
+        def _broken_add(*args, **kwargs):
             raise RuntimeError("schema mismatch")
 
         monkeypatch.setattr(doc_service, "add_section", _broken_add)
@@ -588,7 +590,7 @@ def test_update_path_reports_add_failure(
     assert section_warnings[0].applied == "skipped"
 
 
-def test_authoritative_is_stored_as_authored(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_authoritative_is_stored_as_authored(engine_with_schema) -> None:
     """ADO-092: the status the corpora actually write, no longer coerced.
 
     Before this, `authoritative` fell past the alias table into the unknown
@@ -610,7 +612,7 @@ def test_authoritative_is_stored_as_authored(engine_with_schema) -> None:  # typ
         assert report.warnings == []
 
 
-def test_authoritative_survives_a_reimport(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_authoritative_survives_a_reimport(engine_with_schema) -> None:
     """The update path, not only create — that is where the pilot lost it.
 
     Its 36 documents went in through the very first `import docs`, and every
@@ -629,7 +631,7 @@ def test_authoritative_survives_a_reimport(engine_with_schema) -> None:  # type:
 
 
 @pytest.mark.parametrize("status", ["resolved", "done"])
-def test_terminal_work_statuses_are_stored_as_authored(engine_with_schema, status: str) -> None:  # type: ignore[no-untyped-def]
+def test_terminal_work_statuses_are_stored_as_authored(engine_with_schema, status: str) -> None:
     """ADO-218: a closed audit (`resolved`) and a closed plan (`done`) keep their status.
 
     Before, the alias table stored both as `active`: the DB could not tell a
@@ -649,8 +651,8 @@ def test_terminal_work_statuses_are_stored_as_authored(engine_with_schema, statu
 
 
 def test_scan_and_cli_import_agree_on_the_document_of_a_file(
-    tmp_path,  # type: ignore[no-untyped-def]
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    tmp_path,
+    engine_with_schema,
 ) -> None:
     """WRK-005: ключ с ``docs/`` из CLI скан считал другим документом — и наоборот."""
     from cod_doc.services import restate_importer

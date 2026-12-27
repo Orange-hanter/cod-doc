@@ -82,7 +82,9 @@ def imports(path: Path, module: str) -> set[str]:
 
 
 def select(root: Path, changed: list[str], depth: int = DEPTH) -> list[str]:
-    if any(name.startswith(FULL) for name in changed):
+    if any(
+        n == rule or (rule.endswith("/") and n.startswith(rule)) for n in changed for rule in FULL
+    ):
         return ["tests/"]
     tests = sorted(p.relative_to(root) for p in (root / "tests").rglob("test_*.py"))
     sources = sorted(p.relative_to(root) for p in (root / "cod_doc").rglob("*.py"))

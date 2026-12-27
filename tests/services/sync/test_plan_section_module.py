@@ -17,6 +17,8 @@ from tests.services.sync.test_restricted_withdraw import _pull, _push
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.infra.remote.file import FileRemote
+
 
 def _add_task(rep: r.Replica, key: str, title: str) -> None:
     with transactional(rep.sf) as s:
@@ -48,7 +50,7 @@ def _modules(rep: r.Replica) -> dict[str, str | None]:
 
 
 @pytest.fixture
-def pair(tmp_path: Path) -> tuple[r.Replica, r.Replica, r.FileRemote]:
+def pair(tmp_path: Path) -> tuple[r.Replica, r.Replica, FileRemote]:
     a = r.replica_a(tmp_path)
     b, store = r.replica_b(tmp_path, a), r.remote(tmp_path)
     with transactional(a.sf) as s:
@@ -62,7 +64,7 @@ def pair(tmp_path: Path) -> tuple[r.Replica, r.Replica, r.FileRemote]:
 
 
 def test_binding_and_merge_reach_the_other_replica(
-    pair: tuple[r.Replica, r.Replica, r.FileRemote],
+    pair: tuple[r.Replica, r.Replica, FileRemote],
 ) -> None:
     a, b, store = pair
     _add_task(a, "stock", "t1")
@@ -81,7 +83,7 @@ def test_binding_and_merge_reach_the_other_replica(
 
 
 def test_section_opened_on_both_replicas_converges(
-    pair: tuple[r.Replica, r.Replica, r.FileRemote],
+    pair: tuple[r.Replica, r.Replica, FileRemote],
 ) -> None:
     """Обе реплики завели план и секцию модуля сами: pull не падает, задачи на месте."""
     a, b, store = pair

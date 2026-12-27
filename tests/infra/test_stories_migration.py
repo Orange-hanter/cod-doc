@@ -23,6 +23,8 @@ from tests._alembic import run_alembic
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _run_alembic_upgrade(db_url: str) -> None:
     run_alembic("upgrade", "head", db_url=db_url)
@@ -34,14 +36,14 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
     engine.dispose()
 
 
-def _add_project(session, slug: str = "p") -> int:
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -51,7 +53,7 @@ def _add_project(session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def test_migration_creates_all_tables(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_all_tables(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         names = {
             r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
@@ -66,7 +68,7 @@ def test_migration_creates_all_tables(engine_with_schema) -> None:  # type: igno
     } <= names
 
 
-def test_user_story_with_acceptance_and_links(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_user_story_with_acceptance_and_links(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
@@ -115,14 +117,14 @@ def test_user_story_with_acceptance_and_links(engine_with_schema) -> None:  # ty
         }
 
 
-def test_user_story_id_is_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_user_story_id_is_unique_per_project(engine_with_schema) -> None:
     """story_id уникален в проекте (STO-018, миграция 0047), а не во всей БД."""
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
-    def story(project_id: int) -> UserStoryModel:
+    def story(project_id: ProjectId) -> UserStoryModel:
         return UserStoryModel(
             project_id=project_id,
             story_id="US-001",
@@ -146,7 +148,7 @@ def test_user_story_id_is_unique_per_project(engine_with_schema) -> None:  # typ
         session.add(story(a_id))
 
 
-def test_story_acceptance_cascade_delete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_acceptance_cascade_delete(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
@@ -189,7 +191,7 @@ def test_story_acceptance_cascade_delete(engine_with_schema) -> None:  # type: i
     assert (ac, ln) == (0, 0)
 
 
-def test_module_with_dependencies_and_code(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_module_with_dependencies_and_code(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -227,7 +229,7 @@ def test_module_with_dependencies_and_code(engine_with_schema) -> None:  # type:
         assert [(d.from_module, d.to_module) for d in m2.outgoing_deps] == [(m2.row_id, m1.row_id)]
 
 
-def test_module_dependency_unique_edge(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_module_dependency_unique_edge(engine_with_schema) -> None:
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)
@@ -245,7 +247,7 @@ def test_module_dependency_unique_edge(engine_with_schema) -> None:  # type: ign
         session.add(ModuleDependencyModel(from_module=a, to_module=b))
 
 
-def test_module_id_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_module_id_unique_per_project(engine_with_schema) -> None:
     """module_id уникален в проекте (STO-024, миграция 0047), а не во всей БД."""
     from sqlalchemy.exc import IntegrityError
 

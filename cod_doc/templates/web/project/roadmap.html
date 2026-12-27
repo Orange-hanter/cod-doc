@@ -2,6 +2,7 @@
 {% set nav_active = "roadmap" %}
 {% import "_ui/ledger.html" as ui %}
 {% block title %}Roadmap · {{ project.name }} — COD-DOC{% endblock %}
+{% block head_extra %}<script defer src="{{ static_url('cod_doc_timeline.js') }}"></script>{% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="/">Проекты</a> / <a href="/p/{{ project.name }}">{{ project.name }}</a> / <span>Roadmap</span></nav>
 
@@ -14,12 +15,7 @@
 </p>
 
 <p class="rm-toggles">
-  {%- set base = "/p/" ~ project.name ~ "/roadmap" -%}
-  {%- macro href(h, b) -%}{{ base }}{% if h or b %}?{% if h %}history=1{% endif %}{% if h and b %}&amp;{% endif %}{% if b %}backlog=1{% endif %}{% endif %}{%- endmacro %}
-  <a href="{{ href(not history, backlog) }}" class="btn-secondary" aria-pressed="{{ 'true' if history else 'false' }}">
-    {% if history %}{{ ui.icon("check", 14) }} {% endif %}История (факт)
-  </a>
-  <a href="{{ href(history, not backlog) }}" class="btn-secondary" aria-pressed="{{ 'true' if backlog else 'false' }}">
+  <a href="/p/{{ project.name }}/roadmap{{ '' if backlog else '?backlog=1' }}" class="btn-secondary" aria-pressed="{{ 'true' if backlog else 'false' }}">
     {% if backlog %}{{ ui.icon("check", 14) }} {% endif %}Backlog
   </a>
 </p>

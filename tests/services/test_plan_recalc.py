@@ -21,10 +21,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _seed_plan_with_sections(
     session: Session, sections: list[tuple[str, str, str]] | None = None
-) -> tuple[int, int, dict[str, int]]:
+) -> tuple[ProjectId, int, dict[str, int]]:
     sections = sections or [("A", "Data Core", "A-Data-Core")]
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -55,13 +57,13 @@ def _seed_plan_with_sections(
 def _seed_task(
     session: Session,
     *,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     section_id: int,
     task_id: str,
     status: TaskStatus = TaskStatus.PENDING,
     priority: Priority = Priority.MEDIUM,
-):  # type: ignore[no-untyped-def]
+):
     t = tasks.create(
         session,
         project_id=proj_id,
@@ -85,7 +87,7 @@ def _seed_task(
     return t
 
 
-def test_recalc_empty_plan_is_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_recalc_empty_plan_is_empty(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -100,7 +102,7 @@ def test_recalc_empty_plan_is_empty(engine_with_schema) -> None:  # type: ignore
         assert progress.sections[0].status is plans.DerivedStatus.EMPTY
 
 
-def test_recalc_section_pending_and_in_progress(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_recalc_section_pending_and_in_progress(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -131,7 +133,7 @@ def test_recalc_section_pending_and_in_progress(engine_with_schema) -> None:  # 
         assert progress.remaining == 4
 
 
-def test_recalc_section_done_when_all_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_recalc_section_done_when_all_done(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -147,7 +149,7 @@ def test_recalc_section_done_when_all_done(engine_with_schema) -> None:  # type:
         assert progress.done == 2 and progress.remaining == 0
 
 
-def test_recalc_partial_done_is_in_progress(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_recalc_partial_done_is_in_progress(engine_with_schema) -> None:
     """Section with some tasks done but others pending = in-progress."""
     factory = make_session_factory(engine_with_schema)
 
@@ -162,7 +164,7 @@ def test_recalc_partial_done_is_in_progress(engine_with_schema) -> None:  # type
         assert progress.status is plans.DerivedStatus.IN_PROGRESS
 
 
-def test_recalc_unknown_plan_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_recalc_unknown_plan_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _plan_id, _sections = _seed_plan_with_sections(session)

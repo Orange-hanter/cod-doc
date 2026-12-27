@@ -20,7 +20,7 @@ from cod_doc.services import access_service as acc
 from cod_doc.services import oidc_service
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, MutableMapping
 
     from cod_doc.config import Config
 
@@ -315,9 +315,9 @@ async def test_websocket_without_session_closed(monkeypatch: pytest.MonkeyPatch)
     async def app(scope: Any, receive: Any, send: Any) -> None:
         pytest.fail("гейт пропустил websocket без сессии")
 
-    sent: list[dict[str, Any]] = []
+    sent: list[MutableMapping[str, Any]] = []
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: MutableMapping[str, Any]) -> None:
         sent.append(message)
 
     async def receive() -> dict[str, Any]:

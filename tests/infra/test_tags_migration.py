@@ -37,7 +37,7 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
@@ -108,7 +108,7 @@ def _seed_project_with_targets(session) -> dict[str, int]:
     }
 
 
-def test_migration_creates_tag_tables(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_tag_tables(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         tables = {
             r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
@@ -130,7 +130,7 @@ def test_link_partial_index_replaces_unresolved(engine_with_schema) -> None:
     assert "WHERE" in (by_name["ix_link_broken"] or "").upper()
 
 
-def test_tag_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_tag_unique_per_project(engine_with_schema) -> None:
     """Same tag name allowed across projects, banned within one."""
     from sqlalchemy.exc import IntegrityError
 
@@ -158,7 +158,7 @@ def test_tag_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-
         session.add(TagModel(project_id=a_id, name="urgent"))
 
 
-def test_attach_tags_to_document_task_story(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_attach_tags_to_document_task_story(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -216,7 +216,7 @@ def test_attach_tags_to_document_task_story(engine_with_schema) -> None:  # type
     assert story_tags == {"backend"}
 
 
-def test_junction_pk_prevents_duplicate_attach(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_junction_pk_prevents_duplicate_attach(engine_with_schema) -> None:
     """(document_id, tag_id) is the primary key — same pair twice must fail."""
     from sqlalchemy.exc import IntegrityError
 
@@ -234,7 +234,7 @@ def test_junction_pk_prevents_duplicate_attach(engine_with_schema) -> None:  # t
         session.add(DocumentTagModel(document_id=doc_id, tag_id=tag_id))
 
 
-def test_cascade_delete_tag_drops_attachments(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_cascade_delete_tag_drops_attachments(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:

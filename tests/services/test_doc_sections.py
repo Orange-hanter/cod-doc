@@ -14,7 +14,9 @@ from cod_doc.domain.entities import (
     DocumentType,
     EntityKind,
     Sensitivity,
+    saved_row_id,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service as docs
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _add_project(session, slug: str = "p") -> int:
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -35,7 +37,7 @@ def _add_project(session, slug: str = "p") -> int:
 
 
 def _new_doc(
-    session: Session, project_id: int, doc_key: str = "modules/M1-auth/overview"
+    session: Session, project_id: ProjectId, doc_key: str = "modules/M1-auth/overview"
 ) -> Document:
     return docs.create(
         session,
@@ -51,7 +53,7 @@ def _new_doc(
     )
 
 
-def test_add_section_writes_section_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_section_writes_section_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -60,7 +62,7 @@ def test_add_section_writes_section_revision(engine_with_schema) -> None:  # typ
         sec = docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="overview",
             heading="Overview",
             level=2,
@@ -75,7 +77,7 @@ def test_add_section_writes_section_revision(engine_with_schema) -> None:  # typ
         assert len(history) == 1
 
 
-def test_get_sections_in_position_order(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_sections_in_position_order(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -85,7 +87,7 @@ def test_get_sections_in_position_order(engine_with_schema) -> None:  # type: ig
         docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="b",
             heading="B",
             level=2,
@@ -96,7 +98,7 @@ def test_get_sections_in_position_order(engine_with_schema) -> None:  # type: ig
         docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="a",
             heading="A",
             level=2,
@@ -104,11 +106,13 @@ def test_get_sections_in_position_order(engine_with_schema) -> None:  # type: ig
             body="Abody",
             author="x",
         )
-        anchors = [s.anchor for s in docs.get_sections(session, doc.row_id, project_id=proj_id)]
+        anchors = [
+            s.anchor for s in docs.get_sections(session, saved_row_id(doc), project_id=proj_id)
+        ]
         assert anchors == ["a", "b"]
 
 
-def test_render_body_uses_view(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_body_uses_view(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -117,7 +121,7 @@ def test_render_body_uses_view(engine_with_schema) -> None:  # type: ignore[no-u
         docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="a",
             heading="Alpha",
             level=2,
@@ -125,20 +129,20 @@ def test_render_body_uses_view(engine_with_schema) -> None:  # type: ignore[no-u
             body="Alpha body.",
             author="x",
         )
-        body = docs.render_body(session, doc.row_id, project_id=proj_id)
+        body = docs.render_body(session, saved_row_id(doc), project_id=proj_id)
         assert body is not None
         assert body.startswith("Intro paragraph.")
         assert "## Alpha\n\nAlpha body." in body
 
 
-def test_render_body_returns_none_for_unknown_doc(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_body_returns_none_for_unknown_doc(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
-        assert docs.render_body(session, 99999, project_id=999_999) is None
+        assert docs.render_body(session, 99999, project_id=ProjectId(999_999)) is None
 
 
-def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:
     from cod_doc.services.doc_service import SectionAlreadyExistsError
 
     factory = make_session_factory(engine_with_schema)
@@ -149,7 +153,7 @@ def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:  # typ
         docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="dup",
             heading="Dup",
             level=2,
@@ -161,7 +165,7 @@ def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:  # typ
             docs.add_section(
                 session,
                 project_id=proj_id,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor="dup",
                 heading="Dup2",
                 level=2,
@@ -171,7 +175,7 @@ def test_add_section_duplicate_anchor_raises(engine_with_schema) -> None:  # typ
             )
 
 
-def test_add_section_failure_after_savepoint_leaves_no_section(  # type: ignore[no-untyped-def]
+def test_add_section_failure_after_savepoint_leaves_no_section(
     engine_with_schema, monkeypatch
 ) -> None:
     """STO-022: сбой после вложенного блока откатывает и секцию (ADO-040)."""
@@ -183,7 +187,7 @@ def test_add_section_failure_after_savepoint_leaves_no_section(  # type: ignore[
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
-        doc_id = _new_doc(session, proj_id).row_id
+        doc_id = saved_row_id(_new_doc(session, proj_id))
 
     def denied(*_a: object, **_kw: object) -> None:
         raise PermissionError("writer role required")

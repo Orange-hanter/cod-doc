@@ -25,6 +25,7 @@ from cod_doc.services.assist_service import TargetRef, TurnTicket, protocol, str
 from cod_doc.services.assist_service.policy import Caller
 from cod_doc.services.assist_service.protocol import StreamEvent
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.assist_service import TurnResult
 
 WRITER = Caller("human:alice", "writer", frozenset({"alice"}))
@@ -60,7 +62,7 @@ def _cfg(*, stream: bool) -> Config:
     return cfg
 
 
-def _seed(factory: sessionmaker[Session], root: Path) -> int:
+def _seed(factory: sessionmaker[Session], root: Path) -> ProjectId:
     with transactional(factory) as s:
         p = ProjectModel(
             uid="proj-stream", slug="p", title="P", root_path=str(root), config_json={}
@@ -75,7 +77,7 @@ def _seed(factory: sessionmaker[Session], root: Path) -> int:
         return p.row_id
 
 
-def _db(tmp_path: Path, name: str) -> tuple[sessionmaker[Session], int]:
+def _db(tmp_path: Path, name: str) -> tuple[sessionmaker[Session], ProjectId]:
     url = f"sqlite:///{tmp_path / name}"
     run_alembic("upgrade", "head", db_url=url)
     factory = make_session_factory(make_engine(url))
@@ -83,7 +85,7 @@ def _db(tmp_path: Path, name: str) -> tuple[sessionmaker[Session], int]:
 
 
 @pytest.fixture
-def db(tmp_path: Path) -> tuple[sessionmaker[Session], int]:
+def db(tmp_path: Path) -> tuple[sessionmaker[Session], ProjectId]:
     return _db(tmp_path, "a.db")
 
 
@@ -109,7 +111,7 @@ def _adapter(*steps: Any, streaming_ok: bool = True) -> ScriptedAdapter:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, **kw: Any
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, **kw: Any
 ) -> Any:
     kw.setdefault("cfg", _cfg(stream=True))
     kw.setdefault("target", None if "session_id" in kw else TargetRef("question", "Q-001"))
@@ -170,7 +172,7 @@ def test_blocks_emitted_incrementally() -> None:
 
 
 async def test_stream_result_equals_non_stream(
-    db: tuple[sessionmaker[Session], int], tmp_path: Path, published: list[StreamEvent]
+    db: tuple[sessionmaker[Session], ProjectId], tmp_path: Path, published: list[StreamEvent]
 ) -> None:
     results: list[TurnResult] = []
     spend = []
@@ -193,14 +195,14 @@ async def test_stream_result_equals_non_stream(
         plain.stopped, plain.tokens_in, plain.tokens_out,
     )  # fmt: skip
     assert spend[0] == spend[1] == llm_spend.Usage(3, 300, 60)
-    final = streamed.messages[-1].payload["blocks"]
+    final = as_json(streamed.messages[-1].payload)["blocks"]
     assert [(e.text, list(e.cites), e.confirmed) for e in published if e.kind == "block"] == [
         (b["text"], b["cites"], b["confirmed"]) for b in final
     ]  # поток показывает то же, что запишет итог: цитаты проверены, «не подтверждено» то же
     assert [b["confirmed"] for b in final] == [True, False, True]
 
 
-async def test_hub_fanout_and_cleanup(db: tuple[sessionmaker[Session], int]) -> None:
+async def test_hub_fanout_and_cleanup(db: tuple[sessionmaker[Session], ProjectId]) -> None:
     factory, pid = db
     ticket = await _turn(factory, pid, _adapter(READY, ANSWER), wait=False)
     assert isinstance(ticket, TurnTicket)
@@ -213,7 +215,9 @@ async def test_hub_fanout_and_cleanup(db: tuple[sessionmaker[Session], int]) -> 
 
     first, second = await asyncio.wait_for(asyncio.gather(collect(), collect()), 10)
     assert first == second
-    assert [e.text for e in first if e.kind == "block"] == [b["text"] for b in ANSWER["blocks"]]
+    assert [e.text for e in first if e.kind == "block"] == [
+        b["text"] for b in as_json(ANSWER)["blocks"]
+    ]
     assert streaming.subscribers(key) == 0
     assert key not in streaming._HUBS
     async with streaming.subscribe((pid, 10_000)) as sub:
@@ -229,7 +233,7 @@ async def test_hub_fanout_and_cleanup(db: tuple[sessionmaker[Session], int]) -> 
 
 
 async def test_stream_falls_back_when_adapter_cannot(
-    db: tuple[sessionmaker[Session], int], published: list[StreamEvent]
+    db: tuple[sessionmaker[Session], ProjectId], published: list[StreamEvent]
 ) -> None:
     factory, pid = db
     res = await _turn(factory, pid, _adapter(READY, ANSWER, streaming_ok=False))
@@ -242,7 +246,9 @@ async def test_stream_falls_back_when_adapter_cannot(
     assert [e.kind for e in published] == ["reset"]
 
 
-async def test_cancel_during_stream(db: tuple[sessionmaker[Session], int]) -> None:
+async def test_cancel_during_stream(
+    db: tuple[sessionmaker[Session], ProjectId], monkeypatch: pytest.MonkeyPatch
+) -> None:
     factory, pid = db
 
     def flag() -> None:
@@ -262,7 +268,7 @@ async def test_cancel_during_stream(db: tuple[sessionmaker[Session], int]) -> No
             yielded.append(c)
             yield c
 
-    adapter.stream_chat = counting  # type: ignore[method-assign]
+    monkeypatch.setattr(adapter, "stream_chat", counting)
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "cancelled"
     assert len(yielded) == 1  # чтение остановлено на первом же чанке после флага

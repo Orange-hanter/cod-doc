@@ -21,6 +21,8 @@ from cod_doc.services.serializers import task_to_dict
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 # Канон: какая задача где лежит.
 #   plan-x: секция A → PXA-001; секция C → PXC-001..PXC-005
 #   plan-y: секция C → PYC-001
@@ -62,7 +64,7 @@ def _add_section(session: Session, plan_id: int, letter: str, position: int) -> 
 
 def _make(
     session: Session,
-    proj: int,
+    proj: ProjectId,
     plan: PlanModel,
     sec: PlanSectionModel,
     tid: str,
@@ -86,14 +88,14 @@ def _make(
     assert task.row_id is not None
     model = session.get(TaskModel, task.row_id)
     assert model is not None
-    model.status = status.value
+    model.status = status
     model.completed_at = completed_at
     model.completed_commit = completed_commit
     model.last_updated = _LAST_UPDATED[tid]
     session.flush()
 
 
-def _seed(session: Session) -> int:
+def _seed(session: Session) -> ProjectId:
     """Проект; план 'plan-x' с секциями 'A' и 'C'; план 'plan-y' с секцией 'C'."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -159,11 +161,11 @@ def _seed(session: Session) -> int:
     return proj.row_id
 
 
-def _ids(rows: list) -> set[str]:  # type: ignore[type-arg]
+def _ids(rows: list) -> set[str]:
     return {r.task_id for r in rows}
 
 
-def test_filter_plan_scope(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_plan_scope(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -173,7 +175,7 @@ def test_filter_plan_scope(engine_with_schema) -> None:  # type: ignore[no-untyp
         assert "PYC-001" not in _ids(rows)
 
 
-def test_filter_section_letter_within_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_section_letter_within_plan(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -183,7 +185,7 @@ def test_filter_section_letter_within_plan(engine_with_schema) -> None:  # type:
         assert "PYC-001" not in _ids(rows)
 
 
-def test_section_letter_without_plan_scope_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_letter_without_plan_scope_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -192,7 +194,7 @@ def test_section_letter_without_plan_scope_raises(engine_with_schema) -> None:  
             task_service.list_for_project(session, proj, section_letter="C")
 
 
-def test_unknown_plan_or_section_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_plan_or_section_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -203,7 +205,7 @@ def test_unknown_plan_or_section_raises(engine_with_schema) -> None:  # type: ig
             task_service.list_for_project(session, proj, plan_scope="plan-x", section_letter="Z")
 
 
-def test_filter_type(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_type(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -212,7 +214,7 @@ def test_filter_type(engine_with_schema) -> None:  # type: ignore[no-untyped-def
         assert _ids(rows) == BUG_TASKS
 
 
-def test_filter_completed_since_and_has_commit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_completed_since_and_has_commit(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -236,7 +238,7 @@ def test_filter_completed_since_and_has_commit(engine_with_schema) -> None:  # t
         assert _ids(rows) == {"PXC-003", "PXC-004"}
 
 
-def test_filter_updated_since(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_updated_since(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -245,7 +247,7 @@ def test_filter_updated_since(engine_with_schema) -> None:  # type: ignore[no-un
         assert _ids(rows) == _UPDATED_MATCHING
 
 
-def test_count_matches_list_under_filters(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_count_matches_list_under_filters(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed(session)
@@ -294,7 +296,7 @@ def test_parse_since() -> None:
         task_service.parse_since("not-a-date")
 
 
-def test_task_to_dict_carries_plan_scope_and_section_letter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_to_dict_carries_plan_scope_and_section_letter(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed(session)

@@ -20,10 +20,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _seed_plan_with_sections(
     session: Session, sections: list[tuple[str, str, str]] | None = None
-) -> tuple[int, int, dict[str, int]]:
+) -> tuple[ProjectId, int, dict[str, int]]:
     sections = sections or [("A", "Data Core", "A-Data-Core")]
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -54,13 +56,13 @@ def _seed_plan_with_sections(
 def _seed_task(
     session: Session,
     *,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     section_id: int,
     task_id: str,
     status: TaskStatus = TaskStatus.PENDING,
     priority: Priority = Priority.MEDIUM,
-):  # type: ignore[no-untyped-def]
+):
     t = tasks.create(
         session,
         project_id=proj_id,
@@ -83,7 +85,7 @@ def _seed_task(
     return t
 
 
-def test_audit_clean_plan_has_no_issues(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_audit_clean_plan_has_no_issues(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -99,7 +101,7 @@ def test_audit_clean_plan_has_no_issues(engine_with_schema) -> None:  # type: ig
         assert report.issues_total == 0
 
 
-def test_audit_detects_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_audit_detects_cycle(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -120,7 +122,7 @@ def test_audit_detects_cycle(engine_with_schema) -> None:  # type: ignore[no-unt
         assert report.issues_total >= 1
 
 
-def test_audit_ignores_non_blocks_in_cycle_check(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_audit_ignores_non_blocks_in_cycle_check(engine_with_schema) -> None:
     """relates / duplicates edges don't form cycles."""
     factory = make_session_factory(engine_with_schema)
 

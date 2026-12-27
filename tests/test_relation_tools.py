@@ -25,7 +25,7 @@ def _mcp() -> FastMCP:
 
 
 def _t(name: str) -> Callable[..., Any]:
-    return _mcp()._tool_manager._tools[name].fn  # type: ignore[no-any-return]
+    return _mcp()._tool_manager._tools[name].fn
 
 
 @pytest.fixture

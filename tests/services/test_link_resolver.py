@@ -12,6 +12,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskType,
     UserStoryStatus,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
@@ -28,8 +29,10 @@ from tests._scope import only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -39,7 +42,9 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _add_doc(session: Session, project_id: int, *, doc_key: str, title: str | None = None) -> int:
+def _add_doc(
+    session: Session, project_id: ProjectId, *, doc_key: str, title: str | None = None
+) -> int:
     doc = docs.create(
         session,
         project_id=project_id,
@@ -53,7 +58,7 @@ def _add_doc(session: Session, project_id: int, *, doc_key: str, title: str | No
     return doc.row_id  # type: ignore[return-value]
 
 
-def _add_task(session: Session, project_id: int, *, task_id: str) -> None:
+def _add_task(session: Session, project_id: ProjectId, *, task_id: str) -> None:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=f"{task_id}-plan", created=now, last_updated=now)
     session.add(plan)
@@ -85,7 +90,7 @@ def _add_task(session: Session, project_id: int, *, task_id: str) -> None:
 # ============================================================================ #
 
 
-def test_sync_section_creates_link_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_section_creates_link_rows(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -101,12 +106,12 @@ def test_sync_section_creates_link_rows(engine_with_schema) -> None:  # type: ig
             body="See [[doc:target]] and [[task:AUTH-001]].",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
         kinds = {r.kind for r in rows}
         assert kinds == {LinkKind.CANONICAL, LinkKind.TASK}
 
 
-def test_sync_section_replaces_old_links(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sync_section_replaces_old_links(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -122,7 +127,7 @@ def test_sync_section_replaces_old_links(engine_with_schema) -> None:  # type: i
             body="See [[doc:old]].",
             author="human:test",
         )
-        first = links.sync_section(session, section_id=sec.row_id)
+        first = links.sync_section(session, section_id=saved_row_id(sec))
         assert len(first) == 1 and first[0].raw == "[[doc:old]]"
 
         # Patch body, sync should replace.
@@ -134,7 +139,7 @@ def test_sync_section_replaces_old_links(engine_with_schema) -> None:  # type: i
             new_body="See [[doc:new]] and [[task:T-1]].",
             author="human:test",
         )
-        second = links.sync_section(session, section_id=sec.row_id)
+        second = links.sync_section(session, section_id=saved_row_id(sec))
         keys = {(r.kind, r.raw) for r in second}
         assert (LinkKind.CANONICAL, "[[doc:new]]") in keys
         assert (LinkKind.TASK, "[[task:T-1]]") in keys
@@ -147,7 +152,7 @@ def test_sync_section_replaces_old_links(engine_with_schema) -> None:  # type: i
 # ============================================================================ #
 
 
-def test_resolve_canonical_finds_doc(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_canonical_finds_doc(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -164,14 +169,14 @@ def test_resolve_canonical_finds_doc(engine_with_schema) -> None:  # type: ignor
             body="Ref [[doc:modules/M1-auth/overview]].",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        resolved = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        resolved = links.resolve(session, saved_row_id(rows[0]))
         assert resolved.resolved is True
         assert resolved.to_doc_key == "modules/M1-auth/overview"
         assert resolved.broken_reason is None
 
 
-def test_resolve_markdown_strips_docs_prefix(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_markdown_strips_docs_prefix(engine_with_schema) -> None:
     """Importer strips a leading ``docs/`` from doc_keys (`_derive_doc_key`).
 
     Links written as ``[x](docs/foo/bar.md)`` from a root-level doc must still
@@ -194,13 +199,13 @@ def test_resolve_markdown_strips_docs_prefix(engine_with_schema) -> None:  # typ
             body="See [polyglot](docs/architecture/polyglot.md).",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        resolved = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        resolved = links.resolve(session, saved_row_id(rows[0]))
         assert resolved.resolved is True
         assert resolved.to_doc_key == "architecture/polyglot"
 
 
-def test_resolve_markdown_relative_to_source_dir(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_markdown_relative_to_source_dir(engine_with_schema) -> None:
     """Bare-filename refs like ``[x](concept.md)`` are relative to the source
     doc's directory: from ``architecture/overview`` they target ``architecture/concept``.
     """
@@ -220,13 +225,13 @@ def test_resolve_markdown_relative_to_source_dir(engine_with_schema) -> None:  #
             body="See [concept](concept.md).",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        resolved = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        resolved = links.resolve(session, saved_row_id(rows[0]))
         assert resolved.resolved is True
         assert resolved.to_doc_key == "architecture/concept"
 
 
-def test_resolve_intra_doc_anchor(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_intra_doc_anchor(engine_with_schema) -> None:
     """``[X](#anchor)`` is an intra-doc anchor — the parser sees no doc_key,
     so the resolver must fall back to the source doc.
     """
@@ -256,13 +261,13 @@ def test_resolve_intra_doc_anchor(engine_with_schema) -> None:  # type: ignore[n
             body="Jump to [Target](#target-anchor).",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        resolved = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        resolved = links.resolve(session, saved_row_id(rows[0]))
         assert resolved.resolved is True
         assert resolved.to_doc_key == "business/requirements"
 
 
-def test_resolve_markdown_walks_up_source_dir(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_markdown_walks_up_source_dir(engine_with_schema) -> None:
     """Parser eats ``../`` blindly without counting levels, so a target like
     ``[x](../polyglot.md)`` from ``architecture/v2/cloud_connectivity`` arrives
     at the resolver as ``polyglot``. The resolver tries each ancestor dir of
@@ -284,18 +289,18 @@ def test_resolve_markdown_walks_up_source_dir(engine_with_schema) -> None:  # ty
             body="See [Polyglot](../polyglot.md).",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        resolved = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        resolved = links.resolve(session, saved_row_id(rows[0]))
         assert resolved.resolved is True
         assert resolved.to_doc_key == "architecture/polyglot"
 
 
-def test_resolve_markdown_existing_directory_target(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_markdown_existing_directory_target(engine_with_schema, tmp_path) -> None:
     (tmp_path / "cod_doc" / "services").mkdir(parents=True)
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
-        project = session.get(ProjectModel, proj)
+        project = session.get_one(ProjectModel, proj)
         project.root_path = str(tmp_path)
         host = _add_doc(session, proj, doc_key="docs/system/overview")
         sec = docs.add_section(
@@ -309,13 +314,13 @@ def test_resolve_markdown_existing_directory_target(engine_with_schema, tmp_path
             body="See [services](../../../cod_doc/services/).",
             author="human:test",
         )
-        resolved = links.resolve_section(session, sec.row_id)
+        resolved = links.resolve_section(session, saved_row_id(sec))
         assert resolved[0].kind is LinkKind.MARKDOWN
         assert resolved[0].resolved is True
         assert resolved[0].to_doc_key is None
 
 
-def test_resolve_canonical_unknown_marks_unresolved(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_canonical_unknown_marks_unresolved(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -331,13 +336,13 @@ def test_resolve_canonical_unknown_marks_unresolved(engine_with_schema) -> None:
             body="Dangling [[doc:no-such-thing]].",
             author="human:test",
         )
-        rows = links.sync_section(session, section_id=sec.row_id)
-        result = links.resolve(session, rows[0].row_id)
+        rows = links.sync_section(session, section_id=saved_row_id(sec))
+        result = links.resolve(session, saved_row_id(rows[0]))
         assert result.resolved is False
         assert result.to_doc_key is None  # not auto-stamped if missing
 
 
-def test_resolve_section_ref_validates_anchor(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_section_ref_validates_anchor(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -376,14 +381,14 @@ def test_resolve_section_ref_validates_anchor(engine_with_schema) -> None:  # ty
             body="See [[doc:t#nope]].",
             author="human:test",
         )
-        ok = links.resolve_section(session, sec_ok.row_id)
-        bad = links.resolve_section(session, sec_bad.row_id)
+        ok = links.resolve_section(session, saved_row_id(sec_ok))
+        bad = links.resolve_section(session, saved_row_id(sec_bad))
         assert ok[0].resolved is True
         assert bad[0].resolved is False
         assert bad[0].broken_reason and "nope" in bad[0].broken_reason
 
 
-def test_resolve_task_ref(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_task_ref(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -418,14 +423,14 @@ def test_resolve_task_ref(engine_with_schema) -> None:  # type: ignore[no-untype
             body="Blocked by [[task:AUTH-025]] and [[task:GHOST-999]].",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         by_target = {r.to_task_id or r.raw: r for r in rows}
         assert by_target["AUTH-025"].resolved is True
         ghost = next(r for r in rows if "GHOST" in r.raw)
         assert ghost.resolved is False
 
 
-def test_resolve_story_ref(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_story_ref(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -453,14 +458,14 @@ def test_resolve_story_ref(engine_with_schema) -> None:  # type: ignore[no-untyp
             body="See [[story:US-014]] and [[story:US-999]].",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         ok = next(r for r in rows if r.to_story_id == "US-014")
         bad = next(r for r in rows if "US-999" in r.raw)
         assert ok.resolved is True
         assert bad.resolved is False
 
 
-def test_resolve_wiki_exact_match_only(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_wiki_exact_match_only(engine_with_schema) -> None:
     """Wiki-link `[[Some Title]]` resolves on exact title or doc_key match."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -478,7 +483,7 @@ def test_resolve_wiki_exact_match_only(engine_with_schema) -> None:  # type: ign
             body="Ref [[M1 AUTH v2]] vs [[Unknown Title]].",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         ok = next(r for r in rows if "M1 AUTH" in r.raw)
         bad = next(r for r in rows if "Unknown" in r.raw)
         assert ok.resolved is True
@@ -486,7 +491,7 @@ def test_resolve_wiki_exact_match_only(engine_with_schema) -> None:  # type: ign
         assert bad.resolved is False
 
 
-def test_resolve_url_marks_resolved(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_url_marks_resolved(engine_with_schema) -> None:
     """URLs are accepted as 'resolved' without HTTP check (verify is separate)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -503,7 +508,7 @@ def test_resolve_url_marks_resolved(engine_with_schema) -> None:  # type: ignore
             body="See https://example.com/x.",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         assert rows[0].kind is LinkKind.URL
         assert rows[0].resolved is True
 
@@ -513,7 +518,7 @@ def test_resolve_url_marks_resolved(engine_with_schema) -> None:  # type: ignore
 # ============================================================================ #
 
 
-def test_verify_recomputes_resolved_state(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_verify_recomputes_resolved_state(engine_with_schema) -> None:
     """After deleting target doc, verify must flip a previously-resolved link to broken."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -531,10 +536,10 @@ def test_verify_recomputes_resolved_state(engine_with_schema) -> None:  # type: 
             body="Ref [[doc:target]].",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         # Sanity: link is resolved.
-        rows_before = links.list_for_section(session, sec.row_id)
+        rows_before = links.list_for_section(session, saved_row_id(sec))
         assert rows_before[0].resolved is True
 
         # Delete target doc; verify must mark the link broken.
@@ -543,15 +548,15 @@ def test_verify_recomputes_resolved_state(engine_with_schema) -> None:  # type: 
         session.delete(session.get(DocumentModel, target))
         session.flush()
 
-        report = links.verify_section(session, sec.row_id)
+        report = links.verify_section(session, saved_row_id(sec))
         assert report.broken == 1 and report.ok == 0
-        rows_after = links.list_for_section(session, sec.row_id)
+        rows_after = links.list_for_section(session, saved_row_id(sec))
         assert rows_after[0].resolved is False
         assert rows_after[0].broken_reason is not None
         assert rows_after[0].last_checked is not None
 
 
-def test_verify_skips_url_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_verify_skips_url_kind(engine_with_schema) -> None:
     """URL links are not network-checked here; they keep their resolve state."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -568,15 +573,15 @@ def test_verify_skips_url_kind(engine_with_schema) -> None:  # type: ignore[no-u
             body="See https://example.com/x.",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
-        report = links.verify_section(session, sec.row_id)
+        report = links.verify_section(session, saved_row_id(sec))
         assert report.skipped == 1
-        rows = links.list_for_section(session, sec.row_id)
+        rows = links.list_for_section(session, saved_row_id(sec))
         assert rows[0].resolved is True
 
 
-def test_resolve_adr_ref(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_adr_ref(engine_with_schema) -> None:
     """[[adr:ADR-NNN]] resolves to an existing ADR row in the same project."""
     from cod_doc.services import adr_service
 
@@ -596,7 +601,7 @@ def test_resolve_adr_ref(engine_with_schema) -> None:  # type: ignore[no-untyped
             body="Governed by [[adr:ADR-001]] and [[adr:ADR-999]].",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         # Two ADR links, one good one broken.
         adrs = [r for r in rows if r.kind is LinkKind.ADR]
         assert len(adrs) == 2
@@ -608,7 +613,7 @@ def test_resolve_adr_ref(engine_with_schema) -> None:  # type: ignore[no-untyped
         assert ghost.broken_reason and "adr not found" in ghost.broken_reason
 
 
-def test_resolve_adr_bare_token(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_adr_bare_token(engine_with_schema) -> None:
     """Bare ADR-007 in prose resolves to ADR-007."""
     from cod_doc.services import adr_service
 
@@ -628,14 +633,14 @@ def test_resolve_adr_bare_token(engine_with_schema) -> None:  # type: ignore[no-
             body="This is governed by ADR-001.",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         adrs = [r for r in rows if r.kind is LinkKind.ADR]
         assert len(adrs) == 1
         assert adrs[0].to_adr_id == "ADR-001"
         assert adrs[0].resolved is True
 
 
-def test_execution_plan_bare_adr_task_id_resolves_as_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_execution_plan_bare_adr_task_id_resolves_as_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -653,7 +658,7 @@ def test_execution_plan_bare_adr_task_id_resolves_as_task(engine_with_schema) ->
         sec = docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="section-b",
             heading="Section B",
             level=2,
@@ -662,13 +667,13 @@ def test_execution_plan_bare_adr_task_id_resolves_as_task(engine_with_schema) ->
             author="human:test",
         )
 
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         assert rows[0].kind is LinkKind.TASK
         assert rows[0].to_task_id == "ADR-006"
         assert rows[0].resolved is True
 
 
-def test_non_plan_bare_adr_token_stays_adr_link(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_non_plan_bare_adr_token_stays_adr_link(engine_with_schema) -> None:
     """Граница приведения: вне execution-plan голый ADR-006 остаётся ADR-ссылкой.
 
     ADO-077: проекту заведён настоящий ADR, иначе реестр считается неиспользуемым
@@ -695,13 +700,13 @@ def test_non_plan_bare_adr_token_stays_adr_link(engine_with_schema) -> None:  # 
             author="human:test",
         )
 
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         assert rows[0].kind is LinkKind.ADR
         assert rows[0].resolved is False
         assert rows[0].broken_reason and "adr not found" in rows[0].broken_reason
 
 
-def test_bare_adr_is_not_broken_when_project_has_no_adr_registry(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_bare_adr_is_not_broken_when_project_has_no_adr_registry(engine_with_schema) -> None:
     """ADO-077: у проекта без единого ADR упоминание ADR-NNN — не битая ссылка.
 
     Найдено на живом PR Orange-hanter/Orakul#562: голое упоминание в таблице
@@ -724,14 +729,14 @@ def test_bare_adr_is_not_broken_when_project_has_no_adr_registry(engine_with_sch
             body="§3: добавлено предложенное ADR-001 о федеративном SSO сотрудников.",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         adrs = [r for r in rows if r.kind is LinkKind.ADR]
         assert len(adrs) == 1
         assert adrs[0].resolved is True, "реестр не заведён — находки быть не должно"
         assert adrs[0].broken_reason is None
 
 
-def test_bare_adr_still_broken_when_registry_is_in_use(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_bare_adr_still_broken_when_registry_is_in_use(engine_with_schema) -> None:
     """Обратная сторона ADO-077: у проекта с реестром проверка остаётся строгой."""
     from cod_doc.services import adr_service
 
@@ -751,7 +756,7 @@ def test_bare_adr_still_broken_when_registry_is_in_use(engine_with_schema) -> No
             body="Ссылаемся на ADR-404, которого нет.",
             author="human:test",
         )
-        rows = links.resolve_section(session, sec.row_id)
+        rows = links.resolve_section(session, saved_row_id(sec))
         adrs = [r for r in rows if r.kind is LinkKind.ADR]
         assert len(adrs) == 1
         assert adrs[0].resolved is False

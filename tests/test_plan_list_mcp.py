@@ -93,7 +93,7 @@ def plan_list(monkeypatch: pytest.MonkeyPatch, engine: Engine) -> Callable[..., 
     monkeypatch.setattr(plan_tools, "require_project_id", lambda session, project: ids[project])
     mcp = FastMCP("test")
     plan_tools.register(mcp)
-    return mcp._tool_manager._tools["plan_list"].fn  # type: ignore[no-any-return]
+    return mcp._tool_manager._tools["plan_list"].fn
 
 
 def test_plan_list_returns_project_plans(plan_list: Callable[..., Any]) -> None:

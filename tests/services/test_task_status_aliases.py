@@ -33,6 +33,8 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 # ── чистая функция ──────────────────────────────────────────────────────────
 
@@ -67,7 +69,7 @@ def test_every_alias_target_is_reachable_from_both_sides() -> None:
 # ── фильтр репозитория ──────────────────────────────────────────────────────
 
 
-def _seed(session: Session) -> int:
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -112,7 +114,7 @@ def _seed(session: Session) -> int:
     return proj.row_id
 
 
-def test_both_spellings_return_the_same_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_both_spellings_return_the_same_tasks(engine_with_schema) -> None:
     """Ядро задачи: спросить бакет целиком можно с любой стороны."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -129,7 +131,7 @@ def test_both_spellings_return_the_same_tasks(engine_with_schema) -> None:  # ty
         assert by_pending == by_todo == {"MIX-001", "MIX-002", "MIX-003"}
 
 
-def test_filter_without_synonyms_is_unchanged(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_filter_without_synonyms_is_unchanged(engine_with_schema) -> None:
     """У бакетов без алиасов поведение прежнее — расширение не протекло."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

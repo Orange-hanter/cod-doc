@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
+
 AUTHOR = "human:alice"
 POLICY = llm_privacy.load_policy(None)
 
@@ -116,12 +119,12 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _resolve(s: Session, pid: int, key: str) -> lenses.TargetInfo:
+def _resolve(s: Session, pid: ProjectId, key: str) -> lenses.TargetInfo:
     return lenses.resolve_target(s, pid, TargetRef("curator_item", key))[1]
 
 
@@ -135,7 +138,7 @@ SUPPORTED = (
 )
 
 
-def test_resolve_supported_kinds(s: Session, pid: int, calls: list[bool]) -> None:
+def test_resolve_supported_kinds(s: Session, pid: ProjectId, calls: list[bool]) -> None:
     for key in SUPPORTED:
         info = _resolve(s, pid, key)
         assert (info.kind, info.ref, info.uid, info.graph_ref) == ("curator_item", key, None, None)
@@ -148,12 +151,14 @@ def test_resolve_supported_kinds(s: Session, pid: int, calls: list[bool]) -> Non
 
 
 @pytest.mark.parametrize("key", ["unplaced:3%20docs", "proposals:2", "sync_conflict:1"])
-def test_aggregate_kinds_are_rejected(s: Session, pid: int, calls: list[bool], key: str) -> None:
+def test_aggregate_kinds_are_rejected(
+    s: Session, pid: ProjectId, calls: list[bool], key: str
+) -> None:
     with pytest.raises(AssistTargetError):
         _resolve(s, pid, key)
 
 
-def test_item_key_is_stable_and_roundtrips(s: Session, pid: int, calls: list[bool]) -> None:
+def test_item_key_is_stable_and_roundtrips(s: Session, pid: ProjectId, calls: list[bool]) -> None:
     keys = {i["kind"]: curator_items.curator_item_key(i) for i in QUEUE}
     assert keys["finding"] is None and keys["unplaced"] is None
     assert keys["question_link"] == "question_link:Q-1>document:guide"
@@ -170,7 +175,7 @@ def test_item_key_is_stable_and_roundtrips(s: Session, pid: int, calls: list[boo
     assert curator_items.subject_of(key) == "code:docs/my file.md"
 
 
-def test_item_key_roundtrips_on_real_queue(s: Session, pid: int) -> None:
+def test_item_key_roundtrips_on_real_queue(s: Session, pid: ProjectId) -> None:
     """Настоящая очередь: дрейф (файла нет) и битая ссылка секции находятся по ключу."""
     keys = [
         k
@@ -182,7 +187,7 @@ def test_item_key_roundtrips_on_real_queue(s: Session, pid: int) -> None:
         assert curator_items.find_item(s, pid, key)["kind"] == key.partition(":")[0]
 
 
-def test_context_packet(s: Session, pid: int, calls: list[bool]) -> None:
+def test_context_packet(s: Session, pid: ProjectId, calls: list[bool]) -> None:
     target = TargetRef("curator_item", "link:guide#setup")
     lens, info = lenses.resolve_target(s, pid, target)
     packet = lc.build(
@@ -192,7 +197,7 @@ def test_context_packet(s: Session, pid: int, calls: list[bool]) -> None:
     head = items["curator_item:link:guide#setup"].body
     assert "вид: link" in head and "причина link" in head and "cmd guide#setup" in head
     assert "Поставь" in items["section:guide#setup"].body
-    (rev,) = [i for i in packet.items if i.ref.startswith("revision:")]
+    (rev,) = [i for i in packet.items if str(i.ref).startswith("revision:")]
     assert "setup" in rev.body
     assert "task:TSK-001" in items
     for budget in (300, 1000):
@@ -207,7 +212,7 @@ def test_context_packet(s: Session, pid: int, calls: list[bool]) -> None:
 
 
 def test_last_revision_diff_is_gated_like_revision_lens(
-    s: Session, pid: int, calls: list[bool]
+    s: Session, pid: ProjectId, calls: list[bool]
 ) -> None:
     """ASI-089: дифф последней ревизии предмета называет закрытый документ — его нет в пакете."""
     doc_service.create(
@@ -242,7 +247,7 @@ def test_last_revision_diff_is_gated_like_revision_lens(
     ],
 )
 def test_generate_ops_by_item_kind(
-    s: Session, pid: int, calls: list[bool], key: str, expected: tuple[str, ...]
+    s: Session, pid: ProjectId, calls: list[bool], key: str, expected: tuple[str, ...]
 ) -> None:
     lens, info = lenses.resolve_target(s, pid, TargetRef("curator_item", key))
     assert lenses.ops_for(lens, info, lens.ops["generate"]) == expected
@@ -257,7 +262,7 @@ def test_generate_ops_by_item_kind(
         ("master:docs/guide.md", "docs/guide.md"),  # файл закрыт code-правилом, документ — нет
     ],
 )
-def test_every_mentioned_ref_is_gated(s: Session, pid: int, key: str, ignore: str) -> None:
+def test_every_mentioned_ref_is_gated(s: Session, pid: ProjectId, key: str, ignore: str) -> None:
     """Пункт упоминает два источника — закрытый любой из них закрывает пункт целиком."""
     queue = [*QUEUE, _item("master", "docs/guide.md")]
     target = TargetRef("curator_item", key)

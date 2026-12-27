@@ -12,13 +12,16 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import saved_row_id
 from cod_doc.infra.models import ProjectModel
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def sole_project_id(session: Session) -> int:
+
+def sole_project_id(session: Session) -> ProjectId:
     ids = list(session.execute(select(ProjectModel.row_id)).scalars())
     assert len(ids) == 1, f"ожидался один проект в БД, найдено {len(ids)}: назови проект явно"
     return ids[0]
@@ -40,7 +43,7 @@ def add_plan(db_path: str, scope: str, *, closed_tasks: int, open_tasks: int = 0
         plan = PlanRepository(session).add(Plan(project_id=pid, scope=scope, principle="x"))
         session.flush()
         section = PlanSectionRepository(session).add(
-            PlanSection(plan_id=plan.row_id, letter="A", title="A", slug="a", position=0)
+            PlanSection(plan_id=saved_row_id(plan), letter="A", title="A", slug="a", position=0)
         )
         session.flush()
         for i in range(closed_tasks):

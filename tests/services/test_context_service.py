@@ -23,12 +23,15 @@ from cod_doc.infra.models import (
     ProjectModel,
 )
 from cod_doc.services import context_service, doc_service, task_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str = "p") -> int:
+
+def _seed_project(session: Session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -38,7 +41,7 @@ def _seed_project(session: Session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def _seed_plan(session: Session, project_id: int, scope: str = "p-plan") -> tuple[int, int]:
+def _seed_plan(session: Session, project_id: ProjectId, scope: str = "p-plan") -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=scope, created=now, last_updated=now)
     session.add(plan)
@@ -49,7 +52,7 @@ def _seed_plan(session: Session, project_id: int, scope: str = "p-plan") -> tupl
     return plan.row_id, sec.row_id
 
 
-def _seed_doc(session: Session, project_id: int, doc_key: str = "modules/M1/overview") -> int:
+def _seed_doc(session: Session, project_id: ProjectId, doc_key: str = "modules/M1/overview") -> int:
     doc = doc_service.create(
         session,
         project_id=project_id,
@@ -70,7 +73,7 @@ def _seed_doc(session: Session, project_id: int, doc_key: str = "modules/M1/over
 # ===========================================================================
 
 
-def test_invalid_depth_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_invalid_depth_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -78,7 +81,7 @@ def test_invalid_depth_raises(engine_with_schema) -> None:  # type: ignore[no-un
             context_service.context_get(session, proj_id, "document", "x", depth="L9")
 
 
-def test_unknown_target_kind_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_target_kind_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -86,7 +89,7 @@ def test_unknown_target_kind_raises(engine_with_schema) -> None:  # type: ignore
             context_service.context_get(session, proj_id, "alien", "x")
 
 
-def test_missing_document_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_missing_document_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -94,7 +97,7 @@ def test_missing_document_raises(engine_with_schema) -> None:  # type: ignore[no
             context_service.context_get(session, proj_id, "document", "no/such/key")
 
 
-def test_missing_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_missing_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -102,7 +105,7 @@ def test_missing_task_raises(engine_with_schema) -> None:  # type: ignore[no-unt
             context_service.context_get(session, proj_id, "task", "NX-001")
 
 
-def test_missing_plan_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_missing_plan_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -115,14 +118,16 @@ def test_missing_plan_raises(engine_with_schema) -> None:  # type: ignore[no-unt
 # ===========================================================================
 
 
-def test_l0_document_metadata_only(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l0_document_metadata_only(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
         _seed_doc(session, proj_id, "modules/M1/overview")
 
-        result = context_service.context_get(
-            session, proj_id, "document", "modules/M1/overview", depth="L0"
+        result = as_json(
+            context_service.context_get(
+                session, proj_id, "document", "modules/M1/overview", depth="L0"
+            )
         )
 
         assert result["target_summary"]["title"] == "M1 Overview"
@@ -136,7 +141,7 @@ def test_l0_document_metadata_only(engine_with_schema) -> None:  # type: ignore[
         assert result["meta"]["effective_depth"] == "L0"
 
 
-def test_l0_task_metadata_only(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l0_task_metadata_only(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -155,7 +160,9 @@ def test_l0_task_metadata_only(engine_with_schema) -> None:  # type: ignore[no-u
             acceptance="acceptance text",
         )
 
-        result = context_service.context_get(session, proj_id, "task", "PR-001", depth="L0")
+        result = as_json(
+            context_service.context_get(session, proj_id, "task", "PR-001", depth="L0")
+        )
 
         assert result["target_summary"]["task_id"] == "PR-001"
         assert result["target_summary"]["status"] == "todo"
@@ -169,7 +176,7 @@ def test_l0_task_metadata_only(engine_with_schema) -> None:  # type: ignore[no-u
 # ===========================================================================
 
 
-def test_l1_document_includes_sections(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l1_document_includes_sections(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -199,7 +206,7 @@ def test_l1_document_includes_sections(engine_with_schema) -> None:  # type: ign
         assert "Some data model description" in sections[0]["excerpt"]
 
 
-def test_l1_task_includes_description_and_acceptance(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l1_task_includes_description_and_acceptance(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -224,7 +231,7 @@ def test_l1_task_includes_description_and_acceptance(engine_with_schema) -> None
         assert result["core"]["acceptance"] == "acceptance text"
 
 
-def test_l1_task_includes_siblings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l1_task_includes_siblings(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -242,7 +249,9 @@ def test_l1_task_includes_siblings(engine_with_schema) -> None:  # type: ignore[
                 author="human:test",
             )
 
-        result = context_service.context_get(session, proj_id, "task", "PR-002", depth="L1")
+        result = as_json(
+            context_service.context_get(session, proj_id, "task", "PR-002", depth="L1")
+        )
 
         sibling_ids = {t["task_id"] for t in result["related"]["tasks"]}
         assert sibling_ids == {"PR-001", "PR-003"}
@@ -250,7 +259,7 @@ def test_l1_task_includes_siblings(engine_with_schema) -> None:  # type: ignore[
             assert t["why"] == "sibling"
 
 
-def test_l1_plan_progress_and_open_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l1_plan_progress_and_open_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -268,7 +277,9 @@ def test_l1_plan_progress_and_open_tasks(engine_with_schema) -> None:  # type: i
                 author="human:test",
             )
 
-        result = context_service.context_get(session, proj_id, "plan", "my-plan", depth="L1")
+        result = as_json(
+            context_service.context_get(session, proj_id, "plan", "my-plan", depth="L1")
+        )
 
         assert result["target_summary"]["scope"] == "my-plan"
         assert result["target_summary"]["total"] == 2
@@ -281,7 +292,7 @@ def test_l1_plan_progress_and_open_tasks(engine_with_schema) -> None:  # type: i
 # ===========================================================================
 
 
-def test_master_content_included_as_excerpt(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_master_content_included_as_excerpt(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -300,7 +311,7 @@ def test_master_content_included_as_excerpt(engine_with_schema) -> None:  # type
         assert result["core"]["master_excerpt"] == master
 
 
-def test_master_content_truncated_at_limit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_master_content_truncated_at_limit(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -321,7 +332,7 @@ def test_master_content_truncated_at_limit(engine_with_schema) -> None:  # type:
         assert len(excerpt) < len(master)
 
 
-def test_meta_contains_depth_and_timestamp(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_meta_contains_depth_and_timestamp(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -339,7 +350,7 @@ def test_meta_contains_depth_and_timestamp(engine_with_schema) -> None:  # type:
         assert "T" in meta["generated_at"]  # ISO format
 
 
-def test_l2_l3_meta_reflects_requested_depth(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l2_l3_meta_reflects_requested_depth(engine_with_schema) -> None:
     """L2/L3 are now real depths (COD-042), not silently downgraded to L1."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -359,7 +370,7 @@ def test_l2_l3_meta_reflects_requested_depth(engine_with_schema) -> None:  # typ
 # ===========================================================================
 
 
-def test_l2_task_includes_forward_and_reverse_chains(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l2_task_includes_forward_and_reverse_chains(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -389,7 +400,9 @@ def test_l2_task_includes_forward_and_reverse_chains(engine_with_schema) -> None
         )
         session.flush()
 
-        result = context_service.context_get(session, proj_id, "task", "PR-002", depth="L2")
+        result = as_json(
+            context_service.context_get(session, proj_id, "task", "PR-002", depth="L2")
+        )
 
         deps = result["related"]["dependencies"]
         # forward: prerequisites → PR-001 (depth=1)
@@ -399,7 +412,7 @@ def test_l2_task_includes_forward_and_reverse_chains(engine_with_schema) -> None
         assert ("PR-003", "blocked_by") in directions
 
 
-def test_l1_task_does_not_include_chains(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l1_task_does_not_include_chains(engine_with_schema) -> None:
     """L1 stays cheap — no recursive chain queries."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -429,7 +442,7 @@ def test_l1_task_does_not_include_chains(engine_with_schema) -> None:  # type: i
         assert result["related"]["dependencies"] == []
 
 
-def test_l2_document_includes_cross_doc_links(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l2_document_includes_cross_doc_links(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -460,8 +473,10 @@ def test_l2_document_includes_cross_doc_links(engine_with_schema) -> None:  # ty
         )
         session.flush()
 
-        result = context_service.context_get(
-            session, proj_id, "document", "modules/M1/overview", depth="L2"
+        result = as_json(
+            context_service.context_get(
+                session, proj_id, "document", "modules/M1/overview", depth="L2"
+            )
         )
         related_docs = result["related"]["documents"]
         assert any(d["doc_key"] == "modules/M2/api" for d in related_docs)
@@ -474,7 +489,7 @@ def test_l2_document_includes_cross_doc_links(engine_with_schema) -> None:  # ty
 
 def test_l3_semantic_returns_empty_when_no_api_key(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """L3 must not fail when ChromaDB / embedding backend is unavailable."""
     factory = make_session_factory(engine_with_schema)
@@ -512,12 +527,12 @@ def _seed_second_section(session: Session, plan_id: int) -> int:
     sec = PlanSectionModel(plan_id=plan_id, letter="B", title="Deps", slug="B-Deps", position=1)
     session.add(sec)
     session.flush()
-    return sec.row_id  # type: ignore[return-value]
+    return sec.row_id
 
 
 def _seed_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     plan_id: int,
     section_id: int,
     task_id: str,
@@ -541,7 +556,7 @@ def _seed_task(
     )
 
 
-def test_small_budget_trims_task_description(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_small_budget_trims_task_description(engine_with_schema) -> None:
     """Тело задачи считается в бюджет, а не едет поверх него."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -568,7 +583,7 @@ def test_small_budget_trims_task_description(engine_with_schema) -> None:  # typ
         assert result["core"]["description"].endswith("…")
 
 
-def test_small_budget_leaves_room_for_acceptance(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_small_budget_leaves_room_for_acceptance(engine_with_schema) -> None:
     """description не съедает бюджет целиком: короткое тело идёт первым."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -596,7 +611,7 @@ def test_small_budget_leaves_room_for_acceptance(engine_with_schema) -> None:  #
         assert result["meta"]["tokens_used"] <= 60
 
 
-def test_small_budget_stops_document_sections(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_small_budget_stops_document_sections(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -624,7 +639,7 @@ def test_small_budget_stops_document_sections(engine_with_schema) -> None:  # ty
         assert result["meta"]["tokens_used"] <= 200
 
 
-def test_small_budget_stops_plan_open_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_small_budget_stops_plan_open_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -648,7 +663,7 @@ def test_small_budget_stops_plan_open_tasks(engine_with_schema) -> None:  # type
         assert result["meta"]["tokens_used"] <= 60
 
 
-def _seed_chain_for_l2(session: Session, proj_id: int) -> None:
+def _seed_chain_for_l2(session: Session, proj_id: ProjectId) -> None:
     """PR-002 в своей секции; блокирующие задачи — длиннотитульные, в секции A."""
     plan_id, sec_a = _seed_plan(session, proj_id)
     sec_b = _seed_second_section(session, plan_id)
@@ -667,7 +682,7 @@ def _seed_chain_for_l2(session: Session, proj_id: int) -> None:
     session.flush()
 
 
-def test_l2_chains_dropped_when_over_budget(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l2_chains_dropped_when_over_budget(engine_with_schema) -> None:
     """Не влезли цепочки — пакет деградирует до L1, а не переливается через край."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -685,7 +700,7 @@ def test_l2_chains_dropped_when_over_budget(engine_with_schema) -> None:  # type
         assert result["meta"]["tokens_used"] <= 100
 
 
-def test_l3_degrades_to_l1_when_chains_do_not_fit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l3_degrades_to_l1_when_chains_do_not_fit(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -700,15 +715,17 @@ def test_l3_degrades_to_l1_when_chains_do_not_fit(engine_with_schema) -> None:  
         assert result["meta"]["tokens_used"] <= 100
 
 
-def test_l2_chains_kept_under_normal_budget(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l2_chains_kept_under_normal_budget(engine_with_schema) -> None:
     """Штатный бюджет — поведение прежнее: цепочки на месте, деградации нет."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
         _seed_chain_for_l2(session, proj_id)
 
-        result = context_service.context_get(
-            session, proj_id, "task", "PR-002", depth="L2", token_budget=8000
+        result = as_json(
+            context_service.context_get(
+                session, proj_id, "task", "PR-002", depth="L2", token_budget=8000
+            )
         )
 
         assert {d["task_id"] for d in result["related"]["dependencies"]} == {"PR-001", "PR-003"}
@@ -717,7 +734,7 @@ def test_l2_chains_kept_under_normal_budget(engine_with_schema) -> None:  # type
         assert result["meta"]["tokens_used"] <= 8000
 
 
-def test_normal_budget_is_not_reported_as_truncated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_normal_budget_is_not_reported_as_truncated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -740,7 +757,7 @@ def test_normal_budget_is_not_reported_as_truncated(engine_with_schema) -> None:
         assert result["meta"]["effective_depth"] == "L1"
 
 
-def test_target_summary_survives_budget_smaller_than_itself(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_target_summary_survives_budget_smaller_than_itself(engine_with_schema) -> None:
     """Задокументированное исключение: минимальное ядро едет всегда, но truncated=True."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -748,8 +765,10 @@ def test_target_summary_survives_budget_smaller_than_itself(engine_with_schema) 
         plan_id, sec_id = _seed_plan(session, proj_id)
         _seed_task(session, proj_id, plan_id, sec_id, "PR-001", description="D" * 4000)
 
-        result = context_service.context_get(
-            session, proj_id, "task", "PR-001", depth="L1", token_budget=1
+        result = as_json(
+            context_service.context_get(
+                session, proj_id, "task", "PR-001", depth="L1", token_budget=1
+            )
         )
 
         assert result["target_summary"]["task_id"] == "PR-001"

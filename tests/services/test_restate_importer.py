@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from cod_doc.domain.entities import Project as ProjectEntity
+from cod_doc.domain.entities import saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.repositories import (
     DocumentRepository,
@@ -22,8 +23,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str, root: Path) -> int:
+
+def _seed_project(session: Session, slug: str, root: Path) -> ProjectId:
     """Insert a Project row, return its row_id."""
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
@@ -179,7 +182,7 @@ def test_walk_doc_files_exclude_does_not_consume_max_files(tmp_path: Path) -> No
     assert rels == {"a-keep.md", "z-keep.md"}
 
 
-def test_import_docs_honours_exclude(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_honours_exclude(tmp_path: Path, engine_with_schema) -> None:
     """End-to-end: exclude долетает из import_docs в walker."""
     _seed_exclude_tree(tmp_path)
 
@@ -201,7 +204,7 @@ def test_import_docs_honours_exclude(tmp_path: Path, engine_with_schema) -> None
     }
 
 
-def test_import_docs_creates_documents(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_creates_documents(tmp_path: Path, engine_with_schema) -> None:
     (tmp_path / "README.md").write_text("# Hello\n\nIntro paragraph.")
     (tmp_path / "Docs").mkdir()
     (tmp_path / "Docs" / "arch.md").write_text("# Arch\n\n## Modules\n\nFoo bar.")
@@ -222,7 +225,7 @@ def test_import_docs_creates_documents(tmp_path: Path, engine_with_schema) -> No
     assert "Docs/arch" in keys
 
 
-def test_import_docs_reports_in_sync_drift(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_reports_in_sync_drift(tmp_path: Path, engine_with_schema) -> None:
     """ADO-023: import must persist projection_hash/content_sha256_head, so a
     freshly imported corpus reports in_sync — not stale_export — in drift."""
     (tmp_path / "README.md").write_text("# Hello\n\nIntro paragraph.")
@@ -243,7 +246,7 @@ def test_import_docs_reports_in_sync_drift(tmp_path: Path, engine_with_schema) -
     assert report.issues == []
 
 
-def test_import_docs_txt_path_matches_real_file(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_txt_path_matches_real_file(tmp_path: Path, engine_with_schema) -> None:
     """ADO-058 (friction #10): a `.txt` import must keep the real file path —
     `doc drift` should see it in_sync, not missing."""
     (tmp_path / "notes.txt").write_text("# Notes\n\nPlain text doc.")
@@ -264,7 +267,7 @@ def test_import_docs_txt_path_matches_real_file(tmp_path: Path, engine_with_sche
     assert report.counts[DriftStatus.IN_SYNC.value] == 1
 
 
-def test_import_docs_reports_hidden_dirs(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_reports_hidden_dirs(tmp_path: Path, engine_with_schema) -> None:
     """ADO-061 (friction #11): user dot-dirs are reported, known noise is not."""
     (tmp_path / "README.md").write_text("# Hello\n\nIntro.")
     (tmp_path / ".cursor").mkdir()
@@ -280,7 +283,7 @@ def test_import_docs_reports_hidden_dirs(tmp_path: Path, engine_with_schema) -> 
     assert summary.hidden_dirs == [".claude", ".cursor"]
 
 
-def test_import_docs_is_idempotent(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_is_idempotent(tmp_path: Path, engine_with_schema) -> None:
     """Re-running over the same files counts them as skipped, not errors."""
     (tmp_path / "README.md").write_text("# Hello")
     factory = make_session_factory(engine_with_schema)
@@ -296,7 +299,7 @@ def test_import_docs_is_idempotent(tmp_path: Path, engine_with_schema) -> None: 
     assert again.errors == []
 
 
-def test_import_docs_handles_empty_repo(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_handles_empty_repo(tmp_path: Path, engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id = _seed_project(session, "empty", tmp_path)
@@ -305,7 +308,7 @@ def test_import_docs_handles_empty_repo(tmp_path: Path, engine_with_schema) -> N
     assert summary.skipped == 0
 
 
-def test_import_docs_dry_run_via_rollback(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_import_docs_dry_run_via_rollback(tmp_path: Path, engine_with_schema) -> None:
     """Caller rolling back the transaction means the DB is untouched."""
     (tmp_path / "a.md").write_text("# a")
     factory = make_session_factory(engine_with_schema)
@@ -333,7 +336,7 @@ def _write_legacy_yaml(path: Path, entries: list[dict]) -> None:
 
 def test_import_legacy_tasks_creates_plan_and_tasks(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     yaml_path = tmp_path / ".cod-doc" / "tasks.yaml"
     _write_legacy_yaml(
@@ -395,7 +398,7 @@ def test_import_legacy_tasks_creates_plan_and_tasks(
 
 def test_import_legacy_tasks_missing_yaml_returns_error(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -411,7 +414,7 @@ def test_import_legacy_tasks_missing_yaml_returns_error(
 
 def test_import_legacy_tasks_skips_entries_without_title(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     yaml_path = tmp_path / ".cod-doc" / "tasks.yaml"
     _write_legacy_yaml(
@@ -434,7 +437,7 @@ def test_import_legacy_tasks_skips_entries_without_title(
 
 def test_import_legacy_tasks_reuses_existing_plan(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """A second import run does not create another 'imported-legacy' plan."""
     yaml1 = tmp_path / ".cod-doc" / "tasks.yaml"
@@ -459,7 +462,7 @@ def test_import_legacy_tasks_reuses_existing_plan(
 
 def test_import_legacy_tasks_second_run_skips_imported(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """WRK-012: повтор того же файла задач не создаёт, новая запись переносится."""
     yaml_path = tmp_path / ".cod-doc" / "tasks.yaml"
@@ -503,7 +506,7 @@ def test_import_legacy_tasks_second_run_skips_imported(
 
 def test_import_legacy_tasks_invokes_progress_callback(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """WEB-031: progress fires once per entry with (done, total, label),
     including for skipped (title-less) rows, and never breaks the import."""
@@ -540,7 +543,7 @@ def test_import_legacy_tasks_invokes_progress_callback(
 
 def test_import_legacy_tasks_progress_exception_is_swallowed(
     tmp_path: Path,
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """A throwing progress callback must never break the migration."""
     yaml_path = tmp_path / ".cod-doc" / "tasks.yaml"
@@ -564,7 +567,7 @@ def test_import_legacy_tasks_progress_exception_is_swallowed(
 
 def test_import_plan_of_a_second_hub_project_gets_its_own_plan(
     tmp_path: Path, engine_with_schema
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """scope «imported-legacy» уникален в проекте (0047, STO-018): второй
     проект hub-БД получает свой план с тем же scope, а не IntegrityError."""
     yaml_a = tmp_path / "a.yaml"
@@ -588,7 +591,7 @@ def test_import_plan_of_a_second_hub_project_gets_its_own_plan(
         assert plans_a["imported-legacy"] != plans_b["imported-legacy"]
 
 
-def test_import_plan_race_recovers(tmp_path: Path, engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_import_plan_race_recovers(tmp_path: Path, engine_with_schema, monkeypatch) -> None:
     """Гонка: между «отпечатком» до попытки и вставкой план успевает появиться
     (параллельный импорт), а наше чтение его ещё не видит. Вставка падает на
     уникальном scope, отпечаток изменился — повтор находит план, задача
@@ -607,7 +610,7 @@ def test_import_plan_race_recovers(tmp_path: Path, engine_with_schema, monkeypat
     real_get = PlanRepository.get_by_scope
     race = {"inserted": False, "stale": False}
 
-    def footprint_then_concurrent_insert(session, pid):  # type: ignore[no-untyped-def]
+    def footprint_then_concurrent_insert(session, pid):
         snapshot = real_footprint(session, pid)
         if not race["inserted"]:
             race["inserted"] = True
@@ -619,7 +622,7 @@ def test_import_plan_race_recovers(tmp_path: Path, engine_with_schema, monkeypat
             race["stale"] = True
         return snapshot
 
-    def stale_once(self, scope: str, *, project_id: int):  # type: ignore[no-untyped-def]
+    def stale_once(self, scope: str, *, project_id: ProjectId):
         if race["stale"]:
             race["stale"] = False
             return None  # наше чтение сделано до чужой вставки
@@ -638,13 +641,15 @@ def test_import_plan_race_recovers(tmp_path: Path, engine_with_schema, monkeypat
             if p.scope == "imported-legacy"
         ]
         assert len(plans) == 1
-        imported = task_service.list_for_plan(session, plans[0].row_id, project_id=project_id)
+        imported = task_service.list_for_plan(
+            session, saved_row_id(plans[0]), project_id=project_id
+        )
         assert [t.title for t in imported] == ["First"], "задача импорта легла в план"
 
 
 def test_import_plan_unrelated_integrity_error_is_not_retried(
     tmp_path: Path, engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """IntegrityError, после которого ничего из создаваемого не появилось, — не
     гонка: пробрасывается сразу, без повторной попытки."""
     from sqlalchemy.exc import IntegrityError
@@ -655,7 +660,7 @@ def test_import_plan_unrelated_integrity_error_is_not_retried(
 
     attempts = {"n": 0}
 
-    def broken_once(session, pid):  # type: ignore[no-untyped-def]
+    def broken_once(session, pid):
         attempts["n"] += 1
         raise IntegrityError("INSERT ...", {}, Exception("NOT NULL constraint failed: x"))
 

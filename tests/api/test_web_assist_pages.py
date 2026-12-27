@@ -21,6 +21,8 @@ from tests.api.test_web_assist import _gate, _wait_idle
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cod_doc.domain.ids import ProjectId
+
 REFRESH = '<meta http-equiv="refresh" content="3">'
 
 
@@ -96,7 +98,7 @@ def test_sessions_list_filters(client: TestClient) -> None:
 
 
 def test_sessions_list_shows_last_50(client: TestClient) -> None:
-    def make(s: Any, pid: int) -> None:
+    def make(s: Any, pid: ProjectId) -> None:
         for _ in range(51):
             sid = assist_service.open(
                 s, pid, target=TargetRef("question", "Q-001"), caller=LOCAL, cfg=Config.load()

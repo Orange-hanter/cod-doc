@@ -15,6 +15,7 @@ from cod_doc.domain.entities import (
     DocumentType,
     Plan,
     PlanSection,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
@@ -56,7 +57,9 @@ def _bootstrap(tmp_path: Path) -> tuple[Config, str]:
         p.last_updated = now
         session.flush()
         PlanSectionRepository(session).add(
-            PlanSection(plan_id=p.row_id, letter="A", title="Core", slug="A-Core", position=0)
+            PlanSection(
+                plan_id=saved_row_id(p), letter="A", title="Core", slug="A-Core", position=0
+            )
         )
 
         doc_service.create(

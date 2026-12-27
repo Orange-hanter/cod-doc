@@ -30,6 +30,7 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.infra.repositories import LinkRepository
+from cod_doc.services import project_root
 from cod_doc.services.markdown_parse import slugify
 
 from ._section_helpers import _link_or_raise, _project_id_for_section, _section_or_raise
@@ -131,6 +132,12 @@ def _resolve_canonical(
 
 
 def _project_root(session: Session, project_id: ProjectId) -> Path | None:
+    """``project.root_path`` как есть — корень для ссылок из тел секций.
+
+    Не ``project_root.of`` намеренно (DEBT-094). На сервере этот путь ведёт в никуда, и
+    ссылка секции на файл не судится; копия из реестра там отстаёт от репозитория, и
+    ссылки на новые файлы стали бы ложными находками.
+    """
     proj = session.execute(
         select(ProjectModel).where(ProjectModel.row_id == project_id)
     ).scalar_one_or_none()
@@ -181,7 +188,7 @@ def _resolve_markdown(
             return True, None, None
     if doc_key.endswith("/") and _has_docs_under(session, project_id, doc_key, source_doc_key):
         return True, None, None
-    if _is_file_ref(doc_key) and not _has_source_checkout(root):
+    if _is_file_ref(doc_key) and not project_root.has_checkout(root):
         # Каталог или не-markdown файл (картинка, конфиг) проверяется только по
         # диску; без рабочей копии исходников проверять нечем (см. ниже).
         return True, None, None
@@ -191,18 +198,6 @@ def _resolve_markdown(
 def _is_file_ref(doc_key: str) -> bool:
     """Ссылка на каталог или файл, который документом быть не может."""
     return doc_key.endswith("/") or Path(doc_key).suffix.lower() not in ("", ".md")
-
-
-def _has_source_checkout(root: Path) -> bool:
-    """Лежит ли под корнем проекта рабочая копия исходников.
-
-    Ссылки на код, каталоги и картинки проверяются по диску. На узле, где у
-    проекта только снапшот документации (сервер Гермеса: ``projects/<slug>``
-    без ``.git``), такой файл отсутствует не потому, что ссылка битая, а
-    потому, что исходников там нет: каждая ссылка на код шла в находки. Признак
-    рабочей копии — ``.git`` (каталог или файл worktree'а).
-    """
-    return (root / ".git").exists()
 
 
 def _has_docs_under(
@@ -367,6 +362,14 @@ def _resolve_wiki(
     return True, doc_key, None
 
 
+def _is_service_file(rel: Path) -> bool:
+    """Не исходник: внутренности git и cod-doc, файлы окружения с секретами (не образцы)."""
+    parts = [p.casefold() for p in rel.parts]
+    return any(p in {".git", ".cod-doc"} for p in parts) or any(
+        p.startswith(".env") and not p.endswith((".example", ".sample", ".template")) for p in parts
+    )
+
+
 def resolve_code_ref(
     session: Session,
     project_id: ProjectId,
@@ -378,26 +381,16 @@ def resolve_code_ref(
     OQM-002: ссылки открытых вопросов на код проверяются тем же правилом,
     что и ``link`` вида ``code``: файл под корнем проекта, ``L10-L20`` в
     пределах файла, символ — подстрокой. Документа-источника у них нет,
-    поэтому относительные к документу кандидаты не пробуются.
+    поэтому относительные к документу кандидаты не пробуются. Корень — копия
+    проекта на этой машине (``project_root.of``): ``root_path`` на сервере — путь
+    другой машины (DEBT-094). Служебный файл (``_is_service_file``) — «не найден»:
+    проверка символа иначе подсказывала бы содержимое ``.env`` по кускам.
     """
-    return _resolve_code_ref(session, project_id, file_path, symbol)
-
-
-def missing_in_checkout(session: Session, project_id: ProjectId, file_path: str) -> bool:
-    """Файла точно нет: рабочая копия под корнем проекта есть, а файла в ней нет (COR-013).
-
-    Без рабочей копии (``_has_source_checkout``) или без известного корня судить не по
-    чему — ``False``. Сам файл ищет то же правило, что у ``resolve_code_ref``.
-    """
-    root = _project_root(session, project_id)
-    if root is None or not _has_source_checkout(root):
-        return False
-    return not _resolve_code_ref(session, project_id, file_path, None)[0]
+    return _resolve_code_ref(project_root.of(session, project_id), file_path, symbol)
 
 
 def _resolve_code_ref(
-    session: Session,
-    project_id: ProjectId,
+    root: Path | None,
     file_path: str | None,
     symbol: str | None,
     source_doc_key: str | None = None,
@@ -407,7 +400,7 @@ def _resolve_code_ref(
     """OBI-020: resolve a code-ref by checking the file exists on disk.
 
     ``lenient_without_checkout`` — ссылка из тела секции: без рабочей копии
-    исходников под корнем (``_has_source_checkout``) отсутствующий файл не
+    исходников под корнем (``project_root.has_checkout``) отсутствующий файл не
     считается битым. Ссылки вопросов и связей (``resolve_code_ref``) остаются
     строгими: их проверку зовут явно, и «не проверено» там — ответ хуже отказа.
 
@@ -415,7 +408,8 @@ def _resolve_code_ref(
     leading ``../`` segments without retaining source context, so resolution
     tries root-relative candidates and source-doc-relative candidates.
     Resolution is fail-fast: if the file is missing under the project root,
-    ``broken_reason`` carries an actionable message.
+    ``broken_reason`` carries an actionable message. A candidate that leaves the
+    root (``..``, a symlink) counts as missing: ``code_excerpt`` prints what is found.
 
     Symbol-level verification (does the file contain ``#symbol``?) is
     a future enhancement — for now we only verify file existence.
@@ -423,30 +417,34 @@ def _resolve_code_ref(
     if not file_path:
         return (False, None, "missing file_path")
 
-    root = _project_root(session, project_id)
     if root is None:
-        return (False, file_path, f"project root unknown for project_id={project_id}")
+        return (False, file_path, "project root unknown")
 
+    real_root = root.resolve()
     target: Path | None = None
     matched_path: str | None = None
     for candidate in _candidate_paths(file_path, source_doc_key):
         candidate_target = root / candidate
-        try:
-            candidate_target.relative_to(root)
-        except ValueError:
-            continue
         if not candidate_target.exists() and candidate_target.suffix == ".py":
             package_init = candidate_target.with_suffix("") / "__init__.py"
             if package_init.exists():
                 candidate_target = package_init
+        real = candidate_target.resolve()
+        if not real.is_relative_to(real_root):
+            continue
+        # Ссылка секции (lenient) остаётся как была: её корень — ``root_path``.
+        if not lenient_without_checkout and (
+            _is_service_file(Path(candidate)) or _is_service_file(real.relative_to(real_root))
+        ):
+            continue
         if candidate_target.exists():
             target = candidate_target
             matched_path = candidate_target.relative_to(root).as_posix()
             break
     if target is None:
-        if lenient_without_checkout and not _has_source_checkout(root):
+        if lenient_without_checkout and not project_root.has_checkout(root):
             # Исходников под корнем нет вовсе — ссылку не проверить (см.
-            # ``_has_source_checkout``); битой её не считаем.
+            # ``project_root.has_checkout``); битой её не считаем.
             return (True, file_path, None)
         return (
             False,
@@ -621,8 +619,7 @@ def _apply_resolution(
         # project root. ``parsed.target_file_path`` is what the parser
         # produced; ``parsed.target_symbol`` is the optional ``#fragment``.
         ok, file_path, reason = _resolve_code_ref(
-            session,
-            project_id,
+            _project_root(session, project_id),
             parsed.target_file_path,
             parsed.target_symbol,
             source_doc_key,

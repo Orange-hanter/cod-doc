@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 UID = "proj-uid-aud"
 SLUG = "aud"
 
@@ -45,7 +47,7 @@ def _reader() -> Iterator[None]:
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -58,7 +60,7 @@ def pid(factory: sessionmaker[Session], tmp_path: Path) -> int:
         return proj.row_id
 
 
-def test_reader_token_can_emit_assist_turn(factory: sessionmaker[Session], pid: int) -> None:
+def test_reader_token_can_emit_assist_turn(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with _reader(), transactional(factory) as s:
         with pytest.raises(AccessDeniedError):
             activity_service.emit_for_write(s, pid, "assist.turn", "agent:assist")
@@ -71,7 +73,7 @@ def test_reader_token_can_emit_assist_turn(factory: sessionmaker[Session], pid: 
     assert (ev.scope_kind, ev.scope_id, ev.payload) == ("question", "Q-001", {"turn_no": 1})
 
 
-def test_binding_restored_after_emit(factory: sessionmaker[Session], pid: int) -> None:
+def test_binding_restored_after_emit(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with _reader(), transactional(factory) as s:
         before = request_identity.current()
         audit.emit(s, pid, "assist.opened", scope=EventScope("project", SLUG), payload={})
@@ -79,7 +81,7 @@ def test_binding_restored_after_emit(factory: sessionmaker[Session], pid: int) -
         assert request_identity.current_role() == "reader"
 
 
-def test_emit_rejects_non_assist_kind(factory: sessionmaker[Session], pid: int) -> None:
+def test_emit_rejects_non_assist_kind(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with _reader(), transactional(factory) as s:
         with pytest.raises(ValueError, match="assist"):
             audit.emit(s, pid, "doc.updated", scope=EventScope("project", SLUG), payload={})

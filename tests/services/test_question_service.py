@@ -44,10 +44,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
-def _seed(session: Session, root: str = "/tmp/oq") -> int:
+def _seed(session: Session, root: str = "/tmp/oq") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="oq", title="P", root_path=root, config_json={})
     proj.created = now
@@ -57,7 +59,7 @@ def _seed(session: Session, root: str = "/tmp/oq") -> int:
     return proj.row_id
 
 
-def _task(session: Session, pid: int, task_id: str) -> None:
+def _task(session: Session, pid: ProjectId, task_id: str) -> None:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=pid, scope="oq-plan", created=now, last_updated=now)
     session.add(plan)
@@ -78,7 +80,7 @@ def _task(session: Session, pid: int, task_id: str) -> None:
     )
 
 
-def _create(session: Session, pid: int, **kw: object):  # type: ignore[no-untyped-def]
+def _create(session: Session, pid: ProjectId, **kw: object):
     params: dict[str, object] = {
         "title": "Какой платёжный провайдер для RU?",
         "question": "ЮKassa или CloudPayments?",
@@ -89,7 +91,7 @@ def _create(session: Session, pid: int, **kw: object):  # type: ignore[no-untype
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -98,7 +100,7 @@ def factory(engine_with_schema):  # type: ignore[no-untyped-def]
 # --------------------------------------------------------------------------- #
 
 
-def test_create_allocates_sequential_ids_with_options(factory) -> None:  # type: ignore[no-untyped-def]
+def test_create_allocates_sequential_ids_with_options(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         first = _create(session, pid, options=[("ЮKassa", "дешевле"), ("CloudPayments", None)])
@@ -112,7 +114,7 @@ def test_create_allocates_sequential_ids_with_options(factory) -> None:  # type:
     ]
 
 
-def test_create_rejects_duplicate_and_empty(factory) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_duplicate_and_empty(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         _create(session, pid, question_id="Q-010")
@@ -126,7 +128,7 @@ def test_create_rejects_duplicate_and_empty(factory) -> None:  # type: ignore[no
         assert _create(session, pid).question_id == "Q-011"
 
 
-def test_list_orders_open_first_then_priority_and_filters(factory) -> None:  # type: ignore[no-untyped-def]
+def test_list_orders_open_first_then_priority_and_filters(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         low = _create(session, pid, priority=Priority.LOW, owner="alice")
@@ -143,7 +145,7 @@ def test_list_orders_open_first_then_priority_and_filters(factory) -> None:  # t
     assert [q.question_id for q in by_owner] == [low.question_id]
 
 
-def test_update_patches_and_clears(factory) -> None:  # type: ignore[no-untyped-def]
+def test_update_patches_and_clears(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid, owner="alice", context="old")
@@ -166,7 +168,7 @@ def test_update_patches_and_clears(factory) -> None:  # type: ignore[no-untyped-
 # --------------------------------------------------------------------------- #
 
 
-def test_resolve_by_adr_records_edge_and_chosen_option(factory) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_by_adr_records_edge_and_chosen_option(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid, options=[("A", None), ("B", None)])
@@ -193,7 +195,7 @@ def test_resolve_by_adr_records_edge_and_chosen_option(factory) -> None:  # type
     assert [x.question_id for x in via_adr] == [q.question_id]
 
 
-def test_resolve_requires_an_answer_and_open_status(factory) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_requires_an_answer_and_open_status(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid)
@@ -218,7 +220,7 @@ def test_resolve_requires_an_answer_and_open_status(factory) -> None:  # type: i
             )
 
 
-def test_reopen_clears_answer_but_keeps_edges(factory) -> None:  # type: ignore[no-untyped-def]
+def test_reopen_clears_answer_but_keeps_edges(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid, options=[("A", None)])
@@ -250,7 +252,7 @@ def test_reopen_clears_answer_but_keeps_edges(factory) -> None:  # type: ignore[
     assert len(links) == 1
 
 
-def test_missing_question_raises(factory) -> None:  # type: ignore[no-untyped-def]
+def test_missing_question_raises(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         with pytest.raises(QuestionNotFoundError):
@@ -264,7 +266,7 @@ def test_missing_question_raises(factory) -> None:  # type: ignore[no-untyped-de
 # --------------------------------------------------------------------------- #
 
 
-def test_option_positions_are_stable_ids(factory) -> None:  # type: ignore[no-untyped-def]
+def test_option_positions_are_stable_ids(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid, options=[("A", None), ("B", None)])
@@ -293,7 +295,7 @@ def test_option_positions_are_stable_ids(factory) -> None:  # type: ignore[no-un
 # --------------------------------------------------------------------------- #
 
 
-def test_link_is_idempotent_and_unlink_reports(factory) -> None:  # type: ignore[no-untyped-def]
+def test_link_is_idempotent_and_unlink_reports(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid)
@@ -316,8 +318,8 @@ def test_link_is_idempotent_and_unlink_reports(factory) -> None:  # type: ignore
             "relation": QuestionRelation.ABOUT,
             "author": AUTHOR,
         }
-        assert question_service.unlink(session, **kw) is True  # type: ignore[arg-type]
-        assert question_service.unlink(session, **kw) is False  # type: ignore[arg-type]
+        assert question_service.unlink(session, **kw) is True
+        assert question_service.unlink(session, **kw) is False
 
 
 @pytest.mark.parametrize(
@@ -332,7 +334,7 @@ def test_link_is_idempotent_and_unlink_reports(factory) -> None:  # type: ignore
         (QuestionLinkKind.DOCUMENT, " padded "),
     ],
 )
-def test_link_rejects_malformed_refs(factory, kind: QuestionLinkKind, ref: str) -> None:  # type: ignore[no-untyped-def]
+def test_link_rejects_malformed_refs(factory, kind: QuestionLinkKind, ref: str) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid)
@@ -348,7 +350,7 @@ def test_link_rejects_malformed_refs(factory, kind: QuestionLinkKind, ref: str) 
             )
 
 
-def test_questions_for_targets_batches_open_only(factory) -> None:  # type: ignore[no-untyped-def]
+def test_questions_for_targets_batches_open_only(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         a = _create(session, pid)
@@ -379,7 +381,7 @@ def test_questions_for_targets_batches_open_only(factory) -> None:  # type: igno
 # --------------------------------------------------------------------------- #
 
 
-def test_verify_resolves_each_kind(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_verify_resolves_each_kind(factory, tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "mod.py").write_text("def pay():\n    return 1\n", encoding="utf-8")
     with transactional(factory) as session:
@@ -461,33 +463,33 @@ def test_verify_resolves_each_kind(factory, tmp_path: Path) -> None:  # type: ig
 # --------------------------------------------------------------------------- #
 
 
-def test_every_mutation_writes_revision_and_event(factory) -> None:  # type: ignore[no-untyped-def]
+def test_every_mutation_writes_revision_and_event(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid)
         qid = q.question_id
         common = {"project_id": pid, "question_id": qid, "author": AUTHOR}
-        question_service.update(session, **common, title="T2")  # type: ignore[arg-type]
-        question_service.add_option(session, **common, title="A")  # type: ignore[arg-type]
-        question_service.update_option(session, **common, position=1, body="b")  # type: ignore[arg-type]
+        question_service.update(session, **common, title="T2")
+        question_service.add_option(session, **common, title="A")
+        question_service.update_option(session, **common, position=1, body="b")
         question_service.link(
             session,
-            **common,  # type: ignore[arg-type]
+            **common,
             to_kind=QuestionLinkKind.TASK,
             to_ref="AB-001",
             relation=QuestionRelation.ADDRESSED_BY,
         )
         question_service.unlink(
             session,
-            **common,  # type: ignore[arg-type]
+            **common,
             to_kind=QuestionLinkKind.TASK,
             to_ref="AB-001",
             relation=QuestionRelation.ADDRESSED_BY,
         )
-        question_service.remove_option(session, **common, position=1)  # type: ignore[arg-type]
-        question_service.resolve(session, **common, resolution="да")  # type: ignore[arg-type]
-        question_service.reopen(session, **common)  # type: ignore[arg-type]
-        question_service.drop(session, **common, resolution="снят")  # type: ignore[arg-type]
+        question_service.remove_option(session, **common, position=1)
+        question_service.resolve(session, **common, resolution="да")
+        question_service.reopen(session, **common)
+        question_service.drop(session, **common, resolution="снят")
 
         kinds = list(
             session.execute(
@@ -516,7 +518,7 @@ def test_every_mutation_writes_revision_and_event(factory) -> None:  # type: ign
     assert revisions == len(kinds)
 
 
-def test_questions_never_create_documents_or_sections(factory) -> None:  # type: ignore[no-untyped-def]
+def test_questions_never_create_documents_or_sections(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         before = (
@@ -534,7 +536,7 @@ def test_questions_never_create_documents_or_sections(factory) -> None:  # type:
     assert before == after
 
 
-def test_search_indexes_open_questions_only(factory) -> None:  # type: ignore[no-untyped-def]
+def test_search_indexes_open_questions_only(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         q = _create(session, pid, title="Провайдер эквайринга", options=[("Tinkoff", None)])
@@ -560,7 +562,7 @@ def test_search_indexes_open_questions_only(factory) -> None:  # type: ignore[no
         assert search_service.reindex_all(session, pid)["question"] == 1
 
 
-def test_delete_cascades_rows_and_index_but_keeps_history(factory) -> None:  # type: ignore[no-untyped-def]
+def test_delete_cascades_rows_and_index_but_keeps_history(factory) -> None:
     with transactional(factory) as session:
         pid = _seed(session)
         dup = _create(session, pid, title="Дубль", options=[("A", None), ("B", "b")])
@@ -568,14 +570,14 @@ def test_delete_cascades_rows_and_index_but_keeps_history(factory) -> None:  # t
         common = {"project_id": pid, "question_id": dup.question_id, "author": AUTHOR}
         question_service.link(
             session,
-            **common,  # type: ignore[arg-type]
+            **common,
             to_kind=QuestionLinkKind.TASK,
             to_ref="AB-001",
             relation=QuestionRelation.ADDRESSED_BY,
         )
         dup_row = dup.row_id
 
-        gone = question_service.delete(session, **common, reason="дубль")  # type: ignore[arg-type]
+        gone = question_service.delete(session, **common, reason="дубль")
         assert (gone.question_id, gone.title) == (dup.question_id, "Дубль")
 
         assert question_service.get(session, pid, dup.question_id) is None
@@ -615,4 +617,4 @@ def test_delete_cascades_rows_and_index_but_keeps_history(factory) -> None:  # t
         assert event == "question.deleted"
 
         with pytest.raises(QuestionNotFoundError):
-            question_service.delete(session, **common)  # type: ignore[arg-type]
+            question_service.delete(session, **common)

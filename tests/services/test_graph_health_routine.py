@@ -23,10 +23,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
-def _project(session: Session, slug: str, root: Path) -> int:
+def _project(session: Session, slug: str, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=str(root), config_json={})
     proj.created = now
@@ -37,7 +39,7 @@ def _project(session: Session, slug: str, root: Path) -> int:
     return proj.row_id
 
 
-def _task(session: Session, pid: int, plan_id: int, section_id: int, task_id: str) -> int:
+def _task(session: Session, pid: ProjectId, plan_id: int, section_id: int, task_id: str) -> int:
     task = task_service.create(
         session,
         project_id=pid,
@@ -53,7 +55,7 @@ def _task(session: Session, pid: int, plan_id: int, section_id: int, task_id: st
     return task.row_id
 
 
-def _seed_mute_edge(session: Session, root: Path) -> int:
+def _seed_mute_edge(session: Session, root: Path) -> ProjectId:
     """План с одной корректной секцией и немым ребром TA-002 → TA-001."""
     pid = _project(session, "gh", root)
     plan = plan_service.create_plan(
@@ -72,7 +74,7 @@ def _seed_mute_edge(session: Session, root: Path) -> int:
     return pid
 
 
-def _graph_rows(session: Session, pid: int) -> list[FindingModel]:
+def _graph_rows(session: Session, pid: ProjectId) -> list[FindingModel]:
     return list(
         session.execute(
             select(FindingModel).where(
@@ -88,7 +90,7 @@ def test_graph_health_in_catalog() -> None:
     assert "graph_health" in routines.__doc__
 
 
-def test_routine_run_writes_findings(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_routine_run_writes_findings(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_mute_edge(session, tmp_path)
@@ -110,7 +112,7 @@ def test_routine_run_writes_findings(engine_with_schema, tmp_path) -> None:  # t
         assert rows[0].times_seen == 2
 
 
-def test_findings_visible_in_curator_next(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_findings_visible_in_curator_next(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_mute_edge(session, tmp_path)
@@ -135,7 +137,7 @@ def test_findings_visible_in_curator_next(engine_with_schema, tmp_path) -> None:
     assert len(matching) == 1
 
 
-def test_empty_project_routine_silent(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_empty_project_routine_silent(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _project(session, "empty", tmp_path)

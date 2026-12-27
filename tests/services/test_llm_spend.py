@@ -18,6 +18,8 @@ from cod_doc.services.llm_spend import BudgetLeft, Usage
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
 
+    from cod_doc.domain.ids import ProjectId
+
 NOW = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
 
 
@@ -31,7 +33,13 @@ def project_id(engine_with_schema: Engine) -> int:
 
 
 def _rec(
-    s: Session, pid: int, tokens_in: int, tokens_out: int, *, actor: str = "human:a", **kw: object
+    s: Session,
+    pid: ProjectId,
+    tokens_in: int,
+    tokens_out: int,
+    *,
+    actor: str = "human:a",
+    **kw: object,
 ) -> None:
     llm_spend.record(
         s,
@@ -44,7 +52,9 @@ def _rec(
     )
 
 
-def test_two_records_same_day_sum_into_one_row(engine_with_schema: Engine, project_id: int) -> None:
+def test_two_records_same_day_sum_into_one_row(
+    engine_with_schema: Engine, project_id: ProjectId
+) -> None:
     with Session(engine_with_schema) as s:
         _rec(s, project_id, 10, 5)
         _rec(s, project_id, 20, 1)
@@ -53,7 +63,7 @@ def test_two_records_same_day_sum_into_one_row(engine_with_schema: Engine, proje
         assert s.scalar(select(func.count()).select_from(LlmSpendModel)) == 1
 
 
-def test_record_accumulates_across_sequential_sessions(db_url: str, project_id: int) -> None:
+def test_record_accumulates_across_sequential_sessions(db_url: str, project_id: ProjectId) -> None:
     e1, e2 = make_engine(db_url), make_engine(db_url)
     try:
         s1, s2 = Session(e1), Session(e2)
@@ -71,7 +81,9 @@ def test_record_accumulates_across_sequential_sessions(db_url: str, project_id: 
         e2.dispose()
 
 
-def test_usage_separates_buckets_actors_days(engine_with_schema: Engine, project_id: int) -> None:
+def test_usage_separates_buckets_actors_days(
+    engine_with_schema: Engine, project_id: ProjectId
+) -> None:
     yesterday = datetime(2026, 11, 29, 23, 59, tzinfo=UTC)
     with Session(engine_with_schema) as s:
         _rec(s, project_id, 10, 0)
@@ -90,7 +102,7 @@ def test_usage_separates_buckets_actors_days(engine_with_schema: Engine, project
         )
 
 
-def test_check_returns_left_and_reset(engine_with_schema: Engine, project_id: int) -> None:
+def test_check_returns_left_and_reset(engine_with_schema: Engine, project_id: ProjectId) -> None:
     with Session(engine_with_schema) as s:
         _rec(s, project_id, 450, 0, actor="human:b")
         _rec(s, project_id, 200, 50)
@@ -114,7 +126,7 @@ def test_check_returns_left_and_reset(engine_with_schema: Engine, project_id: in
         assert got.exhausted_scope == "project"
 
 
-def test_none_limit_means_unlimited(engine_with_schema: Engine, project_id: int) -> None:
+def test_none_limit_means_unlimited(engine_with_schema: Engine, project_id: ProjectId) -> None:
     with Session(engine_with_schema) as s:
         _rec(s, project_id, 10**6, 0)
         left = llm_spend.check(
@@ -142,7 +154,7 @@ def test_scope_below_reserve() -> None:
     assert left.exhausted_scope is None
 
 
-def test_invalid_input_rejected(engine_with_schema: Engine, project_id: int) -> None:
+def test_invalid_input_rejected(engine_with_schema: Engine, project_id: ProjectId) -> None:
     with Session(engine_with_schema) as s:
         with pytest.raises(ValueError, match="bucket"):
             _rec(s, project_id, 1, 1, bucket="other")
@@ -165,7 +177,7 @@ def test_invalid_input_rejected(engine_with_schema: Engine, project_id: int) -> 
         assert llm_spend.usage(s, project_id, bucket="assist", day=date(2026, 11, 30)).calls == 1
 
 
-def test_recorder_commits_in_own_transaction(db_url: str, project_id: int) -> None:
+def test_recorder_commits_in_own_transaction(db_url: str, project_id: ProjectId) -> None:
     engine = make_engine(db_url)
     try:
         factory = make_session_factory(engine)
@@ -177,7 +189,7 @@ def test_recorder_commits_in_own_transaction(db_url: str, project_id: int) -> No
 
 
 def test_daily_summary_groups_by_bucket_and_actor(
-    engine_with_schema: Engine, project_id: int
+    engine_with_schema: Engine, project_id: ProjectId
 ) -> None:
     today, yesterday = NOW.date(), date(2026, 11, 29)
     with Session(engine_with_schema) as s:

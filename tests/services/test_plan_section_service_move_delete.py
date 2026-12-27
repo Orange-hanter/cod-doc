@@ -32,6 +32,8 @@ from cod_doc.services.validation import ValidationError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _project(session: Session, slug: str) -> int:
     now = datetime.now(UTC)
@@ -44,7 +46,7 @@ def _project(session: Session, slug: str) -> int:
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -55,7 +57,7 @@ def projects(sf: sessionmaker[Session]) -> tuple[int, int]:
 
 
 @pytest.fixture
-def abcd(sf: sessionmaker[Session], projects: tuple[int, int]) -> tuple[int, int]:
+def abcd(sf: sessionmaker[Session], projects: tuple[ProjectId, int]) -> tuple[int, int]:
     """План plan-x в alpha с секциями A, B, C, D на позициях 0..3."""
     alpha, _ = projects
     with transactional(sf) as s:
@@ -73,7 +75,7 @@ def abcd(sf: sessionmaker[Session], projects: tuple[int, int]) -> tuple[int, int
 
 
 @pytest.fixture
-def b_has_two_tasks(sf: sessionmaker[Session], abcd: tuple[int, int]) -> tuple[int, int]:
+def b_has_two_tasks(sf: sessionmaker[Session], abcd: tuple[ProjectId, int]) -> tuple[int, int]:
     alpha, _ = abcd
     with transactional(sf) as s:
         plan_id = s.execute(select(PlanModel.row_id)).scalar_one()
@@ -118,7 +120,7 @@ def _counts(sf: sessionmaker[Session]) -> tuple[int, int]:
         return revs, events
 
 
-def _move(sf: sessionmaker[Session], project_id: int, letter: str, **kwargs: object) -> list:  # type: ignore[type-arg]
+def _move(sf: sessionmaker[Session], project_id: ProjectId, letter: str, **kwargs: object) -> list:
     with transactional(sf) as s:
         result = svc.move_section(
             s,
@@ -132,7 +134,7 @@ def _move(sf: sessionmaker[Session], project_id: int, letter: str, **kwargs: obj
         return [(sec.letter, sec.position) for sec in result]
 
 
-def _delete(sf: sessionmaker[Session], project_id: int, letter: str, **kwargs: object) -> int:
+def _delete(sf: sessionmaker[Session], project_id: ProjectId, letter: str, **kwargs: object) -> int:
     with transactional(sf) as s:
         return svc.delete_section(
             s,
@@ -145,7 +147,7 @@ def _delete(sf: sessionmaker[Session], project_id: int, letter: str, **kwargs: o
         )
 
 
-def test_move_before_after_position(sf: sessionmaker[Session], abcd: tuple[int, int]) -> None:
+def test_move_before_after_position(sf: sessionmaker[Session], abcd: tuple[ProjectId, int]) -> None:
     alpha, _ = abcd
 
     assert _move(sf, alpha, "D", before="B") == [("A", 0), ("D", 1), ("B", 2), ("C", 3)]
@@ -159,7 +161,7 @@ def test_move_before_after_position(sf: sessionmaker[Session], abcd: tuple[int, 
 
 
 def test_move_normalizes_negative_positions(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     with transactional(sf) as s:
@@ -182,7 +184,7 @@ def test_move_normalizes_negative_positions(
 
 
 def test_move_writes_revision_per_changed_section_and_one_event(
-    sf: sessionmaker[Session], abcd: tuple[int, int]
+    sf: sessionmaker[Session], abcd: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = abcd
     before_revs, before_events = _counts(sf)
@@ -222,7 +224,7 @@ def test_move_writes_revision_per_changed_section_and_one_event(
         assert len(events) == 1
 
 
-def test_move_noop_writes_nothing(sf: sessionmaker[Session], abcd: tuple[int, int]) -> None:
+def test_move_noop_writes_nothing(sf: sessionmaker[Session], abcd: tuple[ProjectId, int]) -> None:
     alpha, _ = abcd
     before = _counts(sf)
 
@@ -232,7 +234,7 @@ def test_move_noop_writes_nothing(sf: sessionmaker[Session], abcd: tuple[int, in
     assert (after[0] - before[0], after[1] - before[1]) == (0, 0)
 
 
-def test_move_argument_rules(sf: sessionmaker[Session], abcd: tuple[int, int]) -> None:
+def test_move_argument_rules(sf: sessionmaker[Session], abcd: tuple[ProjectId, int]) -> None:
     alpha, _ = abcd
 
     with pytest.raises(ValueError, match="exactly one"):
@@ -254,7 +256,7 @@ def test_move_argument_rules(sf: sessionmaker[Session], abcd: tuple[int, int]) -
     assert _move(sf, alpha, "A", position=99) == [("B", 0), ("C", 1), ("D", 2), ("A", 3)]
 
 
-def test_delete_empty_section(sf: sessionmaker[Session], abcd: tuple[int, int]) -> None:
+def test_delete_empty_section(sf: sessionmaker[Session], abcd: tuple[ProjectId, int]) -> None:
     alpha, _ = abcd
     with transactional(sf) as s:
         d_id = _section_id(s, "D")
@@ -297,7 +299,7 @@ def test_delete_empty_section(sf: sessionmaker[Session], abcd: tuple[int, int]) 
 
 
 def test_delete_non_empty_requires_reassign(
-    sf: sessionmaker[Session], b_has_two_tasks: tuple[int, int]
+    sf: sessionmaker[Session], b_has_two_tasks: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = b_has_two_tasks
     before = _counts(sf)
@@ -314,7 +316,7 @@ def test_delete_non_empty_requires_reassign(
 
 
 def test_delete_with_reassign_moves_tasks(
-    sf: sessionmaker[Session], b_has_two_tasks: tuple[int, int]
+    sf: sessionmaker[Session], b_has_two_tasks: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = b_has_two_tasks
     with transactional(sf) as s:
@@ -360,7 +362,9 @@ def test_delete_has_no_force_flag() -> None:
         assert params["reason"].default is inspect.Parameter.empty
 
 
-def test_reassign_rules(sf: sessionmaker[Session], b_has_two_tasks: tuple[int, int]) -> None:
+def test_reassign_rules(
+    sf: sessionmaker[Session], b_has_two_tasks: tuple[ProjectId, ProjectId]
+) -> None:
     alpha, beta = b_has_two_tasks
 
     with pytest.raises(ValueError, match="itself"):

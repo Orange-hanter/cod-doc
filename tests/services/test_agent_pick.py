@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.entities import Priority, TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -16,6 +17,7 @@ from cod_doc.infra.models import (
     TaskModel,
 )
 from cod_doc.services import agent_service, task_service
+from tests._json import as_json
 
 
 def _seed(session) -> tuple[int, int, int]:
@@ -52,7 +54,7 @@ def _make(
     )
 
 
-def test_agent_pick_returns_full_card(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_returns_full_card(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -68,7 +70,7 @@ def test_agent_pick_returns_full_card(engine_with_schema) -> None:  # type: igno
         _make(session, pid, plid, sid, "APK-002")
 
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="agent-alpha")
+        card = agent_service.pick(session, project_id=ProjectId(1), agent_id="agent-alpha")
 
     # Top-level shape.
     assert "task" in card and card["task"] is not None
@@ -112,7 +114,7 @@ def test_agent_pick_returns_full_card(engine_with_schema) -> None:  # type: igno
     assert "blocked" in legal
 
 
-def test_agent_pick_excludes_orchestrator_even_if_recommended(  # type: ignore[no-untyped-def]
+def test_agent_pick_excludes_orchestrator_even_if_recommended(
     engine_with_schema, monkeypatch
 ) -> None:
     """AFT-005: recommendation may surface orchestrator; the card must drop it."""
@@ -132,7 +134,7 @@ def test_agent_pick_excludes_orchestrator_even_if_recommended(  # type: ignore[n
         _make(session, pid, plid, sid, "APK-001")
 
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="agent-alpha")
+        card = as_json(agent_service.pick(session, project_id=ProjectId(1), agent_id="agent-alpha"))
 
     names = [s["name"] for s in card["navigation"]["applicable_skills"]]
     assert names[0] == "task-standard"
@@ -141,7 +143,7 @@ def test_agent_pick_excludes_orchestrator_even_if_recommended(  # type: ignore[n
     assert names == ["task-standard", "plan-to-tasks", "module-audit", "audit-cadence"]
 
 
-def test_agent_pick_skips_blocked(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_skips_blocked(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -160,13 +162,13 @@ def test_agent_pick_skips_blocked(engine_with_schema) -> None:  # type: ignore[n
         session.flush()
 
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="me")
+        card = agent_service.pick(session, project_id=ProjectId(1), agent_id="me")
     # A is locked; B is blocked by A; nothing ready.
     assert card["task"] is None
     assert card["reason"] == "no_ready_tasks"
 
 
-def test_agent_pick_is_idempotent_for_same_agent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_is_idempotent_for_same_agent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -174,24 +176,24 @@ def test_agent_pick_is_idempotent_for_same_agent(engine_with_schema) -> None:  #
         _make(session, pid, plid, sid, "APK-002")
 
     with transactional(factory) as session:
-        first = agent_service.pick(session, project_id=1, agent_id="X")
+        first = as_json(agent_service.pick(session, project_id=ProjectId(1), agent_id="X"))
     with transactional(factory) as session:
-        second = agent_service.pick(session, project_id=1, agent_id="X")
+        second = as_json(agent_service.pick(session, project_id=ProjectId(1), agent_id="X"))
 
     assert first["task"]["task_id"] == second["task"]["task_id"]
     assert second.get("idempotent_replay") is True
 
 
-def test_agent_pick_empty_returns_structured_reason(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_empty_returns_structured_reason(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="me")
+        card = agent_service.pick(session, project_id=ProjectId(1), agent_id="me")
     assert card == {"task": None, "reason": "no_ready_tasks", "skipped_foreign": 0}
 
 
-def test_agent_pick_skips_foreign(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_skips_foreign(engine_with_schema) -> None:
     """AFT-012 / RFC 27 F13: default local_only=True skips the foreign
     critical task and checks out the local low-priority one; with
     local_only=False the foreign task becomes pickable."""
@@ -210,19 +212,23 @@ def test_agent_pick_skips_foreign(engine_with_schema) -> None:  # type: ignore[n
         _make(session, pid, plid, sid, "APK-202", prio=Priority.LOW)
 
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="agent-local")
+        card = as_json(agent_service.pick(session, project_id=ProjectId(1), agent_id="agent-local"))
     assert card["task"]["task_id"] == "APK-202"
     assert card["skipped_foreign"] == 1
 
     # The local task is now checked out; the foreign one is still ready and
     # becomes pickable for another agent with local_only=False.
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="agent-foreign", local_only=False)
+        card = as_json(
+            agent_service.pick(
+                session, project_id=ProjectId(1), agent_id="agent-foreign", local_only=False
+            )
+        )
     assert card["task"]["task_id"] == "APK-201"
     assert card["skipped_foreign"] == 0
 
 
-def test_agent_pick_ignores_stale_lock_on_done_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_pick_ignores_stale_lock_on_done_task(engine_with_schema) -> None:
     """F2 regression (2026-05-15 audit): a done task with a dangling
     ``checked_out_by`` must not replay as ``idempotent_replay`` — the next
     pick should pick a fresh ready task instead.
@@ -235,11 +241,11 @@ def test_agent_pick_ignores_stale_lock_on_done_task(engine_with_schema) -> None:
     # Mark APK-100 as done WHILE keeping the lock — simulates a SQL bypass.
     with transactional(factory) as session:
         row = session.execute(select(TaskModel).where(TaskModel.task_id == "APK-100")).scalar_one()
-        row.status = "done"
+        row.status = TaskStatus.DONE
         row.checked_out_by = "stale-agent"
         row.checked_out_at = datetime.now(UTC)
     with transactional(factory) as session:
-        card = agent_service.pick(session, project_id=1, agent_id="stale-agent")
+        card = as_json(agent_service.pick(session, project_id=ProjectId(1), agent_id="stale-agent"))
     # Must NOT replay APK-100; must pick the still-open APK-101.
     assert card["task"]["task_id"] == "APK-101"
     assert card.get("idempotent_replay") is not True

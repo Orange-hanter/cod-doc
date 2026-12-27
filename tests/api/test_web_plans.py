@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -63,7 +64,7 @@ def plans_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="payments", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="payments", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -72,7 +73,7 @@ def plans_client(tmp_path: Path, migrate_db):
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Schema",
                 slug="schema",
@@ -85,7 +86,7 @@ def plans_client(tmp_path: Path, migrate_db):
         for _ in range(2):
             tasks.create(
                 session,
-                project_id=proj.row_id,
+                project_id=saved_row_id(proj),
                 plan_id=plan.row_id,
                 section_id=section.row_id,
                 title=f"Pending {_}",
@@ -96,7 +97,7 @@ def plans_client(tmp_path: Path, migrate_db):
             )
         d = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Closed task",
@@ -298,7 +299,7 @@ def test_plan_show_section_with_no_tasks_says_so(plans_client, tmp_path: Path, m
         new_plan_id = plan.row_id
         PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Empty",
                 slug="empty",
@@ -387,7 +388,7 @@ def test_plan_show_404_for_plan_of_another_project(plans_client) -> None:
         )
         session.flush()
         foreign = PlanRepository(session).add(
-            Plan(project_id=other.row_id, scope="foreign", principle="x")
+            Plan(project_id=saved_row_id(other), scope="foreign", principle="x")
         )
         session.flush()
         foreign_id = foreign.row_id

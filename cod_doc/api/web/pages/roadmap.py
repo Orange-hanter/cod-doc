@@ -2,14 +2,14 @@
 
 Порядок работ всего проекта и прогноз «когда очередь дойдёт» по недельной
 пропускной способности. Даты — не сроки: подпись шкалы и легенда говорят это
-прямо (контракт C-19). Порядок меняют в единой очереди работ над графиком
+прямо (контракт C-19). Порядок меняют в единой очереди работ под таймлайном
 (``queue_service``, COR-033), формы без JS.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -19,17 +19,14 @@ from cod_doc.api.deps import ProjectDb, get_project
 from cod_doc.api.web.assist_ui import SCREEN_ROADMAP, assist_target
 from cod_doc.api.web.errors import NotFoundWebError, ValidationWebError
 from cod_doc.api.web.fragments._shared import _is_htmx
-from cod_doc.api.web.roadmap_chart import plans_chart
 from cod_doc.api.web.templates_env import templates
+from cod_doc.api.web.timeline_view import plan_groups
 from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.roadmap import FORECAST_WINDOW_WEEKS
-from cod_doc.services import plan_service, queue_service, roadmap_service
+from cod_doc.services import plan_service, queue_service, roadmap_service, timeline_service
 from cod_doc.services.plan_service import PlanNotFoundError
 from cod_doc.services.serializers import roadmap_to_dict
 from cod_doc.services.story_status_machine import STATUS_LABELS
-
-if TYPE_CHECKING:
-    from datetime import date
 
 router = APIRouter()
 
@@ -47,8 +44,6 @@ def _context(
     project_id: ProjectId,
     slug: str,
     *,
-    asof: date,
-    history: bool,
     backlog: bool,
 ) -> dict[str, object]:
     plan_ids = {p.scope: p.row_id for p in plan_service.list_for_project(session, project_id)}
@@ -58,34 +53,33 @@ def _context(
         "plan_ids": plan_ids,
         "story_labels": STATUS_LABELS,
     }
+    now = datetime.now(UTC)
     try:
         built = roadmap_service.build(
-            session, project_id=project_id, asof=asof, include_backlog=backlog
+            session, project_id=project_id, asof=now.date(), include_backlog=backlog
         )
+        cycle, payload = None, roadmap_to_dict(built)
     except roadmap_service.RoadmapCycleError as exc:
-        return {**queue, "cycle": str(exc), "chart": None, "payload": None, "warnings": []}
-    since = asof - timedelta(weeks=FORECAST_WINDOW_WEEKS)
-    facts = (
-        roadmap_service.history(session, project_id=project_id, asof=asof, since=since)
-        if history
-        else ()
+        built, cycle, payload = None, str(exc), None
+    timeline = timeline_service.build(
+        session,
+        project_id=project_id,
+        now=now,
+        with_tasks=True,
+        include_backlog=backlog,
+        roadmap=built,
     )
-    chart = plans_chart(
-        built,
-        task_href=lambda task_id: f"/p/{slug}/tasks/{task_id}",
-        plan_href=lambda scope: (
-            f"/p/{slug}/plans/{plan_ids[scope]}" if plan_ids.get(scope) is not None else None
-        ),
-        history=facts,
-        since=since if history else None,
-    )
-    payload = roadmap_to_dict(built)
     return {
         **queue,
-        "cycle": None,
-        "chart": chart,
+        "asof": now.date(),
+        "cycle": cycle,
+        "timeline": plan_groups(
+            timeline,
+            slug=slug,
+            plan_href=lambda scope: f"/p/{slug}/plans/{plan_ids[scope]}",
+        ),
         "payload": payload,
-        "warnings": [_WARNINGS.get(w, w) for w in payload["forecast"]["warnings"]],
+        "warnings": [_WARNINGS.get(w, w) for w in timeline["warnings"]],
     }
 
 
@@ -94,25 +88,19 @@ def roadmap_page(
     request: Request,
     slug: str,
     db: ProjectDb,
-    history: bool = False,
     backlog: bool = False,
 ) -> HTMLResponse:
-    """Очередь работ проекта и прогноз — Гант планов, таблица очереди, оговорки."""
+    """Таймлайн планов (факт и прогноз), очередь работ и порядок задач."""
     proj = get_project(slug)
     session, project_id = db
-    asof = datetime.now(UTC).date()
-    context = _context(
-        session, project_id, proj.entry.name, asof=asof, history=history, backlog=backlog
-    )
+    context = _context(session, project_id, proj.entry.name, backlog=backlog)
     return templates.TemplateResponse(
         request,
         "project/roadmap.html",
         {
             "assist_target": assist_target(screen=SCREEN_ROADMAP),
             "project": {"name": proj.entry.name},
-            "asof": asof,
             "weeks": FORECAST_WINDOW_WEEKS,
-            "history": history,
             "backlog": backlog,
             **context,
         },
@@ -126,7 +114,6 @@ def roadmap_move_plan(
     scope: str,
     db: ProjectDb,
     direction: Annotated[Literal["up", "down"], Form()],
-    history: Annotated[bool, Form()] = False,
     backlog: Annotated[bool, Form()] = False,
 ) -> Response:
     """Переставить план на одну строку дорожной карты выше/ниже (ROAD-008).
@@ -138,7 +125,6 @@ def roadmap_move_plan(
     """
     proj = get_project(slug)
     session, project_id = db
-    asof = datetime.now(UTC).date()
     try:
         visible = [
             bar.scope
@@ -169,24 +155,18 @@ def roadmap_move_plan(
             raise ValidationWebError(str(exc)) from exc
 
     if _is_htmx(request):
-        context = _context(
-            session, project_id, proj.entry.name, asof=asof, history=history, backlog=backlog
-        )
+        context = _context(session, project_id, proj.entry.name, backlog=backlog)
         return templates.TemplateResponse(
             request,
             "_frag/roadmap_body.html",
             {
                 "project": {"name": proj.entry.name},
-                "asof": asof,
                 "weeks": FORECAST_WINDOW_WEEKS,
-                "history": history,
                 "backlog": backlog,
                 **context,
             },
         )
-    return RedirectResponse(
-        url=_page_url(proj.entry.name, history=history, backlog=backlog), status_code=303
-    )
+    return RedirectResponse(url=_page_url(proj.entry.name, backlog=backlog), status_code=303)
 
 
 @router.post("/p/{slug}/queue/move")
@@ -195,7 +175,6 @@ def roadmap_move_queue_item(
     db: ProjectDb,
     item: Annotated[str, Form()],
     position: Annotated[int, Form()],
-    history: Annotated[bool, Form()] = False,
     backlog: Annotated[bool, Form()] = False,
 ) -> RedirectResponse:
     """Поставить место очереди работ (``вид:ref``) на позицию; автор — ``human:web`` (COR-033)."""
@@ -216,10 +195,9 @@ def roadmap_move_queue_item(
     except queue_service.QueueError as exc:
         session.rollback()
         raise ValidationWebError(str(exc)) from exc
-    url = _page_url(proj.entry.name, history=history, backlog=backlog)
+    url = _page_url(proj.entry.name, backlog=backlog)
     return RedirectResponse(url=f"{url}#work-queue", status_code=303)
 
 
-def _page_url(name: str, *, history: bool, backlog: bool) -> str:
-    query = "&".join(k for k, on in (("history=1", history), ("backlog=1", backlog)) if on)
-    return f"/p/{name}/roadmap" + (f"?{query}" if query else "")
+def _page_url(name: str, *, backlog: bool) -> str:
+    return f"/p/{name}/roadmap" + ("?backlog=1" if backlog else "")

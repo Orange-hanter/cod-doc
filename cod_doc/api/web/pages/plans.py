@@ -14,13 +14,13 @@ from cod_doc.api.web.assist_ui import SCREEN_PLANS_LIST, assist_target
 from cod_doc.api.web.assist_view import subject_sessions
 from cod_doc.api.web.back_nav import back_nav, entity_labels
 from cod_doc.api.web.markdown import render_markdown
-from cod_doc.api.web.roadmap_chart import Chart, sections_chart
 from cod_doc.api.web.sorting import SortKey, SortSpec, natural_key, rank_of, sort_state
 from cod_doc.api.web.templates_env import templates
+from cod_doc.api.web.timeline_view import section_groups
 from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
-from cod_doc.services import roadmap_service
 from cod_doc.services import task_service as tasks
+from cod_doc.services import timeline_service
 
 router = APIRouter()
 
@@ -113,32 +113,26 @@ def plans_list(request: Request, slug: str) -> HTMLResponse:
 def _timeline(
     session: Session,
     project_id: ProjectId,
-    plan_id: int,
     *,
     plan_scope: str,
     sections: list[tuple[str, str]],
     slug: str,
 ) -> dict[str, object]:
-    """ADO-137: Гант плана — секции × время, факт и прогноз (RFC 36 §3.5).
+    """ADO-137, COR-055: секции плана × время — факт работы и прогноз (RFC 36 §3.5).
 
-    Факт — ``created → completed_at``, в работе — до сегодня; открытым задачам
-    — прогноз очереди всего проекта. Цикл в графе — только факт и пояснение.
+    Прогноз — по очереди всего проекта. Цикл в графе — только факт и пояснение.
     """
-    asof = datetime.now(UTC).date()
-    try:
-        built = roadmap_service.build(session, project_id=project_id, asof=asof)
-        cycle = None
-    except roadmap_service.RoadmapCycleError as exc:
-        built, cycle = None, str(exc)
-    chart: Chart = sections_chart(
-        built,
+    timeline = timeline_service.build(
+        session,
+        project_id=project_id,
+        now=datetime.now(UTC),
         plan_scope=plan_scope,
-        sections=sections,
-        history=roadmap_service.history(session, project_id=project_id, asof=asof, plan_id=plan_id),
-        asof=asof,
-        task_href=lambda task_id: f"/p/{slug}/tasks/{task_id}",
+        with_tasks=True,
     )
-    return {"chart": chart, "cycle": cycle}
+    return {
+        "view": section_groups(timeline, slug=slug, sections=sections),
+        "cycle": timeline["cycle"],
+    }
 
 
 @router.get("/p/{slug}/plans/{plan_id}", response_class=HTMLResponse)
@@ -227,7 +221,6 @@ def plan_show(
             "timeline": _timeline(
                 session,
                 project_db_id,
-                plan_id,
                 plan_scope=plan_dom.scope,
                 sections=[(s.letter, s.title) for s in progress.sections],
                 slug=proj.entry.name,

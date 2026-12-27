@@ -40,7 +40,7 @@ def test_task_create_wrapper_forwards_blocked_by_affects_files_story_id() -> Non
         row_id = 1
         task_id = "T-001"
 
-    def fake_service_create(session, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_service_create(session, **kwargs):
         captured.update(kwargs)
         return _FakeTask()
 

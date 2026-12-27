@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
@@ -17,9 +17,11 @@ from cod_doc.services.assist_service import (
     gaps,
     policy,
     sessions,
+    store,
     turn_start,
 )
 from cod_doc.services.assist_service import serialize as ser
+from tests._json import as_json
 from tests.services.test_assist_turn_start import (
     NOW,
     Q1,
@@ -32,8 +34,10 @@ factory, pid, s = base.factory, base.pid, base.s
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
+
+def test_dicts_are_json_serializable(s: Session, pid: ProjectId) -> None:
     ticket = turn_start(
         s, pid, text="Привет", mode=AssistMode.DISCUSS, caller=WRITER, target=Q1, cfg=_cfg(),
         now=NOW,
@@ -50,7 +54,7 @@ def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
     turn = s.scalars(select(AssistTurnModel)).one()
     dicts = {
         "session": ser.session_to_dict(view.session),
-        "turn": ser.turn_to_dict(sessions.store.to_turn(turn)),
+        "turn": ser.turn_to_dict(store.to_turn(turn)),
         "message": ser.message_to_dict(view.messages[0]),
         "view": ser.view_to_dict(view),
         "context_item": ser.context_item_to_dict(view.context[0]),
@@ -70,7 +74,7 @@ def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
         "payload",
         "created_at",
     }
-    shapes = {
+    shapes: dict[str, Any] = {
         "session": ser.SessionPayload,
         "turn": ser.TurnPayload,
         "message": ser.MessagePayload,
@@ -88,5 +92,5 @@ def test_dicts_are_json_serializable(s: Session, pid: int) -> None:
         required = {k for k in shape.__required_keys__ if "NotRequired" not in str(hints[k])}
         assert required <= keys <= set(hints), name
     assert "body" not in dicts["context_item"]
-    assert dicts["session"]["target_kind"] == "question"
-    assert dicts["gap_card"]["gaps"], "у Q-001 без источников есть пробелы"
+    assert as_json(dicts)["session"]["target_kind"] == "question"
+    assert as_json(dicts)["gap_card"]["gaps"], "у Q-001 без источников есть пробелы"

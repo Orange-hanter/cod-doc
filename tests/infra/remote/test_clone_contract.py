@@ -33,7 +33,7 @@ def test_scn_082_clone_through_the_transport(remote_url: str, tmp_path: Path) ->
         from tests.infra.remote._https_server import grant
 
         with transactional(a.sf) as s:
-            grant(s.get_one(ProjectModel, a.project_id).uid)
+            grant(s.get_one(ProjectModel, a.project_id).uid or "")
     r.make_task(a, "DEM-001")
     first = push.push(a.sf, r.SLUG, author=r.AUTHOR, store=store)
     assert first.snapshot == first.head

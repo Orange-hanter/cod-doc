@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
-from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType
+from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType, saved_row_id
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
@@ -36,12 +36,14 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 SLUG = "prop-demo"
 _ARGS: dict[str, Any] = {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "new.md"}
 
 
 @pytest.fixture
-def stand(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, sessionmaker]]:  # type: ignore[no-untyped-def]
+def stand(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, sessionmaker]]:
     repo = tmp_path / SLUG
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"
@@ -67,7 +69,7 @@ def stand(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, sessionmaker
         session.flush()
         doc = doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="guide",
             title="Guide",
             type=DocumentType.GUIDE,
@@ -89,7 +91,7 @@ def stand(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, sessionmaker
         )
         question_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Док или код?",
             question="Символ исчез.",
             author="agent:curator",
@@ -103,7 +105,7 @@ def stand(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, sessionmaker
         engine.dispose()
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(SLUG)
     assert row is not None and row.row_id is not None
     return row.row_id
@@ -137,7 +139,7 @@ def _body(factory: sessionmaker) -> str:
         )
 
 
-def test_the_page_shows_the_diff_rationale_and_curator_questions(stand) -> None:  # type: ignore[no-untyped-def]
+def test_the_page_shows_the_diff_rationale_and_curator_questions(stand) -> None:
     client, factory = stand
     approval_id = _propose(factory)
 
@@ -152,7 +154,7 @@ def test_the_page_shows_the_diff_rationale_and_curator_questions(stand) -> None:
     assert "Док или код?" in r.text
 
 
-def test_approve_applies_the_patch_and_reports_it(stand) -> None:  # type: ignore[no-untyped-def]
+def test_approve_applies_the_patch_and_reports_it(stand) -> None:
     client, factory = stand
     approval_id = _propose(factory)
 
@@ -164,7 +166,7 @@ def test_approve_applies_the_patch_and_reports_it(stand) -> None:  # type: ignor
     assert f"/proposals/{approval_id}/approve" not in r.text
 
 
-def test_deny_keeps_the_text_and_stores_the_reason(stand) -> None:  # type: ignore[no-untyped-def]
+def test_deny_keeps_the_text_and_stores_the_reason(stand) -> None:
     client, factory = stand
     approval_id = _propose(factory)
 
@@ -181,7 +183,7 @@ def test_deny_keeps_the_text_and_stores_the_reason(stand) -> None:  # type: igno
     assert denied is not None and denied.decision_comment == "ссылка верная"
 
 
-def test_a_stale_patch_says_so_and_writes_nothing(stand) -> None:  # type: ignore[no-untyped-def]
+def test_a_stale_patch_says_so_and_writes_nothing(stand) -> None:
     client, factory = stand
     approval_id = _propose(factory)
     with transactional(factory) as session:
@@ -202,7 +204,7 @@ def test_a_stale_patch_says_so_and_writes_nothing(stand) -> None:  # type: ignor
     assert "Человек переписал" in _body(factory)
 
 
-def test_an_unknown_proposal_is_404(stand) -> None:  # type: ignore[no-untyped-def]
+def test_an_unknown_proposal_is_404(stand) -> None:
     client, _factory = stand
 
     r = client.post(f"/p/{SLUG}/proposals/nope/approve")
@@ -211,7 +213,7 @@ def test_an_unknown_proposal_is_404(stand) -> None:  # type: ignore[no-untyped-d
 
 
 @pytest.mark.parametrize(("handle", "author"), [("dakh", "human:dakh"), ("", "human:web")])
-def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> None:  # type: ignore[no-untyped-def]
+def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> None:
     """ASI-039: ревизия применённой правки — от владельца OIDC-сессии, а не от общего автора."""
     client, factory = stand
     approval_id = _propose(factory)
@@ -233,7 +235,7 @@ def test_approve_is_signed_by_session_owner(stand, handle: str, author: str) -> 
 
 
 @pytest.mark.parametrize(("handle", "author"), [("dakh", "human:dakh"), ("", "human:web")])
-def test_approve_uses_session_handle(stand, handle: str, author: str) -> None:  # type: ignore[no-untyped-def]
+def test_approve_uses_session_handle(stand, handle: str, author: str) -> None:
     """ASI-055: решение подписано владельцем сессии (``resolved_by``), без неё — ``human:web``."""
     client, factory = stand
     approval_id = _propose(factory)
@@ -269,7 +271,7 @@ def _chip(label: str, count: int, source: str, *, active: bool = False) -> str:
     return f'<a class="{cls}" href="{href}"{current}>{label} <span class="l-filter-count">{count}</span></a>'
 
 
-def test_source_filter_chips(stand) -> None:  # type: ignore[no-untyped-def]
+def test_source_filter_chips(stand) -> None:
     client, factory = stand
     curator_id = _propose(factory)
     assist_id = _propose_assist(factory)
@@ -380,7 +382,7 @@ def test_queue_fragment_uses_registry_root(
 ) -> None:
     """DEBT-070: ``root_path`` от другой машины — очередь строится по пути реестра."""
 
-    def detach(s: Any, pid: int) -> None:
+    def detach(s: Any, pid: ProjectId) -> None:
         row = s.get(ProjectModel, pid)
         row.root_path = str(tmp_path / "gone")
 
@@ -425,7 +427,7 @@ def test_queue_rows_have_no_assist_attrs_when_off(
 def test_finding_panel_chip_is_title(demo_client: TestClient) -> None:
     """Вход со строки находки: чип предмета — заголовок, а не uid (человеку uid ни о чём)."""
 
-    def seed(s: Any, pid: int) -> str:
+    def seed(s: Any, pid: ProjectId) -> str:
         finding_service.ingest_findings(
             s, project_id=pid, source_run_id="t",
             seeds=[finding_service.FindingSeed(

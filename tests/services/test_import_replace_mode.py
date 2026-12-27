@@ -29,6 +29,8 @@ from tests._scope import only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 THREE_SECTIONS = """---
 title: Master
 type: guide
@@ -82,7 +84,7 @@ def _sha(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
         ProjectEntity(slug="demo", title="Demo", root_path="/tmp/demo", config={})
@@ -96,7 +98,7 @@ def _seed_project(session: Session) -> int:
 
 def _import(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     raw: str,
     *,
     replace: bool = False,
@@ -130,7 +132,7 @@ def _file_anchors(raw: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 
 
-def test_default_mode_keeps_the_orphan_and_says_so(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_default_mode_keeps_the_orphan_and_says_so(engine_with_schema) -> None:
     """`doc import` stays additive — but stops being silent about it.
 
     Dropping a DB section because someone handed the importer a partial file
@@ -153,7 +155,7 @@ def test_default_mode_keeps_the_orphan_and_says_so(engine_with_schema) -> None: 
         assert report.to_dict()["orphan_sections"] == ["context-map"]
 
 
-def test_replace_mode_deletes_the_section_that_left_the_file(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_mode_deletes_the_section_that_left_the_file(engine_with_schema) -> None:
     """The regression, end to end: import, drop a heading, re-import, gone."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -170,7 +172,7 @@ def test_replace_mode_deletes_the_section_that_left_the_file(engine_with_schema)
         assert "context-map" not in _anchors(session, doc_id)
 
 
-def test_replace_mode_brings_db_order_to_file_order(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_mode_brings_db_order_to_file_order(engine_with_schema) -> None:
     """The second half of the bug: appended sections landed at the end.
 
     `Snapshot` sits between `Executive Summary` and `Validation` in the file,
@@ -203,7 +205,7 @@ def test_replace_mode_brings_db_order_to_file_order(engine_with_schema) -> None:
         ] == [0, 1, 2]
 
 
-def test_replace_mode_makes_the_rendered_body_match_the_file(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_mode_makes_the_rendered_body_match_the_file(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id = _seed_project(session)
@@ -218,7 +220,7 @@ def test_replace_mode_makes_the_rendered_body_match_the_file(engine_with_schema)
     assert body.index("Fresh snapshot.") < body.index("Validation text.")
 
 
-def test_replace_mode_is_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_mode_is_idempotent(engine_with_schema) -> None:
     """A second replace over the same file must find nothing to do."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -238,7 +240,7 @@ def test_replace_mode_is_idempotent(engine_with_schema) -> None:  # type: ignore
 # --------------------------------------------------------------------------- #
 
 
-def test_replace_mode_leaves_a_trace(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_mode_leaves_a_trace(engine_with_schema) -> None:
     """ADO-040: the deletion and the reorder are both write-paths."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -259,7 +261,7 @@ def test_replace_mode_leaves_a_trace(engine_with_schema) -> None:  # type: ignor
     assert reordered.payload["moved"]
 
 
-def test_a_db_authored_section_is_not_an_orphan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_a_db_authored_section_is_not_an_orphan(engine_with_schema) -> None:
     """Only level-2 sections count: `## ` is all `parse_markdown` can produce.
 
     A section at another level was authored in the DB and the file was never
@@ -290,7 +292,7 @@ def test_a_db_authored_section_is_not_an_orphan(engine_with_schema) -> None:  # 
         assert "db-only" in _anchors(session, doc_id)
 
 
-def test_replace_on_a_brand_new_document_reports_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_on_a_brand_new_document_reports_nothing(engine_with_schema) -> None:
     """The create path has no DB sections to orphan — the fields stay empty."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -357,7 +359,7 @@ Summary text.
 """
 
 
-def _seed_scenario_doc(session: Session, project_id: int) -> tuple[int, int]:
+def _seed_scenario_doc(session: Session, project_id: ProjectId) -> tuple[int, int]:
     """Document with one file-derived section and one hand-anchored one."""
     first = _import(session, project_id, ONE_SECTION_ONLY)
     doc_id = first.document.row_id
@@ -377,7 +379,7 @@ def _seed_scenario_doc(session: Session, project_id: int) -> tuple[int, int]:
     return doc_id, section.row_id
 
 
-def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema) -> None:
     """ADO-213: the file has the heading, so the section is in the file.
 
     Anchor-only identity called it missing, because `_slugify` of the heading
@@ -396,7 +398,7 @@ def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema) -> None:  #
         assert report.deleted_sections == []
 
 
-def test_replace_patches_a_hand_authored_anchor_in_place(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_patches_a_hand_authored_anchor_in_place(engine_with_schema) -> None:
     """ADO-213: matched by heading, so patched — never deleted and re-added.
 
     The delete-and-recreate path detached the revision lineage (`revision
@@ -428,7 +430,7 @@ def test_replace_patches_a_hand_authored_anchor_in_place(engine_with_schema) -> 
         )
 
 
-def test_replace_refuses_to_empty_a_document_from_a_sectionless_file(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_refuses_to_empty_a_document_from_a_sectionless_file(engine_with_schema) -> None:
     """ADO-213: a truncated write is indistinguishable from "the body is empty".
 
     `click.Path(exists=True)` happily accepts a zero-byte file, and a
@@ -453,7 +455,7 @@ def test_replace_refuses_to_empty_a_document_from_a_sectionless_file(engine_with
         assert _anchors(session, doc_id) == _file_anchors(THREE_SECTIONS)
 
 
-def test_replace_with_force_empties_the_document_when_asked(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_replace_with_force_empties_the_document_when_asked(engine_with_schema) -> None:
     """The refusal is a floor, not a wall: `force=True` is the way through."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -467,7 +469,7 @@ def test_replace_with_force_empties_the_document_when_asked(engine_with_schema) 
         assert _anchors(session, doc_id) == []
 
 
-def test_reorder_leaves_a_section_the_file_cannot_carry_where_it_is(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reorder_leaves_a_section_the_file_cannot_carry_where_it_is(engine_with_schema) -> None:
     """ADO-213: sorting *all* rows pushed a level-3 section to the document tail.
 
     That is a content move — it changes what `document_body` renders — made on

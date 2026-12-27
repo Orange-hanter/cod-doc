@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from cod_doc.config import Config, ProjectEntry
 from cod_doc.infra.models import (
     ActivityEventModel,
     ADRModel,
@@ -26,6 +27,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import activity_service
 from cod_doc.services import relation_service as rs
 from cod_doc.services.relation_service import RelationError, RelationTypeSpec
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -122,7 +124,7 @@ class W:
         )
         self.s.flush()
 
-    def relate(self, a: str, t: str, b: str, **kw: object):  # type: ignore[no-untyped-def]
+    def relate(self, a: str, t: str, b: str, **kw: Any):
         return rs.relate(
             self.s, project_id=self.pid, from_ref=a, type=t, to_ref=b, author=AUTHOR, **kw
         )
@@ -142,7 +144,7 @@ class W:
 
 
 @pytest.fixture
-def w(engine_with_schema: Engine, tmp_path: Path):  # type: ignore[no-untyped-def]
+def w(engine_with_schema: Engine, tmp_path: Path):
     with Session(engine_with_schema) as s:
         yield W(s, tmp_path)
 
@@ -158,7 +160,7 @@ def test_trigger_see_also_is_relates_to_with_event_and_revision(w: W) -> None:
     ).one()
     rev = w.s.scalars(select(RevisionModel).where(RevisionModel.entity_id == story.row_id)).all()
     assert any("relation.added" in r.diff for r in rev)
-    payload = (
+    payload = as_json(
         w.s.scalars(select(ActivityEventModel).where(ActivityEventModel.kind == "relation.added"))
         .one()
         .payload
@@ -288,6 +290,26 @@ def test_design_file_must_exist_in_checkout(w: W, tmp_path: Path) -> None:
     )
 
 
+def test_design_file_is_looked_up_under_registry_root(w: W, tmp_path: Path) -> None:
+    """COR-013: на сервере ``root_path`` — путь другой машины, копия лежит по реестру."""
+    root = tmp_path / "server"
+    (root / ".git").mkdir(parents=True)
+    (root / "ui.pen").write_text("{}", encoding="utf-8")
+    Config.load().add_project(ProjectEntry(name="p", path=str(root)))
+    w.s.get_one(ProjectModel, w.pid).root_path = str(tmp_path / "nowhere")
+    w.relate("story:US-007", "designed_in", "design:ui.pen#n1")
+    with pytest.raises(RelationError, match=r"файла 'gone\.pen' нет в рабочей копии"):
+        w.relate("story:US-007", "designed_in", "design:gone.pen#n1")
+    assert rs.verify(w.s, project_id=w.pid).broken == []
+
+    # Строка мимо `relate` (синхронизация): файл за корнем есть, но проверка его не выдаёт.
+    (tmp_path / "out.pen").write_text("{}", encoding="utf-8")
+    row = w.s.scalars(select(RelationModel)).one()
+    row.to_key = "../out.pen#n1"
+    assert len(rs.verify(w.s, project_id=w.pid).broken) == 1
+    assert row.broken_reason == "file_not_found"
+
+
 def test_design_without_checkout_behaves_like_code(w: W) -> None:
     """COR-013: без ``.git`` под корнем ``relate`` не судит, ``relation_verify`` строг."""
     for ref in ("design:gone.pen#n1", "code:gone.py::f"):
@@ -390,8 +412,9 @@ def test_relations_labels_and_counts(w: W) -> None:
 
 def test_define_type_flow(w: W) -> None:
     spec = RelationTypeSpec("mitigates", "mitigated_by", ["story"], ["adr"])
-    rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)
-    assert rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)  # повтор — no-op
+    defined = rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)
+    # повтор — no-op
+    assert rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR) == defined
     w.s.add(ADRModel(project_id=w.pid, adr_id="ADR-001", title="a", uid=_uid()))
     w.s.flush()
     edge = w.relate("adr:ADR-001", "mitigated_by", "story:US-007")

@@ -40,7 +40,7 @@ def _seed(session) -> tuple[int, int, int]:
 
 def test_task_create_with_same_idempotency_key_returns_cached(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     _idempotency.clear()
     factory = make_session_factory(engine_with_schema)
@@ -80,7 +80,7 @@ def test_task_create_with_same_idempotency_key_returns_cached(
 
 def test_different_idempotency_keys_create_separate_tasks(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     _idempotency.clear()
     factory = make_session_factory(engine_with_schema)
@@ -117,7 +117,7 @@ def test_different_idempotency_keys_create_separate_tasks(
 
 def test_no_idempotency_key_does_not_cache(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Без idempotency_key duplicate-guard от title по-прежнему работает."""
     _idempotency.clear()

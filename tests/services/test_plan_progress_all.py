@@ -19,14 +19,17 @@ import pytest
 from sqlalchemy import event, select
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.services import plan_service as plans
 from cod_doc.services import task_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
+
 
 _T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -44,7 +47,9 @@ _SEED: dict[str, dict[str, dict[str, list[str]]]] = {
 }
 
 
-def _seed_project(session: Session, slug: str, plan_map: dict[str, dict[str, list[str]]]) -> int:
+def _seed_project(
+    session: Session, slug: str, plan_map: dict[str, dict[str, list[str]]]
+) -> ProjectId:
     project = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     project.created = _T0
     project.updated = _T0
@@ -87,13 +92,13 @@ def _seed_project(session: Session, slug: str, plan_map: dict[str, dict[str, lis
                 )
                 model = session.get(TaskModel, task.row_id)
                 assert model is not None
-                model.status = status
+                model.status = as_json(status)
     session.flush()
-    return int(project.row_id)
+    return ProjectId(project.row_id)
 
 
 @pytest.fixture
-def seeded(engine_with_schema: Engine) -> tuple[sessionmaker[Session], dict[str, int]]:
+def seeded(engine_with_schema: Engine) -> tuple[sessionmaker[Session], dict[str, ProjectId]]:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         ids = {slug: _seed_project(session, slug, plan_map) for slug, plan_map in _SEED.items()}
@@ -214,10 +219,10 @@ def test_section_progress_single_query(engine_with_schema: Engine) -> None:
             },
         )
 
-    def sections_of(pid: int) -> Any:
+    def sections_of(pid: ProjectId) -> Any:
         return lambda s: plans.section_progress_for_project(s, pid)
 
-    def progress_of(pid: int) -> Any:
+    def progress_of(pid: ProjectId) -> Any:
         return lambda s: plans.progress_for_project(s, pid, by_section=True)
 
     assert _count_statements(engine_with_schema, factory, sections_of(one)) == 1

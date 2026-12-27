@@ -11,6 +11,7 @@
   {% endcall %}
 {%- endmacro -%}
 {% block title %}{{ plan.scope }} · {{ project.name }} — COD-DOC{% endblock %}
+{% block head_extra %}<script defer src="{{ static_url('cod_doc_timeline.js') }}"></script>{% endblock %}
 {% block content %}
 <nav class="crumbs">
   <a href="/">Проекты</a> /
@@ -75,12 +76,15 @@
 
 <section class="overview-block" id="timeline">
   <h2>Timeline</h2>
-  {#- ADO-137 / RFC 36 §3.5: секции × время. Факт — created → completed_at,
-      открытым задачам — прогноз очереди проекта. План — пакет работ, не спринт. #}
-  <p class="muted">Факт — от заведения до закрытия задачи; открытые задачи — прогноз, когда до них дойдёт очередь
-    проекта (<a href="/p/{{ project.name }}/roadmap">дорожная карта</a>). Даты прогноза — не сроки.</p>
+  {#- ADO-137, COR-055 / RFC 36 §3.5: секции × время. План — пакет работ, не спринт. #}
+  <p class="muted">Факт — время в статусе «в работе» по журналу, вместе с простоем; открытые задачи — прогноз, когда до
+    них дойдёт очередь проекта (<a href="/p/{{ project.name }}/roadmap">дорожная карта</a>). Даты прогноза — не сроки.</p>
   {%- if timeline.cycle %}<p class="warn">Прогноза нет: {{ timeline.cycle }}</p>{% endif %}
-  {% with chart=timeline.chart, open_rows=True %}{% include "_frag/roadmap_chart.html" %}{% endwith %}
+  {%- if timeline.view.groups %}
+  {% with view=timeline.view, group_name="Секция", range="all", can_hide=False %}{% include "_frag/timeline.html" %}{% endwith %}
+  {%- else %}
+  <p class="muted">Задач для шкалы нет: в плане только backlog и отменённые.</p>
+  {%- endif %}
 </section>
 
 <section class="overview-block">

@@ -28,6 +28,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -68,7 +69,7 @@ def _visible_text(html: str) -> str:
 
 
 @pytest.fixture
-def seeded_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def seeded_client(tmp_path: Path, migrate_db):
     """Проект с задачей, у которой есть история: create → in_progress → done."""
     repo = tmp_path / "dt-demo"
     (repo / ".cod-doc").mkdir(parents=True)
@@ -97,7 +98,7 @@ def seeded_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="dt-plan", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="dt-plan", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -105,7 +106,7 @@ def seeded_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Section A",
                 slug="section-a",
@@ -116,7 +117,7 @@ def seeded_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
 
         t = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Задача с историей",
@@ -166,7 +167,7 @@ def _pages(slug: str, task_id: str) -> list[str]:
     ]
 
 
-def test_no_page_renders_a_raw_datetime_repr(seeded_client) -> None:  # type: ignore[no-untyped-def]
+def test_no_page_renders_a_raw_datetime_repr(seeded_client) -> None:
     client, slug, task_id = seeded_client
     offenders: list[str] = []
 
@@ -187,7 +188,7 @@ def test_no_page_renders_a_raw_datetime_repr(seeded_client) -> None:  # type: ig
     )
 
 
-def test_no_page_shows_iso_t_in_visible_text(seeded_client) -> None:  # type: ignore[no-untyped-def]
+def test_no_page_shows_iso_t_in_visible_text(seeded_client) -> None:
     client, slug, task_id = seeded_client
     offenders: list[str] = []
 
@@ -203,7 +204,7 @@ def test_no_page_shows_iso_t_in_visible_text(seeded_client) -> None:  # type: ig
     )
 
 
-def test_the_seed_actually_renders_dates(seeded_client) -> None:  # type: ignore[no-untyped-def]
+def test_the_seed_actually_renders_dates(seeded_client) -> None:
     """Инвариант выше был бы вечнозелёным, если бы страницы печатали одни прочерки."""
     client, slug, _task_id = seeded_client
     text = client.get(f"/p/{slug}/revisions").text
