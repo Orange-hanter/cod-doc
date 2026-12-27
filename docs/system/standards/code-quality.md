@@ -37,7 +37,7 @@ related_docs:
 
 | Правило | Причина отказа |
 |---|---|
-| mypy `disallow_any_explicit` | 502 ошибки: `dict[str, Any]` — легитимная форма MCP/JSON-payload'ов. Пересмотр — только вместе с типизацией payload'ов через TypedDict |
+| mypy `disallow_any_explicit` | Срабатывает и там, где `Any` пришёл из чужой библиотеки: на каждом `class X(BaseModel)` и `mcp: FastMCP`. Явный `Any` вместо него ограничивает `tests/services/test_explicit_any_ceiling.py`: потолок по файлам, только вниз; на 2026-12-26 — 12 упоминаний в 5 файлах (было 1276 в 224). Вместо `Any`: `TypedDict` для своих ответов, pydantic для чужого ввода, `JsonObject` (`domain/json_types.py`) для произвольного JSON, `object` там, где значение только передают дальше |
 | mypy `redundant-expr` | 38 срабатываний в 19 файлах (2026-12-27), больше всего — 13 — в `services/validation/structural.py`: по аннотациям эти `isinstance` лишние, а защищают они от нетипизированного ввода |
 | `PLR0913` (много аргументов) | 97 нарушений: keyword-only сигнатуры сервисов (`task_service.create` и т.п.) — осознанный house style, а порог, пропускающий текущий код, бессмыслен |
 | `ARG` (неиспользуемые аргументы) | Шум на интерфейсных реализациях (click-callbacks, event-listeners, протоколы) |
@@ -49,6 +49,9 @@ related_docs:
 [tool.ruff.lint.per-file-ignores]` зафиксирован список файлов-нарушителей:
 **ANN401 — 40 мест · PLR2004 — 39 · C901 — 14 функций · PERF401 — 25**
 (это те, чей авто-фикс ruff счёл небезопасным).
+
+С 2026-12-26 исключений ANN401 нет: возвращать их запрещает
+`tests/services/test_explicit_any_ceiling.py`.
 
 Правила ratchet'а:
 
@@ -88,5 +91,7 @@ related_docs:
 
 | Версия | Дата | Изменение |
 |---|---|---|
-| 1.1 | 2026-12-27 | DEBT-080: семь кодов mypy сверх `strict`, отказ от `redundant-expr`; DEBT-084: `tests/` под mypy |
+| 1.3 | 2026-12-27 | DEBT-084: `tests/` под mypy (#404) |
+| 1.2 | 2026-12-27 | DEBT-080: семь кодов mypy сверх `strict`, отказ от `redundant-expr` (#403) |
+| 1.1 | 2026-12-26 | Явный `Any` ограничен потолком по файлам, исключения ANN401 сняты (DEBT-083, #389) |
 | 1.0 | 2026-08-25 | Первая редакция: ANN/C901/PLR2004/RET/PERF/PTH + mypy warn_unreachable/disallow_any_unimported, ratchet-механика |
