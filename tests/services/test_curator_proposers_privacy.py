@@ -6,12 +6,18 @@ from typing import TYPE_CHECKING
 
 import pytest
 from click.testing import CliRunner
+from sqlalchemy import text
 
 from cod_doc.cli import main
 from cod_doc.config import Config
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import curator_proposers, llm_privacy, repo_index_service
+from cod_doc.services import (
+    curator_proposers,
+    llm_privacy,
+    repo_index_service,
+)
+from tests._json import as_json
 from tests.services.test_curator_link_proposer import FakeModel
 
 if TYPE_CHECKING:
@@ -104,5 +110,39 @@ def test_closed_candidates_do_not_crowd_out_open_ones() -> None:
     policy = llm_privacy.load_policy(None, extra_ignore=["secret/**"])
     closed = [f"secret/f{i}.py" for i in range(cp.MAX_CANDIDATES)]
     opened = [f"src/f{i}.py" for i in range(cp.MAX_CANDIDATES)]
-    got = cp._open_candidates(policy, closed + opened, doc=False)
+    got = cp._open_code(policy, closed + opened)
     assert got == opened[: cp.MAX_CANDIDATES]
+
+
+def _relabel(factory: sessionmaker, doc_key: str, label: str) -> None:
+    # Мимо ORM: метка, которой эта версия не знает, приходит только так.
+    with transactional(factory) as session:
+        done = session.execute(
+            text("UPDATE document SET sensitivity = :s WHERE doc_key = :k"),
+            {"s": label, "k": doc_key},
+        )
+        assert as_json(done).rowcount == 1
+
+
+@pytest.mark.parametrize("label", ["restricted", "top-secret"])
+@pytest.mark.parametrize("ignore", [None, ()])
+def test_restricted_doc_is_not_sent(project, label, ignore) -> None:
+    """DEBT-093: метка закрывает текст секции и без правил llm-ignore."""
+    _relabel(project, "alpha", label)
+    model = FakeModel()
+
+    stats = _run(project, model, ignore)
+
+    assert model.prompts == []
+    assert stats.reported == [{"kind": "link", "ref": "alpha#setup", "reason": "restricted"}]
+
+
+@pytest.mark.parametrize("label", ["restricted", "top-secret"])
+def test_restricted_candidate_is_not_offered(project, label) -> None:
+    _relabel(project, "guides/install-guide", label)
+    model = FakeModel()
+
+    stats = _run(project, model, None)
+
+    assert model.prompts == []
+    assert stats.reported == [{"kind": "link", "ref": "alpha#setup", "reason": "нет кандидатов"}]

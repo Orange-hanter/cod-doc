@@ -30,6 +30,7 @@ from cod_doc.infra.models.structure import (
 from cod_doc.services import (
     activity_service,
     adr_service,
+    doc_privacy,
     doc_service,
     entity_ref,
     finding_service,
@@ -287,15 +288,7 @@ def _gate_target(ctx: ReadContext, kind: str, key: str) -> None:
 def _blocked_docs(ctx: ReadContext, keys: Collection[str]) -> set[str]:
     """Ключи документов из списка, которые читать нельзя: ignore, restricted или удалён из БД
     (остался в индексе поиска — его sensitivity не установить)."""
-    rows = ctx.session.execute(
-        select(DocumentModel.doc_key, DocumentModel.sensitivity).where(
-            DocumentModel.project_id == ctx.project_id, DocumentModel.doc_key.in_(keys)
-        )
-    ).all()
-    open_ = {k for k, sens in rows if sens in lens_context.OPEN_SENSITIVITIES}
-    return {
-        k for k in keys if k not in open_ or llm_privacy.is_ignored(ctx.policy, f"document:{k}")
-    }
+    return doc_privacy.closed_keys(ctx.session, ctx.project_id, keys, ctx.policy)
 
 
 def _gate_refs(ctx: ReadContext, refs: Sequence[str]) -> None:
