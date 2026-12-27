@@ -12,7 +12,7 @@ import hashlib
 import hmac
 import json
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -22,8 +22,10 @@ from sqlalchemy.exc import IntegrityError
 from cod_doc.config import Config
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel
+from cod_doc.infra.models.access import ActorModel
 from cod_doc.services import access_service as acc
 from cod_doc.services import oidc_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -34,7 +36,7 @@ if TYPE_CHECKING:
 ADMIN = "human:root"
 SUB = "sub-alice-1"
 
-_DISCOVERY = {
+_DISCOVERY: dict[str, Any] = {
     "authorization_endpoint": "https://idp.example/authorize",
     "token_endpoint": "https://idp.example/token",
     "userinfo_endpoint": "https://idp.example/userinfo",
@@ -42,7 +44,7 @@ _DISCOVERY = {
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> Iterator[sessionmaker]:  # type: ignore[type-arg]
+def store(tmp_path: Path) -> Iterator[sessionmaker]:
     url = f"sqlite:///{tmp_path / 'access.db'}"
     acc.init_store(url)
     factory = acc.open_store(url)
@@ -51,7 +53,7 @@ def store(tmp_path: Path) -> Iterator[sessionmaker]:  # type: ignore[type-arg]
     acc._ENGINES.clear()
 
 
-def _link_alice(factory: sessionmaker) -> None:  # type: ignore[type-arg]
+def _link_alice(factory: sessionmaker) -> None:
     with transactional(factory) as s:
         acc.add_member(s, handle="alice", project_uid="p1", role="admin", author=ADMIN)
         acc.oidc_link(s, handle="alice", sub=SUB, author=ADMIN)
@@ -79,7 +81,7 @@ def test_client_secret_is_declared_secret() -> None:
 # --- привязка и вход -----------------------------------------------------------
 
 
-def test_link_then_login_by_sub(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_link_then_login_by_sub(store: sessionmaker) -> None:
     _link_alice(store)
     with store() as s:
         identity = acc.authenticate_by_sub(s, SUB)
@@ -91,7 +93,7 @@ def test_link_then_login_by_sub(store: sessionmaker) -> None:  # type: ignore[ty
     assert identity.authors["alice"] == acc.KIND_HUMAN
 
 
-def test_unknown_and_unlinked_sub_rejected(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_unknown_and_unlinked_sub_rejected(store: sessionmaker) -> None:
     _link_alice(store)
     with store() as s:
         assert acc.authenticate_by_sub(s, "nobody") is None
@@ -99,7 +101,7 @@ def test_unknown_and_unlinked_sub_rejected(store: sessionmaker) -> None:  # type
         assert acc.authenticate_by_sub(s, SUB) is None
 
 
-def test_disabled_actor_rejected(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_disabled_actor_rejected(store: sessionmaker) -> None:
     _link_alice(store)
     with transactional(store) as s:
         acc.disable_actor(s, handle="alice", author=ADMIN)
@@ -107,7 +109,7 @@ def test_disabled_actor_rejected(store: sessionmaker) -> None:  # type: ignore[t
         assert acc.authenticate_by_sub(s, SUB) is None
 
 
-def test_agent_cannot_be_linked(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_agent_cannot_be_linked(store: sessionmaker) -> None:
     with transactional(store) as s:
         acc.add_member(s, handle="alice", project_uid="p1", role="admin", author=ADMIN)
         acc.add_agent(s, owner="alice", name="bot", author=ADMIN)
@@ -117,7 +119,7 @@ def test_agent_cannot_be_linked(store: sessionmaker) -> None:  # type: ignore[ty
             acc.oidc_link(s, handle="alice", sub="two words", author=ADMIN)
 
 
-def test_sub_taken_by_other_actor(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_sub_taken_by_other_actor(store: sessionmaker) -> None:
     with transactional(store) as s:
         acc.add_member(s, handle="alice", project_uid="p1", role="admin", author=ADMIN)
         acc.add_member(s, handle="bob", project_uid="p1", role="admin", author=ADMIN)
@@ -130,7 +132,7 @@ def test_sub_taken_by_other_actor(store: sessionmaker) -> None:  # type: ignore[
 
 def test_oidc_link_race_maps_integrity_error(
     store: sessionmaker, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[type-arg]
+) -> None:
     """Гонка: pre-check не видит параллельную транзакцию, UNIQUE индекс решает.
 
     Параллельную транзакцию имитируем боем ``flush`` на UNIQUE-индексе —
@@ -149,7 +151,7 @@ def test_oidc_link_race_maps_integrity_error(
         acc.oidc_link(s, handle="alice", sub="sub-race", author=ADMIN)
 
 
-def test_record_login_writes_event(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_record_login_writes_event(store: sessionmaker) -> None:
     _link_alice(store)
     with transactional(store) as s:
         acc.record_login(s, handle="alice", ip="203.0.113.5")
@@ -170,7 +172,7 @@ def test_session_roundtrip_and_tamper() -> None:
     assert payload is not None
     assert payload["handle"] == "alice"
     assert payload["actor_uid"] == "u1"
-    assert payload["exp"] > 0
+    assert as_json(payload)["exp"] > 0
     assert oidc_service.read_session(b"other-key".ljust(32, b"-"), value) is None
     assert oidc_service.read_session(key, value[:-2] + "xx") is None
     assert oidc_service.read_session(key, None) is None
@@ -235,7 +237,7 @@ def test_session_key_race_reads_winner(tmp_path: Path, monkeypatch: pytest.Monke
         ):
             stale_seen.append(key)
             return None  # гонка: строка в БД уже есть, мы её ещё не видим
-        return real_get(self, entity, key)  # type: ignore[arg-type,return-value]
+        return real_get(self, entity, key)  # type: ignore[arg-type]
 
     monkeypatch.setattr(OrmSession, "get", stale_first)
     try:
@@ -254,7 +256,7 @@ def test_discovery_cached_per_issuer(monkeypatch: pytest.MonkeyPatch) -> None:
 
     cfg = Config(oidc_issuer="https://idp.example")
     oidc_service._DISCOVERY_CACHE.clear()
-    monkeypatch.setattr(oidc_service.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "get", fake_get)
     try:
         assert oidc_service.discover(cfg) == _DISCOVERY
         assert oidc_service.discover(cfg) == _DISCOVERY
@@ -277,12 +279,12 @@ def test_signed_garbage_payload_rejected() -> None:
 
 
 def test_session_actor_alive_tracks_disable_and_unlink(
-    store: sessionmaker,  # type: ignore[type-arg]
+    store: sessionmaker,
 ) -> None:
     """F3 (ревью #282, раунд 4): сессия умирает вместе с актёром."""
     _link_alice(store)
     with store() as s:
-        uid = s.scalar(select(acc.ActorModel.uid).where(acc.ActorModel.handle == "alice"))
+        uid = s.scalar(select(ActorModel.uid).where(ActorModel.handle == "alice"))
     assert uid is not None
     assert oidc_service.session_actor_alive(store, uid)
     with transactional(store) as s:
@@ -346,35 +348,29 @@ def test_non_json_bodies_become_oidc_error(monkeypatch: pytest.MonkeyPatch) -> N
         oidc_client_secret="sec",
         oidc_redirect_uri="https://app.example/auth/oidc/callback",
     )
-    monkeypatch.setattr(
-        oidc_service.httpx, "get", lambda *a, **k: _fake_response(502, "<html>502</html>")
-    )
-    monkeypatch.setattr(
-        oidc_service.httpx, "post", lambda *a, **k: _fake_response(502, "bad gateway")
-    )
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _fake_response(502, "<html>502</html>"))
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _fake_response(502, "bad gateway"))
     # 502 от прокси: discover падает раньше разбора тела — по статусу
     with pytest.raises(oidc_service.OidcError, match="HTTP 502"):
         oidc_service.discover(cfg)
     with pytest.raises(oidc_service.OidcError, match="502"):
         oidc_service.exchange_code(cfg, _DISCOVERY, code="c", verifier="v")
     # 200 с HTML-телом — именно разбор: OidcError «не JSON», не JSONDecodeError
-    monkeypatch.setattr(
-        oidc_service.httpx, "get", lambda *a, **k: _fake_response(200, "<html>discovery</html>")
-    )
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _fake_response(200, "<html>discovery</html>"))
     with pytest.raises(oidc_service.OidcError, match="не JSON"):
         oidc_service.discover(cfg)
     # 200 с не-JSON телом — тот же разбор
-    monkeypatch.setattr(oidc_service.httpx, "post", lambda *a, **k: _fake_response(200, "not json"))
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _fake_response(200, "not json"))
     with pytest.raises(oidc_service.OidcError, match="не JSON"):
         oidc_service.exchange_code(cfg, _DISCOVERY, code="c", verifier="v")
     claims = {"sub": "s"}
     monkeypatch.setattr(
-        oidc_service.httpx,
+        httpx,
         "get",
         lambda *a, **k: _fake_response(200, json.dumps(claims, ensure_ascii=False)),
     )
     assert oidc_service.fetch_userinfo(_DISCOVERY, "at") == claims
-    monkeypatch.setattr(oidc_service.httpx, "get", lambda *a, **k: _fake_response(200, "<html>"))
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _fake_response(200, "<html>"))
     with pytest.raises(oidc_service.OidcError, match="не JSON"):
         oidc_service.fetch_userinfo(_DISCOVERY, "at")
 
@@ -387,13 +383,11 @@ def test_token_error_body_without_json_uses_status(monkeypatch: pytest.MonkeyPat
         oidc_client_secret="sec",
         oidc_redirect_uri="https://app.example/auth/oidc/callback",
     )
-    monkeypatch.setattr(
-        oidc_service.httpx, "post", lambda *a, **k: _fake_response(502, "<html>502</html>")
-    )
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _fake_response(502, "<html>502</html>"))
     with pytest.raises(oidc_service.OidcError, match="502"):
         oidc_service.exchange_code(cfg, _DISCOVERY, code="c", verifier="v")
     # JSON-массив (валидный JSON, но не объект) — статус, а не AttributeError
-    monkeypatch.setattr(oidc_service.httpx, "post", lambda *a, **k: _fake_response(400, "[1, 2]"))
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _fake_response(400, "[1, 2]"))
     with pytest.raises(oidc_service.OidcError, match="400"):
         oidc_service.exchange_code(cfg, _DISCOVERY, code="c", verifier="v")
 
@@ -413,7 +407,7 @@ def test_exchange_sends_code_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
         captured["data"] = data
         return _fake_response(200, '{"access_token": "at"}')
 
-    monkeypatch.setattr(oidc_service.httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "post", fake_post)
     assert oidc_service.exchange_code(cfg, _DISCOVERY, code="good", verifier="my-verifier") == "at"
     assert captured["data"]["code_verifier"] == "my-verifier"
     assert captured["data"]["code"] == "good"
@@ -421,7 +415,7 @@ def test_exchange_sends_code_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["url"] == "https://idp.example/token"
 
 
-def test_list_oidc_links(store: sessionmaker) -> None:  # type: ignore[type-arg]
+def test_list_oidc_links(store: sessionmaker) -> None:
     with transactional(store) as s:
         acc.add_member(s, handle="alice", project_uid="p1", role="admin", author=ADMIN)
         acc.add_member(s, handle="bob", project_uid="p1", role="admin", author=ADMIN)

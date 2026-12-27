@@ -12,6 +12,11 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
+
+# Иначе из worktree с `.venv` основного чекаута `cod_doc` берётся оттуда, и новые
+# колонки ветки в проверку молча не попадают.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 _CHECK = """
 import json, pathlib, sqlite3, sys

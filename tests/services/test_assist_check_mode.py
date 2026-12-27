@@ -26,12 +26,14 @@ from cod_doc.services import activity_service, approval_service, doc_service
 from cod_doc.services.assist_service import TargetRef, TurnResult, checks, turn
 from cod_doc.services.assist_service.checks import Remark
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.entities import AssistMessage
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
@@ -78,7 +80,7 @@ def _cfg() -> Config:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, mode: AssistMode
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, mode: AssistMode
 ) -> TurnResult:
     res = await turn(
         factory, pid, adapter=adapter, caller=WRITER, cfg=_cfg(), target=DOC, mode=mode,
@@ -92,22 +94,24 @@ def _remarks(res: TurnResult) -> list[AssistMessage]:
     return [m for m in res.messages if m.kind.value == "remark"]
 
 
-async def test_deterministic_remarks_without_llm(factory: sessionmaker[Session], pid: int) -> None:
+async def test_deterministic_remarks_without_llm(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     adapter = ScriptedAdapter([])  # любой вызов — ошибка
     res = await _turn(factory, pid, adapter, AssistMode.CHECK)
     assert res.stopped is AssistStopped.ERROR
     remarks = _remarks(res)
-    assert {m.payload["rule"] for m in remarks} == set(RULES)  # type: ignore[index]
-    assert all(m.payload["cites"] for m in remarks)  # type: ignore[index]
+    assert {as_json(m.payload)["rule"] for m in remarks} == set(RULES)
+    assert all(as_json(m.payload)["cites"] for m in remarks)
     # замечания записаны до первого вызова: модель уже получила их в промпте
     assert adapter.calls and all(r in adapter.calls[0]["messages"][1]["content"] for r in RULES)
     with transactional(factory, commit=False) as s:
-        (event,) = activity_service.list_events(s, pid, kind="assist.turn")["items"]
+        (event,) = as_json(activity_service.list_events(s, pid, kind="assist.turn"))["items"]
     assert event["payload"]["returned"]["remarks"] == len(remarks)
 
 
 async def test_remarks_precede_model_and_reach_prompt(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     adapter = ScriptedAdapter([json_action(READY), json_action(MODEL_REMARK)])
     res = await _turn(factory, pid, adapter, AssistMode.CHECK)
@@ -127,7 +131,7 @@ async def test_remarks_precede_model_and_reach_prompt(
 
 @pytest.mark.parametrize("mode", [AssistMode.DISCUSS, AssistMode.GENERATE])
 async def test_model_remarks_rejected_outside_check(
-    factory: sessionmaker[Session], pid: int, mode: AssistMode
+    factory: sessionmaker[Session], pid: ProjectId, mode: AssistMode
 ) -> None:
     adapter = ScriptedAdapter([json_action(READY), json_action(MODEL_REMARK)])
     res = await _turn(factory, pid, adapter, mode)
@@ -136,7 +140,7 @@ async def test_model_remarks_rejected_outside_check(
     assert BLOCK not in adapter.calls[0]["messages"][1]["content"]
 
 
-async def test_check_has_no_proposals(factory: sessionmaker[Session], pid: int) -> None:
+async def test_check_has_no_proposals(factory: sessionmaker[Session], pid: ProjectId) -> None:
     propose = {
         "action": "propose",
         "proposals": [
@@ -155,7 +159,7 @@ async def test_check_has_no_proposals(factory: sessionmaker[Session], pid: int) 
 
 
 async def test_remarks_reach_model_through_privacy(
-    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+    factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Замечание о закрытом источнике в промпт не идёт; секреты в тексте замаскированы."""
     with transactional(factory) as s:
@@ -183,12 +187,12 @@ async def test_remarks_reach_model_through_privacy(
     assert "x.masked" in sent and "hunter2pass" not in sent
     assert "x.closed" not in sent and "Тайный" not in sent
     assert "x.mentions" not in sent and "secret#a" not in sent
-    rules = {m.payload["rule"] for m in _remarks(res)[:3]}  # type: ignore[index]
+    rules = {as_json(m.payload)["rule"] for m in _remarks(res)[:3]}
     assert rules == {"x.closed", "x.masked", "x.mentions"}  # лента — человеку, не модели
     with transactional(factory, commit=False) as s:
         payload = s.scalars(
             select(ActivityEventModel.payload).where(ActivityEventModel.kind == "assist.turn")
         ).one()
     # замечание замаскировал первый рубеж: второй рубеж шлюза не сработал
-    assert payload["masked"] >= 1
+    assert as_json(payload)["masked"] >= 1
     assert payload["masked_guard"] == 0

@@ -19,6 +19,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -376,7 +377,7 @@ def md_doc_client(tmp_path: Path, migrate_db):
 
         doc = docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="modules/M1/spec",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -389,7 +390,7 @@ def md_doc_client(tmp_path: Path, migrate_db):
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="data-model",
             heading="Data Model",
             level=2,
@@ -400,7 +401,7 @@ def md_doc_client(tmp_path: Path, migrate_db):
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="api",
             heading="API",
             level=2,
@@ -481,11 +482,13 @@ def test_doc_show_does_not_smuggle_raw_html(md_doc_client) -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug("demo")
-        doc = docs.get(session, proj.row_id, "modules/M1/spec")
+        assert proj is not None
+        doc = docs.get(session, saved_row_id(proj), "modules/M1/spec")
+        assert doc is not None
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="evil",
             heading="Evil",
             level=2,

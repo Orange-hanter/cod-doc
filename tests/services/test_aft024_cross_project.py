@@ -88,7 +88,7 @@ def _project(session: Session, slug: str) -> _Proj:
     return _Proj(proj.row_id, plan.row_id, sec.row_id, task.row_id, doc.row_id, section.row_id)
 
 
-def _two_projects(engine_with_schema):  # type: ignore[no-untyped-def]
+def _two_projects(engine_with_schema):
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         a = _project(session, "a")
@@ -133,7 +133,7 @@ _DOC_MUTATIONS = {
 @pytest.mark.parametrize("mutation", sorted(_DOC_MUTATIONS))
 def test_doc_mutation_by_row_id_does_not_touch_another_projects_document(
     engine_with_schema, mutation
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """Мутация документа проекта A из проекта B — ``DocumentNotFoundError``,
     документ A (ключ, статус, секции и их тела) не меняется."""
     factory, a, b = _two_projects(engine_with_schema)
@@ -149,7 +149,7 @@ def test_doc_mutation_by_row_id_does_not_touch_another_projects_document(
         assert [(s.anchor, s.body) for s in sections] == [("intro", "body of a")]
 
 
-def test_doc_mutation_in_own_project_still_works(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_mutation_in_own_project_still_works(engine_with_schema) -> None:
     """Скоуп не ломает свою правку: патч секции своего документа проходит."""
     factory, a, _b = _two_projects(engine_with_schema)
     with transactional(factory) as session:
@@ -165,7 +165,7 @@ def test_doc_mutation_in_own_project_still_works(engine_with_schema) -> None:  #
         assert section.body == "edited"
 
 
-def test_doc_reads_by_row_id_hide_another_projects_document(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_reads_by_row_id_hide_another_projects_document(engine_with_schema) -> None:
     """Чтения по row_id из чужого проекта: документ и секция — None, секции — пусто."""
     factory, a, b = _two_projects(engine_with_schema)
     with transactional(factory) as session:
@@ -182,7 +182,7 @@ def test_doc_reads_by_row_id_hide_another_projects_document(engine_with_schema) 
 # --------------------------------------------------------------------------- #
 
 
-def test_task_docs_of_another_projects_task_are_invisible_and_immutable(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_docs_of_another_projects_task_are_invisible_and_immutable(engine_with_schema) -> None:
     """Документы задачи проекта A из проекта B: чтения пусты, put/revert —
     ``LookupError``; документ A не меняется."""
     factory, a, b = _two_projects(engine_with_schema)
@@ -237,11 +237,11 @@ def _leak_b_task_into_a_plan(session: Session, a: _Proj, b: _Proj) -> None:
     leaked = session.get(TaskModel, b.task_row)
     assert leaked is not None
     leaked.plan_id, leaked.section_id = a.plan, a.section
-    leaked.status = TaskStatus.DONE.value
+    leaked.status = TaskStatus.DONE
     session.flush()
 
 
-def test_list_for_plan_skips_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_plan_skips_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:
     factory, a, b = _two_projects(engine_with_schema)
     with transactional(factory) as session:
         _leak_b_task_into_a_plan(session, a, b)
@@ -249,7 +249,7 @@ def test_list_for_plan_skips_a_foreign_task_left_in_the_plan(engine_with_schema)
         assert [t.row_id for t in listed] == [a.task_row]
 
 
-def test_plan_totals_do_not_count_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_plan_totals_do_not_count_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:
     """Прогресс плана (views section_totals / plan_totals, миграция 0048) не
     считает чужую задачу: «1 из 1, 0 сделано», а не «2, 1 сделано»."""
     factory, a, b = _two_projects(engine_with_schema)
@@ -269,7 +269,7 @@ def test_plan_totals_do_not_count_a_foreign_task_left_in_the_plan(engine_with_sc
 # --------------------------------------------------------------------------- #
 
 
-def test_approval_task_refs_touch_only_tasks_of_the_requesting_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_approval_task_refs_touch_only_tasks_of_the_requesting_project(engine_with_schema) -> None:
     """Решение AFT-024: ``linked_task_refs`` — свободные ссылки (контракт
     разрешает ещё не существующие ID), не валидируются. Но побочный эффект
     — перевод задачи в ``in_review`` — касается только задачи проекта
@@ -317,7 +317,7 @@ def test_approval_task_refs_touch_only_tasks_of_the_requesting_project(engine_wi
 # --------------------------------------------------------------------------- #
 
 
-def test_link_suggestion_of_another_project_cannot_be_read_or_resolved(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_suggestion_of_another_project_cannot_be_read_or_resolved(engine_with_schema) -> None:
     """Предложение ссылки из секции проекта A: из проекта B его не видно ни
     чтением, ни списком, а reject/accept по ``row_id`` — «не найдено» и
     состояние не меняют."""
@@ -376,7 +376,7 @@ def test_link_suggestion_of_another_project_cannot_be_read_or_resolved(engine_wi
 # --------------------------------------------------------------------------- #
 
 
-def test_render_body_hides_another_projects_document(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_body_hides_another_projects_document(engine_with_schema) -> None:
     factory, a, b = _two_projects(engine_with_schema)
     with transactional(factory) as session:
         assert doc_service.render_body(session, a.doc, project_id=b.project) is None
@@ -384,7 +384,7 @@ def test_render_body_hides_another_projects_document(engine_with_schema) -> None
         assert own is not None and "body of a" in own
 
 
-def test_comments_of_another_project_cannot_be_read_changed_or_deleted(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_comments_of_another_project_cannot_be_read_changed_or_deleted(engine_with_schema) -> None:
     """Комментарий к документу проекта A: из проекта B его не видно, статус не
     меняется, удалить нельзя; на документ A из B комментарий не создать."""
     from cod_doc.services import comment_service as comments
@@ -418,7 +418,7 @@ def test_comments_of_another_project_cannot_be_read_changed_or_deleted(engine_wi
         ] == [cid]
 
 
-def test_comment_section_must_belong_to_the_comments_document(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_comment_section_must_belong_to_the_comments_document(engine_with_schema) -> None:
     """Секция комментария сверяется с документом и при явном ``anchor``."""
     from cod_doc.services import comment_service as comments
 

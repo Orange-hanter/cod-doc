@@ -8,22 +8,25 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.domain.entities import Priority, StoryLinkKind, StoryRelation, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import ActivityEventModel, PlanModel, RevisionModel, TaskModel
 from cod_doc.services import context_service, plan_service, story_service, task_service
 from cod_doc.services.plan_service import UnknownModuleError
 from cod_doc.services.serializers import task_to_dict
 from cod_doc.services.story_lookup import story_id_for_task
 from cod_doc.services.task_service import TaskRootError
+from tests._json import as_json
 from tests.services.test_plan_stream import AUTHOR, ensure, journal, proj  # noqa: F401
 from tests.services.test_story_sections import _make_story
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-Proj = tuple["Session", int]
+
+Proj = tuple["Session", ProjectId]
 
 
-def add(s: Session, pid: int, title: str = "t", **kw: Any) -> str:
+def add(s: Session, pid: ProjectId, title: str = "t", **kw: Any) -> str:
     return task_service.create(
         s, project_id=pid, title=title, type=TaskType.CHORE, priority=Priority.LOW, author=AUTHOR,
         **kw,
@@ -34,7 +37,7 @@ def row(s: Session, task_id: str) -> dict[str, Any]:
     pid = s.scalars(select(TaskModel.project_id).where(TaskModel.task_id == task_id)).one()
     task = task_service.get(s, task_id, project_id=pid)
     assert task is not None
-    return task_to_dict(task, session=s)
+    return as_json(task_to_dict(task, session=s))
 
 
 def home(s: Session, task_id: str) -> tuple[str, str | None, str | None]:
@@ -42,7 +45,7 @@ def home(s: Session, task_id: str) -> tuple[str, str | None, str | None]:
     return r["plan_scope"], r["module_key"], r["story_id"]
 
 
-def plan_section(s: Session, pid: int) -> dict[str, int]:
+def plan_section(s: Session, pid: ProjectId) -> dict[str, int]:
     plan = plan_service.create_plan(
         s, project_id=pid, scope="rfc-1", principle=None, author=AUTHOR, id_prefix="RFC"
     )
@@ -80,7 +83,7 @@ def test_module_root_is_support_work(proj: Proj) -> None:  # noqa: F811
 def test_plan_root_is_unchanged(proj: Proj) -> None:  # noqa: F811
     s, pid = proj
     _make_story(s, pid)  # без модуля: с планом он не нужен
-    where = plan_section(s, pid)
+    where: dict[str, Any] = plan_section(s, pid)
     assert home(s, add(s, pid, **where)) == ("rfc-1", None, None)
     assert home(s, add(s, pid, "t2", story_id="US-001", **where)) == ("rfc-1", None, "US-001")
     assert plan_service.get_by_scope(s, "stream", project_id=pid) is None

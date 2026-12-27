@@ -25,8 +25,10 @@ from cod_doc.services.task_service import DependencyNotFoundError, TaskNotFoundE
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -44,7 +46,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
 
 def _make(
     session: Session,
-    p: int,
+    p: ProjectId,
     pl: int,
     s: int,
     tid: str,
@@ -72,7 +74,7 @@ def _edges(session: Session) -> list[tuple[int, int, str]]:
     ]
 
 
-def test_remove_dependency_deletes_edge_and_unblocks_ready(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_dependency_deletes_edge_and_unblocks_ready(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -91,7 +93,7 @@ def test_remove_dependency_deletes_edge_and_unblocks_ready(engine_with_schema) -
         assert "MY-002" in ready_ids
 
 
-def test_remove_dependency_only_removes_the_requested_edge(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_dependency_only_removes_the_requested_edge(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -111,7 +113,7 @@ def test_remove_dependency_only_removes_the_requested_edge(engine_with_schema) -
         assert edges == [(task.row_id, blocker.row_id, "blocks")]
 
 
-def test_remove_dependency_missing_edge_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_dependency_missing_edge_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -128,7 +130,7 @@ def test_remove_dependency_missing_edge_raises(engine_with_schema) -> None:  # t
             )
 
 
-def test_remove_dependency_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_dependency_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -153,7 +155,7 @@ def test_remove_dependency_unknown_task_raises(engine_with_schema) -> None:  # t
             )
 
 
-def test_remove_dependency_writes_revision_and_activity(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_dependency_writes_revision_and_activity(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)

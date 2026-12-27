@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
 AUTHOR = "human:alice"
 LINES = 10
 
@@ -38,7 +41,7 @@ def pid(s: Session, tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def doc_id(s: Session, pid: int) -> int:
+def doc_id(s: Session, pid: ProjectId) -> int:
     doc = doc_service.create(
         s, project_id=pid, doc_key="d", title="D", type=DocumentType.GUIDE,
         status=DocumentStatus.ACTIVE, author=AUTHOR, owner=AUTHOR, reindex=False,
@@ -56,19 +59,19 @@ def _body(n: int) -> str:
     return "\n".join(f"-- пункт {i}" for i in range(n))
 
 
-def _patch(s: Session, pid: int, doc_id: int, body: str) -> None:
+def _patch(s: Session, pid: ProjectId, doc_id: int, body: str) -> None:
     doc_service.patch_section(
         s, project_id=pid, document_id=doc_id, anchor="a", new_body=body, author=AUTHOR,
         reindex=False,
     )  # fmt: skip
 
 
-def _remarks(s: Session, pid: int) -> list[Remark]:
+def _remarks(s: Session, pid: ProjectId) -> list[Remark]:
     lens, info = resolve_target(s, pid, TargetRef("section", "d#a"))
     return list(run_checks(s, pid, lens, info))
 
 
-def test_shrunk_since_previous_revision(s: Session, pid: int, doc_id: int) -> None:
+def test_shrunk_since_previous_revision(s: Session, pid: ProjectId, doc_id: int) -> None:
     assert _remarks(s, pid) == []  # первая ревизия: сравнивать не с чем
 
     keep = int(LINES * (1 - SECTION_SHRINK_RATIO))  # ровно на порог — не замечание

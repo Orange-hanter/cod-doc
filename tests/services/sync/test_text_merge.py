@@ -140,7 +140,7 @@ def test_merge3_is_symmetric(seed: int) -> None:
             side = _mutate(rng, side, 0, len(side))
         sides.append("".join(side))
     text = "".join(base)
-    outcomes = []
+    outcomes: list[str | None] = []
     for ours, theirs in (sides, sides[::-1]):
         try:
             outcomes.append(merge3(text, ours, theirs))
@@ -202,7 +202,7 @@ def _set_task(rep: r.Replica, column: str, text: str) -> None:
 def _column(rep: r.Replica, column: str) -> str | None:
     with transactional(rep.sf, commit=False) as s:
         row = s.scalars(select(TaskModel).where(TaskModel.task_id == TASK)).one()
-        return getattr(row, column)  # type: ignore[no-any-return]
+        return getattr(row, column)
 
 
 @pytest.mark.parametrize("column", ["description", "acceptance"])

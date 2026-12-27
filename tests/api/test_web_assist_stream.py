@@ -35,7 +35,7 @@ from tests.api.test_web_assist import (  # noqa: F401
 from tests.api.test_web_assist_off import _off
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, MutableMapping
 
 HX = {"HX-Request": "true"}
 SSE = {"Accept": "text/event-stream"}
@@ -162,7 +162,7 @@ async def _call(scope: dict[str, Any], disconnect: asyncio.Event, sent: list[Any
         await disconnect.wait()
         return {"type": "http.disconnect"}
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: MutableMapping[str, Any]) -> None:
         sent.append(message)
 
     await app(scope, receive, send)
@@ -195,7 +195,8 @@ async def test_sse_client_disconnect_releases_subscription(
 
     for end in ("disconnect", "turn_done"):
         streaming.open(key)
-        disconnect, sent = asyncio.Event(), []
+        disconnect = asyncio.Event()
+        sent: list[Any] = []
         handler = asyncio.create_task(_call(scope, disconnect, sent))
         await until(lambda: streaming.subscribers(key) == 1)
         streaming.publish(key, StreamEvent("block", 0, "x"))

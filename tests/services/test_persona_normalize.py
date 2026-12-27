@@ -11,6 +11,7 @@ from click.testing import CliRunner
 from sqlalchemy import func, select
 
 from cod_doc.cli import main
+from cod_doc.domain.entities import PersonaKind
 from cod_doc.infra.db import make_session_factory
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -36,6 +37,7 @@ from cod_doc.services.persona_normalize import (
     plan,
     render,
 )
+from tests._json import as_json
 from tests.services.test_relation_service import W
 from tests.test_persona_tools import _t
 
@@ -46,20 +48,20 @@ if TYPE_CHECKING:
 
 ORAKUL = (
     CatalogEntry(
-        "venue-manager", "Управляющий", "human", ("Управляющий заведением", "Управляющая")
+        "venue-manager", "Управляющий", PersonaKind.HUMAN, ("Управляющий заведением", "Управляющая")
     ),
     CatalogEntry("staff", "Сотрудник"),
-    CatalogEntry("head-chef", "Шеф-повар", "human", ("Шеф",)),
+    CatalogEntry("head-chef", "Шеф-повар", PersonaKind.HUMAN, ("Шеф",)),
     CatalogEntry("sous-chef", "Су-шеф"),
-    CatalogEntry("operator", "Оператор платформы", "internal"),
-    CatalogEntry("ops-director", "Операционный директор", "human", ("Опердир",)),
+    CatalogEntry("operator", "Оператор платформы", PersonaKind.INTERNAL),
+    CatalogEntry("ops-director", "Операционный директор", PersonaKind.HUMAN, ("Опердир",)),
 )
 RESTATE = (
     CatalogEntry("agency", "Агентство"),
     CatalogEntry("agency-owner", "Владелец агентства"),
     CatalogEntry("user", "Пользователь"),
-    CatalogEntry("platform-team", "Команда платформы", "internal"),
-    CatalogEntry("system", "Правила системы", "system", ("система",)),
+    CatalogEntry("platform-team", "Команда платформы", PersonaKind.INTERNAL),
+    CatalogEntry("system", "Правила системы", PersonaKind.SYSTEM, ("система",)),
 )
 US_006 = (
     "Как **система**, я хочу блокировать доступ при просрочке оплаты, чтобы обеспечить монетизацию"
@@ -154,7 +156,7 @@ def test_feature_title_narrative_is_unresolved() -> None:
     assert d.doc["rows"] == {
         "Гость / персонал": {"stories": ["US-019"], "unresolved": FEATURE_TITLE}
     }
-    assert [p["key"] for p in d.doc["personas"]] == [e.key for e in ORAKUL]
+    assert [p["key"] for p in as_json(d.doc)["personas"]] == [e.key for e in ORAKUL]
 
 
 def test_no_catalog_proposes_entries() -> None:
@@ -194,7 +196,7 @@ def test_config_round_trip_and_rows_by_count() -> None:
     assert cfg.qualifiers == NormalizeConfig().qualifiers
     again = plan([StoryIn("US-001", "Курьер", "x")], [], cfg)
     assert again.stories["US-001"].acted_by == ("courier",)
-    assert list(first.doc["rows"]) == ["Шеф", "Курьер"]
+    assert list(as_json(first.doc)["rows"]) == ["Шеф", "Курьер"]
     with pytest.raises(NormalizeError, match="qualifiers"):
         load_config("qualifiers: [a]")
 
@@ -316,7 +318,7 @@ def _map(w: W) -> dict[str, Any]:
         CatalogEntry(p.key, p.title, p.kind, tuple(p.aliases))
         for p in sorted(all_for_project(w.s, w.pid), key=lambda p: p.key)
     ]
-    return yaml.safe_load(render(plan(stories, catalog, NormalizeConfig())))  # type: ignore[no-any-return]
+    return yaml.safe_load(render(plan(stories, catalog, NormalizeConfig())))
 
 
 @pytest.fixture

@@ -14,6 +14,7 @@ from cod_doc.domain.entities import (
     Plan,
     PlanSection,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_session_factory, transactional
@@ -27,12 +28,14 @@ from cod_doc.services import doc_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _get_tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _seed(session: Session) -> int:
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
         ProjectEntity(slug="fz", title="fz", root_path="/tmp/fz", config={})
@@ -41,18 +44,18 @@ def _seed(session: Session) -> int:
     proj.updated = now
     session.flush()
     plan = PlanRepository(session).add(
-        Plan(project_id=proj.row_id, scope="fz-plan", principle="test-first")
+        Plan(project_id=saved_row_id(proj), scope="fz-plan", principle="test-first")
     )
     plan.created = now
     plan.last_updated = now
     session.flush()
     PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan.row_id, letter="A", title="Core", slug="A-Core", position=0)
+        PlanSection(plan_id=saved_row_id(plan), letter="A", title="Core", slug="A-Core", position=0)
     )
-    return proj.row_id
+    return saved_row_id(proj)
 
 
-def _register(monkeypatch, module, factory, proj_id: int) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, module, factory, proj_id: ProjectId) -> FastMCP:
     monkeypatch.setattr(module, "session_factory", lambda project: (factory, None))
     monkeypatch.setattr(module, "require_project_id", lambda session, project: proj_id)
     mcp = FastMCP("test")
@@ -60,7 +63,7 @@ def _register(monkeypatch, module, factory, proj_id: int) -> FastMCP:  # type: i
     return mcp
 
 
-def test_plan_freeze_tool_creates_frozen_snapshot(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_plan_freeze_tool_creates_frozen_snapshot(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import plan_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -80,7 +83,7 @@ def test_plan_freeze_tool_creates_frozen_snapshot(engine_with_schema, monkeypatc
         assert d.status == DocumentStatus.ACTIVE
 
 
-def test_plan_freeze_tool_unknown_plan_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_plan_freeze_tool_unknown_plan_raises(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import plan_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -92,7 +95,7 @@ def test_plan_freeze_tool_unknown_plan_raises(engine_with_schema, monkeypatch) -
         freeze(project="fz", plan_scope="no-such-plan", author="human:test")
 
 
-def test_doc_accept_tool_promotes_draft_to_active(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_doc_accept_tool_promotes_draft_to_active(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import doc_tools
 
     factory = make_session_factory(engine_with_schema)

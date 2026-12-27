@@ -16,6 +16,7 @@ SELECT; ожидание не строится вызовом ``task_to_dict`` /
 
 from __future__ import annotations
 
+import functools
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 PROJECT = "alpha"
 PLAN_SCOPE = "plan-x"
 SECTION_LETTER = "C"
@@ -65,7 +68,7 @@ def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _seed(engine: Engine) -> tuple[sessionmaker[Session], int]:
+def _seed(engine: Engine) -> tuple[sessionmaker[Session], ProjectId]:
     """Проект, план 'plan-x' с секцией 'C' и задачи TA-001…TA-005.
 
     TA-002 — блокер со статусом done (выставлен прямо в TaskModel);
@@ -120,7 +123,7 @@ def _seed(engine: Engine) -> tuple[sessionmaker[Session], int]:
 def _tools(
     monkeypatch: pytest.MonkeyPatch,
     factory: sessionmaker[Session],
-    project_id: int,
+    project_id: ProjectId,
 ) -> dict[str, Callable[..., dict[str, Any]]]:
     from cod_doc.mcp.tools import task_tools
 
@@ -134,7 +137,7 @@ def _tools(
     }
 
 
-def _status(factory: sessionmaker[Session], project_id: int, task_id: str) -> str:
+def _status(factory: sessionmaker[Session], project_id: ProjectId, task_id: str) -> str:
     with transactional(factory) as session:
         return session.execute(
             select(TaskModel.status).where(
@@ -342,9 +345,7 @@ def test_query_count_not_above_task_get(
     ]
     for name, kwargs in mutations:
         call = tools[name]
-        counts = _relation_selects(
-            engine, lambda call=call, kwargs=kwargs: call(project=PROJECT, **kwargs)
-        )
+        counts = _relation_selects(engine, functools.partial(call, project=PROJECT, **kwargs))
         # COR-033: checkout-нога complete() ищет готовую историю задачи — ещё один запрос.
         started = name == "task_complete"
         assert counts == {"affected_file": 1, "story_link": 1 + started}, name

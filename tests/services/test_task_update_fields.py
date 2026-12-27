@@ -37,8 +37,10 @@ from cod_doc.services.task_service import TaskNotFoundError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="gr", title="GR", root_path="/tmp/gr", config_json={})
     proj.created = now
@@ -54,7 +56,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _task(session: Session, p: int, pl: int, s: int, task_id: str = "GRM-001") -> Task:
+def _task(session: Session, p: ProjectId, pl: int, s: int, task_id: str = "GRM-001") -> Task:
     return tasks.create(
         session,
         project_id=p,
@@ -75,7 +77,7 @@ def _task(session: Session, p: int, pl: int, s: int, task_id: str = "GRM-001") -
 # --------------------------------------------------------------------------- #
 
 
-def test_update_priority_writes_revision_and_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_priority_writes_revision_and_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -113,7 +115,7 @@ def test_update_priority_writes_revision_and_event(engine_with_schema) -> None: 
         assert events[0].payload["new_priority"] == "critical"
 
 
-def test_update_priority_same_value_is_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_priority_same_value_is_noop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -133,7 +135,7 @@ def test_update_priority_same_value_is_noop(engine_with_schema) -> None:  # type
         assert after == before, "no-op не должен писать ревизию"
 
 
-def test_update_priority_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_priority_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _pl, _s = _seed_plan(session)
@@ -156,7 +158,7 @@ def _tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, factory) -> FastMCP:
     from cod_doc.mcp.tools import task_tools
 
     monkeypatch.setattr(task_tools, "session_factory", lambda project: (factory, None))
@@ -165,7 +167,7 @@ def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
     return mcp
 
 
-def test_mcp_task_update_changes_all_three_fields(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_changes_all_three_fields(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -204,7 +206,7 @@ def test_mcp_task_update_changes_all_three_fields(engine_with_schema, monkeypatc
     } <= kinds
 
 
-def test_mcp_task_update_partial_leaves_other_fields(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_partial_leaves_other_fields(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -218,7 +220,7 @@ def test_mcp_task_update_partial_leaves_other_fields(engine_with_schema, monkeyp
     assert out["acceptance"] == "старый критерий"
 
 
-def test_mcp_task_update_dry_run_rolls_back(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_dry_run_rolls_back(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -234,7 +236,7 @@ def test_mcp_task_update_dry_run_rolls_back(engine_with_schema, monkeypatch) -> 
         assert t.priority is Priority.MEDIUM, "dry_run не должен коммитить"
 
 
-def test_mcp_task_update_requires_at_least_one_field(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_requires_at_least_one_field(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _p, _pl, _s = _seed_plan(session)
@@ -244,7 +246,7 @@ def test_mcp_task_update_requires_at_least_one_field(engine_with_schema, monkeyp
         task_update(project="gr", task_id="GRM-001")
 
 
-def test_mcp_task_update_rejects_unknown_priority(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_rejects_unknown_priority(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _p, _pl, _s = _seed_plan(session)
@@ -256,7 +258,7 @@ def test_mcp_task_update_rejects_unknown_priority(engine_with_schema, monkeypatc
 
 def test_mcp_task_update_task_of_another_project_is_not_found(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """AFT-022: ``task_update(project=B)`` не меняет задачу проекта A."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -279,7 +281,7 @@ def test_mcp_task_update_task_of_another_project_is_not_found(
         assert task.priority is Priority.MEDIUM
 
 
-def test_mcp_task_update_unknown_task_raises_value_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_update_unknown_task_raises_value_error(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _p, _pl, _s = _seed_plan(session)

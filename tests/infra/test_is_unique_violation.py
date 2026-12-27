@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import sqlite3
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
 from cod_doc.infra.sql_helpers import is_unique_violation
 
-_KW = {
+_KW: dict[str, Any] = {
     "constraint": "uq_user_story_project_story_id",
     "table": "user_story",
     "columns": ("project_id", "story_id"),

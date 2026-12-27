@@ -173,7 +173,7 @@ pytest tests/ -n auto --dist loadfile -v --tb=short   # run the suite
 ```bash
 ruff check cod_doc/ tests/
 ruff format --check cod_doc/ tests/
-mypy cod_doc/
+mypy cod_doc/ tests/
 pytest tests/ -n auto --dist loadfile --tb=short --timeout=120
 ```
 

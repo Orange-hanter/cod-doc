@@ -34,7 +34,7 @@ def _master(root: Path) -> Path:
     return master
 
 
-def _event_authors(slug: str) -> list[str]:
+def _event_authors(slug: str) -> list[str | None]:
     entry = Config.load().get_project(slug)
     assert entry is not None
     factory, engine = db_for_entry(entry)

@@ -21,12 +21,15 @@ from cod_doc.services import (
     doc_tree_service,
 )
 from cod_doc.services.ai_text import LiteReply
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "nodes"
 _FM = "---\ntype: analysis\nstatus: active\nowner: dakh\n---\n"
@@ -44,7 +47,7 @@ class FakeModel:
         )
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id
@@ -97,7 +100,7 @@ def _run(
 def _pending(factory: sessionmaker) -> list[dict[str, Any]]:
     with transactional(factory, commit=False) as session:
         page = approval_service.list_approvals(session, _pid(session), status="pending")
-    return page["items"]
+    return as_json(page["items"])
 
 
 def test_a_chosen_section_becomes_a_proposal_and_approval_places_the_doc(project) -> None:

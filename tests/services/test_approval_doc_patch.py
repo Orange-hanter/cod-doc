@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, ProjectModel
 from cod_doc.services import approval_service, doc_service
 from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+from tests._json import as_json
 from tests.services.test_curator_ops_contract import _BODY, CONTRACT_CASES, _patch
 from tests.services.test_curator_ops_contract import _propose as _contract_propose
 
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
 _ARGS: dict[str, Any] = {"doc_key": "guide", "anchor": "setup", "old": "a.md", "new": "b.md"}
 
 
-def _project(session: Session) -> int:
+def _project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     project.created = now
@@ -33,7 +35,7 @@ def _project(session: Session) -> int:
 
 
 def _propose(
-    session: Session, pid: int, *, args: dict[str, Any] = _ARGS, now: datetime | None = None
+    session: Session, pid: ProjectId, *, args: dict[str, Any] = _ARGS, now: datetime | None = None
 ) -> approval_service.DocPatchRequest:
     return approval_service.request_doc_patch(
         session,
@@ -56,7 +58,7 @@ def test_a_new_proposal_carries_the_full_payload(engine_with_schema: Engine) -> 
     assert result.approval is not None
     assert result.approval.approval_type == approval_service.DOC_PATCH
     assert result.approval.requested_by == "agent:curator"
-    payload = result.approval.payload
+    payload = as_json(result.approval.payload)
     assert payload["op"] == "link_retarget"
     assert payload["args"] == _ARGS
     assert payload["base_revision_id"] == "rev-1"
@@ -134,7 +136,7 @@ def test_an_empty_diff_is_refused(engine_with_schema: Engine) -> None:
 _PATCH = CONTRACT_CASES["section_patch"]
 
 
-def _setup_body(session: Session, pid: int) -> str:
+def _setup_body(session: Session, pid: ProjectId) -> str:
     doc = doc_service.get(session, pid, "guide")
     assert doc is not None and doc.row_id is not None
     return next(
@@ -144,22 +146,24 @@ def _setup_body(session: Session, pid: int) -> str:
     )
 
 
-def _status(session: Session, pid: int, approval_id: str) -> str:
+def _status(session: Session, pid: ProjectId, approval_id: str) -> str:
     approval = approval_service.get(session, pid, approval_id)
     assert approval is not None
     return approval.status
 
 
 def _approve_edited(
-    session: Session, pid: int, approval_id: str, edited: dict[str, Any]
+    session: Session, pid: ProjectId, approval_id: str, edited: dict[str, Any]
 ) -> dict[str, Any]:
-    return approval_service.resolve(
-        session,
-        pid,
-        approval_id,
-        decision="approve",
-        resolved_by="human:dakh",
-        edited_args=edited,
+    return as_json(
+        approval_service.resolve(
+            session,
+            pid,
+            approval_id,
+            decision="approve",
+            resolved_by="human:dakh",
+            edited_args=edited,
+        )
     )
 
 
@@ -328,7 +332,7 @@ def test_count_pending(engine_with_schema: Engine) -> None:
         assert approval_service.count_pending(session, pid, ids) == 2
         assert approval_service.count_pending(session, pid, ids[:2]) == 1
         assert approval_service.count_pending(session, pid, []) == 0
-        assert approval_service.count_pending(session, pid + 1, ids) == 0
+        assert approval_service.count_pending(session, ProjectId(pid + 1), ids) == 0
 
 
 def test_mcp_approval_list_requested_by(

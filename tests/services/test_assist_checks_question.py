@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
 AUTHOR = "human:alice"
 TITLE = "Какую базу выбрать для хранения"
 
@@ -42,7 +45,7 @@ def pid(s: Session, tmp_path: Any) -> int:
 
 
 def _question(
-    s: Session, pid: int, *, options: tuple[tuple[str, str | None], ...], link: str = "guide"
+    s: Session, pid: ProjectId, *, options: tuple[tuple[str, str | None], ...], link: str = "guide"
 ) -> str:
     q = question_service.create(
         s, project_id=pid, title=TITLE, question="?", author=AUTHOR, owner=AUTHOR,
@@ -55,27 +58,27 @@ def _question(
     return q.question_id
 
 
-def _rules(s: Session, pid: int, qid: str) -> list[tuple[str, str | None]]:
+def _rules(s: Session, pid: ProjectId, qid: str) -> list[tuple[str, str | None]]:
     lens, info = resolve_target(s, pid, TargetRef("question", qid))
     return [(r.rule, r.ref) for r in run_checks(s, pid, lens, info)]
 
 
-def test_clean_question_has_no_remarks(s: Session, pid: int) -> None:
+def test_clean_question_has_no_remarks(s: Session, pid: ProjectId) -> None:
     qid = _question(s, pid, options=(("A", "a"), ("B", "b")))
     assert _rules(s, pid, qid) == []
 
 
-def test_option_without_body(s: Session, pid: int) -> None:
+def test_option_without_body(s: Session, pid: ProjectId) -> None:
     qid = _question(s, pid, options=(("A", "a"), ("B", None)))
     assert _rules(s, pid, qid) == [("question.option_without_body", f"question:{qid}")]
 
 
-def test_broken_relations(s: Session, pid: int) -> None:
+def test_broken_relations(s: Session, pid: ProjectId) -> None:
     qid = _question(s, pid, options=(("A", "a"), ("B", "b")), link="docs/gone")
     assert [r for r, _ in _rules(s, pid, qid)] == ["question.broken_relations"]
 
 
-def test_accepted_adr_not_linked(s: Session, pid: int) -> None:
+def test_accepted_adr_not_linked(s: Session, pid: ProjectId) -> None:
     qid = _question(s, pid, options=(("A", "a"), ("B", "b")))
     for adr_id, status in (("ADR-001", "accepted"), ("ADR-002", "proposed")):
         adr_service.create(

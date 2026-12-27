@@ -25,10 +25,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 ANCHORS = ["a", "b", "c", "d"]
 
 
-def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[int, int]:
+def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[ProjectId, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=root, config_json={})
     proj.created = now
@@ -60,7 +62,7 @@ def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> tuple[int,
     return proj.row_id, d.row_id
 
 
-def _order(session: Session, pid: int, doc_id: int) -> list[str]:
+def _order(session: Session, pid: ProjectId, doc_id: int) -> list[str]:
     return [
         s.anchor
         for s in sorted(
@@ -76,7 +78,7 @@ def _order(session: Session, pid: int, doc_id: int) -> list[str]:
         ("d", 0, ["d", "a", "b", "c"]),
     ],
 )
-def test_move_reorders_keeps_row_and_history(  # type: ignore[no-untyped-def]
+def test_move_reorders_keeps_row_and_history(
     engine_with_schema, anchor: str, position: int, expected: list[str]
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -84,6 +86,7 @@ def test_move_reorders_keeps_row_and_history(  # type: ignore[no-untyped-def]
         pid, doc_id = _seed(s)
         before = {x.anchor: x.row_id for x in docs.get_sections(s, doc_id, project_id=pid)}
         sec_id = before[anchor]
+        assert sec_id is not None
         history_before = len(rev.list_for_entity(s, EntityKind.SECTION, sec_id, project_id=pid))
 
         move = docs.move_section(
@@ -115,7 +118,7 @@ def test_move_reorders_keeps_row_and_history(  # type: ignore[no-untyped-def]
         assert [body.index(h) for h in heads] == sorted(body.index(h) for h in heads)
 
 
-def test_move_to_current_position_writes_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_to_current_position_writes_nothing(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid, doc_id = _seed(s)
@@ -127,7 +130,7 @@ def test_move_to_current_position_writes_nothing(engine_with_schema) -> None:  #
         assert len(rev.list_for_entity(s, EntityKind.DOCUMENT, doc_id, project_id=pid)) == n
 
 
-def test_out_of_range_and_unknown_anchor(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_out_of_range_and_unknown_anchor(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid, doc_id = _seed(s)
@@ -142,7 +145,7 @@ def test_out_of_range_and_unknown_anchor(engine_with_schema) -> None:  # type: i
             )
 
 
-def test_mcp_dry_run_reports_order_without_writing(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_dry_run_reports_order_without_writing(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import doc_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -189,7 +192,7 @@ def test_cli_move_section_json(tmp_path: Path) -> None:
         assert _order(s, pid, doc_id) == ["a", "c", "d", "b"]
 
 
-def test_document_of_another_project_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_of_another_project_is_not_found(engine_with_schema) -> None:
     """AFT-024: чужой проект не переставляет секции документа по его row_id."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:

@@ -22,17 +22,20 @@ from cod_doc.domain.entities import (
 from cod_doc.services import adr_service, doc_service, plan_service, story_service, task_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from cod_doc.domain.ids import ProjectId
 
 SCRIPT = '<script defer src="/static/cod_doc_assist.js'
 
 
 @pytest.fixture
 def client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         doc = doc_service.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.DRAFT, title="Guide", author="human:a",
@@ -226,7 +229,7 @@ def test_user_message_shows_selection(client: TestClient) -> None:
 # --- ASI-071: страницы плана, истории и ADR -----------------------------------------------
 
 
-def _story_and_adr(s: Any, pid: int) -> None:
+def _story_and_adr(s: Any, pid: ProjectId) -> None:
     story_service.create(
         s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
         narrative="Хочу выгружать отчёт, чтобы считать в таблице", priority=Priority.MEDIUM,
@@ -237,7 +240,9 @@ def _story_and_adr(s: Any, pid: int) -> None:
 
 
 def _plan_row_id() -> int:
-    return int(with_db(lambda s, pid: plan_service.get_by_scope(s, "pl", project_id=pid).row_id))
+    return int(
+        with_db(lambda s, pid: as_json(plan_service.get_by_scope(s, "pl", project_id=pid)).row_id)
+    )
 
 
 def _subject_pages() -> list[tuple[str, str, str]]:

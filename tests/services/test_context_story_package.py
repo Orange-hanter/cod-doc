@@ -14,6 +14,7 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     ScenarioKind,
     UserStoryStatus,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
@@ -32,12 +33,16 @@ from cod_doc.services import (
     scenario_service,
     story_service,
 )
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:test"
 
@@ -52,7 +57,7 @@ TASKS = {
 ORDERED = ["TS-003", "TS-004", "TS-002", "TS-001", "TS-005"]
 
 
-def _relate(session: Session, pid: int, frm: str, type_: str, to: str) -> None:
+def _relate(session: Session, pid: ProjectId, frm: str, type_: str, to: str) -> None:
     relation_service.relate(
         session, project_id=pid, from_ref=frm, type=type_, to_ref=to, author=AUTHOR
     )
@@ -60,7 +65,7 @@ def _relate(session: Session, pid: int, frm: str, type_: str, to: str) -> None:
 
 def _question(
     session: Session,
-    pid: int,
+    pid: ProjectId,
     qid: str,
     *edges: tuple[str, str],
     priority: Priority = Priority.MEDIUM,
@@ -78,14 +83,14 @@ def _question(
         _relate(session, pid, f"question:{qid}", type_, to)
 
 
-def _resolve(session: Session, pid: int, qid: str, text: str) -> None:
+def _resolve(session: Session, pid: ProjectId, qid: str, text: str) -> None:
     question_service.resolve(
         session, project_id=pid, question_id=qid, author=AUTHOR, resolution=text
     )
 
 
 @pytest.fixture
-def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
+def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, ProjectId]]:
     """US-001 без связей и пять задач разного статуса и приоритета, TS-900 — чужая."""
     with transactional(make_session_factory(engine_with_schema)) as session:
         now = datetime.now(UTC)
@@ -132,20 +137,20 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
         yield session, pid
 
 
-def _implemented(session: Session, pid: int, *task_ids: str) -> None:
+def _implemented(session: Session, pid: ProjectId, *task_ids: str) -> None:
     for task_id in task_ids:
         _relate(session, pid, "story:US-001", "implemented_by", f"task:{task_id}")
 
 
-def _story(session: Session, pid: int, **kw: Any) -> dict[str, Any]:
-    return context_service.context_get(session, pid, "story", "US-001", **kw)
+def _story(session: Session, pid: ProjectId, **kw: Any) -> dict[str, Any]:
+    return as_json(context_service.context_get(session, pid, "story", "US-001", **kw))
 
 
 def _why(entries: list[dict[str, Any]], key: str) -> dict[str, str]:
     return {e[key]: e["why"] for e in entries}
 
 
-def test_tasks_carry_status_type_and_stable_order(seeded: tuple[Session, int]) -> None:
+def test_tasks_carry_status_type_and_stable_order(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _implemented(session, pid, *TASKS)
     tasks = _story(session, pid)["related"]["tasks"]
@@ -164,7 +169,7 @@ def test_tasks_carry_status_type_and_stable_order(seeded: tuple[Session, int]) -
     assert all(t["status"] and t["type"] for t in tasks)
 
 
-def _legacy_link(session: Session, pid: int, task_id: str) -> None:
+def _legacy_link(session: Session, pid: ProjectId, task_id: str) -> None:
     story_row = session.scalar(
         select(UserStoryModel.row_id).where(
             UserStoryModel.project_id == pid, UserStoryModel.story_id == "US-001"
@@ -178,7 +183,7 @@ def _legacy_link(session: Session, pid: int, task_id: str) -> None:
     session.flush()
 
 
-def test_legacy_story_links_give_full_task_list(seeded: tuple[Session, int]) -> None:
+def test_legacy_story_links_give_full_task_list(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     for task_id in TASKS:
         _legacy_link(session, pid, task_id)
@@ -186,7 +191,7 @@ def test_legacy_story_links_give_full_task_list(seeded: tuple[Session, int]) -> 
     assert [t["task_id"] for t in _story(session, pid)["related"]["tasks"]] == ORDERED
 
 
-def test_dangling_task_link_keeps_entry_shape(seeded: tuple[Session, int]) -> None:
+def test_dangling_task_link_keeps_entry_shape(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _implemented(session, pid, "TS-001")
     _legacy_link(session, pid, "TS-777")
@@ -200,7 +205,7 @@ def test_dangling_task_link_keeps_entry_shape(seeded: tuple[Session, int]) -> No
     )
 
 
-def test_bug_fixing_story_scenario_is_a_story_task(seeded: tuple[Session, int]) -> None:
+def test_bug_fixing_story_scenario_is_a_story_task(seeded: tuple[Session, ProjectId]) -> None:
     """Ребро ``fixes`` здесь — проектный тип: встроенный заводит COR-015."""
     session, pid = seeded
     for scenario_id in ("SCN-001", "SCN-002"):
@@ -237,7 +242,7 @@ def test_bug_fixing_story_scenario_is_a_story_task(seeded: tuple[Session, int]) 
     assert _why(out["questions"], "question_id") == {"Q-001": "question:blocks:task:TS-003"}
 
 
-def test_task_question_comes_open_and_resolved(seeded: tuple[Session, int]) -> None:
+def test_task_question_comes_open_and_resolved(seeded: tuple[Session, ProjectId]) -> None:
     """COR-053: решённый вопрос задачи идёт с ответом, после решённых на саму историю."""
     session, pid = seeded
     _implemented(session, pid, "TS-001", "TS-002")
@@ -270,7 +275,7 @@ def _waits(session: Session, waiting: str, *blockers: str) -> None:
     session.flush()
 
 
-def test_open_task_names_only_open_blockers(seeded: tuple[Session, int]) -> None:
+def test_open_task_names_only_open_blockers(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _implemented(session, pid, "TS-001", "TS-002", "TS-004")
     # TS-003 (легаси pending) и TS-900 — не задачи истории: блокеру это не нужно.
@@ -288,7 +293,7 @@ def test_open_task_names_only_open_blockers(seeded: tuple[Session, int]) -> None
 
 
 def test_resolved_question_of_story_and_criterion_carries_answer(
-    seeded: tuple[Session, int],
+    seeded: tuple[Session, ProjectId],
 ) -> None:
     session, pid = seeded
     _question(session, pid, "Q-001", ("about", "story:US-001"))
@@ -322,7 +327,7 @@ def test_resolved_question_of_story_and_criterion_carries_answer(
     assert second["resolution"] == "д" * 600 + "…"
 
 
-def test_answer_given_by_option_or_adr_is_visible(seeded: tuple[Session, int]) -> None:
+def test_answer_given_by_option_or_adr_is_visible(seeded: tuple[Session, ProjectId]) -> None:
     """Вопрос можно закрыть без текста: вариантом или решением."""
     session, pid = seeded
     question_service.create(
@@ -335,9 +340,9 @@ def test_answer_given_by_option_or_adr_is_visible(seeded: tuple[Session, int]) -
         question_id="Q-001",
     )
     _relate(session, pid, "question:Q-001", "about", "story:US-001")
-    options = question_service.list_options(
-        session, question_service.get(session, pid, "Q-001").row_id
-    )
+    question = question_service.get(session, pid, "Q-001")
+    assert question is not None
+    options = question_service.list_options(session, saved_row_id(question))
     question_service.resolve(
         session,
         project_id=pid,
@@ -350,7 +355,7 @@ def test_answer_given_by_option_or_adr_is_visible(seeded: tuple[Session, int]) -
     assert (question["resolution"], question["resolved_by_adr"]) == ("Postgres", "ADR-007")
 
 
-def test_question_with_several_edges_is_listed_once(seeded: tuple[Session, int]) -> None:
+def test_question_with_several_edges_is_listed_once(seeded: tuple[Session, ProjectId]) -> None:
     """``why`` — ближняя цель: история раньше задачи, ``blocks`` раньше ``about``."""
     session, pid = seeded
     _implemented(session, pid, "TS-002")
@@ -376,7 +381,7 @@ def test_question_with_several_edges_is_listed_once(seeded: tuple[Session, int])
     assert len(questions) == 1
 
 
-def test_urgent_unrelated_question_stays_out(seeded: tuple[Session, int]) -> None:
+def test_urgent_unrelated_question_stays_out(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _implemented(session, pid, "TS-002")
     _question(session, pid, "Q-001", priority=Priority.CRITICAL)
@@ -397,7 +402,7 @@ def test_urgent_unrelated_question_stays_out(seeded: tuple[Session, int]) -> Non
     assert [q["question_id"] for q in task["hints"]["open_questions"]] == ["Q-002", "Q-001"]
 
 
-def test_small_budget_keeps_open_tasks_first(seeded: tuple[Session, int]) -> None:
+def test_small_budget_keeps_open_tasks_first(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _implemented(session, pid, *TASKS)
     out = _story(session, pid, token_budget=100)

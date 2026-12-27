@@ -11,6 +11,7 @@ from click.testing import CliRunner
 from cod_doc.cli.cmd_import import import_cmd
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.domain.entities import Project as ProjectEntity
+from cod_doc.domain.entities import saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from tests._alembic import run_alembic
@@ -297,15 +298,15 @@ def test_cli_link_backfill_syncs_sections(tmp_path: Path) -> None:
     db_path = tmp_path / "repo" / ".cod-doc" / "state.db"
     engine = make_engine(f"sqlite:///{db_path}")
     factory = make_session_factory(engine)
-    section_id: int | None = None
     with transactional(factory) as session:
         from cod_doc.infra.repositories import ProjectRepository
 
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         # Two docs; doc-a links to doc-b.
         doc_a = doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="doc-a",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -316,7 +317,7 @@ def test_cli_link_backfill_syncs_sections(tmp_path: Path) -> None:
         )
         doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="doc-b",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -328,7 +329,7 @@ def test_cli_link_backfill_syncs_sections(tmp_path: Path) -> None:
         sec = doc_service.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc_a.row_id,
+            document_id=saved_row_id(doc_a),
             anchor="ref",
             heading="Ref",
             level=2,
@@ -336,7 +337,7 @@ def test_cli_link_backfill_syncs_sections(tmp_path: Path) -> None:
             body="See [B](doc-b).",
             author="human:test",
         )
-        section_id = sec.row_id
+        section_id = saved_row_id(sec)
         # Wipe link rows to simulate pre-COD-079 state.
         LinkRepository(session).delete_for_section(section_id)
     engine.dispose()
@@ -376,12 +377,12 @@ def test_cli_link_backfill_dry_run_does_not_persist(tmp_path: Path) -> None:
     db_path = tmp_path / "repo" / ".cod-doc" / "state.db"
     engine = make_engine(f"sqlite:///{db_path}")
     factory = make_session_factory(engine)
-    section_id: int | None = None
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         doc = doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="d",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -392,7 +393,7 @@ def test_cli_link_backfill_dry_run_does_not_persist(tmp_path: Path) -> None:
         )
         doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="other",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -404,7 +405,7 @@ def test_cli_link_backfill_dry_run_does_not_persist(tmp_path: Path) -> None:
         sec = doc_service.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="x",
             heading="X",
             level=2,
@@ -412,7 +413,7 @@ def test_cli_link_backfill_dry_run_does_not_persist(tmp_path: Path) -> None:
             body="See [O](other).",
             author="human:test",
         )
-        section_id = sec.row_id
+        section_id = saved_row_id(sec)
         LinkRepository(session).delete_for_section(section_id)
     engine.dispose()
 

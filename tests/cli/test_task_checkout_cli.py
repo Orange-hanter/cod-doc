@@ -185,6 +185,7 @@ def test_one_activity_event_per_action(tmp_path: Path) -> None:
     runner.invoke(main, ["task", "checkout", TASK, "-p", PROJECT, "--agent", "human:a"])
     runner.invoke(main, ["task", "release", TASK, "-p", PROJECT, "--agent", "human:a"])
 
+    kinds: list[str] = []
     for session in _session():
         rows = session.execute(
             select(ActivityEventModel).where(ActivityEventModel.scope_id == TASK)

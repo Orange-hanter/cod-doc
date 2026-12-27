@@ -27,6 +27,7 @@ from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import activity_service, run_context
 from tests._alembic import run_alembic
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -61,18 +62,20 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     yield root
 
 
-def _events(root: Path, run_id: str) -> list[dict]:  # type: ignore[type-arg]
+def _events(root: Path, run_id: str) -> list[dict]:
     engine = make_engine(f"sqlite:///{root / '.cod-doc' / 'state.db'}")
     try:
         with transactional(make_session_factory(engine)) as session:
             proj = ProjectRepository(session).get_by_slug(SLUG)
             assert proj is not None and proj.row_id is not None
-            return activity_service.events_for_run(session, proj.row_id, run_id, limit=1000)
+            return as_json(
+                activity_service.events_for_run(session, proj.row_id, run_id, limit=1000)
+            )
     finally:
         engine.dispose()
 
 
-def _sidecar(root: Path, run_id: str) -> list[dict]:  # type: ignore[type-arg]
+def _sidecar(root: Path, run_id: str) -> list[dict]:
     path = root / ".cod-doc" / "runs" / f"{run_id}.jsonl"
     if not path.exists():
         return []

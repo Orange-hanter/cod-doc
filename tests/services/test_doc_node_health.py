@@ -18,11 +18,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import DocNode, DocumentStatus, DocumentType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_node_health as health
 from cod_doc.services import doc_tree_service as tree
 from cod_doc.services.doc_tree_service import NodeStat
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
 
 def _node(key: str, *, intent: str = "что тут лежит", min_docs: int = 0) -> DocNode:
     return DocNode(
-        project_id=1,
+        project_id=ProjectId(1),
         node_key=key,
         title=key.title(),
         position=0,
@@ -144,11 +146,11 @@ def test_two_index_siblings_are_legitimate() -> None:
 
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -159,7 +161,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _doc(session: Session, project_id: int, doc_key: str, doc_type: DocumentType) -> None:
+def _doc(session: Session, project_id: ProjectId, doc_key: str, doc_type: DocumentType) -> None:
     now = datetime.now(UTC)
     session.add(
         DocumentModel(
@@ -176,7 +178,7 @@ def _doc(session: Session, project_id: int, doc_key: str, doc_type: DocumentType
     session.flush()
 
 
-def test_assess_is_silent_without_a_tree(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assess_is_silent_without_a_tree(session_factory) -> None:
     """Разделов нет — вердикт бессмыслен, а не отрицателен."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -186,7 +188,7 @@ def test_assess_is_silent_without_a_tree(session_factory) -> None:  # type: igno
         assert health.tree_is_seeded(session, pid) is False
 
 
-def test_assess_finds_empty_required_sections(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assess_finds_empty_required_sections(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -199,7 +201,7 @@ def test_assess_finds_empty_required_sections(session_factory) -> None:  # type:
         assert all(i.severity == "major" for i in issues if i.scope_id in required)
 
 
-def test_unplaced_index_docs_are_not_blamed_on_a_section(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_unplaced_index_docs_are_not_blamed_on_a_section(session_factory) -> None:
     """Неразложенный README уже виден Инбоксом; приписывать его разделу нечестно."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -217,13 +219,13 @@ def test_unplaced_index_docs_are_not_blamed_on_a_section(session_factory) -> Non
 # ------------------------------------------------------------------ #
 
 
-def _open_findings(session: Session, project_id: int) -> list[dict]:
+def _open_findings(session: Session, project_id: ProjectId) -> list[dict]:
     from cod_doc.services import finding_service
 
-    return finding_service.list_findings(session, project_id, status="open")
+    return as_json(finding_service.list_findings(session, project_id, status="open"))
 
 
-def test_sync_writes_findings(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_writes_findings(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -240,7 +242,7 @@ def test_sync_writes_findings(session_factory) -> None:  # type: ignore[no-untyp
         assert {f["source_ref"] for f in found} == {"doc_node_health"}
 
 
-def test_sync_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_is_idempotent(session_factory) -> None:
     """Повторный прогон поднимает times_seen, а не плодит строки."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -255,7 +257,7 @@ def test_sync_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped
         assert len(_open_findings(session, pid)) == first.issues
 
 
-def test_sync_closes_a_healed_section(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_closes_a_healed_section(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -279,7 +281,7 @@ def test_sync_closes_a_healed_section(session_factory) -> None:  # type: ignore[
         assert len(_open_findings(session, pid)) == before - 1
 
 
-def test_sync_does_not_reconcile_without_a_tree(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_does_not_reconcile_without_a_tree(session_factory) -> None:
     """Дерева нет — пустой набор отпечатков закрыл бы всё как «вылеченное»."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -301,7 +303,7 @@ def test_sync_does_not_reconcile_without_a_tree(session_factory) -> None:  # typ
         assert len(_open_findings(session, pid)) == before, "чужие находки не тронуты"
 
 
-def test_sync_leaves_an_event(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_sync_leaves_an_event(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def engine_with_schema(tmp_path: Path):  # type: ignore[no-untyped-def]
+def engine_with_schema(tmp_path: Path):
     db_url = f"sqlite:///{tmp_path / 'totals.db'}"
     run_alembic("upgrade", "head", db_url=db_url)
     engine = make_engine(db_url)
@@ -41,7 +41,7 @@ def engine_with_schema(tmp_path: Path):  # type: ignore[no-untyped-def]
     engine.dispose()
 
 
-def _seed(session, statuses: list[str]) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+def _seed(session, statuses: list[str]) -> tuple[int, int]:
     """Один проект / план / секция и по задаче на каждый статус."""
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -89,7 +89,7 @@ def _seed(session, statuses: list[str]) -> tuple[int, int]:  # type: ignore[no-u
     return plan.row_id, section.row_id
 
 
-def _view_sql(engine, name: str) -> str:  # type: ignore[no-untyped-def]
+def _view_sql(engine, name: str) -> str:
     with engine.connect() as conn:
         return str(
             conn.execute(
@@ -99,7 +99,7 @@ def _view_sql(engine, name: str) -> str:  # type: ignore[no-untyped-def]
         )
 
 
-def test_totals_count_both_in_progress_spellings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_totals_count_both_in_progress_spellings(engine_with_schema) -> None:
     """Задача, взятая в работу из `todo`, хранится как `in_progress` — и тоже «в работе»."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -127,7 +127,7 @@ def test_totals_count_both_in_progress_spellings(engine_with_schema) -> None:  #
     assert tuple(plan_row) == (5, 1, 2)
 
 
-def test_plan_progress_sees_canonical_in_progress(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_plan_progress_sees_canonical_in_progress(engine_with_schema) -> None:
     """Сквозь сервисный слой: `in_progress` попадает в PlanProgress, а не теряется."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -141,7 +141,7 @@ def test_plan_progress_sees_canonical_in_progress(engine_with_schema) -> None:  
     assert progress.status == "in-progress"
 
 
-def test_ready_tasks_includes_both_ready_spellings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_tasks_includes_both_ready_spellings(engine_with_schema) -> None:
     """`todo` — такой же «готов к работе», как легаси `pending` (ADO-182)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -161,7 +161,7 @@ def test_ready_tasks_includes_both_ready_spellings(engine_with_schema) -> None: 
         ("ready_tasks", TaskStatus.TODO),
     ],
 )
-def test_view_sql_lists_every_alias(engine_with_schema, view: str, status: TaskStatus) -> None:  # type: ignore[no-untyped-def]
+def test_view_sql_lists_every_alias(engine_with_schema, view: str, status: TaskStatus) -> None:
     """Anti-drift: новый алиас в TASK_STATUS_ALIASES обязан попасть во view.
 
     Ловит ровно ту ошибку, ради которой написана миграция 0035: view

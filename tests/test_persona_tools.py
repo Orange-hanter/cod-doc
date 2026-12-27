@@ -23,7 +23,7 @@ def _t(name: str) -> Callable[..., Any]:
     mcp = FastMCP("test")
     story_tools.register(mcp)
     persona_tools.register(mcp)
-    return mcp._tool_manager._tools[name].fn  # type: ignore[no-any-return]
+    return mcp._tool_manager._tools[name].fn
 
 
 @pytest.fixture
@@ -37,9 +37,7 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> str:
 
 
 def _story(story_id: str = "US-001", **kw: Any) -> dict[str, Any]:
-    return _t("story_create")(  # type: ignore[no-any-return]
-        project=P, story_id=story_id, narrative="n", priority="medium", **kw
-    )
+    return _t("story_create")(project=P, story_id=story_id, narrative="n", priority="medium", **kw)
 
 
 def _roles(story_id: str = "US-001") -> tuple[list[str], list[str]]:

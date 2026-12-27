@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Priority,
+    TaskStatus,
     UserStoryStatus,
 )
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
@@ -38,6 +39,7 @@ from cod_doc.services import (
     task_doc_service,
 )
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
@@ -45,6 +47,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:test"
 SHA_A = "a" * 40
@@ -110,22 +115,22 @@ def project(tmp_path: Path) -> Iterator[Any]:
 
 
 @pytest.fixture
-def seeded(project: Any) -> Iterator[tuple[Session, int]]:
+def seeded(project: Any) -> Iterator[tuple[Session, ProjectId]]:
     with transactional(project) as session:
         yield session, _pid(session)
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     return session.query(ProjectModel).one().row_id
 
 
-def _relate(session: Session, pid: int, frm: str, type_: str, to: str) -> None:
+def _relate(session: Session, pid: ProjectId, frm: str, type_: str, to: str) -> None:
     relation_service.relate(
         session, project_id=pid, from_ref=frm, type=type_, to_ref=to, author=AUTHOR
     )
 
 
-def _adr(session: Session, pid: int, adr_id: str, *tasks: str) -> None:
+def _adr(session: Session, pid: ProjectId, adr_id: str, *tasks: str) -> None:
     adr_service.create(session, project_id=pid, title=f"T {adr_id}", adr_id=adr_id, author=AUTHOR)
     for task_id in tasks:
         adr_service.link_task(
@@ -134,7 +139,12 @@ def _adr(session: Session, pid: int, adr_id: str, *tasks: str) -> None:
 
 
 def _link(
-    session: Session, pid: int, task_id: str, sha: str, ts: datetime | None, message: str = "m"
+    session: Session,
+    pid: ProjectId,
+    task_id: str,
+    sha: str,
+    ts: datetime | None,
+    message: str = "m",
 ) -> None:
     session.add(
         CommitLinkModel(
@@ -150,11 +160,11 @@ def _complete(session: Session, task_id: str, sha: str, at: datetime | None) -> 
     session.flush()
 
 
-def _story(session: Session, pid: int, depth: str = "L2", **kw: Any) -> dict[str, Any]:
-    return context_service.context_get(session, pid, "story", "US-001", depth=depth, **kw)
+def _story(session: Session, pid: ProjectId, depth: str = "L2", **kw: Any) -> dict[str, Any]:
+    return as_json(context_service.context_get(session, pid, "story", "US-001", depth=depth, **kw))
 
 
-def test_l2_adds_task_adr_and_both_commits(seeded: tuple[Session, int]) -> None:
+def test_l2_adds_task_adr_and_both_commits(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-002")
     _adr(session, pid, "ADR-900", "TS-900")
@@ -175,7 +185,7 @@ def test_l2_adds_task_adr_and_both_commits(seeded: tuple[Session, int]) -> None:
     assert "commits" not in l1["related"]
 
 
-def test_adr_linked_through_graph_is_visible_once(seeded: tuple[Session, int]) -> None:
+def test_adr_linked_through_graph_is_visible_once(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-003", "TS-002")
     _adr(session, pid, "ADR-002")
@@ -184,7 +194,7 @@ def test_adr_linked_through_graph_is_visible_once(seeded: tuple[Session, int]) -
     assert why == {"ADR-001": "adr:via_task:TS-002", "ADR-002": "adr:via_task:TS-001"}
 
 
-def test_adr_linked_to_story_itself_is_not_repeated(seeded: tuple[Session, int]) -> None:
+def test_adr_linked_to_story_itself_is_not_repeated(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-001")
     _relate(session, pid, "story:US-001", "relates_to", "adr:ADR-001")
@@ -193,7 +203,7 @@ def test_adr_linked_to_story_itself_is_not_repeated(seeded: tuple[Session, int])
     assert _story(session, pid)["related"]["adrs"] == direct
 
 
-def test_completed_commit_alone_is_enough(seeded: tuple[Session, int]) -> None:
+def test_completed_commit_alone_is_enough(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _complete(session, "TS-001", "abc1234", DAY[3])
     assert _story(session, pid)["related"]["commits"] == [
@@ -208,7 +218,9 @@ def test_completed_commit_alone_is_enough(seeded: tuple[Session, int]) -> None:
 
 
 @pytest.mark.parametrize("recorded", [SHA_A, SHA_A[:7], SHA_A[:8].upper()])
-def test_same_sha_in_both_sources_is_one_entry(seeded: tuple[Session, int], recorded: str) -> None:
+def test_same_sha_in_both_sources_is_one_entry(
+    seeded: tuple[Session, ProjectId], recorded: str
+) -> None:
     """``task_complete`` пишут и сокращённым sha: на живой базе таких треть."""
     session, pid = seeded
     _link(session, pid, "TS-001", SHA_A, DAY[0], "feat: один")
@@ -225,7 +237,7 @@ def test_same_sha_in_both_sources_is_one_entry(seeded: tuple[Session, int], reco
     ]
 
 
-def test_only_last_commits_go_in_and_total_is_named(seeded: tuple[Session, int]) -> None:
+def test_only_last_commits_go_in_and_total_is_named(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     count = story_trace.MAX_COMMITS + 3
     shas = [f"{n:040x}" for n in range(1, count + 1)]
@@ -237,7 +249,7 @@ def test_only_last_commits_go_in_and_total_is_named(seeded: tuple[Session, int])
     assert out["meta"]["truncated"] is False
 
 
-def test_task_documents_join_l1_documents(seeded: tuple[Session, int]) -> None:
+def test_task_documents_join_l1_documents(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     task = session.query(TaskModel).filter_by(task_id="TS-002").one()
     task_doc_service.put(
@@ -261,7 +273,7 @@ def test_task_documents_join_l1_documents(seeded: tuple[Session, int]) -> None:
     ]
 
 
-def _vision_doc(session: Session, pid: int, preamble: str = "") -> None:
+def _vision_doc(session: Session, pid: ProjectId, preamble: str = "") -> None:
     doc = doc_service.create(
         session,
         project_id=pid,
@@ -291,7 +303,7 @@ def _vision_doc(session: Session, pid: int, preamble: str = "") -> None:
         )
 
 
-def test_vision_sections_come_with_excerpt(seeded: tuple[Session, int]) -> None:
+def test_vision_sections_come_with_excerpt(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _vision_doc(session, pid)
     for anchor in ("goal", "long"):
@@ -316,7 +328,7 @@ def test_vision_sections_come_with_excerpt(seeded: tuple[Session, int]) -> None:
     ("preamble", "expected"), [("", "Цель [одна]."), ("Вступление", "Вступление")]
 )
 def test_vision_document_gives_its_opening(
-    seeded: tuple[Session, int], preamble: str, expected: str
+    seeded: tuple[Session, ProjectId], preamble: str, expected: str
 ) -> None:
     session, pid = seeded
     _vision_doc(session, pid, preamble)
@@ -326,7 +338,7 @@ def test_vision_document_gives_its_opening(
     assert card["excerpt"] == expected
 
 
-def test_derived_from_task_is_refused_with_allowed_kinds(seeded: tuple[Session, int]) -> None:
+def test_derived_from_task_is_refused_with_allowed_kinds(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     with pytest.raises(relation_service.RelationError) as exc:
         _relate(session, pid, "story:US-001", "derived_from", "task:TS-001")
@@ -334,7 +346,7 @@ def test_derived_from_task_is_refused_with_allowed_kinds(seeded: tuple[Session, 
     assert "'derived_from' определена для: story → document, section." in str(exc.value)
 
 
-def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, int]) -> None:
+def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-001")
     for n in range(story_trace.MAX_COMMITS + 1):
@@ -351,7 +363,12 @@ def test_l2_that_does_not_fit_is_dropped_whole(seeded: tuple[Session, int]) -> N
 
 def _open(session: Session, task_id: str, priority: str, text: str | None, dod: str | None) -> None:
     task = session.query(TaskModel).filter_by(task_id=task_id).one()
-    task.status, task.priority, task.description, task.acceptance = "todo", priority, text, dod
+    task.status, task.priority, task.description, task.acceptance = (
+        TaskStatus.TODO,
+        Priority(priority),
+        text,
+        dod,
+    )
     session.flush()
 
 
@@ -368,7 +385,7 @@ def _texts(out: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
 ABSENT = ("нет ключа",) * 3
 
 
-def test_l2_gives_texts_of_open_tasks(seeded: tuple[Session, int]) -> None:
+def test_l2_gives_texts_of_open_tasks(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _open(session, "TS-001", "high", "Что сделать", "Готово, когда")
     _open(session, "TS-002", "low", "", None)
@@ -384,7 +401,7 @@ def test_l2_gives_texts_of_open_tasks(seeded: tuple[Session, int]) -> None:
     assert set(_texts(_story(session, pid, "L1")).values()) == {ABSENT}
 
 
-def test_task_texts_are_cut_before_the_trace(seeded: tuple[Session, int]) -> None:
+def test_task_texts_are_cut_before_the_trace(seeded: tuple[Session, ProjectId]) -> None:
     """Бюджет кончился на второй задаче: след и видение целы, третья без текста."""
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-001")
@@ -409,7 +426,7 @@ def test_task_texts_are_cut_before_the_trace(seeded: tuple[Session, int]) -> Non
     assert third == (None, None, True)
 
 
-def test_task_texts_do_not_come_without_the_trace(seeded: tuple[Session, int]) -> None:
+def test_task_texts_do_not_come_without_the_trace(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     _adr(session, pid, "ADR-001", "TS-001")
     _open(session, "TS-001", "high", "о", "к")
@@ -438,7 +455,7 @@ def _seed_trace(session: Session) -> None:
     _open(session, "TS-003", "high", "Описание [три] " + "о" * 2000, "Критерий")
     rows = {t.task_id: t.row_id for t in session.query(TaskModel)}
     session.add(DependencyModel(from_task_id=rows["TS-003"], to_task_id=rows["TS-900"]))
-    session.query(TaskModel).filter_by(task_id="TS-900").one().status = "todo"
+    session.query(TaskModel).filter_by(task_id="TS-900").one().status = TaskStatus.TODO
     session.flush()
 
 
@@ -447,8 +464,8 @@ async def test_cli_and_mcp_give_the_same_package(project: Any, budget: int) -> N
     with transactional(project) as session:
         _seed_trace(session)
     args = {"project": SLUG, "target_kind": "story", "target_id": "US-001"}
-    content, structured = await mcp.call_tool(
-        "context_get", {**args, "depth": "L2", "token_budget": budget}
+    content, structured = as_json(
+        await mcp.call_tool("context_get", {**args, "depth": "L2", "token_budget": budget})
     )
     argv = ["ctx", "get", "story", "US-001", "-p", SLUG, "--depth", "L2", "--json"]
     cli = CliRunner().invoke(main, [*argv, "--token-budget", str(budget)])

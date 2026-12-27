@@ -25,10 +25,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _make_story(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     story_id: str = "US-001",
     status: UserStoryStatus = UserStoryStatus.READY,
@@ -47,7 +49,7 @@ def _make_story(
     )
 
 
-def _link_task(session, story_sid: str, task_id: str, *, project_id: int) -> None:  # type: ignore[no-untyped-def]
+def _link_task(session, story_sid: str, task_id: str, *, project_id: ProjectId) -> None:
     stories.link(
         session,
         project_id=project_id,
@@ -59,7 +61,7 @@ def _link_task(session, story_sid: str, task_id: str, *, project_id: int) -> Non
     )
 
 
-def test_list_tasks_returns_only_implemented_by(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_tasks_returns_only_implemented_by(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -94,7 +96,7 @@ def test_list_tasks_returns_only_implemented_by(engine_with_schema) -> None:  # 
         assert {t.task_id for t in items} == {"TST-001", "TST-002"}
 
 
-def test_coverage_draft_pinned(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_draft_pinned(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -103,7 +105,7 @@ def test_coverage_draft_pinned(engine_with_schema) -> None:  # type: ignore[no-u
         assert cov.status is stories.CoverageStatus.DRAFT
 
 
-def test_coverage_deferred_pinned(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_deferred_pinned(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -112,7 +114,7 @@ def test_coverage_deferred_pinned(engine_with_schema) -> None:  # type: ignore[n
         assert cov.status is stories.CoverageStatus.DEFERRED
 
 
-def test_coverage_ready_when_no_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_ready_when_no_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -122,7 +124,7 @@ def test_coverage_ready_when_no_tasks(engine_with_schema) -> None:  # type: igno
         assert cov.tasks_total == 0
 
 
-def test_coverage_in_progress_when_any_task_started(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_in_progress_when_any_task_started(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -157,7 +159,7 @@ def test_coverage_in_progress_when_any_task_started(engine_with_schema) -> None:
         assert cov.tasks_done == 0
 
 
-def test_coverage_ready_for_review_requires_all_done_and_acceptance_met(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_ready_for_review_requires_all_done_and_acceptance_met(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -206,7 +208,7 @@ def test_coverage_ready_for_review_requires_all_done_and_acceptance_met(engine_w
         assert cov.acceptance_met == 2
 
 
-def test_coverage_unknown_story_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_unknown_story_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(stories.StoryNotFoundError):
         proj = _seed_project(session)

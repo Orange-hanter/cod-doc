@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import yaml
+
 from cod_doc import config as cfgmod
 
 _SAMPLE = "api_key: sk-1\nmodel: m\nbase_url: https://x\nprojects: []\n"
@@ -14,13 +16,13 @@ def test_load_caches_parse_within_unchanged_file(monkeypatch) -> None:
     cfgmod.config_file().write_text(_SAMPLE, encoding="utf-8")
 
     reads = {"n": 0}
-    real = cfgmod.yaml.safe_load
+    real = yaml.safe_load
 
-    def counting(text):  # type: ignore[no-untyped-def]
+    def counting(text):
         reads["n"] += 1
         return real(text)
 
-    monkeypatch.setattr(cfgmod.yaml, "safe_load", counting)
+    monkeypatch.setattr(yaml, "safe_load", counting)
 
     c1 = cfgmod.Config.load()
     c2 = cfgmod.Config.load()

@@ -21,8 +21,10 @@ from cod_doc.services.run_context import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session: Session) -> int:
+
+def _add_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="rc", title="RC", root_path="/tmp/rc", config_json={})
     proj.created = now
@@ -32,7 +34,9 @@ def _add_project(session: Session) -> int:
     return proj.row_id
 
 
-def _write_rev(session: Session, project_id: int, *, entity_id: int, author: str = "x") -> str:
+def _write_rev(
+    session: Session, project_id: ProjectId, *, entity_id: int, author: str = "x"
+) -> str:
     """Write one task revision and return revision_id."""
     r = rev.write(
         session,
@@ -50,7 +54,7 @@ def _write_rev(session: Session, project_id: int, *, entity_id: int, author: str
 # --------------------------------------------------------------------------- #
 
 
-def test_no_scope_means_run_id_is_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_no_scope_means_run_id_is_none(engine_with_schema) -> None:
     """Mutations outside a run scope leave run_id NULL."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -64,7 +68,7 @@ def test_no_scope_means_run_id_is_none(engine_with_schema) -> None:  # type: ign
         assert model.run_id is None
 
 
-def test_run_scope_stamps_run_id_on_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_scope_stamps_run_id_on_revisions(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -85,7 +89,7 @@ def test_run_scope_stamps_run_id_on_revisions(engine_with_schema) -> None:  # ty
             assert r.run_id == "01J0SCOPE"
 
 
-def test_run_scope_marks_run_done_on_clean_exit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_scope_marks_run_done_on_clean_exit(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -100,7 +104,7 @@ def test_run_scope_marks_run_done_on_clean_exit(engine_with_schema) -> None:  # 
         assert run.finished_at is not None
 
 
-def test_run_scope_marks_run_failed_on_exception(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_scope_marks_run_failed_on_exception(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -119,7 +123,7 @@ def test_run_scope_marks_run_failed_on_exception(engine_with_schema) -> None:  #
         assert run.finished_at is not None
 
 
-def test_run_scope_resets_contextvar_on_exit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_scope_resets_contextvar_on_exit(engine_with_schema) -> None:
     """After the scope returns, get_current_run_id() is None again."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -130,7 +134,7 @@ def test_run_scope_resets_contextvar_on_exit(engine_with_schema) -> None:  # typ
         assert get_current_run_id() is None
 
 
-def test_run_scope_resets_contextvar_after_failure(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_scope_resets_contextvar_after_failure(engine_with_schema) -> None:
     """contextvar must reset even when the scope raised."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -145,7 +149,7 @@ def test_run_scope_resets_contextvar_after_failure(engine_with_schema) -> None: 
         assert get_current_run_id() is None
 
 
-def test_one_scope_one_run_id_across_multiple_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_one_scope_one_run_id_across_multiple_revisions(engine_with_schema) -> None:
     """Acceptance: один прогон → все мутации имеют один и тот же run_id."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -169,7 +173,7 @@ def test_one_scope_one_run_id_across_multiple_revisions(engine_with_schema) -> N
 # --------------------------------------------------------------------------- #
 
 
-def test_set_current_run_id_overrides_contextvar(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_current_run_id_overrides_contextvar(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -206,7 +210,7 @@ def test_start_finalize_orchestrator_run_no_db_path() -> None:
     assert get_current_run_id() is None
 
 
-def test_start_finalize_propagates_run_id_to_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_start_finalize_propagates_run_id_to_revisions(engine_with_schema) -> None:
     """Acceptance: revisions written between start_/finalize_ carry run_id."""
     from cod_doc.services.run_context import (
         finalize_orchestrator_run,

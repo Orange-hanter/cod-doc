@@ -20,7 +20,7 @@ B до X не дошла и обновляется уже после откры�
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import select, text
@@ -80,7 +80,7 @@ def applied(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     seen: list[tuple[str, str]] = []
     original = apply.apply_changeset
 
-    def spy(session: object, project: object, sha_: str, cs: Changeset, **kw: object) -> object:
+    def spy(session: object, project: object, sha_: str, cs: Changeset, **kw: Any) -> object:
         seen.append((sha_, cs.epoch))
         return original(session, project, sha_, cs, **kw)  # type: ignore[arg-type]
 
@@ -97,7 +97,7 @@ def _push(rep: r.Replica, store: FileRemote) -> push.PushResult:
     return push.push(rep.sf, r.SLUG, author=r.AUTHOR, store=store)
 
 
-def _pull(rep: r.Replica, store: FileRemote, **kw: bool) -> pull.PullResult:
+def _pull(rep: r.Replica, store: FileRemote, **kw: Any) -> pull.PullResult:
     return pull.pull(rep.sf, r.SLUG, author=r.AUTHOR, store=store, **kw)
 
 
@@ -202,7 +202,7 @@ def test_lagging_replica_after_update_starts_from_the_epoch_snapshot(
         # Local-строки и local-колонки реплики не тронуты.
         project = s.get_one(ProjectModel, b.project_id)
         assert project.root_path == "/tmp/b"
-        assert s.scalars(select(DocumentModel).where(DocumentModel.doc_key == SECRET)).one()
+        s.scalars(select(DocumentModel).where(DocumentModel.doc_key == SECRET)).one()
         events = [
             dict(e.payload)
             for e in s.scalars(
@@ -399,7 +399,7 @@ def _tamper_snapshot(store: FileRemote, a: r.Replica) -> None:
     lines = list(snapshot._lines(data))
     for line in lines:
         if isinstance(line, list) and line[:2] == ["row", "task"]:
-            line[3]["title"] = "подмена"  # type: ignore[index]
+            line[3]["title"] = "подмена"
     writer = snapshot._Writer(10**10)
     for line in lines:
         writer.line(line)
@@ -419,7 +419,7 @@ def test_tampered_epoch_snapshot_fails_the_digest_and_changes_nothing(world: tup
     assert _head(b) == head
     assert r.authored_state(b) == state
     with transactional(b.sf, commit=False) as s:
-        assert s.scalars(select(DocumentModel).where(DocumentModel.doc_key == SECRET)).one()
+        s.scalars(select(DocumentModel).where(DocumentModel.doc_key == SECRET)).one()
 
 
 def test_snapshot_pointer_of_another_epoch_is_refused_with_sync_102(world: tuple) -> None:
@@ -428,7 +428,7 @@ def test_snapshot_pointer_of_another_epoch_is_refused_with_sync_102(world: tuple
     _set_schema(b, NEW)
     meta = store.get_json(_uid(a), META_KEY)
     assert meta is not None
-    pointer = dict(meta[0]["snapshot"])  # type: ignore[arg-type]
+    pointer = dict(meta[0]["snapshot"])
     store.cas_json(
         _uid(a), META_KEY, meta[1], {**meta[0], "snapshot": {**pointer, "epoch": OLD_EPOCH}}
     )

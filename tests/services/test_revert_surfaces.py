@@ -18,6 +18,7 @@ from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.mcp.tools import revision_tools
 from cod_doc.services import doc_service, revision_service
 from cod_doc.services.project_lookup import require_project_id
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -90,8 +91,10 @@ async def test_both_surfaces_return_the_inverse_revision(factory: sessionmaker[S
     mcp = FastMCP("test")
     revision_tools.register(mcp)
     edited = edit_and_head("после")
-    _, answer = await mcp.call_tool(
-        "revision_revert", {"project": _SLUG, "revision_id": edited, "author": "agent:undo"}
+    _, answer = as_json(
+        await mcp.call_tool(
+            "revision_revert", {"project": _SLUG, "revision_id": edited, "author": "agent:undo"}
+        )
     )
     assert answer == {
         "reverted": edited,

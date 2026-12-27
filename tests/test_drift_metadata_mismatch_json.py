@@ -25,6 +25,7 @@ from mcp.server.fastmcp import FastMCP
 
 from cod_doc.cli.doc import doc
 from cod_doc.config import Config, ProjectEntry
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.mcp.tools import doc_tools
@@ -159,7 +160,7 @@ def test_curator_drift_card_issue_names_the_field(tmp_path: Path) -> None:
     engine = make_engine(f"sqlite:///{repo}/.cod-doc/state.db")
     try:
         with transactional(make_session_factory(engine)) as session:
-            card = curator_service._drift_card(session, 1, repo)
+            card = curator_service._drift_card(session, ProjectId(1), repo)
     finally:
         engine.dispose()
 

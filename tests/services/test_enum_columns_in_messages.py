@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import text
 
 from cod_doc.domain.entities import PersonaKind, Priority, TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import context_service, task_service
@@ -63,7 +64,11 @@ def test_transition_error_names_plain_statuses(
 ) -> None:
     with factory() as session, pytest.raises(error) as caught:
         task_service.update_status(
-            session, project_id=1, task_id="TST-001", new_status=new_status, author="human:t"
+            session,
+            project_id=ProjectId(1),
+            task_id="TST-001",
+            new_status=new_status,
+            author="human:t",
         )
     assert f"'todo' → '{new_status.value}'" in str(caught.value)
     assert "TaskStatus." not in str(caught.value)
@@ -72,7 +77,11 @@ def test_transition_error_names_plain_statuses(
 def test_checkout_error_names_plain_status(factory: sessionmaker[Session]) -> None:
     with factory() as session, pytest.raises(CheckoutStatusError, match="is in 'todo', not in"):
         checkout(
-            session, project_id=1, task_id="TST-001", agent="agent:t", expected_statuses=["backlog"]
+            session,
+            project_id=ProjectId(1),
+            task_id="TST-001",
+            agent="agent:t",
+            expected_statuses=["backlog"],
         )
 
 
@@ -80,7 +89,7 @@ def test_task_summary_counts_unknown_stored_values(factory: sessionmaker[Session
     with transactional(factory) as session:
         session.execute(text("update task set status = 'paused', priority = 'p1'"))
     with factory() as session:
-        summary = task_service.summarize_for_project(session, project_id=1)
+        summary = task_service.summarize_for_project(session, project_id=ProjectId(1))
     assert summary == {"total": 1, "by_status": {"paused": 1}, "by_priority": {"p1": 1}}
 
 

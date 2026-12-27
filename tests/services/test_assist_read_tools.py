@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 SECRET = "ghp_" + "a1B2c3D4e5" * 4
 READ_TOKENS = 400
@@ -56,7 +58,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "structure"
 Ctx = tuple[rt.ReadContext, str]
 
 
-def _doc(s: Session, pid: int, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
+def _doc(s: Session, pid: ProjectId, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
     doc = doc_service.create(
         s,
         project_id=pid,
@@ -230,8 +232,8 @@ def test_ignored_ref_is_refused_without_reading(
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("документ под llm-ignore прочитан")
 
-    monkeypatch.setattr(rt.doc_service, "get", boom)
-    monkeypatch.setattr(rt.doc_service, "read_sections", boom)
+    monkeypatch.setattr(doc_service, "get", boom)
+    monkeypatch.setattr(doc_service, "read_sections", boom)
     for name, args in (
         ("doc_get", {"doc_key": "d/secret"}),
         ("doc_section_get", {"doc_key": "d/secret", "anchor": "intro"}),

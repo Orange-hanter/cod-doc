@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.config import Config
-from cod_doc.domain.entities import AssistMode, Priority, TaskType
+from cod_doc.domain.entities import AssistMode, Priority, TaskStatus, TaskType
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistPolicyModel, DependencyModel, ProjectModel, TaskModel
 from cod_doc.services import plan_service, task_service
@@ -16,12 +16,16 @@ from cod_doc.services.assist_service import TargetRef, TurnResult, lens_context,
 from cod_doc.services.assist_service.checks import Remark, run_checks
 from cod_doc.services.assist_service.lenses import resolve_target
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 ACC = "- [ ] test_ok"
@@ -46,13 +50,13 @@ def pid(s: Session, tmp_path: Any) -> int:
     return p.row_id
 
 
-def _section(s: Session, pid: int, letter: str) -> None:
+def _section(s: Session, pid: ProjectId, letter: str) -> None:
     plan_service.create_section(
         s, project_id=pid, plan_scope="pl", letter=letter, title=f"Секция {letter}", author=AUTHOR
     )
 
 
-def _task(s: Session, pid: int, letter: str, tid: str, **kw: Any) -> None:
+def _task(s: Session, pid: ProjectId, letter: str, tid: str, **kw: Any) -> None:
     plan_id = plan_service.require_plan_in_project(s, pid, "pl")
     sec = plan_service.get_section_by_letter(s, plan_id, letter, project_id=pid)
     assert sec is not None and sec.row_id is not None
@@ -63,7 +67,7 @@ def _task(s: Session, pid: int, letter: str, tid: str, **kw: Any) -> None:
     )  # fmt: skip
 
 
-def _remarks(s: Session, pid: int) -> dict[str, Remark]:
+def _remarks(s: Session, pid: ProjectId) -> dict[str, Remark]:
     lens, info = resolve_target(s, pid, TargetRef("plan", "pl"))
     found = run_checks(s, pid, lens, info)
     by_rule = {r.rule: r for r in found}
@@ -71,11 +75,11 @@ def _remarks(s: Session, pid: int) -> dict[str, Remark]:
     return by_rule
 
 
-def test_clean_plan_has_no_remarks(s: Session, pid: int) -> None:
+def test_clean_plan_has_no_remarks(s: Session, pid: ProjectId) -> None:
     assert _remarks(s, pid) == {}
 
 
-def test_plan_rules(s: Session, pid: int) -> None:
+def test_plan_rules(s: Session, pid: ProjectId) -> None:
     _section(s, pid, "B")  # пустая секция
     for n in range(3, 10):
         _task(s, pid, "A", f"PL-{n:03d}")  # без acceptance и без рёбер
@@ -91,7 +95,7 @@ def test_plan_rules(s: Session, pid: int) -> None:
     assert "plan.cycle" not in got and "plan.done_with_open_blockers" not in got
 
 
-def test_cycle_is_error(s: Session, pid: int) -> None:
+def test_cycle_is_error(s: Session, pid: ProjectId) -> None:
     ids = {r.task_id: r.row_id for r in s.execute(select(TaskModel.task_id, TaskModel.row_id))}
     s.add(DependencyModel(from_task_id=ids["PL-001"], to_task_id=ids["PL-002"], kind="blocks"))
     s.flush()
@@ -100,15 +104,15 @@ def test_cycle_is_error(s: Session, pid: int) -> None:
     assert "PL-001" in cycle.text and "PL-002" in cycle.text
 
 
-def test_done_with_open_blockers(s: Session, pid: int) -> None:
-    s.scalars(select(TaskModel).where(TaskModel.task_id == "PL-002")).one().status = "done"
+def test_done_with_open_blockers(s: Session, pid: ProjectId) -> None:
+    s.scalars(select(TaskModel).where(TaskModel.task_id == "PL-002")).one().status = TaskStatus.DONE
     s.flush()
     got = _remarks(s, pid)["plan.done_with_open_blockers"]
     assert (got.severity, got.ref) == ("warn", "task:PL-002")
     assert "1 — PL-002" in got.text
 
 
-def test_aggregate_names_every_source(s: Session, pid: int) -> None:
+def test_aggregate_names_every_source(s: Session, pid: ProjectId) -> None:
     for n in range(3, 10):
         _task(s, pid, "A", f"PL-{n:03d}")
     no_acc = _remarks(s, pid)["plan.task_without_acceptance"]
@@ -133,7 +137,7 @@ async def test_aggregate_with_closed_source_skips_prompt(
         pid = p.row_id
     real = lens_context.source_closed
 
-    def closed(session: Session, project_id: int, ref: str, policy: Any) -> Any:
+    def closed(session: Session, project_id: ProjectId, ref: str, policy: Any) -> Any:
         # задачи llm-ignore сейчас не закрывает: закрытость имитируется на одной из них
         return "llm-ignore" if ref == "task:PL-003" else real(session, project_id, ref, policy)
 
@@ -147,5 +151,5 @@ async def test_aggregate_with_closed_source_skips_prompt(
     assert isinstance(res, TurnResult)
     sent = adapter.calls[0]["messages"][1]["content"]
     assert "plan.isolated_task" not in sent and "plan.task_without_acceptance" not in sent
-    rules = {m.payload["rule"] for m in res.messages if m.kind.value == "remark"}  # type: ignore[index]
+    rules = {as_json(m.payload)["rule"] for m in res.messages if m.kind.value == "remark"}
     assert {"plan.isolated_task", "plan.task_without_acceptance"} <= rules  # лента — человеку

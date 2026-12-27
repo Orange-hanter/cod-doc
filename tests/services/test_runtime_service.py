@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from cod_doc.services import runtime_service
+from tests._json import as_json
 
 SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 
@@ -55,7 +56,7 @@ class _FakeRun:
         line = " ".join(argv)
         for needle, effect in self._effects:
             if needle in line:
-                effect(list(argv))
+                as_json(effect)(list(argv))
         code = next((c for needle, c in self._codes if needle in line), 0)
         out = next((text for needle, text in self._stdout if needle in line), "")
         if code and check:

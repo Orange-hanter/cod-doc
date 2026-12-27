@@ -15,6 +15,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
@@ -34,8 +35,10 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -51,7 +54,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _make_task(session: Session, proj: int, plan: int, sec: int, tid: str) -> int:
+def _make_task(session: Session, proj: ProjectId, plan: int, sec: int, tid: str) -> int:
     t = tasks.create(
         session,
         project_id=proj,
@@ -71,7 +74,13 @@ def _make_task(session: Session, proj: int, plan: int, sec: int, tid: str) -> in
 # ============================================================================ #
 
 
-def test_revert_task_status_change(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def _task_row_id(session: Session, pid: ProjectId) -> int:
+    task = tasks.get(session, "CF-001", project_id=pid)
+    assert task is not None
+    return saved_row_id(task)
+
+
+def test_revert_task_status_change(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -88,7 +97,7 @@ def test_revert_task_status_change(engine_with_schema) -> None:  # type: ignore[
         history = rev.list_for_entity(
             session,
             EntityKind.TASK,
-            tasks.get(session, "CF-001", project_id=p).row_id,  # type: ignore[union-attr]
+            _task_row_id(session, p),
             project_id=p,
         )
         status_rev = history[-1]
@@ -104,7 +113,7 @@ def test_revert_task_status_change(engine_with_schema) -> None:  # type: ignore[
         assert t.status is TaskStatus.TODO
 
 
-def test_revert_task_complete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_task_complete(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -120,7 +129,7 @@ def test_revert_task_complete(engine_with_schema) -> None:  # type: ignore[no-un
         history = rev.list_for_entity(
             session,
             EntityKind.TASK,
-            tasks.get(session, "CF-001", project_id=p).row_id,  # type: ignore[union-attr]
+            _task_row_id(session, p),
             project_id=p,
         )
         complete_rev = history[-1]
@@ -153,7 +162,7 @@ def test_revert_task_complete(engine_with_schema) -> None:  # type: ignore[no-un
         assert again is None
 
 
-def test_revert_task_unsupported_op_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_task_unsupported_op_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -162,7 +171,7 @@ def test_revert_task_unsupported_op_raises(engine_with_schema) -> None:  # type:
         history = rev.list_for_entity(
             session,
             EntityKind.TASK,
-            tasks.get(session, "CF-001", project_id=p).row_id,  # type: ignore[union-attr]
+            _task_row_id(session, p),
             project_id=p,
         )
         create_rev = history[0]
@@ -180,7 +189,7 @@ def test_revert_task_unsupported_op_raises(engine_with_schema) -> None:  # type:
 # ============================================================================ #
 
 
-def test_revert_section_patch_restores_old_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_section_patch_restores_old_body(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -199,7 +208,7 @@ def test_revert_section_patch_restores_old_body(engine_with_schema) -> None:  # 
         sec = docs.add_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=2,
@@ -210,12 +219,12 @@ def test_revert_section_patch_restores_old_body(engine_with_schema) -> None:  # 
         docs.patch_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             new_body="Updated body.\n",
             author="human:test",
         )
-        history = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p)
+        history = rev.list_for_entity(session, EntityKind.SECTION, saved_row_id(sec), project_id=p)
         patch_rev = history[-1]
 
         revert_service.revert(
@@ -227,7 +236,7 @@ def test_revert_section_patch_restores_old_body(engine_with_schema) -> None:  # 
         assert sec_model.body == "Original body.\n"
 
 
-def test_revert_section_writes_new_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_section_writes_new_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -243,7 +252,7 @@ def test_revert_section_writes_new_revision(engine_with_schema) -> None:  # type
         sec = docs.add_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=2,
@@ -254,19 +263,25 @@ def test_revert_section_writes_new_revision(engine_with_schema) -> None:  # type
         docs.patch_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             new_body="v2\n",
             author="human:test",
         )
-        n_before = len(rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p))
+        n_before = len(
+            rev.list_for_entity(session, EntityKind.SECTION, saved_row_id(sec), project_id=p)
+        )
 
-        patch_rev = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p)[-1]
+        patch_rev = rev.list_for_entity(
+            session, EntityKind.SECTION, saved_row_id(sec), project_id=p
+        )[-1]
         revert_service.revert(
             session, patch_rev.revision_id, author="human:test", project_id=patch_rev.project_id
         )
 
-        n_after = len(rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p))
+        n_after = len(
+            rev.list_for_entity(session, EntityKind.SECTION, saved_row_id(sec), project_id=p)
+        )
         assert n_after == n_before + 1  # the revert is a new revision
 
 
@@ -275,7 +290,7 @@ def test_revert_section_writes_new_revision(engine_with_schema) -> None:  # type
 # ============================================================================ #
 
 
-def test_revert_document_rename_restores_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_document_rename_restores_key(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -291,11 +306,13 @@ def test_revert_document_rename_restores_key(engine_with_schema) -> None:  # typ
         docs.rename(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             new_doc_key="renamed-key",
             author="human:test",
         )
-        rename_rev = rev.list_for_entity(session, EntityKind.DOCUMENT, doc.row_id, project_id=p)[-1]
+        rename_rev = rev.list_for_entity(
+            session, EntityKind.DOCUMENT, saved_row_id(doc), project_id=p
+        )[-1]
 
         revert_service.revert(
             session, rename_rev.revision_id, author="human:test", project_id=rename_rev.project_id
@@ -311,7 +328,7 @@ def test_revert_document_rename_restores_key(engine_with_schema) -> None:  # typ
 # ============================================================================ #
 
 
-def _other_project(session: Session) -> int:
+def _other_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="other", title="O", root_path="/tmp/o", config_json={})
     proj.created = now
@@ -321,7 +338,7 @@ def _other_project(session: Session) -> int:
     return proj.row_id
 
 
-def _move_revision_to(session: Session, revision_id: str, project_id: int) -> None:
+def _move_revision_to(session: Session, revision_id: str, project_id: ProjectId) -> None:
     """Рассинхрон легаси-импорта: ревизия числится за проектом B, сущность — в A."""
     model = session.execute(
         select(RevisionModel).where(RevisionModel.revision_id == revision_id)
@@ -330,7 +347,7 @@ def _move_revision_to(session: Session, revision_id: str, project_id: int) -> No
     session.flush()
 
 
-def test_section_label_with_plus_in_doc_key_is_read_and_reverted(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_label_with_plus_in_doc_key_is_read_and_reverted(engine_with_schema) -> None:
     """``doc_key`` не валидируется и может содержать ``+``: метка ревизии всё равно читается."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -347,7 +364,7 @@ def test_section_label_with_plus_in_doc_key_is_read_and_reverted(engine_with_sch
         sec = docs.add_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=2,
@@ -358,12 +375,14 @@ def test_section_label_with_plus_in_doc_key_is_read_and_reverted(engine_with_sch
         docs.patch_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             new_body="Updated body.\n",
             author="human:test",
         )
-        patch_rev = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p)[-1]
+        patch_rev = rev.list_for_entity(
+            session, EntityKind.SECTION, saved_row_id(sec), project_id=p
+        )[-1]
         # Метка несёт doc_key с «+» — именно её прежний [^+]* не дочитывал.
         assert patch_rev.diff.startswith("--- section:c++-guide#intro+++ section:c++-guide#intro@@")
 
@@ -396,7 +415,7 @@ def test_section_label_anchor_is_read_only_when_unambiguous(diff: str, anchor: s
     assert revert_service._section_label_anchor(diff) == anchor
 
 
-def test_revert_section_of_another_project_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_section_of_another_project_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -413,7 +432,7 @@ def test_revert_section_of_another_project_raises(engine_with_schema) -> None:  
         sec = docs.add_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=2,
@@ -424,12 +443,14 @@ def test_revert_section_of_another_project_raises(engine_with_schema) -> None:  
         docs.patch_section(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             new_body="Updated body.\n",
             author="human:test",
         )
-        patch_rev = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=p)[-1]
+        patch_rev = rev.list_for_entity(
+            session, EntityKind.SECTION, saved_row_id(sec), project_id=p
+        )[-1]
         _move_revision_to(session, patch_rev.revision_id, other)
 
         with pytest.raises(
@@ -443,7 +464,7 @@ def test_revert_section_of_another_project_raises(engine_with_schema) -> None:  
         assert section.body == "Updated body.\n"
 
 
-def test_revert_document_of_another_project_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_document_of_another_project_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -460,11 +481,13 @@ def test_revert_document_of_another_project_raises(engine_with_schema) -> None: 
         docs.rename(
             session,
             project_id=p,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             new_doc_key="renamed-key",
             author="human:test",
         )
-        rename_rev = rev.list_for_entity(session, EntityKind.DOCUMENT, doc.row_id, project_id=p)[-1]
+        rename_rev = rev.list_for_entity(
+            session, EntityKind.DOCUMENT, saved_row_id(doc), project_id=p
+        )[-1]
         _move_revision_to(session, rename_rev.revision_id, other)
 
         with pytest.raises(
@@ -478,7 +501,7 @@ def test_revert_document_of_another_project_raises(engine_with_schema) -> None: 
         assert doc_model.doc_key == "renamed-key"
 
 
-def test_revert_unsupported_entity_kind_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_unsupported_entity_kind_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _, _ = _seed(session)
@@ -502,7 +525,7 @@ def test_revert_unsupported_entity_kind_raises(engine_with_schema) -> None:  # t
 # ============================================================================ #
 
 
-def test_complete_updates_plan_last_updated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_updates_plan_last_updated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -521,7 +544,7 @@ def test_complete_updates_plan_last_updated(engine_with_schema) -> None:  # type
         assert ts_after >= ts_before
 
 
-def test_complete_plan_update_is_in_same_transaction(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_plan_update_is_in_same_transaction(engine_with_schema) -> None:
     """plan.last_updated changes atomically with the task completion."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

@@ -27,12 +27,14 @@ from tests.api.test_web_assist import _gate, _login_as, _wait_idle, oidc  # noqa
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cod_doc.domain.ids import ProjectId
+
 HX = {"HX-Request": "true"}
 
 
 @pytest.fixture
 def client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         adr_service.create(s, project_id=pid, title="KMS", adr_id="ADR-001", author="human:a")
         for key in ("guide", "secret"):
             doc_service.create(

@@ -18,12 +18,15 @@ from cod_doc.infra.models import (
     TaskModel,
 )
 from cod_doc.services import adr_service, context_service, doc_service, relation_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/repo/p", config_json={})
     proj.created = now
@@ -33,7 +36,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _seed_plan(session: Session, project_id: int) -> tuple[int, int]:
+def _seed_plan(session: Session, project_id: ProjectId) -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope="p-plan", created=now, last_updated=now)
     session.add(plan)
@@ -49,7 +52,7 @@ def _seed_plan_ids(session: Session) -> tuple[int, int]:
     return sec.plan_id, sec.row_id
 
 
-def _seed_doc(session: Session, project_id: int, doc_key: str, path: str) -> int:
+def _seed_doc(session: Session, project_id: ProjectId, doc_key: str, path: str) -> int:
     doc = doc_service.create(
         session,
         project_id=project_id,
@@ -67,7 +70,7 @@ def _seed_doc(session: Session, project_id: int, doc_key: str, path: str) -> int
 
 def _create_task(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     plan_id: int,
     sec_id: int,
     task_id: str,
@@ -93,7 +96,7 @@ def _create_task(
     return task.row_id
 
 
-def _seed_corpus(session: Session) -> int:
+def _seed_corpus(session: Session) -> ProjectId:
     """Проект с документами, модулем M1-auth, задачей T-001, task_doc и ADR-007."""
     proj_id = _seed_project(session)
     plan_id, sec_id = _seed_plan(session, proj_id)
@@ -138,11 +141,11 @@ def _documents(result: dict[str, Any]) -> list[dict[str, Any]]:
     return docs
 
 
-def test_affects_file_module_and_dir_documents(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_affects_file_module_and_dir_documents(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_corpus(session)
-        result = context_service.context_get(session, proj_id, "task", "T-001", depth="L1")
+        result = as_json(context_service.context_get(session, proj_id, "task", "T-001", depth="L1"))
 
         docs = _documents(result)
         pairs = {(d["doc_key"], d["why"]) for d in docs if d["kind"] == "document"}
@@ -159,18 +162,18 @@ def test_affects_file_module_and_dir_documents(engine_with_schema) -> None:  # t
             assert d["why"]
 
 
-def test_task_doc_and_adr_both_visible(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_doc_and_adr_both_visible(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_corpus(session)
-        docs = _documents(context_service.context_get(session, proj_id, "task", "T-001"))
+        docs = _documents(as_json(context_service.context_get(session, proj_id, "task", "T-001")))
 
         assert {"kind": "task_doc", "key": "design", "title": "Design", "why": "task_doc"} in docs
         adrs = [d for d in docs if d["kind"] == "adr"]
         assert [(a["adr_id"], a["why"]) for a in adrs] == [("ADR-007", "adr:implements")]
 
 
-def test_adr_linked_through_graph_is_visible_once(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_linked_through_graph_is_visible_once(engine_with_schema) -> None:
     """WRK-015: рёбра ``relate`` видны наравне с ``adr_task``; её ``why`` сильнее."""
     with transactional(make_session_factory(engine_with_schema)) as session:
         proj_id = _seed_corpus(session)
@@ -189,7 +192,7 @@ def test_adr_linked_through_graph_is_visible_once(engine_with_schema) -> None:  
             relation_service.relate(
                 session, project_id=proj_id, from_ref=frm, type=type_, to_ref=to, author="human:t"
             )
-        docs = _documents(context_service.context_get(session, proj_id, "task", "TS-001"))
+        docs = _documents(as_json(context_service.context_get(session, proj_id, "task", "TS-001")))
         assert [(d["adr_id"], d["why"]) for d in docs] == [
             ("ADR-007", "adr:implements"),
             ("ADR-001", "adr:relates_to"),
@@ -197,7 +200,7 @@ def test_adr_linked_through_graph_is_visible_once(engine_with_schema) -> None:  
         ]
 
 
-def test_documents_deduplicated_first_why_wins(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_documents_deduplicated_first_why_wins(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_corpus(session)
@@ -214,7 +217,7 @@ def test_documents_deduplicated_first_why_wins(engine_with_schema) -> None:  # t
             "T-002",
             affected_files=["docs/modules/auth/overview.md", "docs/modules/auth"],
         )
-        docs = _documents(context_service.context_get(session, proj_id, "task", "T-002"))
+        docs = _documents(as_json(context_service.context_get(session, proj_id, "task", "T-002")))
 
         overview = [d for d in docs if d.get("doc_key") == "modules/auth/overview"]
         assert overview == [
@@ -228,7 +231,7 @@ def test_documents_deduplicated_first_why_wins(engine_with_schema) -> None:  # t
         ]
 
 
-def test_siblings_ordered_by_priority_then_task_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_siblings_ordered_by_priority_then_task_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -242,8 +245,8 @@ def test_siblings_ordered_by_priority_then_task_id(engine_with_schema) -> None: 
         ):
             _create_task(session, proj_id, plan_id, sec_id, tid, priority=prio)
 
-        first = context_service.context_get(session, proj_id, "task", "S-000")
-        second = context_service.context_get(session, proj_id, "task", "S-000")
+        first = as_json(context_service.context_get(session, proj_id, "task", "S-000"))
+        second = as_json(context_service.context_get(session, proj_id, "task", "S-000"))
 
         assert [t["task_id"] for t in first["related"]["tasks"]] == [
             "S-001",
@@ -259,7 +262,7 @@ def test_siblings_ordered_by_priority_then_task_id(engine_with_schema) -> None: 
         ]
 
 
-def test_l0_task_has_no_related_documents(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_l0_task_has_no_related_documents(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_corpus(session)
@@ -268,7 +271,7 @@ def test_l0_task_has_no_related_documents(engine_with_schema) -> None:  # type: 
         assert "documents" not in result["related"]
 
 
-def test_related_documents_respect_budget(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_related_documents_respect_budget(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_corpus(session)

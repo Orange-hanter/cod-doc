@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def db_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def db_client(tmp_path: Path, migrate_db):
     repo = tmp_path / "legacy-repo"
     repo.mkdir()
     entry = ProjectEntry(name="legacy-db", path=str(repo))
@@ -79,7 +79,7 @@ def _revisions_for_task(state_db: Path, task_row_id: int) -> list[RevisionModel]
     return rows
 
 
-def test_create_task_persists_to_db_with_revision(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_create_task_persists_to_db_with_revision(db_client) -> None:
     client, entry, state_db = db_client
     r = client.post(
         f"/api/projects/{entry.name}/tasks",
@@ -106,7 +106,7 @@ def _query(state_db: Path, sql: str, *params: object) -> list[tuple[object, ...]
         con.close()
 
 
-def test_legacy_plan_created_through_service(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_legacy_plan_created_through_service(db_client) -> None:
     """RFC 26 §5.1: служебный план/секция пишутся через plan_service — с ревизией и событием."""
     client, entry, state_db = db_client
     r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Первая"})
@@ -142,7 +142,7 @@ def test_legacy_plan_created_through_service(db_client) -> None:  # type: ignore
     assert events == [("plan.created", "api-legacy"), ("plan.section_created", "api-legacy")]
 
 
-def test_legacy_plan_idempotent(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_legacy_plan_idempotent(db_client) -> None:
     client, entry, state_db = db_client
     for title in ("Первая", "Вторая"):
         r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": title})
@@ -166,7 +166,7 @@ def test_legacy_plan_idempotent(db_client) -> None:  # type: ignore[no-untyped-d
     assert _query(state_db, "SELECT COUNT(*) FROM task") == [(2,)]
 
 
-def test_list_and_patch_via_status_machine(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_and_patch_via_status_machine(db_client) -> None:
     client, entry, state_db = db_client
     r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "На обновление"})
     task_id = r.json()["id"]
@@ -187,7 +187,7 @@ def test_list_and_patch_via_status_machine(db_client) -> None:  # type: ignore[n
     assert rows[0].completed_at is not None
 
 
-def test_patch_rejects_invalid_transition(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_patch_rejects_invalid_transition(db_client) -> None:
     client, entry, _ = db_client
     r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Закрытая"})
     task_id = r.json()["id"]
@@ -199,7 +199,7 @@ def test_patch_rejects_invalid_transition(db_client) -> None:  # type: ignore[no
     assert r.status_code == 409
 
 
-def test_patch_done_twice_is_409_and_writes_nothing(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_patch_done_twice_is_409_and_writes_nothing(db_client) -> None:
     """DEBT-089: TaskAlreadyDoneError — RuntimeError, и второй PATCH отвечал 500."""
     client, entry, state_db = db_client
     task_id = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Дважды"}).json()[
@@ -215,7 +215,7 @@ def test_patch_done_twice_is_409_and_writes_nothing(db_client) -> None:  # type:
     assert _query(state_db, "SELECT COUNT(*) FROM revision") == before
 
 
-def test_patch_rejects_unknown_fields(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_patch_rejects_unknown_fields(db_client) -> None:
     client, entry, _ = db_client
     r = client.post(f"/api/projects/{entry.name}/tasks", json={"title": "Поля"})
     task_id = r.json()["id"]
@@ -224,13 +224,13 @@ def test_patch_rejects_unknown_fields(db_client) -> None:  # type: ignore[no-unt
     assert r.status_code == 422
 
 
-def test_patch_unknown_task_404(db_client) -> None:  # type: ignore[no-untyped-def]
+def test_patch_unknown_task_404(db_client) -> None:
     client, entry, _ = db_client
     r = client.patch(f"/api/projects/{entry.name}/tasks/LEG-999", json={"status": "done"})
     assert r.status_code == 404
 
 
-def test_tasks_409_without_db(tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_tasks_409_without_db(tmp_path: Path) -> None:
     repo = tmp_path / "yaml-only"
     repo.mkdir()
     entry = ProjectEntry(name="yaml-only", path=str(repo))

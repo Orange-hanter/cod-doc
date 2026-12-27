@@ -49,7 +49,7 @@ EMOJI = ("🏛️", "🗂️", "🧪", "🔗", "📊", "📎", "🔍")
 
 
 @pytest.fixture
-def client(tmp_path: Path, migrate_db) -> Iterator[TestClient]:  # type: ignore[no-untyped-def]
+def client(tmp_path: Path, migrate_db) -> Iterator[TestClient]:
     repo = tmp_path / SLUG
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"

@@ -10,7 +10,7 @@ hint: ..., related_tools: [...]}`` со ссылкой на task.list / task.fin
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp.server.fastmcp import FastMCP
 
@@ -20,12 +20,15 @@ from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.mcp.tools import task_tools
 from cod_doc.services import task_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 
 def _get_tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _seed(session) -> tuple[int, int, int]:
+def _seed(session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -41,7 +44,7 @@ def _seed(session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def test_task_get_miss_returns_structured_hint(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_get_miss_returns_structured_hint(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
 
     # Stub session_factory + require_project_id so the MCP wrapper uses our DB.
@@ -65,7 +68,7 @@ def test_task_get_miss_returns_structured_hint(engine_with_schema, monkeypatch) 
     assert "task_find_duplicate" in result["related_tools"]
 
 
-def test_task_get_hit_returns_task_dict_unchanged(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_task_get_hit_returns_task_dict_unchanged(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:

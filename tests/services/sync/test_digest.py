@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity, saved_row_id
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
     DocumentModel,
@@ -206,7 +206,7 @@ def test_digest_ignores_restricted_rows(pair: tuple) -> None:
         doc_service.add_section(
             s,
             project_id=a.project_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=2,
@@ -216,8 +216,8 @@ def test_digest_ignores_restricted_rows(pair: tuple) -> None:
             reindex=False,
         )
     with transactional(a.sf) as s:
-        assert s.scalars(select(DocumentModel).where(DocumentModel.doc_key == "secret")).one()
-        assert s.scalars(select(SectionModel).where(SectionModel.body == "тайна")).one()
+        s.scalars(select(DocumentModel).where(DocumentModel.doc_key == "secret")).one()
+        s.scalars(select(SectionModel).where(SectionModel.body == "тайна")).one()
 
     assert _digest(a) == before == _digest(b)
     assert r.pending(a) == 0  # restricted не оставил хвоста — дайджест и журнал согласны

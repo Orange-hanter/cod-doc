@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
     Priority,
     ScenarioKind,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_registry as reg
@@ -235,7 +236,7 @@ def _restricted_doc(rep: r.Replica, doc_key: str = "secret") -> int:
         doc_service.add_section(
             s,
             project_id=rep.project_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="body",
             heading="Body",
             level=2,
@@ -244,7 +245,7 @@ def _restricted_doc(rep: r.Replica, doc_key: str = "secret") -> int:
             author=r.AUTHOR,
             reindex=False,
         )
-        return doc.row_id
+        return saved_row_id(doc)
 
 
 def _revision_ops(rep: r.Replica) -> list[dict[str, object]]:
@@ -414,7 +415,7 @@ def test_document_made_restricted_later_in_the_same_transaction(pair) -> None:
         doc_service.add_section(
             s,
             project_id=a.project_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="body",
             heading="Body",
             level=2,
@@ -425,7 +426,7 @@ def test_document_made_restricted_later_in_the_same_transaction(pair) -> None:
         )
         s.flush()
         doc_model = s.get_one(DocumentModel, doc.row_id)
-        doc_model.sensitivity = Sensitivity.RESTRICTED.value
+        doc_model.sensitivity = Sensitivity.RESTRICTED
     assert _local_kinds(a) >= {EntityKind.DOCUMENT.value, EntityKind.SECTION.value}
     assert _revision_ops(a) == []
 

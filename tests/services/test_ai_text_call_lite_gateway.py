@@ -8,6 +8,7 @@ from cod_doc.agent.adapters.base import ChatMessage
 from cod_doc.config import Config
 from cod_doc.services import ai_text, llm_gateway
 from tests import _scripted_adapter as sa
+from tests._json import as_json
 
 _AWS = "AKIA" + "A" * 16
 
@@ -34,7 +35,7 @@ def test_call_lite_masks_prompt() -> None:
 
 def test_call_lite_keeps_reasoning_fallback() -> None:
     steps = [sa.raise_reasoning_mandatory(), sa.text('{"ok": true}', usage=(11, 3))]
-    with sa.scripted_registered(sa.ScriptedAdapter(steps)) as ad:
+    with sa.scripted_registered(sa.ScriptedAdapter(as_json(steps))) as ad:
         reply = ai_text.call_lite("prompt", _cfg(), max_tokens=200)
 
     assert reply == ai_text.LiteReply(text='{"ok": true}', tokens_in=11, tokens_out=3)

@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     ProjectModel,
@@ -35,7 +36,7 @@ def db_url(tmp_path: Path, isolated_cod_doc_home: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     run_alembic("upgrade", "head", db_url=db_url)
     engine = make_engine(db_url)
     try:
@@ -50,17 +51,17 @@ def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
         engine.dispose()
 
 
-def _add_project(session, slug: str = "p") -> int:  # type: ignore[no-untyped-def]
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
     proj.updated = now
     session.add(proj)
     session.flush()
-    return int(proj.row_id)
+    return ProjectId(proj.row_id)
 
 
-def _add_story(session, project_id: int, story_id: str, section_id: int | None = None) -> int:  # type: ignore[no-untyped-def]
+def _add_story(session, project_id: ProjectId, story_id: str, section_id: int | None = None) -> int:
     now = datetime.now(UTC)
     story = UserStoryModel(
         project_id=project_id,
@@ -77,7 +78,7 @@ def _add_story(session, project_id: int, story_id: str, section_id: int | None =
     return int(story.row_id)
 
 
-def test_migration_creates_story_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_story_section(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         names = {
             r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
@@ -87,7 +88,7 @@ def test_migration_creates_story_section(engine_with_schema) -> None:  # type: i
     assert "section_id" in cols
 
 
-def test_section_key_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_key_unique_per_project(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -112,7 +113,7 @@ def test_section_key_unique_per_project(engine_with_schema) -> None:  # type: ig
         session.rollback()
 
 
-def test_deleting_section_orphans_story_but_keeps_it(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_deleting_section_orphans_story_but_keeps_it(engine_with_schema) -> None:
     """ON DELETE SET NULL: история переживает удаление своей секции."""
     factory = make_session_factory(engine_with_schema)
 
@@ -137,7 +138,7 @@ def test_deleting_section_orphans_story_but_keeps_it(engine_with_schema) -> None
         assert story.section_id is None
 
 
-def test_story_without_section_is_valid(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_without_section_is_valid(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:

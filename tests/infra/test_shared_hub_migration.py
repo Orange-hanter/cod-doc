@@ -18,11 +18,14 @@ from cod_doc.infra.models import (
     TaskModel,
 )
 from tests._alembic import run_alembic
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 BEFORE = "0026_document_type_recoercion"
 
@@ -52,7 +55,7 @@ def _insert_row(session: Session, table: str, **values: object) -> int:
     )
 
 
-def _plan_id(session: Session, project_id: int) -> int:
+def _plan_id(session: Session, project_id: ProjectId) -> int:
     """``row_id`` плана проекта — только колонка, а не вся ORM-строка."""
     return int(
         session.execute(
@@ -157,13 +160,15 @@ def test_upgrade_preserves_rows_and_fks(seeded_pre_0027: str) -> None:
             fk_errors = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
             assert fk_errors == []
 
-            counts = dict(
-                conn.execute(
+            counts: dict[str, int] = dict(
+                as_json(conn)
+                .execute(
                     text(
                         "SELECT name, (SELECT COUNT(*) FROM task) FROM sqlite_master "
                         "WHERE type='table' AND name='task'"
                     )
-                ).fetchall()
+                )
+                .fetchall()
             )
             assert counts["task"] == 3
 

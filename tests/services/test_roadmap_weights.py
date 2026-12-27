@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from cod_doc.domain.entities import TaskType
 from cod_doc.domain.roadmap import DurationSource, QueueUnit
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import TaskMetricsModel, TaskModel
@@ -27,7 +28,7 @@ _DONE_AT = datetime(2026, 10, 20, tzinfo=UTC)
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -36,7 +37,7 @@ def _closed_with_hours(s: Session, seed: _Seed, task_id: str, task_type: str, ho
     seed.task(task_id, "p1", "A", status="done", created=_DONE_AT, completed_at=_DONE_AT)
     model = s.get(TaskModel, seed.rows[task_id])
     assert model is not None
-    model.type = task_type
+    model.type = TaskType(task_type)
     s.add(
         TaskMetricsModel(
             task_id=seed.rows[task_id],
@@ -60,7 +61,7 @@ def _open(
     seed.task(task_id, "p1", "A")
     model = s.get(TaskModel, seed.rows[task_id])
     assert model is not None
-    model.type = task_type
+    model.type = TaskType(task_type)
     model.estimate_person_hours = estimate
     s.flush()
 

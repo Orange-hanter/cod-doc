@@ -18,7 +18,13 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind, Sensitivity
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    EntityKind,
+    Sensitivity,
+    saved_row_id,
+)
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel, RevisionModel
 from cod_doc.mcp.tools import doc_tools
@@ -28,6 +34,8 @@ from tests._scope import doc_project_id, only_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 
 def _get_tool(mcp: FastMCP, name: str) -> Any:
@@ -40,17 +48,19 @@ def _stub(monkeypatch: pytest.MonkeyPatch, factory: Any) -> None:
     monkeypatch.setattr(doc_tools, "session_factory", lambda project: (factory, None))
 
 
-def _add_project(session: Session, slug: str = "p") -> int:
+def _add_project(session: Session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
     proj.updated = now
     session.add(proj)
     session.flush()
-    return proj.row_id  # type: ignore[return-value]
+    return proj.row_id
 
 
-def _new_doc(session: Session, project_id: int, doc_key: str = "modules/M1-auth/overview") -> int:
+def _new_doc(
+    session: Session, project_id: ProjectId, doc_key: str = "modules/M1-auth/overview"
+) -> int:
     doc = docs.create(
         session,
         project_id=project_id,
@@ -89,7 +99,7 @@ def _seed_doc_with_section(factory: Any, *, body: str = "old body") -> tuple[int
 
 def test_doc_patch_section_success_creates_revision(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, sec_row_id = _seed_doc_with_section(factory, body="old body")
 
@@ -130,7 +140,7 @@ def test_doc_patch_section_success_creates_revision(
 
 def test_doc_patch_section_conflict_on_stale_parent(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, sec_row_id = _seed_doc_with_section(factory, body="v1")
     with transactional(factory) as session:
@@ -175,7 +185,7 @@ def test_doc_patch_section_conflict_on_stale_parent(
 
 def test_doc_patch_section_dry_run_leaves_db_untouched(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, sec_row_id = _seed_doc_with_section(factory, body="old body")
 
@@ -212,7 +222,7 @@ def test_doc_patch_section_dry_run_leaves_db_untouched(
 
 def test_doc_patch_section_unknown_anchor_errors_cleanly(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     _seed_doc_with_section(factory, body="old body")
 
@@ -251,7 +261,7 @@ def _tools(monkeypatch: pytest.MonkeyPatch, factory: Any) -> tuple[Any, Any]:
 
 def test_doc_add_section_creates_section_and_revision(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id = _seed_empty_doc(factory)
     doc_add_section, _ = _tools(monkeypatch, factory)
@@ -275,7 +285,7 @@ def test_doc_add_section_creates_section_and_revision(
         history = rev.list_for_entity(
             session,
             EntityKind.SECTION,
-            sections[0].row_id,
+            saved_row_id(sections[0]),
             project_id=doc_project_id(session, doc_id),
         )
     assert [s.anchor for s in sections] == ["intro"]
@@ -287,7 +297,7 @@ def test_doc_add_section_creates_section_and_revision(
 
 def test_doc_add_section_appends_after_existing(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, _ = _seed_doc_with_section(factory, body="old body")  # anchor "x" at position 0
     doc_add_section, _ = _tools(monkeypatch, factory)
@@ -308,7 +318,7 @@ def test_doc_add_section_appends_after_existing(
 
 def test_doc_add_section_duplicate_anchor_raises(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, _ = _seed_doc_with_section(factory, body="old body")
     doc_add_section, _ = _tools(monkeypatch, factory)
@@ -341,7 +351,7 @@ def test_doc_add_section_duplicate_anchor_raises(
 
 def test_doc_add_section_dry_run_leaves_db_untouched(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id = _seed_empty_doc(factory)
     doc_add_section, _ = _tools(monkeypatch, factory)
@@ -366,7 +376,7 @@ def test_doc_add_section_dry_run_leaves_db_untouched(
 
 def test_doc_authoring_cycle_needs_no_markdown_file(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """STO-010 acceptance: create → add_section → patch_section, all in the DB."""
     factory = make_session_factory(engine_with_schema)
     doc_id = _seed_empty_doc(factory)
@@ -394,7 +404,7 @@ def test_doc_authoring_cycle_needs_no_markdown_file(
         history = rev.list_for_entity(
             session,
             EntityKind.SECTION,
-            sections[0].row_id,
+            saved_row_id(sections[0]),
             project_id=doc_project_id(session, doc_id),
         )
         body = docs.render_body(session, doc_id, project_id=only_project_id(session))
@@ -417,7 +427,7 @@ def _delete_tool(monkeypatch: pytest.MonkeyPatch, factory: Any) -> Any:
 
 def test_doc_delete_section_removes_the_section(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, _ = _seed_doc_with_section(factory, body="drop me")
     doc_delete_section = _delete_tool(monkeypatch, factory)
@@ -452,7 +462,7 @@ def test_doc_delete_section_removes_the_section(
 
 def test_doc_delete_section_dry_run_leaves_db_untouched(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     doc_id, _ = _seed_doc_with_section(factory, body="keep me")
     doc_delete_section = _delete_tool(monkeypatch, factory)
@@ -479,7 +489,7 @@ def test_doc_delete_section_dry_run_leaves_db_untouched(
 
 def test_doc_delete_section_rejects_unknown_anchor(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     _seed_doc_with_section(factory)
     doc_delete_section = _delete_tool(monkeypatch, factory)
@@ -490,7 +500,7 @@ def test_doc_delete_section_rejects_unknown_anchor(
 
 def test_doc_delete_section_rejects_unknown_document(
     engine_with_schema, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     _seed_doc_with_section(factory)
     doc_delete_section = _delete_tool(monkeypatch, factory)

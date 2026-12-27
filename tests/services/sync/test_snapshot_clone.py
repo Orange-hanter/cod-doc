@@ -419,7 +419,7 @@ def test_tampered_snapshot_row_fails_the_digest_and_leaves_nothing(
     def edit(lines: list[object]) -> list[object]:
         for line in lines:
             if isinstance(line, list) and line[:2] == ["row", "task"]:
-                line[3]["title"] = "подмена"  # type: ignore[index]
+                line[3]["title"] = "подмена"
         return lines
 
     _replace_snapshot(store, a, _rewrite(data, edit))

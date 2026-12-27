@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "agent:dakh/claude-code"
 _SCOPES = ("alpha", "beta", "gamma", "delta")
 
@@ -40,11 +42,11 @@ _PLANNED_DATE_MARKERS = ("due", "deadline", "target", "planned")
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _project(session: Session, slug: str) -> int:
+def _project(session: Session, slug: str) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -55,7 +57,7 @@ def _project(session: Session, slug: str) -> int:
 
 
 @pytest.fixture
-def pids(sf: sessionmaker[Session]) -> dict[str, int]:
+def pids(sf: sessionmaker[Session]) -> dict[str, ProjectId]:
     """Два проекта; в ``one`` — четыре плана по порядку создания, в ``two`` — один."""
     with transactional(sf) as s:
         out = {"one": _project(s, "one"), "two": _project(s, "two")}
@@ -69,7 +71,7 @@ def pids(sf: sessionmaker[Session]) -> dict[str, int]:
     return out
 
 
-def _order(sf: sessionmaker[Session], project_id: int) -> list[str]:
+def _order(sf: sessionmaker[Session], project_id: ProjectId) -> list[str]:
     with transactional(sf) as s:
         return list(
             s.scalars(
@@ -80,7 +82,7 @@ def _order(sf: sessionmaker[Session], project_id: int) -> list[str]:
         )
 
 
-def _ranks(sf: sessionmaker[Session], project_id: int) -> dict[str, str | None]:
+def _ranks(sf: sessionmaker[Session], project_id: ProjectId) -> dict[str, str | None]:
     with transactional(sf) as s:
         rows = s.execute(
             select(PlanModel.scope, PlanModel.rank).where(PlanModel.project_id == project_id)
@@ -102,7 +104,7 @@ def _writes(sf: sessionmaker[Session]) -> tuple[int, int]:
     return int(revisions or 0), int(events or 0)
 
 
-def _move(sf: sessionmaker[Session], project_id: int, scope: str, **where: str) -> list[str]:
+def _move(sf: sessionmaker[Session], project_id: ProjectId, scope: str, **where: str) -> list[str]:
     with transactional(sf) as s:
         ordered = plan_service.move_plan(
             s, project_id=project_id, plan_scope=scope, author=AUTHOR, **where
@@ -114,13 +116,15 @@ def _move(sf: sessionmaker[Session], project_id: int, scope: str, **where: str) 
 
 
 def test_new_plans_get_ranks_in_creation_order(
-    sf: sessionmaker[Session], pids: dict[str, int]
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> None:
     assert all(_ranks(sf, pids["one"]).values())
     assert _order(sf, pids["one"]) == list(_SCOPES)
 
 
-def test_new_plan_goes_last_after_a_move(sf: sessionmaker[Session], pids: dict[str, int]) -> None:
+def test_new_plan_goes_last_after_a_move(
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
+) -> None:
     _move(sf, pids["one"], "delta", before="alpha")
     with transactional(sf) as s:
         plan_service.create_plan(
@@ -129,7 +133,9 @@ def test_new_plan_goes_last_after_a_move(sf: sessionmaker[Session], pids: dict[s
     assert _order(sf, pids["one"]) == ["delta", "alpha", "beta", "gamma", "epsilon"]
 
 
-def test_list_for_project_follows_rank(sf: sessionmaker[Session], pids: dict[str, int]) -> None:
+def test_list_for_project_follows_rank(
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
+) -> None:
     _move(sf, pids["one"], "gamma", before="alpha")
     with transactional(sf) as s:
         listed = [p.scope for p in plan_service.list_for_project(s, pids["one"])]
@@ -142,7 +148,7 @@ def test_list_for_project_follows_rank(sf: sessionmaker[Session], pids: dict[str
 
 
 def test_move_after_changes_only_the_moved_plan(
-    sf: sessionmaker[Session], pids: dict[str, int]
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> None:
     before = _ranks(sf, pids["one"])
     order = _move(sf, pids["one"], "alpha", after="gamma")
@@ -155,14 +161,16 @@ def test_move_after_changes_only_the_moved_plan(
 
 
 def test_move_writes_one_revision_and_one_event(
-    sf: sessionmaker[Session], pids: dict[str, int]
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> None:
     revisions, events = _writes(sf)
     _move(sf, pids["one"], "delta", before="beta")
     assert _writes(sf) == (revisions + 1, events + 1)
 
 
-def test_move_in_place_writes_nothing(sf: sessionmaker[Session], pids: dict[str, int]) -> None:
+def test_move_in_place_writes_nothing(
+    sf: sessionmaker[Session], pids: dict[str, ProjectId]
+) -> None:
     revisions, events = _writes(sf)
     ranks = _ranks(sf, pids["one"])
     assert _move(sf, pids["one"], "beta", after="alpha") == list(_SCOPES)
@@ -187,7 +195,7 @@ def test_move_in_place_writes_nothing(sf: sessionmaker[Session], pids: dict[str,
 )
 def test_refused_moves_write_nothing(
     sf: sessionmaker[Session],
-    pids: dict[str, int],
+    pids: dict[str, ProjectId],
     scope: str,
     where: dict[str, str],
     error: type[Exception],
@@ -204,7 +212,7 @@ def test_refused_moves_write_nothing(
 
 @pytest.fixture
 def tools(
-    monkeypatch: pytest.MonkeyPatch, sf: sessionmaker[Session], pids: dict[str, int]
+    monkeypatch: pytest.MonkeyPatch, sf: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> dict[str, Callable[..., Any]]:
     from cod_doc.mcp.tools import plan_tools
 
@@ -216,7 +224,7 @@ def tools(
 
 
 def test_mcp_plan_move(
-    tools: dict[str, Callable[..., Any]], sf: sessionmaker[Session], pids: dict[str, int]
+    tools: dict[str, Callable[..., Any]], sf: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> None:
     out = tools["plan_move"](project="one", plan_scope="gamma", before="alpha", author=AUTHOR)
     assert out == {"scope": "gamma", "order": ["gamma", "alpha", "beta", "delta"]}

@@ -88,7 +88,7 @@ def _seed(session: Session, sections: dict[str, list[str]]) -> tuple[int, dict[s
     return plan.row_id, section_ids
 
 
-def test_remaining_excludes_cancelled_without_inflating_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remaining_excludes_cancelled_without_inflating_done(engine_with_schema) -> None:
     """Ядро задачи: done + cancelled + todo — остаток только реальный."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -170,7 +170,7 @@ def test_backlog_stays_in_remaining(engine_with_schema) -> None:
         (["done", "in_progress", "cancelled"], 1),
     ],
 )
-def test_remaining_counts_every_non_terminal_bucket(  # type: ignore[no-untyped-def]
+def test_remaining_counts_every_non_terminal_bucket(
     engine_with_schema, statuses: list[str], expected: int
 ) -> None:
     """Из остатка выходят ровно два статуса — те, что терминальны."""
@@ -239,7 +239,7 @@ def test_cancelled_task_status_is_still_reachable(engine_with_schema) -> None:
     assert progress.cancelled == 1
 
 
-def test_pct_closed_agrees_with_done_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_pct_closed_agrees_with_done_status(engine_with_schema) -> None:
     """ai-review #87 (major): страницы считали процент как `done / total`.
 
     План со статусом DONE, где две задачи из десяти отменены, рисовал «80%» —
@@ -258,7 +258,7 @@ def test_pct_closed_agrees_with_done_status(engine_with_schema) -> None:  # type
     assert progress.sections[0].pct_closed == 100
 
 
-def test_pct_closed_when_every_task_is_cancelled(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_pct_closed_when_every_task_is_cancelled(engine_with_schema) -> None:
     """Крайний случай из ревью: всё отменено — DONE и 100, а не DONE и 0."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -271,7 +271,7 @@ def test_pct_closed_when_every_task_is_cancelled(engine_with_schema) -> None:  #
     assert progress.pct_closed == 100
 
 
-def test_pct_closed_of_an_open_plan_counts_only_closed_work(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_pct_closed_of_an_open_plan_counts_only_closed_work(engine_with_schema) -> None:
     """Открытая работа — `todo` и `in_progress` — в процент не входит."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

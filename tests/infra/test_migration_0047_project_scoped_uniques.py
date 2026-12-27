@@ -25,6 +25,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
+from cod_doc.domain.ids import ProjectId
 from tests._alembic import run_alembic
 
 _THIS = "0047_project_scoped_uniques"
@@ -84,7 +85,7 @@ def _add_project(conn: sqlite3.Connection, row_id: int) -> None:
     )
 
 
-def _add_keys(conn: sqlite3.Connection, project_id: int, *, base: int) -> None:
+def _add_keys(conn: sqlite3.Connection, project_id: ProjectId, *, base: int) -> None:
     """План, история и модуль с одинаковыми именами в любом проекте."""
     now = _now()
     conn.execute(
@@ -115,7 +116,7 @@ def _seed(db_path: Path) -> dict[str, int]:
     conn = _connect(db_path)
     try:
         _add_project(conn, 1)
-        _add_keys(conn, 1, base=1)
+        _add_keys(conn, ProjectId(1), base=1)
         conn.execute(
             "INSERT INTO module (row_id, project_id, module_id, name, status)"
             " VALUES (2, 1, 'M2-core', 'Core', 'active')"
@@ -216,9 +217,9 @@ def test_cross_project_duplicates_rejected_before_upgrade(tmp_path: Path) -> Non
     try:
         _add_project(conn, 1)
         _add_project(conn, 2)
-        _add_keys(conn, 1, base=1)
+        _add_keys(conn, ProjectId(1), base=1)
         with pytest.raises(sqlite3.IntegrityError):
-            _add_keys(conn, 2, base=2)
+            _add_keys(conn, ProjectId(2), base=2)
     finally:
         conn.close()
 
@@ -230,8 +231,8 @@ def test_cross_project_duplicates_allowed_after_upgrade(tmp_path: Path) -> None:
     try:
         _add_project(conn, 1)
         _add_project(conn, 2)
-        _add_keys(conn, 1, base=1)
-        _add_keys(conn, 2, base=2)
+        _add_keys(conn, ProjectId(1), base=1)
+        _add_keys(conn, ProjectId(2), base=2)
         conn.commit()
         for (table, column), key in zip(
             _KEY_COLUMNS.items(), ("cod-doc-bootstrap", "US-001", "M1-auth"), strict=True
@@ -246,7 +247,7 @@ def test_cross_project_duplicates_allowed_after_upgrade(tmp_path: Path) -> None:
             assert shared == 2, (table, column, key)
         # Внутри проекта ключ по-прежнему уникален.
         with pytest.raises(sqlite3.IntegrityError):
-            _add_keys(conn, 1, base=3)
+            _add_keys(conn, ProjectId(1), base=3)
     finally:
         conn.close()
 
@@ -266,7 +267,7 @@ def test_downgrade_is_symmetric_and_keeps_data(tmp_path: Path) -> None:
     try:
         _add_project(conn, 2)
         with pytest.raises(sqlite3.IntegrityError):
-            _add_keys(conn, 2, base=2)
+            _add_keys(conn, ProjectId(2), base=2)
     finally:
         conn.close()
 
@@ -279,8 +280,8 @@ def test_downgrade_refuses_cross_project_duplicates(tmp_path: Path) -> None:
     try:
         _add_project(conn, 1)
         _add_project(conn, 2)
-        _add_keys(conn, 1, base=1)
-        _add_keys(conn, 2, base=2)
+        _add_keys(conn, ProjectId(1), base=1)
+        _add_keys(conn, ProjectId(2), base=2)
         conn.commit()
     finally:
         conn.close()

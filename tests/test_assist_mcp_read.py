@@ -19,6 +19,7 @@ from tests._assist_mcp import (  # noqa: F401
     tool,
     with_db,
 )
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -110,6 +111,6 @@ async def test_error_envelope_survives_output_validation(name: str, args: dict[s
     """Через FastMCP, а не функцией: конверт не проходил проверку по ``TypedDict`` успеха."""
     from cod_doc.mcp.server import mcp
 
-    _, structured = await mcp.call_tool(name, {"project": "demo", **args})
+    _, structured = as_json(await mcp.call_tool(name, {"project": "demo", **args}))
     assert structured["ok"] is False
     assert structured["error"]["code"]

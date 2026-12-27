@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _row(status: str, *, dated: bool = True, decision: str | None = "x") -> ADRRow:
     return ADRRow(
@@ -105,7 +107,7 @@ def test_depends_on_closed_target() -> None:
     assert assess_rows([row("deprecated", deps)], today=_TODAY) == []
 
 
-def test_depends_on_closed_read_from_db(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_depends_on_closed_read_from_db(engine_with_schema, tmp_path) -> None:
     """``assess`` читает depends_on из adr_relation вместе со статусом цели."""
     from cod_doc.services import adr_health
 
@@ -125,7 +127,7 @@ def test_depends_on_closed_read_from_db(engine_with_schema, tmp_path) -> None:  
     assert ("adr_depends_on_closed", "ADR-017->ADR-016") in codes
 
 
-def _project(session: Session, root: Path) -> int:
+def _project(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="ah", title="ah", root_path=str(root), config_json={})
     proj.created = now
@@ -140,7 +142,7 @@ def _project(session: Session, root: Path) -> int:
     return proj.row_id
 
 
-def _open_rows(session: Session, pid: int) -> list[FindingModel]:
+def _open_rows(session: Session, pid: ProjectId) -> list[FindingModel]:
     return list(
         session.execute(
             select(FindingModel).where(
@@ -158,7 +160,7 @@ def test_adr_health_in_catalog() -> None:
     assert "adr_health" in routines.__doc__
 
 
-def test_routine_writes_and_closes_finding(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_routine_writes_and_closes_finding(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
@@ -178,7 +180,7 @@ def test_routine_writes_and_closes_finding(engine_with_schema, tmp_path) -> None
         assert _open_rows(session, pid) == [], "вылеченный пробел закрывается сверкой"
 
 
-def test_finding_visible_in_curator_next(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_finding_visible_in_curator_next(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _project(session, tmp_path)

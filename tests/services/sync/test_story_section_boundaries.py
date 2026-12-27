@@ -10,6 +10,7 @@ from cod_doc.domain.entities import Priority, Sensitivity
 from cod_doc.infra.db import transactional
 from cod_doc.services import story_service
 from cod_doc.services.serializers import story_section_to_dict
+from tests._json import as_json
 from tests._roles import role
 from tests.services.sync import _replicas as r
 from tests.services.sync.test_restricted_never_leaves import _doc_uids, _remote_bytes
@@ -56,10 +57,10 @@ def _seed(a: r.Replica) -> None:
 def _sections(rep: r.Replica) -> dict[str, dict[str, object]]:
     with transactional(rep.sf, commit=False) as s:
         rows = story_service.list_sections(s, rep.project_id)
-        return {x.key: story_section_to_dict(x) for x in rows}
+        return {x.key: as_json(story_section_to_dict(x)) for x in rows}
 
 
-def test_boundaries_and_merge_reach_the_other_replica(pair: tuple) -> None:  # type: ignore[type-arg]
+def test_boundaries_and_merge_reach_the_other_replica(pair: tuple) -> None:
     a, b, store = pair
     _seed(a)
     _push(a, store)
@@ -88,7 +89,7 @@ def test_boundaries_and_merge_reach_the_other_replica(pair: tuple) -> None:  # t
 
 
 @pytest.mark.parametrize("order", ["restricted-first", "unlink-first", "delete-first"])
-def test_restricted_spec_reference_stays_home(pair: tuple, order: str) -> None:  # type: ignore[type-arg]
+def test_restricted_spec_reference_stays_home(pair: tuple, order: str) -> None:
     """Снятая ссылка на restricted-документ не уезжает и не запирает push."""
     a, b, store = pair
     r.make_doc(a, DOC, {"intro": "one"})
@@ -118,7 +119,7 @@ def test_restricted_spec_reference_stays_home(pair: tuple, order: str) -> None: 
     assert DOC.encode() not in _remote_bytes(store)
 
 
-def test_linked_restricted_spec_is_withheld(pair: tuple) -> None:  # type: ignore[type-arg]
+def test_linked_restricted_spec_is_withheld(pair: tuple) -> None:
     a, b, store = pair
     _seed(a)
     _set_sensitivity(a, Sensitivity.RESTRICTED)

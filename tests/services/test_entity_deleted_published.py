@@ -15,6 +15,7 @@ import ast
 
 import pytest
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.relations import LITERAL_KINDS, RefKind
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.services import doc_events, entity_events
@@ -124,7 +125,7 @@ def test_publish_without_subscriber_fails(monkeypatch: pytest.MonkeyPatch) -> No
     with pytest.raises(entity_events.MissingSubscriberError):
         entity_events.publish_deleted(
             None,  # type: ignore[arg-type]
-            1,
+            ProjectId(1),
             RefKind.SECTION,
             "u",
             key=None,
@@ -132,7 +133,7 @@ def test_publish_without_subscriber_fails(monkeypatch: pytest.MonkeyPatch) -> No
         )
 
 
-def test_document_delete_removes_edges_of_document_and_sections(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_delete_removes_edges_of_document_and_sections(engine_with_schema) -> None:
     from sqlalchemy import func, select
 
     from cod_doc.infra.models import ActivityEventModel, DocumentModel, RelationModel, SectionModel

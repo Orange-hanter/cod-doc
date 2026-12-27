@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from sqlalchemy import text
 
@@ -12,7 +14,7 @@ from tests.api.test_web_proposals import SLUG, _pid, stand  # noqa: F401
 
 
 @pytest.mark.parametrize(("ceiling", "indexed"), [("off", 0), ("draft", 1)])
-def test_reindex_respects_assist_node_ceiling(stand, ceiling: str, indexed: int) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+def test_reindex_respects_assist_node_ceiling(stand, ceiling: Any, indexed: int) -> None:  # noqa: F811
     client, factory = stand
     deps.get_config().assist.max_access_level = ceiling
     with transactional(factory) as session:

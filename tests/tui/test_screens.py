@@ -25,15 +25,13 @@ from cod_doc.tui.screens.wizard import WizardScreen
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from textual.screen import Screen
-
 
 class _ScreenHost(App[Any]):
     """Minimal host App that shows one screen — used to mount/test screens."""
 
-    SCREENS: ClassVar[dict[str, type[Screen[Any]]]] = {}
+    SCREENS: ClassVar[dict[str, Any]] = {}
 
-    def __init__(self, screen_factory) -> None:  # type: ignore[no-untyped-def]
+    def __init__(self, screen_factory) -> None:
         super().__init__()
         self._screen_factory = screen_factory
 

@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     ScenarioLinkKind,
     ScenarioRelation,
     ScenarioStatus,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def scn_client(tmp_path: Path, migrate_db):
     repo = tmp_path / "scn-demo"
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"
@@ -54,7 +55,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
 
         first = scenario_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Plan progress recomputes after a task completes",
             kind=ScenarioKind.HAPPY_PATH,
             doc_key="docs/system/capabilities/plan-management",
@@ -65,7 +66,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         )
         scenario_service.link(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             scenario_id=first.scenario_id,
             to_kind=ScenarioLinkKind.CRITERION,
             to_ref="US-013#2",
@@ -74,7 +75,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         )
         scenario_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Checkout from todo without via_checkout is refused",
             kind=ScenarioKind.ERROR_PATH,
             doc_key="docs/system/capabilities/task-creation",
@@ -85,7 +86,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         )
         retired = scenario_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Obsolete behaviour",
             kind=ScenarioKind.INVARIANT,
             doc_key="docs/system/capabilities/plan-management",
@@ -96,7 +97,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         )
         scenario_service.retire(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             scenario_id=retired.scenario_id,
             author="human:test",
         )
@@ -113,7 +114,7 @@ def scn_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
 # ----------------------------------------------------------------- #
 
 
-def test_list_groups_by_capability(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_groups_by_capability(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios")
     assert r.status_code == 200
@@ -123,7 +124,7 @@ def test_list_groups_by_capability(scn_client) -> None:  # type: ignore[no-untyp
     assert "SCN-002" in r.text
 
 
-def test_list_hides_retired_by_default(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_hides_retired_by_default(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios")
     assert "Obsolete behaviour" not in r.text
@@ -132,7 +133,7 @@ def test_list_hides_retired_by_default(scn_client) -> None:  # type: ignore[no-u
     assert "Obsolete behaviour" in r.text
 
 
-def test_list_kind_filter(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_kind_filter(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios?kind=error_path")
     assert r.status_code == 200
@@ -140,7 +141,7 @@ def test_list_kind_filter(scn_client) -> None:  # type: ignore[no-untyped-def]
     assert "SCN-001" not in r.text
 
 
-def test_list_reports_missing_kinds(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_reports_missing_kinds(scn_client) -> None:
     """task-creation has an error_path but no happy_path — the gap is shown."""
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios")
@@ -148,7 +149,7 @@ def test_list_reports_missing_kinds(scn_client) -> None:  # type: ignore[no-unty
     assert "happy_path" in r.text
 
 
-def test_list_says_coverage_lives_elsewhere(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_says_coverage_lives_elsewhere(scn_client) -> None:
     """The intention/evidence split must be visible, not implied."""
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios")
@@ -157,7 +158,7 @@ def test_list_says_coverage_lives_elsewhere(scn_client) -> None:  # type: ignore
         assert verdict not in r.text
 
 
-def test_list_empty_project_explains_how_to_start(tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
+def test_list_empty_project_explains_how_to_start(tmp_path: Path, migrate_db) -> None:
     repo = tmp_path / "empty-demo"
     (repo / ".cod-doc").mkdir(parents=True)
     migrate_db(repo / ".cod-doc" / "state.db")
@@ -194,7 +195,7 @@ def test_list_empty_project_explains_how_to_start(tmp_path: Path, migrate_db) ->
 # ----------------------------------------------------------------- #
 
 
-def test_show_renders_steps_in_order(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_renders_steps_in_order(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios/SCN-001")
     assert r.status_code == 200
@@ -204,7 +205,7 @@ def test_show_renders_steps_in_order(scn_client) -> None:  # type: ignore[no-unt
     assert body.index("Complete the task") < body.index("Read the plan progress")
 
 
-def test_show_renders_anchor_and_links(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_renders_anchor_and_links(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios/SCN-001")
     assert "docs/system/capabilities/plan-management" in r.text
@@ -212,20 +213,20 @@ def test_show_renders_anchor_and_links(scn_client) -> None:  # type: ignore[no-u
     assert "verifies" in r.text
 
 
-def test_show_points_at_the_generated_projection(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_points_at_the_generated_projection(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios/SCN-001")
     assert "docs/system/scenarios/plan-management" in r.text
     assert "править файл руками нельзя" in r.text
 
 
-def test_show_unknown_scenario_is_404(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_unknown_scenario_is_404(scn_client) -> None:
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios/SCN-404")
     assert r.status_code == 404
 
 
-def test_retired_scenario_is_still_reachable_by_id(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_retired_scenario_is_still_reachable_by_id(scn_client) -> None:
     """Retired scenarios keep their id and stay addressable."""
     client, entry = scn_client
     r = client.get(f"/p/{entry.name}/scenarios/SCN-003")
@@ -238,7 +239,7 @@ def test_retired_scenario_is_still_reachable_by_id(scn_client) -> None:  # type:
 # --------------------------------------------------------------------------- #
 
 
-def test_list_uses_shared_component_vocabulary(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_uses_shared_component_vocabulary(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     for cls in ('class="l-page-header"', 'class="l-filters"', 'class="table-scroll"'):
@@ -246,7 +247,7 @@ def test_list_uses_shared_component_vocabulary(scn_client) -> None:  # type: ign
     assert 'class="grid scn-table"' in body
 
 
-def test_list_status_is_a_badge_not_bare_text(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_status_is_a_badge_not_bare_text(scn_client) -> None:
     """Иконку нельзя терять при переходе на бейджи."""
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
@@ -254,7 +255,7 @@ def test_list_status_is_a_badge_not_bare_text(scn_client) -> None:  # type: igno
     assert "✏️" in body
 
 
-def test_list_filter_works_without_js(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_filter_works_without_js(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     assert f'action="/p/{entry.name}/scenarios"' in body
@@ -262,26 +263,26 @@ def test_list_filter_works_without_js(scn_client) -> None:  # type: ignore[no-un
     assert 'type="submit"' in body
 
 
-def test_list_offers_clear_only_when_filtered(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_offers_clear_only_when_filtered(scn_client) -> None:
     client, entry = scn_client
     assert ">clear<" not in client.get(f"/p/{entry.name}/scenarios").text
     assert ">clear<" in client.get(f"/p/{entry.name}/scenarios?kind=error_path").text
 
 
-def test_list_row_and_title_are_clickable(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_row_and_title_are_clickable(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     assert 'class="scn-row-link"' in body
 
 
-def test_list_empty_state_when_filter_matches_nothing(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_empty_state_when_filter_matches_nothing(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios?kind=integration").text
     assert 'class="l-empty"' in body
     assert "Показать все" in body
 
 
-def test_show_uses_hero_and_cards(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_uses_hero_and_cards(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios/SCN-001").text
     assert 'class="task-hero"' in body
@@ -289,7 +290,7 @@ def test_show_uses_hero_and_cards(scn_client) -> None:  # type: ignore[no-untype
     assert "badge badge-lg badge-scn-draft" in body
 
 
-def test_show_back_link_is_sticky(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_back_link_is_sticky(scn_client) -> None:
     from pathlib import Path
 
     client, entry = scn_client
@@ -303,13 +304,13 @@ def test_show_back_link_is_sticky(scn_client) -> None:  # type: ignore[no-untype
     assert "position: sticky" in block
 
 
-def test_show_anchor_links_to_section(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_anchor_links_to_section(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios/SCN-001").text
     assert f"/p/{entry.name}/docs/docs/system/capabilities/plan-management" in body
 
 
-def test_show_links_to_revisions(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_show_links_to_revisions(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios/SCN-001").text
     assert "entity_kind=scenario" in body
@@ -389,7 +390,7 @@ def test_list_renders_without_db(tmp_path: Path) -> None:
     assert 'class="warn"' in r.text
 
 
-def test_list_survives_a_group_with_only_retired_scenarios(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_survives_a_group_with_only_retired_scenarios(scn_client) -> None:
     """Группа, где всё снято, не исчезает: блоки строятся из покрытия."""
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
@@ -399,7 +400,7 @@ def test_list_survives_a_group_with_only_retired_scenarios(scn_client) -> None: 
     assert "Obsolete behaviour" in body_all
 
 
-def test_kpi_matches_service(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_kpi_matches_service(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     assert "Подтверждено" in body
@@ -407,13 +408,13 @@ def test_kpi_matches_service(scn_client) -> None:  # type: ignore[no-untyped-def
     assert "Возможностей" in body
 
 
-def test_group_shows_kind_chips(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_group_shows_kind_chips(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     assert "happy_path 1" in body
 
 
-def test_drift_card_is_rendered(scn_client) -> None:  # type: ignore[no-untyped-def]
+def test_drift_card_is_rendered(scn_client) -> None:
     client, entry = scn_client
     body = client.get(f"/p/{entry.name}/scenarios").text
     assert "Проекция" in body

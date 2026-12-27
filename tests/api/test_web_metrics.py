@@ -15,6 +15,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
@@ -58,14 +59,14 @@ def metrics_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="x", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="x", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
         session.flush()
 
         sec = PlanSectionRepository(session).add(
-            PlanSection(plan_id=plan.row_id, letter="A", title="A", slug="A", position=0)
+            PlanSection(plan_id=saved_row_id(plan), letter="A", title="A", slug="A", position=0)
         )
         session.flush()
 
@@ -73,7 +74,7 @@ def metrics_client(tmp_path: Path, migrate_db):
         for i, ttype in enumerate([TaskType.FEATURE, TaskType.BUG]):
             t = tasks.create(
                 session,
-                project_id=proj.row_id,
+                project_id=saved_row_id(proj),
                 plan_id=plan.row_id,
                 section_id=sec.row_id,
                 title=f"Task {i}",
@@ -93,7 +94,7 @@ def metrics_client(tmp_path: Path, migrate_db):
         yield client, entry
 
 
-def test_metrics_page_renders_summary(metrics_client) -> None:  # type: ignore[no-untyped-def]
+def test_metrics_page_renders_summary(metrics_client) -> None:
     client, entry = metrics_client
     r = client.get(f"/p/{entry.name}/metrics")
     assert r.status_code == 200
@@ -105,7 +106,7 @@ def test_metrics_page_renders_summary(metrics_client) -> None:  # type: ignore[n
     assert "bug" in r.text
 
 
-def test_metrics_page_renders_sparkline(metrics_client) -> None:  # type: ignore[no-untyped-def]
+def test_metrics_page_renders_sparkline(metrics_client) -> None:
     client, entry = metrics_client
     r = client.get(f"/p/{entry.name}/metrics?days=14")
     assert r.status_code == 200
@@ -115,7 +116,7 @@ def test_metrics_page_renders_sparkline(metrics_client) -> None:  # type: ignore
     assert r.text.count('<div class="sparkline-bar-wrap"') == 14
 
 
-def test_metrics_page_no_data_state(metrics_client, tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
+def test_metrics_page_no_data_state(metrics_client, tmp_path: Path, migrate_db) -> None:
     """Fresh project with zero completions shows the empty-state hint."""
     repo = tmp_path / "empty"
     (repo / ".cod-doc").mkdir(parents=True)
@@ -149,7 +150,7 @@ def test_metrics_page_no_data_state(metrics_client, tmp_path: Path, migrate_db) 
     assert "No completed tasks" in r.text
 
 
-def test_metrics_tab_in_project_navigation(metrics_client) -> None:  # type: ignore[no-untyped-def]
+def test_metrics_tab_in_project_navigation(metrics_client) -> None:
     client, entry = metrics_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200

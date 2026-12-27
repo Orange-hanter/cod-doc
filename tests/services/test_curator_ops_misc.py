@@ -24,12 +24,15 @@ from cod_doc.services import (
     story_service,
 )
 from cod_doc.services.curator_ops import CURATOR_OPS, CuratorOpError
+from tests._json import as_json
 from tests._roles import role
 from tests.services.test_curator_ops_contract import _finding, _project, _task_revision
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _SCENARIO = {
     "title": "Вход по паролю",
@@ -41,7 +44,7 @@ _SCENARIO = {
 }
 
 
-def _propose(session: Session, pid: int, op: str, args: dict[str, Any]) -> str:
+def _propose(session: Session, pid: ProjectId, op: str, args: dict[str, Any]) -> str:
     spec = CURATOR_OPS[op]
     result = approval_service.request_doc_patch(
         session,
@@ -56,9 +59,11 @@ def _propose(session: Session, pid: int, op: str, args: dict[str, Any]) -> str:
     return result.approval.approval_id
 
 
-def _approve(session: Session, pid: int, approval_id: str) -> dict[str, Any]:
-    return approval_service.resolve(
-        session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+def _approve(session: Session, pid: ProjectId, approval_id: str) -> dict[str, Any]:
+    return as_json(
+        approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
     )
 
 

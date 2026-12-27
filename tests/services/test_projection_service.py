@@ -18,6 +18,8 @@ from tests._scope import only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
 def root_path(tmp_path: Path) -> Path:
@@ -26,7 +28,7 @@ def root_path(tmp_path: Path) -> Path:
     return p
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj_model = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj_model.created = now
@@ -38,7 +40,7 @@ def _seed_project(session: Session) -> int:
 
 def _make_doc(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     doc_key: str = "test-doc",
     title: str = "Test Document",
@@ -63,7 +65,7 @@ def _make_doc(
 # ============================================================================ #
 
 
-def test_render_markdown_includes_frontmatter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_includes_frontmatter(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -76,7 +78,7 @@ def test_render_markdown_includes_frontmatter(engine_with_schema) -> None:  # ty
         assert "owner: backend-team" in md
 
 
-def test_render_markdown_includes_section_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_includes_section_body(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -98,7 +100,7 @@ def test_render_markdown_includes_section_body(engine_with_schema) -> None:  # t
         assert "Hello from section." in md
 
 
-def test_render_markdown_unknown_doc_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_render_markdown_unknown_doc_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(docs.DocumentNotFoundError):
         proj.render_markdown(session, 9999)
@@ -109,7 +111,7 @@ def test_render_markdown_unknown_doc_raises(engine_with_schema) -> None:  # type
 # ============================================================================ #
 
 
-def test_export_creates_file_and_updates_hash(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_creates_file_and_updates_hash(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -124,11 +126,11 @@ def test_export_creates_file_and_updates_hash(engine_with_schema, root_path: Pat
 
         from cod_doc.infra.models import DocumentModel
 
-        doc_model = session.get(DocumentModel, doc_id)
+        doc_model = session.get_one(DocumentModel, doc_id)
         assert doc_model.projection_hash == result.content_hash
 
 
-def test_export_skips_when_hash_matches(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_skips_when_hash_matches(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -142,7 +144,7 @@ def test_export_skips_when_hash_matches(engine_with_schema, root_path: Path) -> 
         assert second.content_hash == first.content_hash
 
 
-def test_export_force_rewrites_even_when_in_sync(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_force_rewrites_even_when_in_sync(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -155,7 +157,7 @@ def test_export_force_rewrites_even_when_in_sync(engine_with_schema, root_path: 
         assert result.written is True
 
 
-def test_export_creates_parent_directories(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_creates_parent_directories(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -166,7 +168,7 @@ def test_export_creates_parent_directories(engine_with_schema, root_path: Path) 
         assert result.path.parent.is_dir()
 
 
-def test_export_reruns_after_content_change(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_reruns_after_content_change(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -197,7 +199,7 @@ def test_export_reruns_after_content_change(engine_with_schema, root_path: Path)
 # ============================================================================ #
 
 
-def test_detect_drift_missing_when_never_exported(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_detect_drift_missing_when_never_exported(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -207,7 +209,7 @@ def test_detect_drift_missing_when_never_exported(engine_with_schema, root_path:
         assert report.status is proj.DriftStatus.MISSING
 
 
-def test_detect_drift_in_sync_after_export(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_detect_drift_in_sync_after_export(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -218,7 +220,7 @@ def test_detect_drift_in_sync_after_export(engine_with_schema, root_path: Path) 
         assert report.status is proj.DriftStatus.IN_SYNC
 
 
-def test_detect_drift_stale_export_after_db_change(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_detect_drift_stale_export_after_db_change(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -243,7 +245,7 @@ def test_detect_drift_stale_export_after_db_change(engine_with_schema, root_path
         assert report.status is proj.DriftStatus.STALE_EXPORT
 
 
-def test_detect_drift_edited_in_place(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_detect_drift_edited_in_place(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -272,7 +274,7 @@ def _add_db_section(session: Session, doc_id: int) -> None:
     )
 
 
-def test_detect_drift_conflict_when_db_and_file_both_changed(  # type: ignore[no-untyped-def]
+def test_detect_drift_conflict_when_db_and_file_both_changed(
     engine_with_schema, root_path: Path
 ) -> None:
     """ACU-001: правка в БД и правка файла после одной выгрузки — конфликт.
@@ -294,7 +296,7 @@ def test_detect_drift_conflict_when_db_and_file_both_changed(  # type: ignore[no
         assert report.status is proj.DriftStatus.CONFLICT
 
 
-def test_detect_drift_stale_export_when_file_is_the_accepted_import(  # type: ignore[no-untyped-def]
+def test_detect_drift_stale_export_when_file_is_the_accepted_import(
     engine_with_schema, root_path: Path
 ) -> None:
     """Файл = принятый импорт, БД ушла вперёд — это не конфликт, а stale_export."""
@@ -323,7 +325,7 @@ def test_detect_drift_stale_export_when_file_is_the_accepted_import(  # type: ig
 
 
 @pytest.mark.parametrize("edit_file", [False, True])
-def test_drift_status_predicts_the_export_guard(  # type: ignore[no-untyped-def]
+def test_drift_status_predicts_the_export_guard(
     engine_with_schema, root_path: Path, edit_file: bool
 ) -> None:
     """``conflict`` ⇔ export откажет; ``stale_export`` ⇔ export пройдёт.
@@ -351,7 +353,7 @@ def test_drift_status_predicts_the_export_guard(  # type: ignore[no-untyped-def]
             proj.export_document(session, doc_id, root_path=root_path, author="human:test")
 
 
-def test_export_into_another_tree_leaves_the_baseline_alone(  # type: ignore[no-untyped-def]
+def test_export_into_another_tree_leaves_the_baseline_alone(
     engine_with_schema, root_path: Path, tmp_path: Path
 ) -> None:
     """ACU-003: выгрузка в клон куратора не двигает projection_hash.
@@ -384,7 +386,7 @@ def test_export_into_another_tree_leaves_the_baseline_alone(  # type: ignore[no-
         assert report.status is proj.DriftStatus.STALE_EXPORT
 
 
-def test_file_matching_the_db_render_is_in_sync_and_export_adopts_it(  # type: ignore[no-untyped-def]
+def test_file_matching_the_db_render_is_in_sync_and_export_adopts_it(
     engine_with_schema, root_path: Path
 ) -> None:
     """ACU-003: состояние владельца после мержа sync PR.
@@ -413,7 +415,7 @@ def test_file_matching_the_db_render_is_in_sync_and_export_adopts_it(  # type: i
 
 def test_detect_drift_accepts_imported_file_hash_baseline(
     engine_with_schema, root_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -443,7 +445,7 @@ def test_detect_drift_accepts_imported_file_hash_baseline(
 
 def test_detect_project_drift_returns_counts_and_issues(
     engine_with_schema, root_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -465,7 +467,7 @@ def test_detect_project_drift_returns_counts_and_issues(
 # ============================================================================ #
 
 
-def test_import_returns_none_for_untracked_file(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_import_returns_none_for_untracked_file(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -475,7 +477,7 @@ def test_import_returns_none_for_untracked_file(engine_with_schema, root_path: P
         assert result is None
 
 
-def test_import_no_op_when_hash_matches(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_import_no_op_when_hash_matches(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -497,7 +499,7 @@ def test_import_no_op_when_hash_matches(engine_with_schema, root_path: Path) -> 
         assert report.warnings == []
 
 
-def test_import_applies_frontmatter_field_changes(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_import_applies_frontmatter_field_changes(engine_with_schema, root_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -525,7 +527,7 @@ def test_import_applies_frontmatter_field_changes(engine_with_schema, root_path:
 
 def test_import_applies_body_changes_and_accepts_file_baseline(
     engine_with_schema, root_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -573,7 +575,7 @@ def test_import_applies_body_changes_and_accepts_file_baseline(
 # ============================================================================ #
 
 
-def test_export_refuses_absolute_path_in_db(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_export_refuses_absolute_path_in_db(engine_with_schema, root_path: Path) -> None:
     """If a poisoned absolute path lands in document.path (bypassing validation),
     export_document must refuse to write outside the project root.
     """
@@ -598,7 +600,7 @@ def test_export_refuses_absolute_path_in_db(engine_with_schema, root_path: Path)
 
 def test_export_refuses_dotdot_path_in_db(
     engine_with_schema, root_path: Path, tmp_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """`..` segments must be rejected by the resolved-containment check."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -619,7 +621,7 @@ def test_export_refuses_dotdot_path_in_db(
         assert not (tmp_path / "escaped.md").exists()
 
 
-def test_drift_refuses_absolute_path_in_db(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_drift_refuses_absolute_path_in_db(engine_with_schema, root_path: Path) -> None:
     """detect_drift must also refuse to read poisoned out-of-root paths."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -646,7 +648,7 @@ def test_create_rejects_absolute_path() -> None:
     assert exc.value.code == "SD-100"
 
 
-def test_drift_reports_a_status_the_db_disagrees_with(engine_with_schema, root_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_drift_reports_a_status_the_db_disagrees_with(engine_with_schema, root_path: Path) -> None:
     """ADO-092: the check that would have caught the coerced statuses.
 
     `detect_drift` compares content hashes, and content is rendered *from* the
@@ -674,7 +676,7 @@ def test_drift_reports_a_status_the_db_disagrees_with(engine_with_schema, root_p
         assert report.metadata_mismatch == ("status",)
 
 
-def test_drift_reports_a_status_no_version_of_the_db_can_hold(  # type: ignore[no-untyped-def]
+def test_drift_reports_a_status_no_version_of_the_db_can_hold(
     engine_with_schema, root_path: Path
 ) -> None:
     """The unstorable value is the one worth reporting most.
@@ -704,7 +706,7 @@ def test_drift_reports_a_status_no_version_of_the_db_can_hold(  # type: ignore[n
 
 
 @pytest.mark.parametrize("status", [DocumentStatus.RESOLVED, DocumentStatus.DONE])
-def test_terminal_work_status_round_trips_without_metadata_drift(  # type: ignore[no-untyped-def]
+def test_terminal_work_status_round_trips_without_metadata_drift(
     engine_with_schema, root_path: Path, status: DocumentStatus
 ) -> None:
     """ADO-218: a closed audit / closed plan is no longer metadata drift.
@@ -726,7 +728,7 @@ def test_terminal_work_status_round_trips_without_metadata_drift(  # type: ignor
         assert report.metadata_mismatch == ()
 
 
-def test_project_drift_lists_a_metadata_mismatch_even_when_content_is_in_sync(  # type: ignore[no-untyped-def]
+def test_project_drift_lists_a_metadata_mismatch_even_when_content_is_in_sync(
     engine_with_schema, root_path: Path
 ) -> None:
     """The summary must surface it, not only the per-document report.
@@ -764,7 +766,7 @@ def test_project_drift_lists_a_metadata_mismatch_even_when_content_is_in_sync(  
         assert summary.issues[0].report.metadata_mismatch == ("status",)
 
 
-def test_foreign_spelling_agrees_with_the_alias_it_was_imported_as(  # type: ignore[no-untyped-def]
+def test_foreign_spelling_agrees_with_the_alias_it_was_imported_as(
     engine_with_schema, root_path: Path
 ) -> None:
     """A corpus that keeps its own vocabulary is not permanent metadata drift.
@@ -801,7 +803,7 @@ def test_foreign_spelling_agrees_with_the_alias_it_was_imported_as(  # type: ign
         # The row moves off the alias: now the file and the DB do disagree.
         model = session.get(DocumentModel, doc_id)
         assert model is not None
-        model.status = DocumentStatus.DRAFT.value
+        model.status = DocumentStatus.DRAFT
         session.flush()
         report_after = proj.detect_drift(session, doc_id, root_path=root_path)
         assert report_after.metadata_mismatch == ("status",)

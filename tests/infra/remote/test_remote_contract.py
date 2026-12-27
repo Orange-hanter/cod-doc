@@ -31,6 +31,7 @@ from cod_doc.infra.remote.base import RefValue, RemoteStore, SnapshotRef, open_r
 from cod_doc.infra.remote.errors import ObjectMissingError, RemoteConfigError
 from cod_doc.services.sync_service import checkout_lease, leases
 from cod_doc.services.sync_service.errors import CheckoutLeaseHeldError
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -124,10 +125,10 @@ def _drop_s3_prefix(url: str) -> None:
 
     store = S3Remote.from_url(url)
     paginator = store.client.get_paginator("list_objects_v2")
-    for page in paginator.paginate(Bucket=store.bucket, Prefix=f"{store.prefix}/"):
+    for page in as_json(paginator.paginate(Bucket=store.bucket, Prefix=f"{store.prefix}/")):
         keys = [{"Key": item["Key"]} for item in page.get("Contents", [])]
         if keys:
-            store.client.delete_objects(Bucket=store.bucket, Delete={"Objects": keys})
+            store.client.delete_objects(Bucket=store.bucket, Delete={"Objects": as_json(keys)})
 
 
 @pytest.fixture(params=sorted(FACTORIES))
@@ -522,7 +523,7 @@ def test_lease_blocks_never_overlap_under_cas_contention(remote: RemoteStore) ->
     mine = leases.claim_block(racing, PROJECT, "ADO", replica="me", floor=5)  # type: ignore[arg-type]
     got = remote.get_json(PROJECT, "leases/ADO")
     assert got is not None
-    body, _etag = got
+    body, _etag = as_json(got)
     holders = body["holders"]
     assert isinstance(holders, dict)
     rival = holders["rival"]
@@ -645,8 +646,8 @@ def test_checkout_lease_takeover_race_has_one_winner(remote: RemoteStore) -> Non
     )
     racing = _RivalTakesLease(remote, take_expired=True)
     with pytest.raises(CheckoutLeaseHeldError, match="agent:b"):
-        checkout_lease.claim(  # type: ignore[arg-type]
-            racing, PROJECT, TASK_UID, _holder("agent:a", "rep-a"), take_expired=True
+        checkout_lease.claim(
+            as_json(racing), PROJECT, TASK_UID, _holder("agent:a", "rep-a"), take_expired=True
         )
     current = checkout_lease.read(remote, PROJECT, TASK_UID)
     assert current is not None

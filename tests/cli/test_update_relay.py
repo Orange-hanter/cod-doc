@@ -22,6 +22,7 @@ import json
 import stat
 from typing import TYPE_CHECKING, Any
 
+import click
 from click.testing import CliRunner
 
 from cod_doc.cli import cmd_update, main
@@ -260,7 +261,7 @@ def test_resume_reads_stdin_and_never_asks(tmp_path: Path, monkeypatch: pytest.M
     """Человек уже ответил родителю — вопроса нет даже на терминале."""
     asked: list[str] = []
     monkeypatch.setattr(cmd_update, "_interactive", lambda: True)
-    monkeypatch.setattr(cmd_update.click, "confirm", lambda *a, **k: asked.append("да"))
+    monkeypatch.setattr(click, "confirm", lambda *a, **k: asked.append("да"))
     seen: list[dict[str, Any]] = []
 
     def fake_post_swap(cfg: Config, **kwargs: Any) -> update_service.UpdateReport:

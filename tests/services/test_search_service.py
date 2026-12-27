@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ADRModel,
@@ -30,10 +31,10 @@ from tests._roles import role
 #: Для тестов, где до скоупа проекта дело не доходит (нет таблицы индекса,
 #: неверный scope): id нужен только сигнатуре. Заведомо несуществующий — не
 #: совпадёт с row_id засеянного проекта, так что случайно скоуп не «сработает».
-_NO_PROJECT = 999_999
+_NO_PROJECT = ProjectId(999_999)
 
 
-def _seed_project(session, slug: str) -> tuple[int, int, int]:  # type: ignore[no-untyped-def]
+def _seed_project(session, slug: str) -> tuple[ProjectId, int, int]:
     """Проект + план + секция; возвращает (project_id, plan_id, section_id)."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
@@ -50,7 +51,7 @@ def _seed_project(session, slug: str) -> tuple[int, int, int]:  # type: ignore[n
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _seed(session) -> tuple[int, int, int]:  # type: ignore[no-untyped-def]
+def _seed(session) -> tuple[ProjectId, int, int]:
     return _seed_project(session, "srp")
 
 
@@ -181,7 +182,7 @@ def _make_finding(session, pid, uid, title, body):
 # ----------------------------------------------------------------- #
 
 
-def test_reindex_counts_all_kinds(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reindex_counts_all_kinds(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -198,7 +199,7 @@ def test_reindex_counts_all_kinds(engine_with_schema) -> None:  # type: ignore[n
     assert counts["total"] == 4
 
 
-def test_reindex_is_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reindex_is_idempotent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -219,7 +220,7 @@ def test_reindex_is_idempotent(engine_with_schema) -> None:  # type: ignore[no-u
 # ----------------------------------------------------------------- #
 
 
-def test_ensure_index_reindexes_when_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ensure_index_reindexes_when_empty(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -243,7 +244,7 @@ def test_ensure_index_reindexes_when_empty(engine_with_schema) -> None:  # type:
     assert result["by_kind"]["task"][0]["ref"] == "SRP-030"
 
 
-def test_ensure_index_is_noop_when_populated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ensure_index_is_noop_when_populated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -275,7 +276,7 @@ def test_ensure_index_is_noop_when_populated(engine_with_schema) -> None:  # typ
 # ----------------------------------------------------------------- #
 
 
-def test_search_finds_task_by_title(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_finds_task_by_title(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -289,7 +290,7 @@ def test_search_finds_task_by_title(engine_with_schema) -> None:  # type: ignore
     assert result["by_kind"]["task"][0]["ref"] == "SRP-020"
 
 
-def test_search_finds_doc_by_body_word(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_finds_doc_by_body_word(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -302,7 +303,7 @@ def test_search_finds_doc_by_body_word(engine_with_schema) -> None:  # type: ign
     assert "ops/db" in refs
 
 
-def test_search_finds_story_by_narrative(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_finds_story_by_narrative(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -314,7 +315,7 @@ def test_search_finds_story_by_narrative(engine_with_schema) -> None:  # type: i
     assert any(h["ref"] == "US-30" for h in result["by_kind"]["story"])
 
 
-def test_search_finds_adr_by_decision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_finds_adr_by_decision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -327,7 +328,7 @@ def test_search_finds_adr_by_decision(engine_with_schema) -> None:  # type: igno
     assert "ADR-040" in refs
 
 
-def test_reindex_counts_findings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reindex_counts_findings(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -338,7 +339,7 @@ def test_reindex_counts_findings(engine_with_schema) -> None:  # type: ignore[no
     assert counts["total"] == 1
 
 
-def test_search_finds_finding_by_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_finds_finding_by_body(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -351,7 +352,7 @@ def test_search_finds_finding_by_body(engine_with_schema) -> None:  # type: igno
     assert "F-002" in refs
 
 
-def test_search_scope_filters_to_one_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_scope_filters_to_one_kind(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -371,7 +372,7 @@ def test_search_scope_filters_to_one_kind(engine_with_schema) -> None:  # type: 
     assert result["by_kind"]["doc"] == []
 
 
-def test_search_invalid_scope_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_invalid_scope_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -384,7 +385,7 @@ def test_search_invalid_scope_raises(engine_with_schema) -> None:  # type: ignor
         )
 
 
-def test_search_empty_query_returns_zero_hits(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_empty_query_returns_zero_hits(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -394,7 +395,7 @@ def test_search_empty_query_returns_zero_hits(engine_with_schema) -> None:  # ty
     assert result["total"] == 0
 
 
-def test_search_snippet_marks_match(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_snippet_marks_match(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -422,7 +423,7 @@ _MANY_TASKS = 3
 _PER_KIND_LIMIT = 5
 
 
-def test_search_limit_applies_per_kind_not_globally(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_limit_applies_per_kind_not_globally(engine_with_schema) -> None:
     """30 doc hits must not crowd out the 3 task hits under a shared LIMIT."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -445,7 +446,7 @@ def test_search_limit_applies_per_kind_not_globally(engine_with_schema) -> None:
 _FILLER_DOC_COUNT = 50  # raises idf enough that rounded bm25 scores don't tie at -0.0
 
 
-def test_search_title_hit_ranks_above_body_hit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_title_hit_ranks_above_body_hit(engine_with_schema) -> None:
     """A term in a doc's title must score better (lower) than a body-only hit."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -470,7 +471,7 @@ def test_search_title_hit_ranks_above_body_hit(engine_with_schema) -> None:  # t
     assert scores["guide/title-hit"] < scores["guide/body-hit"]
 
 
-def test_search_scope_finding_is_valid(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_scope_finding_is_valid(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -484,7 +485,7 @@ def test_search_scope_finding_is_valid(engine_with_schema) -> None:  # type: ign
     assert result["by_kind"]["task"] == []
 
 
-def test_search_under_200ms_with_moderate_corpus(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_under_200ms_with_moderate_corpus(engine_with_schema) -> None:
     """Acceptance: search ≤ 200ms. Seed 200 tasks + 50 docs."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -526,13 +527,13 @@ def test_search_under_200ms_with_moderate_corpus(engine_with_schema) -> None:  #
 # ----------------------------------------------------------------- #
 
 
-def _drop_search_index(factory) -> None:  # type: ignore[no-untyped-def]
+def _drop_search_index(factory) -> None:
     """Simulate a DB that predates migration 0023 (no ``db_search_idx``)."""
     with transactional(factory) as session:
         session.execute(text("DROP TABLE db_search_idx"))
 
 
-def test_search_raises_search_index_missing_without_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_raises_search_index_missing_without_table(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -545,7 +546,7 @@ def test_search_raises_search_index_missing_without_table(engine_with_schema) ->
         search_service.search(session, project_id=_NO_PROJECT, query="anything")
 
 
-def test_ensure_index_raises_search_index_missing_without_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ensure_index_raises_search_index_missing_without_table(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -558,7 +559,7 @@ def test_ensure_index_raises_search_index_missing_without_table(engine_with_sche
         search_service.ensure_index(session, project_id=_NO_PROJECT)
 
 
-def test_reindex_all_raises_search_index_missing_without_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reindex_all_raises_search_index_missing_without_table(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -571,7 +572,7 @@ def test_reindex_all_raises_search_index_missing_without_table(engine_with_schem
         search_service.reindex_all(session, project_id=_NO_PROJECT)
 
 
-def test_other_operational_errors_are_not_swallowed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_other_operational_errors_are_not_swallowed(engine_with_schema) -> None:
     """A different table-missing error must propagate untouched (not our guard)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -595,7 +596,7 @@ _CROSS_LIMIT = 5
 _HUB_URL = "sqlite:////tmp/hub.db"
 
 
-def _seed_two_projects(factory) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+def _seed_two_projects(factory) -> tuple[ProjectId, int]:
     """Два проекта в одной БД, у каждого — задача со словом ``widget``."""
     with transactional(factory) as session:
         pid_a, plan_a, sec_a = _seed_project(session, "alpha")
@@ -608,7 +609,7 @@ def _seed_two_projects(factory) -> tuple[int, int]:  # type: ignore[no-untyped-d
     return pid_a, pid_b
 
 
-def test_search_without_project_ids_stays_single_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_without_project_ids_stays_single_project(engine_with_schema) -> None:
     """Без ``project_ids`` соседний проект той же БД не виден — как и раньше."""
     factory = make_session_factory(engine_with_schema)
     pid_a, _pid_b = _seed_two_projects(factory)
@@ -620,7 +621,7 @@ def test_search_without_project_ids_stays_single_project(engine_with_schema) -> 
     assert result["by_kind"]["task"][0]["project"] == "alpha"
 
 
-def test_search_with_project_ids_returns_hits_of_both(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_with_project_ids_returns_hits_of_both(engine_with_schema) -> None:
     """``project_ids`` расширяет выдачу и помечает каждый хит слагом владельца."""
     factory = make_session_factory(engine_with_schema)
     pid_a, pid_b = _seed_two_projects(factory)
@@ -637,7 +638,7 @@ def test_search_with_project_ids_returns_hits_of_both(engine_with_schema) -> Non
     assert result["total"] == 2
 
 
-def test_search_per_kind_limit_applies_to_merged_result(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_search_per_kind_limit_applies_to_merged_result(engine_with_schema) -> None:
     """Лимит на kind режет ОБЪЕДИНЁННУЮ выдачу, а не каждый проект отдельно."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -665,7 +666,7 @@ def test_search_per_kind_limit_applies_to_merged_result(engine_with_schema) -> N
     assert {h["project"] for h in result["by_kind"]["doc"]} <= {"alpha", "beta"}
 
 
-def test_resolve_cross_project_ids_requires_shared_db_url(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_cross_project_ids_requires_shared_db_url(engine_with_schema, tmp_path) -> None:
     """Проект с другим ``db_url`` — ошибка, а не молчаливо пустая выдача."""
     from cod_doc.config import Config, ProjectEntry
 
@@ -684,7 +685,7 @@ def test_resolve_cross_project_ids_requires_shared_db_url(engine_with_schema, tm
         )
 
 
-def test_resolve_cross_project_ids_maps_slugs_in_shared_db(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolve_cross_project_ids_maps_slugs_in_shared_db(engine_with_schema, tmp_path) -> None:
     """Общий ``db_url`` → слаг превращается в ``project.row_id``; базовый исключён."""
     from cod_doc.config import Config, ProjectEntry
 
@@ -710,7 +711,7 @@ def test_resolve_cross_project_ids_maps_slugs_in_shared_db(engine_with_schema, t
 # ----------------------------------------------------------------- #
 
 
-def _index_rows(factory, project_id: int):  # type: ignore[no-untyped-def]
+def _index_rows(factory, project_id: ProjectId):
     with transactional(factory) as session:
         return [
             tuple(r)
@@ -724,7 +725,7 @@ def _index_rows(factory, project_id: int):  # type: ignore[no-untyped-def]
         ]
 
 
-def _ingest_finding(session, pid, title, body):  # type: ignore[no-untyped-def]
+def _ingest_finding(session, pid, title, body):
     return finding_service.ingest_findings(
         session,
         project_id=pid,
@@ -741,7 +742,7 @@ def _ingest_finding(session, pid, title, body):  # type: ignore[no-untyped-def]
     )
 
 
-def test_task_create_is_indexed_without_reindex(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_create_is_indexed_without_reindex(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -752,7 +753,7 @@ def test_task_create_is_indexed_without_reindex(engine_with_schema) -> None:  # 
     assert [h["ref"] for h in result["by_kind"]["task"]] == ["INC-001"]
 
 
-def test_task_description_update_is_indexed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_description_update_is_indexed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -772,7 +773,7 @@ def test_task_description_update_is_indexed(engine_with_schema) -> None:  # type
     assert [h["ref"] for h in result["by_kind"]["task"]] == ["INC-002"]
 
 
-def test_task_acceptance_and_blocker_are_indexed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_acceptance_and_blocker_are_indexed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -797,7 +798,7 @@ def test_task_acceptance_and_blocker_are_indexed(engine_with_schema) -> None:  #
         assert search_service.search(session, project_id=pid, query="kryptonite")["total"] == 0
 
 
-def test_task_complete_keeps_the_row_indexed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_complete_keeps_the_row_indexed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -811,7 +812,7 @@ def test_task_complete_keeps_the_row_indexed(engine_with_schema) -> None:  # typ
     assert [h["ref"] for h in result["by_kind"]["task"]] == ["INC-004"]
 
 
-def test_story_create_and_criterion_are_indexed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_create_and_criterion_are_indexed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -843,7 +844,7 @@ def test_story_create_and_criterion_are_indexed(engine_with_schema) -> None:  # 
     assert [h["ref"] for h in result["by_kind"]["story"]] == ["US-100"]
 
 
-def test_adr_create_and_title_update_are_indexed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_create_and_title_update_are_indexed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -871,7 +872,7 @@ def test_adr_create_and_title_update_are_indexed(engine_with_schema) -> None:  #
     assert [h["ref"] for h in result["by_kind"]["adr"]] == ["ADR-001"]
 
 
-def test_adr_deprecate_keeps_one_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_deprecate_keeps_one_row(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -887,7 +888,7 @@ def test_adr_deprecate_keeps_one_row(engine_with_schema) -> None:  # type: ignor
     assert int(n) == 1
 
 
-def test_finding_ingest_is_indexed_and_dismiss_removes_it(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_finding_ingest_is_indexed_and_dismiss_removes_it(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _, _ = _seed(session)
@@ -908,7 +909,7 @@ def test_finding_ingest_is_indexed_and_dismiss_removes_it(engine_with_schema) ->
         assert search_service.search(session, project_id=pid, query="pomegranate")["total"] == 0
 
 
-def test_reindex_skips_dismissed_findings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reindex_skips_dismissed_findings(engine_with_schema) -> None:
     """A full rebuild agrees with the incremental hook about dismissed rows."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -930,7 +931,7 @@ def test_reindex_skips_dismissed_findings(engine_with_schema) -> None:  # type: 
         assert search_service.search(session, project_id=pid, query="tangerine")["total"] == 0
 
 
-def test_incremental_rows_match_a_full_reindex(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_incremental_rows_match_a_full_reindex(engine_with_schema) -> None:
     """The anti-drift guarantee: both paths share the same payload builders."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -973,7 +974,7 @@ def test_incremental_rows_match_a_full_reindex(engine_with_schema) -> None:  # t
     assert _index_rows(factory, pid) == incremental
 
 
-def test_write_path_survives_a_missing_index_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_write_path_survives_a_missing_index_table(engine_with_schema) -> None:
     """A DB predating migration 0023 must still accept writes (CUR-012).
 
     The FTS index is a derived artefact: losing it degrades search until
@@ -992,7 +993,7 @@ def test_write_path_survives_a_missing_index_table(engine_with_schema) -> None: 
     assert t is not None
 
 
-def test_upsert_entity_raises_search_index_missing_without_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_upsert_entity_raises_search_index_missing_without_table(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -1007,7 +1008,7 @@ def test_upsert_entity_raises_search_index_missing_without_table(engine_with_sch
         )
 
 
-def test_delete_entity_raises_search_index_missing_without_table(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_entity_raises_search_index_missing_without_table(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind, Priority, TaskType
+from cod_doc.domain.entities import EntityKind, Priority, TaskType, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -26,8 +26,10 @@ from tests._scope import only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_task(session: Session, task_id: str = "TD-001") -> tuple[int, int]:
+
+def _seed_task(session: Session, task_id: str = "TD-001") -> tuple[ProjectId, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="td", title="TD", root_path="/tmp/td", config_json={})
     proj.created = now
@@ -51,17 +53,17 @@ def _seed_task(session: Session, task_id: str = "TD-001") -> tuple[int, int]:
         priority=Priority.MEDIUM,
         author="human",
     )
-    return proj.row_id, task.row_id
+    return saved_row_id(proj), saved_row_id(task)
 
 
-def test_get_returns_none_when_doc_missing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_returns_none_when_doc_missing(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _, task_row_id = _seed_task(session)
         assert tdocs.get(session, task_row_id, "plan", project_id=only_project_id(session)) is None
 
 
-def test_put_creates_new_doc_with_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_put_creates_new_doc_with_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -89,7 +91,7 @@ def test_put_creates_new_doc_with_revision(engine_with_schema) -> None:  # type:
         assert revs[0].reason == "create"
 
 
-def test_put_updates_existing_doc_chains_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_put_updates_existing_doc_chains_revisions(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -124,7 +126,7 @@ def test_put_updates_existing_doc_chains_revisions(engine_with_schema) -> None: 
         assert revs[1].parent_revision_id == revs[0].revision_id
 
 
-def test_put_with_stale_base_revision_raises_conflict(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_put_with_stale_base_revision_raises_conflict(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -148,7 +150,7 @@ def test_put_with_stale_base_revision_raises_conflict(engine_with_schema) -> Non
             )
 
 
-def test_put_create_with_base_revision_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_put_create_with_base_revision_raises(engine_with_schema) -> None:
     """Passing base_revision_id when no doc exists is a programming error."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -165,7 +167,7 @@ def test_put_create_with_base_revision_raises(engine_with_schema) -> None:  # ty
             )
 
 
-def test_list_for_task_returns_all_keys(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_task_returns_all_keys(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -182,7 +184,7 @@ def test_list_for_task_returns_all_keys(engine_with_schema) -> None:  # type: ig
         assert {d.key for d in docs} == {"plan", "design", "verification"}
 
 
-def test_revisions_returns_history_oldest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revisions_returns_history_oldest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -202,7 +204,7 @@ def test_revisions_returns_history_oldest_first(engine_with_schema) -> None:  # 
         assert history[2]["parent_revision_id"] == history[1]["revision_id"]
 
 
-def test_revisions_returns_empty_for_missing_doc(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revisions_returns_empty_for_missing_doc(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _, task_row_id = _seed_task(session)
@@ -211,7 +213,7 @@ def test_revisions_returns_empty_for_missing_doc(engine_with_schema) -> None:  #
         )
 
 
-def test_revert_restores_body_to_target_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_restores_body_to_target_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -227,16 +229,16 @@ def test_revert_restores_body_to_target_revision(engine_with_schema) -> None:  #
             project_id=proj_id,
             task_row_id=task_row_id,
             key="plan",
-            revision_id=d1.current_revision_id,
+            revision_id=d1.current_revision_id or "",
         )
         assert reverted.body == "v1"
         # The revert itself is a new revision.
         history = tdocs.revisions(session, task_row_id, "plan", project_id=proj_id)
         assert len(history) == 3
-        assert history[-1]["reason"].startswith("revert to ")
+        assert str(history[-1]["reason"]).startswith("revert to ")
 
 
-def test_revert_unknown_revision_raises_lookup_error(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_unknown_revision_raises_lookup_error(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -253,7 +255,7 @@ def test_revert_unknown_revision_raises_lookup_error(engine_with_schema) -> None
             )
 
 
-def test_revert_missing_doc_raises_lookup_error(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_missing_doc_raises_lookup_error(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id, task_row_id = _seed_task(session)
@@ -267,7 +269,7 @@ def test_revert_missing_doc_raises_lookup_error(engine_with_schema) -> None:  # 
             )
 
 
-def test_put_stamps_run_id_from_contextvar(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_put_stamps_run_id_from_contextvar(engine_with_schema) -> None:
     """Revisions written under a run scope carry the run_id."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -292,7 +294,7 @@ def test_put_stamps_run_id_from_contextvar(engine_with_schema) -> None:  # type:
         assert rev.run_id == "01J0TASKDOC"
 
 
-def test_unique_constraint_per_task_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unique_constraint_per_task_key(engine_with_schema) -> None:
     """Same (task_id, key) → one row, not two."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

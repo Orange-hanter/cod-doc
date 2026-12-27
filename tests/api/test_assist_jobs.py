@@ -31,9 +31,11 @@ from tests._scripted_adapter import scripted_registered
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _turn(ref: str, *, stale: bool) -> None:
-    def start(s: Session, pid: int) -> None:
+    def start(s: Session, pid: ProjectId) -> None:
         ticket = turn_start(
             s, pid, text="x", mode=AssistMode.DISCUSS, caller=LOCAL,
             target=TargetRef("question", ref), cfg=Config.load(),
@@ -63,16 +65,22 @@ def test_recover_marks_stale_turns_on_startup() -> None:
     ]
 
 
+def _only_turn() -> AssistTurnModel:
+    turn: AssistTurnModel = with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one())
+    return turn
+
+
 @pytest.mark.usefixtures("assist_demo")
 def test_recovery_loop_runs_periodically(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api_server, "ASSIST_RECOVERY_INTERVAL_S", 0.05)
     with TestClient(api_server.app):
         _turn("Q-001", stale=True)  # устарел уже после старта
+        turn = _only_turn()
         for _ in range(100):
-            turn = with_db(lambda s, _pid: s.scalars(select(AssistTurnModel)).one())
             if turn.status == "done":
                 break
             time.sleep(0.05)
+            turn = _only_turn()
     assert (turn.status, turn.stopped) == ("done", "interrupted")
 
 

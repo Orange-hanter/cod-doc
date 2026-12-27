@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 UID = "proj-uid-routines"
 SLUG = "rt"
 ROUTINE = "curator_sweep_nightly"
@@ -53,7 +55,7 @@ def _as_member(role: str) -> Iterator[None]:
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -72,7 +74,9 @@ def project_id(factory: sessionmaker[Session], tmp_path: Path) -> int:
         return proj.row_id
 
 
-def test_writer_runs_routine_under_token(factory: sessionmaker[Session], project_id: int) -> None:
+def test_writer_runs_routine_under_token(
+    factory: sessionmaker[Session], project_id: ProjectId
+) -> None:
     with _as_member("writer"), transactional(factory) as session:
         run = routines.run_now(session, project_id, ROUTINE)
     assert run.status == "done"
@@ -85,7 +89,7 @@ def test_writer_runs_routine_under_token(factory: sessionmaker[Session], project
     assert event.payload == {"triggered_by": "dakh"}
 
 
-def test_binding_restored_after_run(factory: sessionmaker[Session], project_id: int) -> None:
+def test_binding_restored_after_run(factory: sessionmaker[Session], project_id: ProjectId) -> None:
     """``suspended`` снимает привязку только на прогон: после него чужой author снова отказ."""
     with _as_member("writer"):
         with transactional(factory) as session:
@@ -96,7 +100,7 @@ def test_binding_restored_after_run(factory: sessionmaker[Session], project_id: 
 
 @pytest.mark.parametrize("role", ["reader", "responder"])
 def test_below_writer_cannot_run(
-    factory: sessionmaker[Session], project_id: int, role: str
+    factory: sessionmaker[Session], project_id: ProjectId, role: str
 ) -> None:
     with (
         _as_member(role),

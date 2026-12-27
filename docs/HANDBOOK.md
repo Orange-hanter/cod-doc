@@ -1092,7 +1092,7 @@ CI-блок (locked since COD-024a):
 ```bash
 .venv/bin/ruff check cod_doc tests
 .venv/bin/ruff format cod_doc tests
-.venv/bin/mypy cod_doc
+.venv/bin/mypy cod_doc tests
 ```
 
 ### 11.3. Playwright e2e (опционально)

@@ -23,6 +23,8 @@ from tests._alembic import run_alembic
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _run_alembic_upgrade(db_url: str) -> None:
     run_alembic("upgrade", "head", db_url=db_url)
@@ -34,7 +36,7 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
@@ -45,7 +47,7 @@ _FRONTMATTER_RAW = "type: guide\nstatus: active\ncreated: 2026-08-29\n"
 _SHA_HEAD = "a" * 64
 
 
-def _make_doc(project_id: int) -> Document:
+def _make_doc(project_id: ProjectId) -> Document:
     return Document(
         project_id=project_id,
         doc_key="guide/round-trip",
@@ -59,7 +61,7 @@ def _make_doc(project_id: int) -> Document:
     )
 
 
-def test_document_repo_roundtrip_preserves_projection_fields(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_repo_roundtrip_preserves_projection_fields(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with factory() as session:
         session.add(ProjectModel(slug="rt", title="RT", root_path="/tmp/rt"))

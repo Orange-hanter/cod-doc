@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 def test_config_paths_are_not_frozen_at_import(
     tmp_path: Path,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Смена COD_DOC_HOME видна сразу — путь не «замерзает» на импорте."""
     first = tmp_path / "home-one"
@@ -54,7 +54,7 @@ def test_module_level_path_constants_are_gone() -> None:
 
 def test_save_writes_under_cod_doc_home(
     tmp_path: Path,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Config.save() пишет в подменённый HOME, а не в домашний каталог."""
     home = tmp_path / "isolated-home"
@@ -68,7 +68,7 @@ def test_save_writes_under_cod_doc_home(
 
 def test_subprocess_inherits_cod_doc_home(
     tmp_path: Path,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """Свежий интерпретатор тоже уважает COD_DOC_HOME.
 

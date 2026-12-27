@@ -22,6 +22,8 @@ from tests._alembic import run_alembic
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 #: Слаг → adr_id: по одному ADR на проект, оба про «widget».
 _HUB_PROJECTS = {"alpha": "ADR-101", "beta": "ADR-202"}
 
@@ -42,7 +44,7 @@ def _hub_registry(tmp_path: Path) -> None:
     engine = make_engine(hub_url)
     factory = make_session_factory(engine)
     now = datetime.now(UTC)
-    project_ids: list[int] = []
+    project_ids: list[ProjectId] = []
     with transactional(factory) as session:
         for slug, adr_id in _HUB_PROJECTS.items():
             proj = ProjectModel(

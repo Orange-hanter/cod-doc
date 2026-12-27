@@ -18,8 +18,10 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> int:
+
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="adrs", title="P", root_path="/tmp", config_json={})
     proj.created = now

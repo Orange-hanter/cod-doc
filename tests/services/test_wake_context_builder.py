@@ -9,6 +9,7 @@ import pytest
 
 from cod_doc.agent.wake_context import WakeReason, build_wake_context
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -16,13 +17,14 @@ from cod_doc.infra.models import (
     ProjectModel,
 )
 from cod_doc.services import task_service
+from tests._json import as_json
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="wb-proj", title="WC Proj", root_path="/tmp/wb", config_json={})
     proj.created = now
@@ -40,7 +42,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def test_build_cold_start_empty_payload(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_cold_start_empty_payload(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         wc = build_wake_context(session, reason=WakeReason.COLD_START)
@@ -50,7 +52,7 @@ def test_build_cold_start_empty_payload(engine_with_schema) -> None:  # type: ig
     assert wc.skills_to_preload == ["orchestrator"]
 
 
-def test_build_manual_with_custom_skills(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_manual_with_custom_skills(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         wc = build_wake_context(
@@ -64,7 +66,7 @@ def test_build_manual_with_custom_skills(engine_with_schema) -> None:  # type: i
     assert wc.skills_to_preload == ["validation", "audit-cadence"]
 
 
-def test_build_task_assigned_uses_heartbeat_payload(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_task_assigned_uses_heartbeat_payload(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -88,12 +90,12 @@ def test_build_task_assigned_uses_heartbeat_payload(engine_with_schema) -> None:
 
     assert wc.reason is WakeReason.TASK_ASSIGNED
     assert wc.task_id == "WB-001"
-    assert wc.payload["task"]["id"] == "WB-001"
+    assert as_json(wc.payload)["task"]["id"] == "WB-001"
     assert "ancestry" in wc.payload
     assert "active_skills_hint" in wc.payload
 
 
-def test_build_approval_resolved_uses_heartbeat_payload(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_approval_resolved_uses_heartbeat_payload(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -116,10 +118,10 @@ def test_build_approval_resolved_uses_heartbeat_payload(engine_with_schema) -> N
         )
 
     assert wc.reason is WakeReason.APPROVAL_RESOLVED
-    assert wc.payload["task"]["id"] == "WB-002"
+    assert as_json(wc.payload)["task"]["id"] == "WB-002"
 
 
-def test_build_doc_drift_payload_contains_trigger(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_doc_drift_payload_contains_trigger(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         wc = build_wake_context(
@@ -136,13 +138,13 @@ def test_build_doc_drift_payload_contains_trigger(engine_with_schema) -> None:  
     }
 
 
-def test_build_approval_resolved_without_task_id_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_approval_resolved_without_task_id_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(ValueError, match="requires task_id"):
         build_wake_context(session, reason=WakeReason.APPROVAL_RESOLVED)
 
 
-def test_build_doc_drift_without_doc_ref_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_doc_drift_without_doc_ref_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with (
         transactional(factory) as session,
@@ -151,7 +153,7 @@ def test_build_doc_drift_without_doc_ref_raises(engine_with_schema) -> None:  # 
         build_wake_context(session, reason=WakeReason.DOC_DRIFT)
 
 
-def test_build_task_wake_requires_project_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_task_wake_requires_project_id(engine_with_schema) -> None:
     """AFT-023: в hub-БД task_id не уникален — без проекта задачу не ищем."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -160,18 +162,18 @@ def test_build_task_wake_requires_project_id(engine_with_schema) -> None:  # typ
             build_wake_context(session, reason=WakeReason.TASK_ASSIGNED, task_id="NOPE-001")
 
 
-def test_build_unknown_task_id_propagates(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_unknown_task_id_propagates(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(task_service.TaskNotFoundError):
         build_wake_context(
             session,
-            project_id=1,  # пустая БД: проекта #1 нет
+            project_id=ProjectId(1),  # пустая БД: проекта #1 нет
             reason=WakeReason.TASK_ASSIGNED,
             task_id="NOPE-001",
         )
 
 
-def test_build_task_assigned_without_project_id_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_build_task_assigned_without_project_id_raises(engine_with_schema) -> None:
     """STO-030: task_id уникален в проекте — без project_id снимок не строится."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(ValueError, match="requires project_id"):
