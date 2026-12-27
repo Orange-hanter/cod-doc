@@ -227,8 +227,8 @@ def _load(
     ).scalar_one_or_none()
     if doc is None:
         raise doc_service.DocumentNotFoundError(f"document {doc_key!r}")
-    if doc.type != DocumentType.OPEN_QUESTION.value:
-        raise NotAQuestionDocumentError(f"{doc_key} is {doc.type!r}, not open-question")
+    if doc.type != DocumentType.OPEN_QUESTION:
+        raise NotAQuestionDocumentError(f"{doc_key} is {str(doc.type)!r}, not open-question")
     sections = [
         (row.anchor, row.heading, row.body or "")
         for row in session.execute(

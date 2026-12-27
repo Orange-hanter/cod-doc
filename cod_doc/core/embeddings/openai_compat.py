@@ -93,6 +93,7 @@ class OpenAICompatEmbeddingAdapter:
             # стоковая EF, и ровно это нужно для Matryoshka-моделей.
             params["dimensions"] = self.settings.dimensions
         try:
+            # ``dimensions`` передаём, только если задан: набор ключей известен в рантайме
             return self.client.embeddings.create(**params)  # type: ignore[arg-type]
         except EmbeddingError:
             raise

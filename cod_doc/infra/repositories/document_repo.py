@@ -9,10 +9,7 @@ from sqlalchemy import func, select
 from cod_doc.domain.entities import (
     DocNode,
     Document,
-    DocumentStatus,
-    DocumentType,
     Section,
-    Sensitivity,
 )
 from cod_doc.infra import ordering
 from cod_doc.infra.models import DocNodeModel, DocumentModel, SectionModel
@@ -31,10 +28,10 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
             project_id=model.project_id,
             doc_key=model.doc_key,
             path=model.path,
-            type=DocumentType(model.type),
-            status=DocumentStatus(model.status),
+            type=model.type,
+            status=model.status,
             source_of_truth=bool(model.source_of_truth),
-            sensitivity=Sensitivity(model.sensitivity),
+            sensitivity=model.sensitivity,
             owner=model.owner,
             title=model.title,
             preamble=model.preamble,
@@ -55,10 +52,10 @@ class DocumentRepository(BaseRepository[Document, DocumentModel]):
             project_id=entity.project_id,
             doc_key=entity.doc_key,
             path=entity.path,
-            type=entity.type.value,
-            status=entity.status.value,
+            type=entity.type,
+            status=entity.status,
             source_of_truth=entity.source_of_truth,
-            sensitivity=entity.sensitivity.value,
+            sensitivity=entity.sensitivity,
             owner=entity.owner,
             title=entity.title,
             preamble=entity.preamble,

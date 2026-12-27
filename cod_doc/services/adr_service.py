@@ -1297,8 +1297,8 @@ def _fields(session: Session, adr: ADRModel) -> AdrFieldsPayload:
         "consequences": adr.consequences,
         "author": adr.author,
         "topic": topic_name(session, adr),
-        "created": adr.created.isoformat() if adr.created else None,
-        "last_updated": adr.last_updated.isoformat() if adr.last_updated else None,
+        "created": adr.created.isoformat(),
+        "last_updated": adr.last_updated.isoformat(),
     }
 
 

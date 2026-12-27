@@ -142,8 +142,8 @@ def _doc_to_compact(doc: Document) -> CompactDoc:
         "doc_key": doc.doc_key,
         "path": doc.path,
         "title": doc.title,
-        "type": doc.type.value,
-        "status": doc.status.value,
+        "type": str(doc.type),
+        "status": str(doc.status),
         "projection_hash": doc.projection_hash,
         "last_updated": doc.last_updated.isoformat() if doc.last_updated else None,
     }

@@ -14,9 +14,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import RepoSymbolKind
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, _utcnow
+from .types import StrEnumType
 
 
 class RepoFileModel(Base):
@@ -66,7 +68,7 @@ class RepoSymbolModel(Base):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[RepoSymbolKind] = mapped_column(StrEnumType(RepoSymbolKind, 16), nullable=False)
     line: Mapped[int] = mapped_column(Integer, nullable=False)
     parent_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

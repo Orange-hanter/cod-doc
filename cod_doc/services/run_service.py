@@ -43,7 +43,7 @@ class RunPayload(TypedDict):
 
 def _to_dict(r: AgentRunModel) -> RunPayload:
     duration_s: float | None = None
-    if r.finished_at and r.started_at:
+    if r.finished_at:
         a = r.started_at if r.started_at.tzinfo else r.started_at.replace(tzinfo=UTC)
         b = r.finished_at if r.finished_at.tzinfo else r.finished_at.replace(tzinfo=UTC)
         duration_s = (b - a).total_seconds()

@@ -12,9 +12,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from cod_doc.domain.entities import ModuleStatus
 from cod_doc.domain.ids import ProjectId
 
 from .base import Base, SyncUidMixin
+from .types import StrEnumType
 
 
 class ModuleModel(SyncUidMixin, Base):
@@ -30,7 +32,7 @@ class ModuleModel(SyncUidMixin, Base):
     )
     module_id: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[ModuleStatus] = mapped_column(StrEnumType(ModuleStatus, 16), nullable=False)
     spec_doc_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("document.row_id", ondelete="SET NULL")
     )

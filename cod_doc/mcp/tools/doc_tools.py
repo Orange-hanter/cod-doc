@@ -981,7 +981,7 @@ def register(mcp: FastMCP) -> None:
             d = doc_service.get(session, project_id, doc_key)
             if d is None or d.row_id is None:
                 raise ValueError(f"Document '{doc_key}' not found.")
-            old_status = d.status.value
+            old_status = str(d.status)
             updated = doc_service.update_status(
                 session,
                 project_id=project_id,

@@ -218,7 +218,6 @@ async def chat(
                 ),
                 ctx.timeout_s,
             )
-            break
         except _AdapterTimeoutError as exc:
             # Таймаут внутри адаптера (сеть, клиент SDK), не наш дедлайн: другой текст,
             # чтобы диагностика не указывала на ctx.timeout_s.
@@ -244,7 +243,8 @@ async def chat(
                 effective = "minimal"
                 continue
             raise _call_error(exc, exc.status_code, exc.retryable) from exc
-    return _reply(ctx, response, model, masked, effective)
+        else:
+            return _reply(ctx, response, model, masked, effective)
 
 
 def _reply(

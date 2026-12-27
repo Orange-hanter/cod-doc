@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
+from cod_doc.domain.entities import DocCodeClaimKind, DocCodeClaimStatus, StructurePayloadKind
 from cod_doc.infra.models.structure import (
     CodeBoundaryModel,
     CodeContractModel,
@@ -79,7 +80,7 @@ def _header(row: CodeStructureSnapshotModel) -> dict[str, object]:
         "payloadSha256": row.payload_sha256,
         "uncompressedBytes": row.uncompressed_bytes,
         "truncated": row.truncated,
-        "created": row.created.isoformat() if row.created else None,
+        "created": row.created.isoformat(),
     }
 
 
@@ -91,7 +92,7 @@ def get_snapshot_by_fingerprint(
     return session.execute(
         select(CodeStructureSnapshotModel).where(
             CodeStructureSnapshotModel.project_id == project_id,
-            CodeStructureSnapshotModel.kind == "structure_facts",
+            CodeStructureSnapshotModel.kind == StructurePayloadKind.FACTS,
             CodeStructureSnapshotModel.fingerprint == fingerprint,
         )
     ).scalar_one_or_none()
@@ -152,7 +153,7 @@ def _get_or_create_snapshot(
     pr_number = int(pr_raw) if isinstance(pr_raw, int) else None
     row = CodeStructureSnapshotModel(
         project_id=project_id,
-        kind="structure_facts",
+        kind=StructurePayloadKind.FACTS,
         fingerprint=fingerprint,
         schema_ref=str(validated.get("schemaRef") or ""),
         normalizer_version=NORMALIZER_VERSION,
@@ -437,8 +438,8 @@ def _bootstrap_draft_claims(
             DocCodeClaimModel(
                 project_id=project_id,
                 claim_id=claim_id,
-                kind="exports",
-                status="draft",
+                kind=DocCodeClaimKind.EXPORTS,
+                status=DocCodeClaimStatus.DRAFT,
                 content_hash=sha256_text(subject),
                 subject_ref=subject,
                 expected_json={"bootstrap": True},
@@ -599,7 +600,7 @@ def _ingest_assessment(
         session.execute(
             select(DocCodeClaimModel).where(
                 DocCodeClaimModel.project_id == project_id,
-                DocCodeClaimModel.status == "confirmed",
+                DocCodeClaimModel.status == DocCodeClaimStatus.CONFIRMED,
             )
         ).scalars()
     )

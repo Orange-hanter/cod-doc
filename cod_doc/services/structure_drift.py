@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from cod_doc.domain.entities import SuggestionState
+from cod_doc.domain.entities import (
+    DocCodeClaimKind,
+    DocCodeClaimStatus,
+    StructureFindingStatus,
+    SuggestionState,
+)
 from cod_doc.infra.models.structure import (
     DocCodeClaimModel,
     StructureFindingModel,
@@ -35,6 +40,9 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
+#: Терминальные статусы: находка закрыта и сама не переоткрывается.
+_CLOSED = frozenset({StructureFindingStatus.RESOLVED, StructureFindingStatus.SUPERSEDED})
 
 
 _PATH_TOKEN_MIN = 3
@@ -530,8 +538,8 @@ def confirm_obligation_link(
         existing = DocCodeClaimModel(
             project_id=project_id,
             claim_id=claim_id,
-            kind="exports",
-            status="confirmed",
+            kind=DocCodeClaimKind.EXPORTS,
+            status=DocCodeClaimStatus.CONFIRMED,
             content_hash=content_hash,
             subject_ref=contract_ref,
             expected_json={"obligationRef": obligation_ref},
@@ -541,7 +549,7 @@ def confirm_obligation_link(
         )
         session.add(existing)
     else:
-        existing.status = "confirmed"
+        existing.status = DocCodeClaimStatus.CONFIRMED
         existing.subject_ref = contract_ref
         existing.updated = now
     session.flush()
@@ -606,7 +614,7 @@ def reconcile_findings(
                 scope=scope,
                 fingerprint=fp,
                 rule_id=str(item["ruleId"]),
-                status="open",
+                status=StructureFindingStatus.OPEN,
                 priority=str(item["priority"]),
                 subject_refs_json=as_list(item["subjectRefs"], label="subjectRefs"),
                 summary=str(item["summary"]),
@@ -630,8 +638,8 @@ def reconcile_findings(
             row.missing_evidence_json = as_list(item["missingEvidence"], label="missingEvidence")
             row.last_seen_snapshot_id = snapshot_id
             row.updated = now
-            if row.status in {"resolved", "superseded"}:
-                row.status = "open"
+            if row.status in _CLOSED:
+                row.status = StructureFindingStatus.OPEN
                 row.resolved_by_snapshot_id = None
         out.append(_row_to_finding(row))
 
@@ -648,18 +656,18 @@ def reconcile_findings(
         # закрыта и по-прежнему отсутствует в снапшоте, не должна заново
         # уезжать в pending_verify на каждом следующем снапшоте. Переоткрытие
         # живёт в цикле выше — по факту повторного появления fingerprint.
-        if row.status in {"superseded", "resolved"}:
+        if row.status in _CLOSED:
             out.append(_row_to_finding(row))
             continue
         if not can_close:
-            row.status = "pending_verify"
+            row.status = StructureFindingStatus.PENDING_VERIFY
         elif row.rule_id == "docs.obligation_unlinked":
-            row.status = "superseded"
-        elif row.status == "pending_verify":
-            row.status = "resolved"
+            row.status = StructureFindingStatus.SUPERSEDED
+        elif row.status == StructureFindingStatus.PENDING_VERIFY:
+            row.status = StructureFindingStatus.RESOLVED
             row.resolved_by_snapshot_id = snapshot_id
         else:
-            row.status = "pending_verify"
+            row.status = StructureFindingStatus.PENDING_VERIFY
         out.append(_row_to_finding(row))
     session.flush()
     out.sort(key=lambda item: str(item["fingerprint"]))
@@ -777,7 +785,7 @@ def triage_findings(
         item = as_object(raw, label="finding")
         if item.get("suppressed"):
             continue
-        if str(item.get("status") or "") in {"resolved", "superseded"}:
+        if str(item.get("status") or "") in _CLOSED:
             continue
         missing = as_list(item.get("missingEvidence") or [], label="missing")
         visible.append(

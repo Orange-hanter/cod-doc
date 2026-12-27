@@ -292,7 +292,7 @@ def _blocked_docs(ctx: ReadContext, keys: Collection[str]) -> set[str]:
             DocumentModel.project_id == ctx.project_id, DocumentModel.doc_key.in_(keys)
         )
     ).all()
-    open_ = {k for k, sens in rows if sens != "restricted"}
+    open_ = {k for k, sens in rows if sens in lens_context.OPEN_SENSITIVITIES}
     return {
         k for k in keys if k not in open_ or llm_privacy.is_ignored(ctx.policy, f"document:{k}")
     }

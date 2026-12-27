@@ -69,9 +69,9 @@ def doc_show(ctx: click.Context, doc_key: str, project: str, sections: bool, as_
         data: DocShowPayload = {
             "doc_key": d.doc_key,
             "title": d.title,
-            "type": d.type.value,
-            "status": d.status.value,
-            "sensitivity": d.sensitivity.value,
+            "type": str(d.type),
+            "status": str(d.status),
+            "sensitivity": str(d.sensitivity),
             "source_of_truth": d.source_of_truth,
             "owner": d.owner,
             "path": d.path,
@@ -89,12 +89,12 @@ def doc_show(ctx: click.Context, doc_key: str, project: str, sections: bool, as_
         click.echo(_json.dumps(data, indent=2, ensure_ascii=False))
         return
 
-    icon = _STATUS_ICON.get(d.status.value, "⚪")
+    icon = _STATUS_ICON.get(str(d.status), "⚪")
     console.rule(f"[bold cyan]{d.doc_key}[/bold cyan]")
     console.print(f"  Title:       {d.title}")
-    console.print(f"  Status:      {icon} {d.status.value}")
-    console.print(f"  Type:        {d.type.value}")
-    console.print(f"  Sensitivity: {d.sensitivity.value}")
+    console.print(f"  Status:      {icon} {d.status}")
+    console.print(f"  Type:        {d.type}")
+    console.print(f"  Sensitivity: {d.sensitivity}")
     console.print(f"  Owner:       {d.owner or '—'}")
     console.print(f"  Path:        {d.path}")
     console.print(f"  SoT:         {'yes' if d.source_of_truth else 'no'}")

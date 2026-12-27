@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import DocCodeClaimKind, DocCodeClaimStatus
 from cod_doc.infra import ordering
 from cod_doc.infra.models import (
     DocumentModel,
@@ -184,7 +185,10 @@ def export_obligations(
 
     claims = session.execute(
         select(DocCodeClaimModel)
-        .where(DocCodeClaimModel.project_id == project_id, DocCodeClaimModel.status == "confirmed")
+        .where(
+            DocCodeClaimModel.project_id == project_id,
+            DocCodeClaimModel.status == DocCodeClaimStatus.CONFIRMED,
+        )
         .order_by(DocCodeClaimModel.claim_id)
     ).scalars()
     obligations.extend(_obligation_from_claim(claim) for claim in claims)
@@ -215,7 +219,7 @@ def _obligation_from_claim(claim: DocCodeClaimModel) -> dict[str, object]:
         "moduleRef": None,
         "contentHash": claim.content_hash,
         "priority": "must",
-        "kind": "invariant" if claim.kind != "scenario" else "happy_path",
+        "kind": "invariant" if claim.kind != DocCodeClaimKind.SCENARIO else "happy_path",
         "statement": f"{claim.kind} {claim.subject_ref}",
         "status": "confirmed",
         "contractRefs": [claim.subject_ref],

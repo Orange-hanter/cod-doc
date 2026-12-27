@@ -5,7 +5,7 @@ status: active
 source_of_truth: true
 owner: cod-doc core
 created: 2026-08-25
-last_updated: 2026-08-25
+last_updated: 2026-12-27
 related_docs:
   - ../ARCHITECTURE.md
   - ../../../AGENTS.md
@@ -27,6 +27,7 @@ related_docs:
 | **Запрет магических чисел** | ruff `PLR2004` — сравнение с числовым литералом требует именованной константы. Только код: в тестах литералы — это тестовые данные | `select += PLR2004` |
 | **KISS (сложность)** | ruff `C901`: цель — 10, жёсткий потолок — **15**. Порог не поднимается никогда; существующие нарушители — в ratchet (§3) | `[tool.ruff.lint.mccabe]` |
 | **Мёртвый код — дефект** | mypy `warn_unreachable`. Ложные срабатывания (mypy сужает member-выражения через вызовы) и форвард-совместимые guard'ы глушатся **точечным** `# type: ignore[unreachable]` с комментарием-обоснованием — см. `agent/orchestrator.py:606`, `link_service/resolver.py:484` | `[tool.mypy]` |
+| **Проверки mypy сверх `strict`** (DEBT-080) | `possibly-undefined` — переменная, заданная не на всех путях; `truthy-bool`, `truthy-iterable` — условие, которое всегда истинно (`x.isoformat() if x else None` при не-Optional дате); `exhaustive-match` — `match` без ветки; `mutable-override` — подкласс сужает изменяемый атрибут; `ignore-without-code` — `type: ignore` без кода ошибки; `deprecated` — вызов устаревшего API. Лечится правкой кода; оставшийся `type: ignore` несёт код и причину | `[tool.mypy] enable_error_code` |
 | **Дисциплина return / перф-мелочи / pathlib** | ruff `RET`, `PERF`, `PTH` | `select` |
 | **DRY** | Не линтуется — ловится на ревью. Правило большого пальца: третья копия шейпа = вынос в общий модуль. Известный долг: `_make_session`/`_require_project_id` продублированы в 8 CLI-модулях (`cli/*/`_common.py`) — кандидат на консолидацию |
 | **SOLID (границы слоёв)** | Однонаправленность `cli/tui/api/mcp → services → domain ← infra` — контракт [ARCHITECTURE.md](../ARCHITECTURE.md); «новая функциональность = все четыре поверхности» — AGENTS.md §5. Автоматической проверки направлений импортов пока нет (кандидат: import-linter, отдельным решением) |
@@ -36,6 +37,7 @@ related_docs:
 | Правило | Причина отказа |
 |---|---|
 | mypy `disallow_any_explicit` | 502 ошибки: `dict[str, Any]` — легитимная форма MCP/JSON-payload'ов. Пересмотр — только вместе с типизацией payload'ов через TypedDict |
+| mypy `redundant-expr` | 38 срабатываний в 19 файлах (2026-12-27), больше всего — 13 — в `services/validation/structural.py`: по аннотациям эти `isinstance` лишние, а защищают они от нетипизированного ввода |
 | `PLR0913` (много аргументов) | 97 нарушений: keyword-only сигнатуры сервисов (`task_service.create` и т.п.) — осознанный house style, а порог, пропускающий текущий код, бессмыслен |
 | `ARG` (неиспользуемые аргументы) | Шум на интерфейсных реализациях (click-callbacks, event-listeners, протоколы) |
 | `A002` (тень builtin'ов в параметрах) | `type=`, `id=`, `hash=` — публичные имена параметров MCP/CLI, зеркалящие поля домена; переименование = слом контракта |
@@ -85,4 +87,5 @@ related_docs:
 
 | Версия | Дата | Изменение |
 |---|---|---|
+| 1.1 | 2026-12-27 | DEBT-080: семь кодов mypy сверх `strict`, отказ от `redundant-expr` |
 | 1.0 | 2026-08-25 | Первая редакция: ANN/C901/PLR2004/RET/PERF/PTH + mypy warn_unreachable/disallow_any_unimported, ratchet-механика |

@@ -292,6 +292,17 @@ warn_unused_configs = true
 warn_unreachable = true
 # `Any` must not leak in through untyped third-party imports.
 disallow_any_unimported = true
+# DEBT-080: коды, которых нет в `strict`. `redundant-expr` не включён нарочно —
+# причина в docs/system/standards/code-quality.md §2.
+enable_error_code = [
+    "deprecated",
+    "exhaustive-match",
+    "ignore-without-code",
+    "mutable-override",
+    "possibly-undefined",
+    "truthy-bool",
+    "truthy-iterable",
+]
 
 [[tool.mypy.overrides]]
 module = ["anthropic", "sentence_transformers", "yaml"]

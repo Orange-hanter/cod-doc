@@ -238,6 +238,7 @@ class Config(BaseSettings):
     def __init__(self, **values: object) -> None:
         """Резолвит ``.env`` в момент создания объекта, а не на импорте модуля."""
         values.setdefault("_env_file", str(config_dir() / ".env"))
+        # pydantic сам проверяет значения; сигнатура родителя знает только ключи ``_env_*``
         super().__init__(**values)  # type: ignore[arg-type]
 
     privacy: PrivacySettings = Field(default_factory=PrivacySettings)

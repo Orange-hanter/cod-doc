@@ -202,6 +202,7 @@ _MAPPERS: dict[str, Mapper[object]] = {}
 def _mapper(table: str) -> Mapper[object]:
     if table not in _MAPPERS:
         for mapper in Base.registry.mappers:
+            # тип SQLAlchemy — FromClause, у декларативной модели это всегда Table
             _MAPPERS.setdefault(mapper.local_table.name, mapper)  # type: ignore[attr-defined]
     return _MAPPERS[table]
 
@@ -781,6 +782,7 @@ def rename_in_tail(session: Session, project_id: ProjectId, table: str, old: str
         session.flush()
         rows = session.scalars(
             select(model).where(
+                # у ``Mapper[object]`` колонок нет, а project_id есть у каждой таблицы лизинга
                 model.project_id == project_id,  # type: ignore[attr-defined]
                 getattr(model, attr) == old,
             )

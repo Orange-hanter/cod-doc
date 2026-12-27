@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select
 
+from cod_doc.domain.entities import RepoSymbolKind
 from cod_doc.infra.models import (
     RepoFileModel,
     RepoImportModel,
@@ -126,7 +127,7 @@ def _load_gitignore_spec(repo_root: Path) -> pathspec.PathSpec[pathspec.Pattern]
 
 def _extract_python(
     source: str,
-) -> tuple[list[tuple[str, str, int, str | None]], list[tuple[str, int]]]:
+) -> tuple[list[tuple[str, RepoSymbolKind, int, str | None]], list[tuple[str, int]]]:
     """Return ``([(name, kind, line, parent_name?), ...], [(module, line), ...])``.
 
     Tolerant of syntax errors — returns empty lists on parse failure.
@@ -136,25 +137,25 @@ def _extract_python(
     except SyntaxError, ValueError:
         return [], []
 
-    symbols: list[tuple[str, str, int, str | None]] = []
+    symbols: list[tuple[str, RepoSymbolKind, int, str | None]] = []
     imports: list[tuple[str, int]] = []
 
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            symbols.append((node.name, "function", node.lineno, None))
+            symbols.append((node.name, RepoSymbolKind.FUNCTION, node.lineno, None))
         elif isinstance(node, ast.ClassDef):
-            symbols.append((node.name, "class", node.lineno, None))
+            symbols.append((node.name, RepoSymbolKind.CLASS, node.lineno, None))
             # Methods one level deep — useful for `Class.method` lookups.
             for child in node.body:
                 if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
                     symbols.append(
-                        (child.name, "method", child.lineno, node.name),
+                        (child.name, RepoSymbolKind.METHOD, child.lineno, node.name),
                     )
         elif isinstance(node, ast.Assign):
             # Module-level constants (UPPER_CASE convention).
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id.isupper():
-                    symbols.append((target.id, "constant", node.lineno, None))
+                    symbols.append((target.id, RepoSymbolKind.CONSTANT, node.lineno, None))
 
     # Imports — walk full tree so conditional imports surface too.
     for any_node in ast.walk(tree):

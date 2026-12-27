@@ -412,6 +412,8 @@ def summarize(
                     item["kind"] = row[key]
                 case "scope_kind":
                     item["scope_kind"] = row[key]
+                case _:
+                    raise ValueError(f"ключ группировки без колонки: {key!r}")
         result.append({**item, "n": int(row["n"])})
     return result
 
@@ -438,7 +440,7 @@ def events_for_run(
 def _event_to_dict(e: ActivityEventModel) -> ActivityEventPayload:
     return {
         "id": e.id,
-        "ts": e.ts.isoformat() if e.ts else None,
+        "ts": e.ts.isoformat(),
         "actor_kind": e.actor_kind,
         "actor_id": e.actor_id,
         "run_id": e.run_id,

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from cod_doc.domain.entities import StructureFindingStatus
 from cod_doc.infra.models.structure import (
     CodeContractModel,
     CodeEdgeModel,
@@ -45,7 +46,11 @@ _TRUNCATED_GAPS = 5
 _TRUNCATED_ENTITIES = 40
 _TRUNCATED_CONTRACTS = 20
 _SUGGESTED_FILES = 20
-_ACTIVE_FINDING_STATUSES = ("open", "in_progress", "pending_verify")
+_ACTIVE_FINDING_STATUSES = (
+    StructureFindingStatus.OPEN,
+    StructureFindingStatus.IN_PROGRESS,
+    StructureFindingStatus.PENDING_VERIFY,
+)
 
 
 def build_structure_context(

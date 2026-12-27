@@ -299,8 +299,8 @@ def _docs_screen_context(
                     {
                         "doc_key": d.doc_key,
                         "title": d.title,
-                        "type": d.type.value,
-                        "status": d.status.value,
+                        "type": str(d.type),
+                        "status": str(d.status),
                         "owner": d.owner or "",
                         "last_updated": d.last_updated,
                         "node": node_keys.get(d.node_id) if d.node_id is not None else None,
@@ -709,7 +709,7 @@ def doc_generate_form(
             {
                 "doc_key": d.doc_key,
                 "title": d.title,
-                "type": d.type.value,
+                "type": str(d.type),
                 "preselected": d.doc_key in (source or []),
             }
         )
@@ -1498,9 +1498,9 @@ def doc_show(
                 "path": doc.path,
                 "doc_id": doc.row_id,
                 "title": doc.title,
-                "type": doc.type.value,
-                "status": doc.status.value,
-                "sensitivity": doc.sensitivity.value if doc.sensitivity else "internal",
+                "type": str(doc.type),
+                "status": str(doc.status),
+                "sensitivity": str(doc.sensitivity),
                 "owner": doc.owner or "",
                 "source_of_truth": doc.source_of_truth,
                 "preamble": doc.preamble or "",

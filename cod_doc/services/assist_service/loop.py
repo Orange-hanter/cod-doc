@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
     AssistAccessLevel,
     AssistMessageKind,
     AssistMode,
+    AssistRequesterRole,
     AssistStopped,
     AssistTurnStatus,
 )
@@ -115,7 +116,7 @@ class TurnState:
     mode: AssistMode
     requested_by: str
     spend_actor: str
-    requester_role: str
+    requester_role: AssistRequesterRole
     model: str
     lite_model: str
     transport: dict[str, protocol.TransportState]  # по ярусу: 'lite' | 'main'

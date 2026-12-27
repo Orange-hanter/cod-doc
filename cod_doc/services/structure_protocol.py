@@ -13,6 +13,8 @@ import re
 import zlib
 from typing import TYPE_CHECKING, Final
 
+from cod_doc.domain.entities import StructurePayloadKind
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -164,7 +166,9 @@ def _inspect(value: object, *, depth: int = 0) -> None:
             _inspect(item, depth=depth + 1)
 
 
-def _assert_kind(payload: Mapping[str, object], kind: str, schema_ref: str) -> None:
+def _assert_kind(
+    payload: Mapping[str, object], kind: StructurePayloadKind, schema_ref: str
+) -> None:
     version = payload.get("version")
     if version != PROTOCOL_VERSION:
         raise StructureProtocolError(f"unsupported {kind} version: {version}")
@@ -185,7 +189,7 @@ def _walk_paths(records: Sequence[object], field: str = "path") -> None:
 
 def validate_structure_facts(payload: Mapping[str, object]) -> dict[str, object]:
     data = dict(payload)
-    _assert_kind(data, "structure_facts", FACTS_SCHEMA)
+    _assert_kind(data, StructurePayloadKind.FACTS, FACTS_SCHEMA)
     _inspect(data)
     require_sha256(data.get("fingerprint"), label="fingerprint")
     provenance = as_object(data.get("provenance"), label="provenance")
@@ -222,7 +226,7 @@ def validate_structure_facts(payload: Mapping[str, object]) -> dict[str, object]
 
 def validate_structure_assessment(payload: Mapping[str, object]) -> dict[str, object]:
     data = dict(payload)
-    _assert_kind(data, "structure_assessment", ASSESSMENT_SCHEMA)
+    _assert_kind(data, StructurePayloadKind.ASSESSMENT, ASSESSMENT_SCHEMA)
     _inspect(data)
     for field in ("fingerprint", "factsFingerprint", "coverageHash", "thresholdsHash"):
         require_sha256(data.get(field), label=field)
@@ -239,7 +243,7 @@ def validate_structure_assessment(payload: Mapping[str, object]) -> dict[str, ob
 
 def validate_obligations_export(payload: Mapping[str, object]) -> dict[str, object]:
     data = dict(payload)
-    _assert_kind(data, "obligations_export", OBLIGATIONS_SCHEMA)
+    _assert_kind(data, StructurePayloadKind.OBLIGATIONS, OBLIGATIONS_SCHEMA)
     _inspect(data)
     obligations = as_list(data.get("obligations"), label="obligations")
     if len(obligations) > MAX_OBLIGATIONS:
@@ -263,11 +267,11 @@ def parse_structure_payload(text: str) -> dict[str, object]:
     loaded = json.loads(text)
     payload = as_object(loaded, label="payload")
     kind = payload.get("kind")
-    if kind == "structure_facts":
+    if kind == StructurePayloadKind.FACTS:
         return validate_structure_facts(payload)
-    if kind == "structure_assessment":
+    if kind == StructurePayloadKind.ASSESSMENT:
         return validate_structure_assessment(payload)
-    if kind == "obligations_export":
+    if kind == StructurePayloadKind.OBLIGATIONS:
         return validate_obligations_export(payload)
     raise StructureProtocolError(f"unsupported structure payload kind: {kind}")
 

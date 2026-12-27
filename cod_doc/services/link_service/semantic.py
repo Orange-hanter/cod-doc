@@ -470,7 +470,7 @@ def list_suggestions(
             "score": r.score,
             "evidence": json.loads(r.evidence) if r.evidence else {},
             "state": r.state,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "created_at": r.created_at.isoformat(),
         }
         for r in rows
     ]

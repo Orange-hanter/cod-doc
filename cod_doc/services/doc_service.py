@@ -974,13 +974,13 @@ def update_status(
     No-op when the new status equals the current one (no revision written).
     """
     doc = _require_doc(session, document_id, project_id)
-    if doc.status == new_status.value:
+    if doc.status == new_status:
         cached = DocumentRepository(session).get(document_id)
         assert cached is not None
         return cached
 
     old_status = doc.status
-    doc.status = new_status.value
+    doc.status = new_status
     doc.last_updated = datetime.now(UTC)
     session.flush()
 
@@ -1037,6 +1037,8 @@ _SENSITIVITY_RANK: dict[str, int] = {
     Sensitivity.CONFIDENTIAL.value: 2,
     Sensitivity.RESTRICTED.value: 3,
 }
+#: Незнакомая метка — строже любой известной: сменить её может только человек.
+_UNKNOWN_SENSITIVITY_RANK = 4
 
 
 FieldChange = TypedDict("FieldChange", {"from": str | None, "to": str | None})
@@ -1125,7 +1127,7 @@ def update_metadata(
     if sensitivity is not None:
         wanted["sensitivity"] = sensitivity.value
         if not allow_declassify and _SENSITIVITY_RANK[sensitivity.value] < _SENSITIVITY_RANK.get(
-            doc.sensitivity, 1
+            doc.sensitivity, _UNKNOWN_SENSITIVITY_RANK
         ):
             raise validation.ValidationError(
                 "DM-003",
@@ -1161,8 +1163,8 @@ def update_metadata(
     # документа — ACTIVE без owner завели до гейта (ai-review/code-review #209).
     if changes.keys() & {"type", "owner"}:
         _gate_frontmatter(
-            type=type or DocumentType(doc.type),
-            status=DocumentStatus(doc.status),
+            type=type or doc.type,
+            status=doc.status,
             owner=wanted.get("owner", doc.owner),
             frontmatter=doc.frontmatter_json,
         )
@@ -1414,7 +1416,7 @@ def list_delete_candidates(
     for d in docs:
         if path_glob is not None and not PurePath(d.path).match(path_glob):
             continue
-        if doc_type is not None and d.type.value != doc_type:
+        if doc_type is not None and str(d.type) != doc_type:
             continue
         assert d.row_id is not None
         results.append(

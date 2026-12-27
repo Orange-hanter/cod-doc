@@ -534,14 +534,14 @@ def verification_edit(
     """Поправить текст и сразу подтвердить его: правит тот же человек, что подтверждает."""
     name = get_project(slug).entry.name
     session, project_id = db
-    at = {"project_id": project_id, "scenario_id": scenario_id}
     author = web_author(request)
     with _refusals(session):
         if not all(field.strip() for field in (title, preconditions, steps, expected)):
             raise ValueError("нужны название, предусловия, шаги и ожидаемый результат")
         scenario_service.update(
             session,
-            **at,  # type: ignore[arg-type]
+            project_id=project_id,
+            scenario_id=scenario_id,
             author=author,
             title=title.strip(),
             preconditions=_text(preconditions),
@@ -549,11 +549,14 @@ def verification_edit(
         )
         scenario_service.set_steps(
             session,
-            **at,  # type: ignore[arg-type]
+            project_id=project_id,
+            scenario_id=scenario_id,
             steps=[line.strip() for line in steps.splitlines() if line.strip()],
             author=author,
         )
-        scenario_service.confirm(session, **at, author=author)  # type: ignore[arg-type]
+        scenario_service.confirm(
+            session, project_id=project_id, scenario_id=scenario_id, author=author
+        )
     return RedirectResponse(_url(name, story_id, at=scenario_id), status_code=303)
 
 
