@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
@@ -21,12 +21,12 @@ from cod_doc.core.project import Project
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import DocumentModel, SectionModel
 from cod_doc.infra.repositories import ProjectRepository
-from cod_doc.services import context_service
+from cod_doc.services import context_service, doc_privacy
 from cod_doc.services.link_service import semantic
 from tests._json import as_json
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
@@ -154,6 +154,32 @@ def test_reindex_removes_what_was_closed_or_deleted_later(root: Path, sent: list
 
     assert result["removed"] == 3
     assert _indexed() == {"docs/open.md"}
+
+
+def test_reindex_reports_a_file_it_could_not_check(
+    root: Path, sent: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой проверки одного файла: он не отправлен и назван, остальные проиндексированы."""
+    _write(root, "broken")
+    file_gate = doc_privacy.file_gate
+
+    def _gate(*args: Any) -> Callable[[Path], object]:
+        check = file_gate(*args)
+
+        def _check(file: Path) -> object:
+            if file.name == "broken.md":
+                raise OSError("нет доступа")
+            return check(file)
+
+        return _check
+
+    monkeypatch.setattr(doc_privacy, "file_gate", _gate)
+
+    result = _reindex()
+
+    assert result["indexed"] == 1
+    assert ["broken.md: нет доступа" in e for e in as_json(result["errors"])] == [True]
+    assert "тело-broken" not in "".join(sent)
 
 
 def test_reindex_keeps_other_projects(root: Path, sent: list[str]) -> None:

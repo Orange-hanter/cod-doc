@@ -250,11 +250,11 @@ def reindex_project(
     batch_metas: list[Metadata] = []
 
     for f in _collect_files(repo_root):
-        if refuse(f) is not None:
-            closed += 1
-            continue
         vid = _sanitize_id(f, repo_root)
         try:
+            if refuse(f) is not None:
+                closed += 1
+                continue
             # Маска до обрезки: начало разрезанного секрета выражение не узнает.
             content = clean(f.read_text(encoding="utf-8", errors="replace"))[:CHUNK_SIZE]
             h = _calc_hash(f)
