@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -13,7 +14,7 @@ from cod_doc.api.web.errors import set_flash_cookie
 from cod_doc.api.web.markdown import render_markdown, strip_frontmatter
 from cod_doc.api.web.templates_env import templates
 from cod_doc.domain.entities import EntityKind, Priority, TaskType
-from cod_doc.services import ai_generate, trace_service
+from cod_doc.services import ai_generate, doc_privacy, trace_service
 from cod_doc.services import doc_service as docs
 from cod_doc.services import plan_service as plans
 from cod_doc.services import project_health_service as health_svc
@@ -24,7 +25,10 @@ from cod_doc.services.ai_text import AIBackendError
 from cod_doc.services.ready_service import ready_batch_for_project
 from cod_doc.services.task_service import id_prefix_from_scope
 
-from ._helpers import MASTER_PREVIEW_LINES, _preview
+from ._helpers import MASTER_PREVIEW_LINES, _preview, closed_note
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 router = APIRouter()
 
@@ -242,9 +246,16 @@ _IMPORT_SKIP_DIRS = {
 }
 
 
-def _walk_doc_files(root: Path) -> list[tuple[str, str]]:
-    """Walk repo_root for .md/.rst/.txt files. Skip vendor/build dirs."""
+def _walk_doc_files(
+    root: Path, refuse: Callable[[Path], doc_privacy.DocRefusal | None]
+) -> tuple[list[tuple[str, str]], dict[str, doc_privacy.DocRefusal]]:
+    """Walk repo_root for .md/.rst/.txt files. Skip vendor/build dirs.
+
+    Второе значение — файлы, закрытые от модели (``refuse``): они не читаются и не
+    занимают место в ``_IMPORT_SCAN_LIMIT``.
+    """
     files: list[tuple[str, str]] = []
+    closed: dict[str, doc_privacy.DocRefusal] = {}
     for path in sorted(root.rglob("*")):
         if len(files) >= _IMPORT_SCAN_LIMIT:
             break
@@ -257,12 +268,15 @@ def _walk_doc_files(root: Path) -> list[tuple[str, str]]:
         rel_parts = path.relative_to(root).parts
         if any(p in _IMPORT_SKIP_DIRS or p.startswith(".") for p in rel_parts[:-1]):
             continue
+        if why := refuse(path):
+            closed[str(path.relative_to(root))] = why
+            continue
         try:
             body = path.read_text(encoding="utf-8", errors="replace")[:_IMPORT_FILE_BYTES]
         except OSError:
             continue
         files.append((str(path.relative_to(root)), body))
-    return files
+    return files, closed
 
 
 @router.post("/p/{slug}/import_master/scan", response_class=HTMLResponse)
@@ -276,7 +290,11 @@ def import_master_scan(
     proj = get_project(slug)
     session, project_db_id = db
     cfg = get_config()
-    files = _walk_doc_files(Path(proj.entry.path))
+    root = proj.entry.root
+    policy = doc_privacy.policy_for(session, project_db_id, cfg)
+    files, closed = _walk_doc_files(
+        root, doc_privacy.file_gate(session, project_db_id, root, policy)
+    )
 
     try:
         draft, meta = ai_generate.generate_master_from_folder(files, cfg=cfg, intent=intent)
@@ -319,7 +337,7 @@ def import_master_scan(
                 }
                 for i, t in enumerate(draft.coverage_tasks)
             ],
-            "notice": notice,
+            "notice": notice + closed_note(closed),
             "intent": intent,
             # WUI-014 / ADO-155: планы проекта для select вместо свободной строки.
             "plan_scopes": [p.scope for p in plans.list_for_project(session, project_db_id)],
