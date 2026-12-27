@@ -10,7 +10,6 @@ from sqlalchemy import select, text
 
 import tests.services.test_assist_turn_start as base
 from cod_doc.domain.entities import AssistRequesterRole, AssistSessionStatus
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import search_service
 from cod_doc.services.assist_service import store
@@ -22,6 +21,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 factory, pid, s = base.factory, base.pid, base.s
 DAY = timedelta(days=1)

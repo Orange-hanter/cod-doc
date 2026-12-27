@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select, text
 
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     ModuleCodeModel,

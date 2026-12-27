@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import comment_service, doc_service, finding_service, projection_service
@@ -29,6 +28,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 CLEAN = "Текст без чисел и ссылок, достаточно длинный для живой секции."

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import activity_service as activity
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 SINCE = datetime(2026, 9, 7, tzinfo=UTC)
 UNTIL = datetime(2026, 9, 20, 23, 59, 59, tzinfo=UTC)

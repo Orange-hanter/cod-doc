@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType, QuestionLinkKind, QuestionRelation
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import adr_service, doc_service, question_service, search_service
@@ -21,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 TITLE = "Какую базу выбрать для хранения"

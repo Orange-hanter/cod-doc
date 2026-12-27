@@ -16,7 +16,6 @@ from sqlalchemy import select, update
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistSessionModel, DocumentModel, ProjectModel
 from cod_doc.services import doc_service, question_service
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 WRITER = Caller("human:alice", "writer", frozenset({"alice"}))
 Q1 = TargetRef("question", "Q-001")

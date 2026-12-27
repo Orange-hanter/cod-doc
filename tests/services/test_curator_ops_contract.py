@@ -22,7 +22,6 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     TaskType,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import (
@@ -48,6 +47,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 Args = dict[str, Any]
 _BODY = "См. [гайд](old.md).\n"

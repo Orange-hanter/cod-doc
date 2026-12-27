@@ -19,7 +19,6 @@ from cod_doc.domain.entities import (
     TaskStatus,
     UserStoryStatus,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     CommitLinkModel,
@@ -50,6 +49,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:test"
 SHA_A = "a" * 40

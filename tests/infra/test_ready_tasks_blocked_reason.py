@@ -15,7 +15,6 @@ import pytest
 from sqlalchemy import text
 
 from cod_doc.domain.entities import Priority, TaskType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import plan_service, task_service
@@ -31,6 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 _PREVIOUS = "0040_document_status_resolved_done"
 _AUTHOR = "human:test"

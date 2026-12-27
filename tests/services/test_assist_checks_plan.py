@@ -9,7 +9,6 @@ from sqlalchemy import select
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, Priority, TaskStatus, TaskType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistPolicyModel, DependencyModel, ProjectModel, TaskModel
 from cod_doc.services import plan_service, task_service
@@ -26,6 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 ACC = "- [ ] test_ok"

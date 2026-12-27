@@ -25,10 +25,10 @@ from pathlib import Path
 
 import pytest
 
-from cod_doc.domain.ids import ProjectId
 from tests._json import as_json
 
 pytest.importorskip("mcp")
+
 from typing import TYPE_CHECKING
 
 from mcp import StdioServerParameters

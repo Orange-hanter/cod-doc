@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType, LinkKind
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ADRModel, LinkModel, ProjectModel
 from cod_doc.services import doc_service as docs

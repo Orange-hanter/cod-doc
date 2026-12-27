@@ -16,7 +16,6 @@ from cod_doc.domain.entities import (
     Sensitivity,
     TaskType,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import (
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 POLICY = llm_privacy.load_policy(None)

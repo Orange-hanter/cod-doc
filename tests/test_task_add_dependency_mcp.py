@@ -17,7 +17,6 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select, update
 
 from cod_doc.domain.entities import Priority, TaskType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,

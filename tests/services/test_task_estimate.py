@@ -17,7 +17,6 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 
 from cod_doc.cli import main
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, RevisionModel, TaskModel
 from cod_doc.services import task_service
@@ -30,6 +29,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "agent:dakh/claude-code"
 

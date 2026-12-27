@@ -10,7 +10,6 @@ from sqlalchemy import func, select, text
 import tests.services.test_assist_turn_start as base
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistSessionStatus
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
     AssistMessageModel,
@@ -30,6 +29,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 factory, pid, s = base.factory, base.pid, base.s
 AUTHOR = "human:alice"

@@ -20,7 +20,6 @@ from cod_doc.domain.entities import (
     AssistTurnStatus,
     actor_kind_for_author,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel, ProjectModel
 from cod_doc.services.assist_service import ASSIST_AUTHOR, AssistBusyError, store
 
@@ -30,6 +29,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
 
     from cod_doc.domain.ids import ProjectId
+
 
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
 

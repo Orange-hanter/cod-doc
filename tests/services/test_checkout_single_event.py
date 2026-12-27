@@ -21,7 +21,6 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
 
 from cod_doc.domain.entities import Priority, TaskType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -35,6 +34,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AGENT = "agent:test-runner"
 

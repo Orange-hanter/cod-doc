@@ -16,7 +16,6 @@ from sqlalchemy import func, select
 
 import cod_doc.services.plan_service as plan_pkg
 from cod_doc.domain.entities import EntityKind
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,

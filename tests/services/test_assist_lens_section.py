@@ -9,7 +9,6 @@ from sqlalchemy import select
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType, EntityKind
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistPolicyModel, ProjectModel, SectionModel
 from cod_doc.services import doc_service, llm_privacy, revision_service
@@ -26,6 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 POLICY = llm_privacy.load_policy(None, extra_ignore=["doc:secret"])

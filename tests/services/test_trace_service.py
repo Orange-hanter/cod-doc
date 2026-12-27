@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import Priority, TaskType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import task_service

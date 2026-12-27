@@ -15,7 +15,6 @@ from cod_doc.domain.entities import (
     Priority,
     Sensitivity,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import (
@@ -42,6 +41,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:test"
 LONG = "слово " * 400  # 600 токенов

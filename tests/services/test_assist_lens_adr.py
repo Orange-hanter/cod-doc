@@ -17,7 +17,6 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     TaskType,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     AssistPolicyModel,
@@ -47,6 +46,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))

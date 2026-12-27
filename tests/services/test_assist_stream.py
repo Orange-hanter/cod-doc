@@ -18,7 +18,6 @@ from cod_doc.agent.adapters.base import (
 )
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import AssistTurnModel, ProjectModel
 from cod_doc.services import llm_spend, question_service

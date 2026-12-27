@@ -10,7 +10,6 @@ from sqlalchemy import update
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistPolicyModel, AssistSessionModel, ProjectModel
 from cod_doc.services import curator_service, doc_service, llm_privacy, search_service
@@ -34,6 +33,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 AUTHOR = "human:alice"
 ALICE = Caller(AUTHOR, "writer", frozenset({"alice"}))

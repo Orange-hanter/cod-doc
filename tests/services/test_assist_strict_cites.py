@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.domain.entities import AssistMode
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel
 from cod_doc.services import question_service

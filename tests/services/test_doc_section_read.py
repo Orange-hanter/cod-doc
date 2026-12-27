@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import event, select
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind, Sensitivity
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel, RevisionModel, SectionModel
 from cod_doc.services import doc_service as docs

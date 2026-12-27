@@ -18,7 +18,6 @@ from cod_doc.domain.entities import (
     DocumentType,
     Sensitivity,
 )
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -54,6 +53,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.ids import ProjectId
+
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 Q1 = TargetRef("question", "Q-001")

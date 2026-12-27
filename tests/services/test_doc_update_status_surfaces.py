@@ -13,7 +13,6 @@ from sqlalchemy import select
 
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind
-from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, ProjectModel
 from cod_doc.services import doc_service as docs
