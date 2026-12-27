@@ -1,0 +1,26 @@
+{#- COR-040: вехи по горизонтам, с составом. Variables: milestones, horizon_labels, plan_ids, project. -#}
+{% import "_ui/ledger.html" as ui %}
+{%- set _base = "/p/" ~ project.name -%}
+{%- macro milestone_row(m) -%}
+  {% call ui.row(title=m.title, filter=False, attrs={"data-milestone": m.key}) %}
+    <div class="l-row-body">
+      <span class="l-row-text">{{ m.title }}</span>
+      {%- if m.description %}<span class="muted">{{ m.description }}</span>{% endif %}
+      <span class="l-row-meta">
+        {{ ui.tag(horizon_labels.get(m.horizon | string, m.horizon)) }}
+        {%- if m.reached %}{{ ui.tag("достигнута" ~ (" " ~ m.reached_at[:10] if m.reached_at else ""), "ok") }}
+        {%- else %}<span class="l-mono">{{ m.done }} из {{ m.total }}</span>
+        <span>{{ "≈ " ~ m.p50 ~ ", прогноз" if m.p50 else "без даты" }}</span>{% endif %}
+        {%- for item in m["items"] %}
+        {%- set _kind, _key = item.ref.split(":", 1) %}
+        {%- set _scope = _key.split("#")[0] %}
+        <a href="{{ _base }}{{ "/stories/" ~ _key if _kind == "story" else "/plans/" ~ plan_ids[_scope] }}" class="l-mono" title="{{ item.title }}{{ "" if item.required else " — не обязательно" }}">{{ "✓ " if item.done }}{{ _key }}</a>
+        {%- endfor %}
+      </span>
+    </div>
+  {% endcall %}
+{%- endmacro -%}
+<section id="milestones">
+  <h2>Вехи</h2>
+  {{ ui.rows_with_more(milestones, milestone_row, visible=30) }}
+</section>

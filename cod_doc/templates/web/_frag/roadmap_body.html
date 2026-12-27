@@ -1,4 +1,4 @@
-{#- RFC 36 §3.5: тело экрана дорожной карты; им же отвечает htmx-роут перестановки плана. Variables: work_queue, hints, plan_ids, timeline, payload, warnings, cycle, project,
+{#- RFC 36 §3.5: тело экрана дорожной карты; им же отвечает htmx-роут перестановки плана. Variables: work_queue, hints, plan_ids, timeline, milestones, horizon_labels, payload, warnings, cycle, project,
 asof, weeks, backlog. -#}
 <div id="roadmap-body">
   {%- if cycle %}
@@ -10,6 +10,7 @@ asof, weeks, backlog. -#}
   {%- else %}
     <p class="muted">Задач нет — таймлайну нечего показать.</p>
   {%- endif %}
+  {%- if milestones %}{% include "_frag/roadmap_milestones.html" %}{% endif %}
   {% include "_frag/roadmap_queue.html" %}
   {%- if payload and payload.queue.rows %}
       {%- set weight_sources = {"explicit": "оценка", "empirical": "медиана по типу", "uniform": "средняя по проекту"} %}

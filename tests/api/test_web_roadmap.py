@@ -357,3 +357,20 @@ def test_releases_are_points_and_a_table(client: TestClient) -> None:
     html = client.get(f"/p/{SLUG}/roadmap").text
     assert _timeline(html)["releases"][0]["u"] is None
     assert "javascript:" not in html
+
+
+def test_milestones_are_on_the_scale_and_on_the_page(client: TestClient) -> None:
+    """COR-040: веха — ромб с прогнозом, строка таблицы и блок «Вехи»."""
+    _seed(closed_weeks=5)
+    assert 'id="milestones"' not in client.get(f"/p/{SLUG}/roadmap").text
+    create = ["milestone", "create", "-p", SLUG, "--horizon", "now", "--title"]
+    _cli([*create, "<b>Бета", "beta", "--required", "plan_section:beta#A"])
+    _cli([*create, "Пустая", "empty"])
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    beta, empty = _timeline(html)["milestones"]
+    assert (beta["t"], beta["h"], beta["d"], beta["n"]) == ("<b>Бета", "сейчас", 0, 1)
+    assert (beta["ok"], beta["ids"]) == (False, ["BE-1", "BE-2"])
+    assert beta["at"] is not None and beta["day"].startswith("≈ ")
+    assert (empty["at"], empty["day"], empty["ok"]) == (None, None, False)
+    assert 'id="milestones"' in html and 'data-milestone="beta"' in html
+    assert "<b>Бета" not in html

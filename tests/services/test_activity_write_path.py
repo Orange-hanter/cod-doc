@@ -831,3 +831,26 @@ def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
         session.flush()
         kinds = set(session.scalars(select(ActivityEventModel.kind)))
     assert {"release.recorded", "release.updated", "release.deleted"} <= kinds
+
+
+def test_milestone_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
+    """COR-040: заведение, правка и удаление вехи оставляют событие."""
+    from cod_doc.domain.entities import MilestoneHorizon
+    from cod_doc.services import milestone_service as ms
+    from tests.services.test_relation_service import W
+
+    with make_session_factory(engine_with_schema)() as session:
+        w = W(session, tmp_path)
+        ms.create(
+            session,
+            project_id=w.pid,
+            key="m",
+            title="t",
+            horizon=MilestoneHorizon.NOW,
+            author="t",
+        )
+        ms.update(session, project_id=w.pid, key="m", title="u", author="t")
+        ms.delete(session, project_id=w.pid, key="m", author="t")
+        session.flush()
+        kinds = set(session.scalars(select(ActivityEventModel.kind)))
+    assert {"milestone.created", "milestone.updated", "milestone.deleted"} <= kinds

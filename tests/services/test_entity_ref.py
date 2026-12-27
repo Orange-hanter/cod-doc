@@ -24,6 +24,7 @@ from cod_doc.infra.models import (
     ADRModel,
     DocumentModel,
     FindingModel,
+    MilestoneModel,
     ModuleModel,
     OpenQuestionModel,
     PersonaModel,
@@ -140,6 +141,7 @@ def _seed(session: Session, project_id: ProjectId) -> dict[RefKind, str]:
             PersonaModel(
                 project_id=project_id, key="head-chef", title="Шеф-повар", kind="human", uid=_uid()
             ),
+            MilestoneModel(project_id=project_id, key="ctx", title="M", horizon="now", uid=_uid()),
             ReleaseModel(
                 project_id=project_id,
                 version="v1.0.0",
@@ -164,6 +166,7 @@ def _seed(session: Session, project_id: ProjectId) -> dict[RefKind, str]:
         RefKind.MODULE: "core",
         RefKind.PERSONA: "head-chef",
         RefKind.RELEASE: "v1.0.0",
+        RefKind.MILESTONE: "ctx",
     }
 
 
@@ -222,6 +225,7 @@ def test_entity_kinds_did_not_get_design() -> None:
         "module",
         "persona",
         "release",
+        "milestone",
     } == ENTITY_KINDS
 
 
