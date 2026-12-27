@@ -90,6 +90,11 @@ class ProposerStats:
 _OVERFETCH = 3  # запас кандидатов на отсев закрытых
 
 
+def _cut(policy: PrivacyPolicy | None, text: str, limit: int) -> str:
+    """Начало текста для промпта; без политики проекта — встроенные маски."""
+    return llm_privacy.cut(policy or llm_privacy.load_policy(None), text, limit)
+
+
 def _open_code(policy: PrivacyPolicy | None, candidates: list[str]) -> list[str]:
     # Фильтр до обрезки: кандидаты выбираются с запасом (_OVERFETCH), иначе закрытые
     # вытесняли бы открытые из первых MAX_CANDIDATES. То же в `_open_docs`.
@@ -263,7 +268,11 @@ def _propose_doc_links(
             picked, why = _choose(
                 chooser,
                 _prompt(
-                    ref, link.raw, link.broken_reason, section.body[:_EXCERPT_CHARS], candidates
+                    ref,
+                    link.raw,
+                    link.broken_reason,
+                    _cut(policy, section.body, _EXCERPT_CHARS),
+                    candidates,
                 ),
                 candidates,
                 stats,
@@ -439,9 +448,8 @@ def propose_node_placements(
         if closed := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
             stats.reported.append({"kind": "unplaced", "ref": doc.doc_key, "reason": closed})
             continue
-        body = (doc_service.render_body(session, doc.row_id, project_id=project_id) or "")[
-            :_BODY_CHARS
-        ]
+        body = doc_service.render_body(session, doc.row_id, project_id=project_id) or ""
+        body = _cut(policy, body, _BODY_CHARS)
         try:
             picked, why = _choose(
                 chooser,

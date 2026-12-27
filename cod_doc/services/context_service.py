@@ -112,7 +112,7 @@ from cod_doc.services import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy.orm import Session
@@ -221,7 +221,8 @@ class _Budget:
     больше и не дадут.
     """
 
-    def __init__(self, limit_chars: int) -> None:
+    def __init__(self, limit_chars: int, clean: Callable[[str], str] | None = None) -> None:
+        self.clean = clean
         self.limit = max(0, limit_chars)
         self.used = 0
         self.truncated = False
@@ -247,6 +248,8 @@ class _Budget:
         if room <= 0:
             self.truncated = True
             return None
+        if self.clean is not None and len(text) > (room if cap is None else min(cap, room)):
+            text = self.clean(text)
         wanted = len(text) if cap is None else min(cap, len(text))
         if wanted > room:
             self.truncated = True
@@ -1480,6 +1483,7 @@ def context_get(
     depth: str = "L1",
     token_budget: int = 8000,
     master_content: str | None = None,
+    clean: Callable[[str], str] | None = None,
 ) -> ContextPayload:
     """Assemble context for the given target at the requested depth.
 
@@ -1510,11 +1514,13 @@ def context_get(
                     расходится с БД
                     и доверять ему нельзя. Флаг учитывается в бюджете; не
                     влезла выдержка — нет и флага.
+    clean:          Что сделать с текстом до обрезки; пакет для модели передаёт
+                    маску секретов: разрезанный секрет выражение не узнает.
     """
     if depth not in _VALID_DEPTHS:
         raise ValueError(f"Invalid depth {depth!r}. Expected one of {sorted(_VALID_DEPTHS)}")
 
-    budget = _Budget(token_budget * _CHARS_PER_TOKEN)
+    budget = _Budget(token_budget * _CHARS_PER_TOKEN, clean)
 
     # Master excerpt. Место под ``master_stale`` резервируется до выдержки:
     # флаг едет только вместе с ней, и выдержка без флага недопустима.

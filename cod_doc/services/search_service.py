@@ -76,7 +76,7 @@ from cod_doc.infra.models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -820,6 +820,18 @@ def _escape_fts(query: str) -> str:
     return " ".join(f'"{t}"*' for t in tokens)
 
 
+def _clean_snippet(snippet: str, source: str, clean: Callable[[str], str]) -> str:
+    """Выдержка без секретов. FTS режет текст по словам и рвёт секрет пополам, поэтому,
+    если маска сработала на исходном тексте, остаются только куски, которые есть и в
+    замаскированном.
+    """
+    masked = clean(source)
+    if masked == source:
+        return snippet
+    parts = map(clean, snippet.replace("<mark>", "").replace("</mark>", "").split("…"))
+    return "…".join(p if p in masked else "" for p in parts)
+
+
 def search(
     session: Session,
     *,
@@ -828,6 +840,7 @@ def search(
     scope: str | None = None,
     limit: int = 20,
     project_ids: list[int] | None = None,
+    clean: Callable[[str], str] | None = None,
 ) -> SearchResult:
     """Return ranked hits grouped by ``kind``.
 
@@ -869,6 +882,9 @@ def search(
     ``project`` в каждом хите — слаг проекта-владельца (``None``, если строка
     ``project`` исчезла из БД, а индекс ещё помнит её id).
 
+    ``clean`` — маска секретов для выдачи, которая уходит модели
+    (:func:`_clean_snippet`); без неё выдержка как есть.
+
     Raises ``SearchIndexMissing`` if ``db_search_idx`` doesn't exist yet
     (empty/whitespace ``query`` short-circuits before touching the table,
     so that case never triggers the guard).
@@ -888,8 +904,10 @@ def search(
     # Column index -1 lets FTS5 pick the column with the strongest match
     # — so a title-only hit still shows a useful snippet, and body matches
     # surface naturally too.
+    # Тело нужно только маске: иначе сортировка тащила бы его для каждого совпадения.
+    body_column = "''" if clean is None else "body"
     scored_sql = f"""
-        SELECT kind, ref, title, project_id,
+        SELECT kind, ref, title, project_id, {body_column} AS body,
                snippet(db_search_idx, -1, '<mark>', '</mark>', '…', :snip_budget) AS snippet,
                bm25(db_search_idx, :w_kind, :w_ref, :w_project, :w_title, :w_body) AS score
         FROM db_search_idx
@@ -919,7 +937,7 @@ def search(
             SELECT *, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY score) AS rn
             FROM scored
         )
-        SELECT kind, ref, title, project_id, snippet, score FROM ranked WHERE rn <= :lim
+        SELECT kind, ref, title, project_id, body, snippet, score FROM ranked WHERE rn <= :lim
         ORDER BY kind, score
     """
 
@@ -934,11 +952,19 @@ def search(
     slugs = _slug_by_id(session, ids)
     by_kind: dict[str, list[SearchHitPayload]] = {k: [] for k in sorted(_VALID_SCOPES)}
     for r in rows:
+        title, snippet = r.title, r.snippet
+        if clean is not None:
+            # Заголовок истории — обрезанное начало её текста, а тело несёт текст целиком.
+            torn = r.kind == "story" and len(title) >= _STORY_TITLE_BUDGET
+            # Источник — с исходным заголовком: выдержка бывает вырезана и из него.
+            source = r.body if torn else f"{title}\n{r.body}"
+            snippet = _clean_snippet(snippet, f"{r.ref}\n{source}", clean)
+            title = clean(r.body)[:_STORY_TITLE_BUDGET] if torn else clean(title)
         by_kind.setdefault(r.kind, []).append(
             {
                 "ref": r.ref,
-                "title": r.title,
-                "snippet": r.snippet,
+                "title": title,
+                "snippet": snippet,
                 "score": round(float(r.score), 4),
                 "project": slugs.get(int(r.project_id)),
             }

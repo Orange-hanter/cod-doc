@@ -15,6 +15,9 @@ from .test_web_stories import stories_client  # noqa: F401 — переиспо�
 if TYPE_CHECKING:
     import pytest
 
+#: Секреты подряд: обрезка преамбулы попадает внутрь одного из них (DEBT-101).
+_WALL = f"{'AKIA' + 'Q' * 16} " * 20
+
 
 def test_inventory_skips_closed_documents(
     stories_client,  # noqa: F811
@@ -34,7 +37,7 @@ def test_inventory_skips_closed_documents(
                     type="guide",
                     status="active",
                     title=f"Т-{key}",
-                    preamble=f"тело-{key}",
+                    preamble=f"тело-{key} {_WALL}",
                     sensitivity=label,
                     frontmatter_json={},
                     created=now,
@@ -54,3 +57,5 @@ def test_inventory_skips_closed_documents(
     assert client.post("/p/demo/stories/coverage/analyze").status_code == 200
     seen = {key for key in labels if f"тело-{key}" in prompts[0] or f"Т-{key}" in prompts[0]}
     assert seen == {"open"}
+    assert "[masked:" in prompts[0]
+    assert "AKIA" not in prompts[0]

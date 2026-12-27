@@ -123,6 +123,8 @@ READY_MAX: Final = 10
 PARENT_DOC_CHARS: Final = 1500
 #: Дифф последней ревизии предмета пункта очереди куратора.
 DIFF_CHARS: Final = 2000
+#: Заголовок предмета в пакете; режется здесь, а не в линзе: маска нужна до обрезки.
+TITLE_CHARS: Final = 120
 #: Поля находки в пакете (``finding_to_dict``).
 _FINDING_FIELDS: Final = (
     "severity", "kind", "status", "title", "body", "path", "line", "times_seen",
@@ -147,6 +149,8 @@ _JSON_PATH_KEYS: Final = frozenset(
 )
 #: Линза project (ASI-076): выдержка MASTER, пункты очереди куратора, хиты FTS по реплике.
 MASTER_TOKENS: Final = 1500
+#: Сколько MASTER.md читать под маску: с запасом к выдержке, но не файл любого размера.
+MASTER_READ_CHARS: Final = 100_000
 PROJECT_QUEUE: Final = 5
 PROJECT_HITS: Final = 8
 _MASTER: Final = "MASTER.md"
@@ -319,8 +323,9 @@ def gated_context_get(
     повтор реплики обязан это перепроверить (ASI-089).
     """
     data = context_service.context_get(
-        session, project_id, kind, key, depth=depth, token_budget=token_budget
-    )
+        session, project_id, kind, key, depth=depth, token_budget=token_budget,
+        clean=masker(policy),
+    )  # fmt: skip
     if kind == "module" and "spec_sections" in data["core"]:
         spec = session.scalar(
             select(DocumentModel.doc_key)
@@ -474,7 +479,9 @@ def _thread_cand(
     )  # fmt: skip
 
 
-def _comment_cands(session: Session, project_id: ProjectId, doc_key: str) -> list[_Cand]:
+def _comment_cands(
+    session: Session, project_id: ProjectId, doc_key: str, policy: llm_privacy.PrivacyPolicy
+) -> list[_Cand]:
     """Открытые комментарии документа: ``comment:<id>`` — идентификатор чипа, не ref RFC 39."""
     doc = _doc_row(session, project_id, doc_key)
     if doc is None:
@@ -490,7 +497,9 @@ def _comment_cands(session: Session, project_id: ProjectId, doc_key: str) -> lis
             break
         where = f"[секция {c.anchor}]" if c.anchor else "[документ]"
         quote = f" «{c.quote}» —" if c.quote else ""
-        text = f"#{c.row_id} {where}{quote} {c.body}"[: room * _CHARS_PER_TOKEN]
+        text = llm_privacy.cut(
+            policy, f"#{c.row_id} {where}{quote} {c.body}", room * _CHARS_PER_TOKEN
+        )
         used += _tokens(text)
         out.append(
             _Cand(f"comment:{c.row_id}", "lens", AGENT, f"Комментарий #{c.row_id}", body=text,
@@ -517,7 +526,7 @@ def _link_ref(link: Link) -> str | None:
 
 
 def _section_cands(
-    session: Session, project_id: ProjectId, info: TargetInfo, _policy: llm_privacy.PrivacyPolicy
+    session: Session, project_id: ProjectId, info: TargetInfo, policy: llm_privacy.PrivacyPolicy
 ) -> list[_Cand]:
     """Шапка документа, соседние секции, исходящие ссылки секции, входящие на документ."""
     found = find_section(session, project_id, info.ref)
@@ -528,13 +537,13 @@ def _section_cands(
     out = [
         _Cand(
             f"document:{doc.doc_key}", "lens", AGENT, doc.title,
-            body=f"тип: {doc.type}\n{doc.preamble[:PREAMBLE_CHARS]}".rstrip(),
+            body=f"тип: {doc.type}\n{llm_privacy.cut(policy, doc.preamble, PREAMBLE_CHARS)}".rstrip(),
         )
     ]  # fmt: skip
     near = [*doc.sections[max(i - 1, 0) : i], *doc.sections[i + 1 : i + 2]]
     out += [
         _Cand(f"section:{doc.doc_key}#{n.anchor}", "lens", AGENT, n.heading,
-              body=n.body[:NEIGHBOUR_CHARS])
+              body=llm_privacy.cut(policy, n.body, NEIGHBOUR_CHARS))
         for n in near
     ]  # fmt: skip
     for link in link_service.list_for_section(session, sec.row_id):
@@ -599,7 +608,7 @@ def _plan_cands(
     if doc_refusal(session, project_id, doc.doc_key, policy) is not None:
         return [cand]  # без тела: отказ запишет общий отбор
     text = doc_service.render_body(session, doc.row_id, project_id=project_id) or doc.preamble
-    return [replace(cand, body=text[:PARENT_DOC_CHARS])]
+    return [replace(cand, body=llm_privacy.cut(policy, text, PARENT_DOC_CHARS))]
 
 
 def _plan_hint(session: Session, project_id: ProjectId, tasks: Sequence[Task]) -> str:
@@ -829,7 +838,13 @@ def _curator_item_cands(
     kind, _, key = subject.partition(":")
     found = find_section(session, project_id, key) if kind == "section" else None
     out = [
-        _Cand(subject, "lens", AGENT, found[1].heading, body=found[1].body[:NEIGHBOUR_CHARS])
+        _Cand(
+            subject,
+            "lens",
+            AGENT,
+            found[1].heading,
+            body=llm_privacy.cut(policy, found[1].body, NEIGHBOUR_CHARS),
+        )
         if found is not None
         else _Cand(subject, "lens", AGENT, None, "предмет пункта")
     ]
@@ -854,7 +869,7 @@ def _curator_item_cands(
         rrefs = revision_refs(session, project_id, r, subject)
         if not _open(session, project_id, rrefs, policy):
             continue
-        text = f"{r.at} {r.author}: {r.reason or ''}\n{r.diff}"[:DIFF_CHARS]
+        text = llm_privacy.cut(policy, f"{r.at} {r.author}: {r.reason or ''}\n{r.diff}", DIFF_CHARS)
         out.append(
             _Cand(f"revision:{r.revision_id}", "lens", AGENT, "Последняя ревизия", body=text,
                   sources=rrefs)
@@ -971,7 +986,11 @@ def touched_anchors(owner: str | None, diff: str) -> list[str]:
 
 
 def _revision_text(
-    session: Session, project_id: ProjectId, info: TargetInfo, budget: ContextBudget
+    session: Session,
+    project_id: ProjectId,
+    info: TargetInfo,
+    budget: ContextBudget,
+    policy: llm_privacy.PrivacyPolicy,
 ) -> str:
     """Метаданные ревизии и её дифф; дифф — не больше доли бюджета, с пометкой."""
     rev = revision_service.get(session, info.ref, project_id=project_id)
@@ -985,7 +1004,7 @@ def _revision_text(
     gone = "вид без публичного ключа" if owner is None else ""
     if owner is None and rev.entity_kind.value in {k.value for k in RefKind}:
         gone = "сущность удалена"
-    diff = revision_service.diff_text(rev.diff)
+    diff = llm_privacy.mask(policy, revision_service.diff_text(rev.diff)).text
     room = int(budget.tokens * REVISION_DIFF_SHARE) * _CHARS_PER_TOKEN
     head = render_fields(
         {
@@ -1000,8 +1019,8 @@ def _revision_text(
             "задетые якоря": ", ".join(touched_anchors(owner, rev.diff)),
         }
     )
-    cut = " (обрезано: целиком — revision_get)" if len(diff) > room else ""
-    return f"{head}\nдифф{cut}:\n{diff[:room]}"
+    note = " (обрезано: целиком — revision_get)" if len(diff) > room else ""
+    return f"{head}\nдифф{note}:\n{diff[:room]}"
 
 
 def _revision_cands(
@@ -1038,10 +1057,15 @@ def _revision_cands(
     return out
 
 
+type _TargetText = Callable[
+    [Session, ProjectId, TargetInfo, ContextBudget, llm_privacy.PrivacyPolicy], str
+]
+
+
 def _no_budget(
     fn: Callable[[Session, ProjectId, TargetInfo], str],
-) -> Callable[[Session, ProjectId, TargetInfo, ContextBudget], str]:
-    return lambda s, p, i, _b: fn(s, p, i)
+) -> _TargetText:
+    return lambda s, p, i, _b, _policy: fn(s, p, i)
 
 
 def mentioned_sources(session: Session, project_id: ProjectId, key: str) -> tuple[str, ...]:
@@ -1104,7 +1128,9 @@ def _master_cand(
         return None
     try:
         with path.open(encoding="utf-8", errors="replace") as f:
-            text = f.read(MASTER_TOKENS * _CHARS_PER_TOKEN)
+            text = llm_privacy.cut(
+                policy, f.read(MASTER_READ_CHARS), MASTER_TOKENS * _CHARS_PER_TOKEN
+            )
     except OSError:
         return None
     key = next((r.partition(":")[2] for r in refs if r.startswith("document:")), None)
@@ -1133,13 +1159,22 @@ def _queue_cand(
     )  # fmt: skip
 
 
+def masker(policy: llm_privacy.PrivacyPolicy) -> Callable[[str], str]:
+    """Маска для сервисов, которые режут текст сами: ``context_get`` и ``search``."""
+    return lambda text: llm_privacy.mask(policy, text).text
+
+
 def _search_cand(
     session: Session, project_id: ProjectId, policy: llm_privacy.PrivacyPolicy, utterance: str
 ) -> _Cand | None:
     """Хиты FTS по реплике; документ — только существующий и открытый, находка — по файлу."""
     try:
         res = search_service.search(
-            session, project_id=project_id, query=utterance, limit=PROJECT_HITS
+            session,
+            project_id=project_id,
+            query=utterance,
+            limit=PROJECT_HITS,
+            clean=masker(policy),
         )
     except search_service.SearchIndexMissing:
         return None
@@ -1191,7 +1226,7 @@ def _project_cands(
 
 
 #: Предмет, который ``context_get`` не отдаёт целиком (section) или отдал бы с телами задач.
-_TARGET_TEXT: Final[dict[str, Callable[[Session, ProjectId, TargetInfo, ContextBudget], str]]] = {
+_TARGET_TEXT: Final[dict[str, _TargetText]] = {
     "section": _no_budget(_section_text),
     "plan": _no_budget(_plan_text),
     "finding": _no_budget(_finding_text),
@@ -1236,7 +1271,7 @@ def _target_items(
     if info.kind == "project":
         body = _project_text(session, project_id, target)
     elif (own := _TARGET_TEXT.get(info.kind)) is not None:
-        body = own(session, project_id, info, budget)
+        body = own(session, project_id, info, budget, policy)
     else:
         data = gated_context_get(
             session, project_id, info.kind, info.ref,
@@ -1257,12 +1292,13 @@ def _target_items(
         if target.selection:
             ref = f"section:{info.ref}#{target.anchor}" if target.anchor else f"document:{info.ref}"
             pieces.append((ref, "Выделение", target.selection))
-    pieces.insert(0, (info.graph_ref or f"{info.kind}:{info.ref}", info.title, body))
+    title = llm_privacy.cut(policy, info.title, TITLE_CHARS)
+    pieces.insert(0, (info.graph_ref or f"{info.kind}:{info.ref}", title, body))
     items: list[ContextItem] = []
     masked = 0
     for ref, title, text in pieces:
         m = llm_privacy.mask(policy, text)
-        masked += m.hits
+        masked += llm_privacy.count_masked(m.text)
         text = m.text[: cap * _CHARS_PER_TOKEN]
         items.append(
             ContextItem(
@@ -1331,7 +1367,7 @@ def build(
         if c.get("source") == "attached" and not c.get("excluded") and (ref := c["ref"])
     ]
     if lens.name == "document":
-        cands += _comment_cands(session, project_id, info.ref)
+        cands += _comment_cands(session, project_id, info.ref, policy)
     cands += related_cands(data)
     if (extra := _LENS_CANDS.get(lens.name)) is not None:
         cands += extra(session, project_id, info, policy)
@@ -1369,7 +1405,7 @@ def build(
             text = text[: room * _CHARS_PER_TOKEN]
         tokens = _tokens(text)
         used += tokens
-        masked += m.hits
+        masked += llm_privacy.count_masked(m.text)
         kept.append(
             ContextItem(
                 cand.ref,

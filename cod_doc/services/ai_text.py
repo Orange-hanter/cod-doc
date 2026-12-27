@@ -76,8 +76,8 @@ def node_policy(cfg: Config) -> PrivacyPolicy:
 
 
 def mask_and_cut(cfg: Config, text: str, limit: int) -> str:
-    """Начало текста для промпта. Маска — до обрезки: разрезанный секрет выражение не узнает."""
-    return llm_privacy.mask(node_policy(cfg), text).text[:limit]
+    """``llm_privacy.cut`` с масками узла: для вызова без политики проекта."""
+    return llm_privacy.cut(node_policy(cfg), text, limit)
 
 
 def ask_model(

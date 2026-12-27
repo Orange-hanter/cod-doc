@@ -32,6 +32,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import (
     adr_service,
     finding_service,
+    llm_privacy,
     plan_service,
     question_service,
     revision_service,
@@ -128,6 +129,16 @@ def _clean_filters(screen: str | None, raw: str) -> str | None:
     return urlencode(pairs) or None
 
 
+def _cut_selection(text: str) -> str:
+    """Начало выделения. Политики проекта здесь нет: встроенные маски и обрезка по слову,
+    чтобы от секрета, который узнаёт только своя маска, не осталось начала.
+    """
+    masked = llm_privacy.mask(llm_privacy.load_policy(None), text).text
+    if len(masked) <= SELECTION_MAX_CHARS:  # маска короче секрета: резать уже нечего
+        return masked
+    return llm_privacy.cut_words(masked, SELECTION_MAX_CHARS - 1) + "…"
+
+
 #: Имя экрана — имя обработчика маршрута; иное (ввод пользователя) отбрасывается.
 _SCREEN: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 #: Read-тулы ассистента, RFC 37 §13.4. Сверка с реестром ``read_tools.py`` — ASI-018.
@@ -162,7 +173,7 @@ class TargetRef:
     def __post_init__(self) -> None:
         sel = self.selection
         if sel is not None and len(sel) > SELECTION_MAX_CHARS:
-            object.__setattr__(self, "selection", sel[: SELECTION_MAX_CHARS - 1] + "…")
+            object.__setattr__(self, "selection", _cut_selection(sel))
         if self.screen is not None and not _SCREEN.fullmatch(self.screen):
             object.__setattr__(self, "screen", None)
         if self.filters is not None:
@@ -383,7 +394,7 @@ def _resolve_story(session: Session, project_id: ProjectId, target: TargetRef) -
         kind="story",
         ref=story.story_id,
         uid=uid,
-        title=f"{persona}: {story.narrative}"[:120],
+        title=f"{persona}: {story.narrative}",
         head_revision=revision_service.head_for_entity(
             session, EntityKind.STORY, story.row_id, project_id=project_id
         ),
@@ -454,7 +465,7 @@ def _resolve_curator_item(session: Session, project_id: ProjectId, target: Targe
         kind="curator_item",
         ref=target.ref,
         uid=None,  # у пункта очереди нет строки (§12.2)
-        title=item["reason"][:120],
+        title=item["reason"],
         head_revision=None,
         graph_ref=None,  # в грамматике RFC 39 пункта очереди нет
         state=item["kind"],

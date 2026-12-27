@@ -203,3 +203,18 @@ def test_restricted_doc_is_not_sent(project, label) -> None:
     assert stats.reported == [
         {"kind": "unplaced", "ref": "notes/meeting-log", "reason": "restricted"}
     ]
+
+
+def test_secret_on_the_cut_does_not_reach_the_prompt(project) -> None:
+    """DEBT-101: тело документа обрезается после маски, начало секрета не остаётся."""
+    factory, _root = project
+    _seed_tree(factory)
+    wall = f"{'AKIA' + 'Q' * 16} " * 200
+    with transactional(factory) as session:
+        session.execute(text("UPDATE document SET preamble = :w"), {"w": wall})
+    model = FakeModel()
+
+    _run(factory, model)
+
+    assert model.prompts
+    assert all("[masked:" in p and "AKIA" not in p for p in model.prompts)

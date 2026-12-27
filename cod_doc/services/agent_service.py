@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 from sqlalchemy import select
 
 from cod_doc.domain.entities import actor_kind_for_author
+from cod_doc.services.llm_privacy import cut_words
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -591,7 +592,7 @@ def report(
             scope_kind="task",
             scope_id=task_id,
             payload={"reason": message},
-            summary=f"Task {task_id} blocked: {message[:120]}",
+            summary=f"Task {task_id} blocked: {cut_words(message, 120)}",
         )
         return {
             "ok": True,
@@ -653,7 +654,7 @@ def report(
             scope_kind="task",
             scope_id=task_id,
             payload={"message": message},
-            summary=f"Needs context: {message[:120]}",
+            summary=f"Needs context: {cut_words(message, 120)}",
         )
         return {
             "ok": True,

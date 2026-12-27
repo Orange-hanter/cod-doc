@@ -26,7 +26,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
-from cod_doc.services import activity_service, doc_privacy, finding_service
+from cod_doc.services import activity_service, doc_privacy, finding_service, llm_privacy
 from cod_doc.services.activity_service import _uuid7
 from cod_doc.services.ai_text import AIBackendError, _call_lite_raw
 from cod_doc.services.doc_node_health import (
@@ -195,7 +195,8 @@ def collect_sections(
         if doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
             closed_by_node[doc.node_id] += 1
             continue
-        preamble = (doc.preamble or "")[:_PREAMBLE_CHARS].replace("\n", " ").strip()
+        preamble = llm_privacy.cut(policy, doc.preamble or "", _PREAMBLE_CHARS)
+        preamble = preamble.replace("\n", " ").strip()
         entry = f"[{doc.type}] {doc.title}" + (f" — {preamble}" if preamble else "")
         docs_by_node.setdefault(doc.node_id, []).append(entry)
 
