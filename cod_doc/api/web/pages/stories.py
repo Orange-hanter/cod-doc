@@ -1007,10 +1007,9 @@ def stories_coverage_analyze(
     The result is cached in ``.cod-doc/context_coverage.json`` so subsequent
     page loads can render it without re-running the AI call.
     """
+    from cod_doc.services import doc_privacy
     from cod_doc.services import doc_service as docs_svc
     from cod_doc.services.ai_text import _call_lite_raw
-    from cod_doc.services.assist_service import lens_context
-    from cod_doc.services.assist_service.privacy import policy_for
 
     proj = get_project(slug)
     session, project_db_id = db
@@ -1018,10 +1017,10 @@ def stories_coverage_analyze(
 
     # Опись уходит модели: документ под llm-ignore, restricted или с меткой, которой
     # эта версия не знает, в неё не попадает — тот же отказ, что у ассистента.
-    policy = policy_for(session, project_db_id, cfg)
+    policy = doc_privacy.policy_for(session, project_db_id, cfg)
     inventory_lines = []
     for d in docs_svc.list_for_project(session, project_db_id):
-        if lens_context.doc_refusal(session, project_db_id, d.doc_key, policy):
+        if doc_privacy.refusal(d.doc_key, d.sensitivity, policy):
             continue
         preamble = (d.preamble or "")[:120].replace("\n", " ")
         inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")

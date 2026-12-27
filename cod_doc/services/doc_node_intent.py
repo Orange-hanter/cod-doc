@@ -22,10 +22,11 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
-from cod_doc.services import activity_service, finding_service
+from cod_doc.services import activity_service, doc_privacy, finding_service
 from cod_doc.services.activity_service import _uuid7
 from cod_doc.services.ai_text import AIBackendError, _call_lite_raw
 from cod_doc.services.doc_node_health import (
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 
     from cod_doc.config import Config
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.llm_privacy import PrivacyPolicy
 
 FINDING_SOURCE_REF = "doc_node_health_ai"
 DEFAULT_AUTHOR = "agent:doc_node_intent"
@@ -106,7 +108,9 @@ _PROMPT = """\
 - "covers_intent": false ставь только когда назначение раздела заметно шире
   того, что в нём лежит, а не когда просто хочется большего;
 - "missing" — до трёх конкретных тем, не общих слов;
-- раздел, который покрыт, тоже верни, с пустым "missing".
+- раздел, который покрыт, тоже верни, с пустым "missing";
+- если у раздела указано число закрытых документов, их содержание тебе не
+  показано: тему, которую они могли бы покрывать, пробелом не считай.
 """
 
 
@@ -127,6 +131,8 @@ class IntentSection(TypedDict):
     title: str
     intent: str
     total: int
+    #: Документы, которые модели показать нельзя: restricted, незнакомая метка, llm-ignore.
+    closed: int
     docs: list[str]
 
 
@@ -149,6 +155,8 @@ def build_prompt(sections: list[IntentSection]) -> str:
     blocks: list[str] = []
     for section in sections:
         docs = section["docs"] or ["(пусто)"]
+        if section["closed"]:
+            docs = [*docs, f"(закрытых документов: {section['closed']})"]
         listing = "\n".join(f"  - {line}" for line in docs)
         blocks.append(
             f"## {section['node_key']} — {section['title']}\n"
@@ -158,7 +166,9 @@ def build_prompt(sections: list[IntentSection]) -> str:
     return _PROMPT.format(sections="\n\n".join(blocks))
 
 
-def collect_sections(session: Session, project_id: ProjectId) -> list[IntentSection]:
+def collect_sections(
+    session: Session, project_id: ProjectId, policy: PrivacyPolicy
+) -> list[IntentSection]:
     """Состав разделов для промпта: назначение плюс что в них лежит.
 
     Модели показывают только наполненный раздел, на который нет
@@ -167,6 +177,10 @@ def collect_sections(session: Session, project_id: ProjectId) -> list[IntentSect
     дало правило. Действие у обеих находок одно и то же: наполнить раздел.
     На свежем проекте пусты все разделы разом — без фильтра первый же прогон
     удвоил бы очередь целиком и оплатил вопрос с заранее известным ответом.
+
+    Документ, закрытый от моделей (``doc_privacy.refusal``), в ``docs`` не попадает,
+    только в счётчик ``closed``. Раздел из одних закрытых остаётся в списке с пустым
+    ``docs``: спрашивать о нём нечего, но и вылеченным он не считается.
     """
     from cod_doc.infra.models import DocumentModel
     from cod_doc.services import doc_tree_service
@@ -174,8 +188,12 @@ def collect_sections(session: Session, project_id: ProjectId) -> list[IntentSect
     stats = doc_tree_service.node_stats(session, project_id)
     already_flagged = {issue.scope_id for issue in assess_nodes(stats)}
     docs_by_node: dict[int, list[str]] = {}
+    closed_by_node: Counter[int] = Counter()
     for doc in session.query(DocumentModel).filter(DocumentModel.project_id == project_id):
         if doc.node_id is None:
+            continue
+        if doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+            closed_by_node[doc.node_id] += 1
             continue
         preamble = (doc.preamble or "")[:_PREAMBLE_CHARS].replace("\n", " ").strip()
         entry = f"[{doc.type}] {doc.title}" + (f" — {preamble}" if preamble else "")
@@ -195,6 +213,7 @@ def collect_sections(session: Session, project_id: ProjectId) -> list[IntentSect
                 "title": stat.node.title,
                 "intent": stat.node.intent,
                 "total": stat.doc_count,
+                "closed": closed_by_node[stat.node.row_id],
                 "docs": entries[:_DOCS_PER_NODE],
             }
         )
@@ -319,9 +338,15 @@ def analyze(
     отпечатка нет ни там, ни там. Находки таких разделов не трогаются вовсе;
     их число видно ключом ``unanswered``, пропущенные находки — ``skipped``.
     Находки о разделах, выпавших из промпта совсем, при этом закрываются как
-    обычно: их предмет исчез, судить больше не о чем.
+    обычно: их предмет исчез, судить больше не о чем. Исключение — раздел, все
+    документы которого закрыты от моделей: документы есть, судить о них нельзя,
+    поэтому и его находка не трогается.
     """
-    sections = collect_sections(session, project_id)
+    collected = collect_sections(
+        session, project_id, doc_privacy.policy_for(session, project_id, cfg)
+    )
+    sections = [s for s in collected if s["docs"]]
+    hidden = {s["node_key"] for s in collected if not s["docs"]}
     if not sections:
         # Партицию не сверяем: спросить было не о чем, а пустой набор
         # отпечатков закрыл бы все находки модели как «вылеченные».
@@ -349,7 +374,7 @@ def analyze(
     # рассмотренные»: находки о разделах, выпавших из промпта совсем (раздел
     # опустел), закрывать законно — их предмет исчез.
     answered = answered_nodes(verdicts, asked)
-    unjudged = {_fingerprint_for_node(key) for key in asked - answered}
+    unjudged = {_fingerprint_for_node(key) for key in (asked - answered) | hidden}
 
     ingested = finding_service.ingest_findings(
         session,

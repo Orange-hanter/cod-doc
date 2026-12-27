@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
+from cod_doc.config import Config
 from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
@@ -896,7 +897,7 @@ def _(w: World) -> Expect:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(doc_node_intent, "_call_lite_raw", lambda *a, **k: json.dumps(verdicts))
         mp.setattr(doc_node_intent, "parse_verdicts", lambda raw: _intent_verdicts(raw))
-        doc_node_intent.analyze(w.session, project_id=w.pid, cfg=object())  # type: ignore[arg-type]
+        doc_node_intent.analyze(w.session, project_id=w.pid, cfg=Config())
     return []
 
 

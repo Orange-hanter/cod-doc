@@ -15,13 +15,16 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlalchemy import text
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.config import Config
+from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_node_intent as intent
 from cod_doc.services import doc_tree_service as tree
 from cod_doc.services.ai_text import AIBackendError
+from cod_doc.services.llm_privacy import load_policy
 from tests._json import as_json
 
 if TYPE_CHECKING:
@@ -46,7 +49,13 @@ def _seed_project(session: Session) -> ProjectId:
     return proj.row_id
 
 
-def _doc(session: Session, project_id: ProjectId, doc_key: str, node_key: str) -> None:
+def _doc(
+    session: Session,
+    project_id: ProjectId,
+    doc_key: str,
+    node_key: str,
+    sensitivity: str = "internal",
+) -> None:
     now = datetime.now(UTC)
     session.add(
         DocumentModel(
@@ -65,6 +74,12 @@ def _doc(session: Session, project_id: ProjectId, doc_key: str, node_key: str) -
     tree.assign(
         session, project_id=project_id, doc_key=doc_key, node_key=node_key, author="human:test"
     )
+    # Мимо ORM: метка, которой эта версия не знает, приходит только так.
+    session.execute(
+        text("UPDATE document SET sensitivity = :s WHERE doc_key = :k"),
+        {"s": sensitivity, "k": doc_key},
+    )
+    session.expire_all()
 
 
 # ------------------------------------------------------------------ #
@@ -119,7 +134,7 @@ def test_inbox_is_not_offered_to_the_model(session_factory) -> None:
         tree.init_tree(session, project_id=pid, author="human:test")
         _doc(session, pid, "docs/VISION", "vision")
 
-        keys = {s["node_key"] for s in intent.collect_sections(session, pid)}
+        keys = {s["node_key"] for s in intent.collect_sections(session, pid, load_policy(None))}
 
         assert "inbox" not in keys
         assert "vision" in keys
@@ -137,7 +152,7 @@ def test_empty_section_is_not_offered_to_the_model(session_factory) -> None:
         tree.init_tree(session, project_id=pid, author="human:test")
         _doc(session, pid, "docs/VISION", "vision")
 
-        keys = {s["node_key"] for s in intent.collect_sections(session, pid)}
+        keys = {s["node_key"] for s in intent.collect_sections(session, pid, load_policy(None))}
 
         assert keys == {"vision"}, "спрашивать имеет смысл только о наполненных разделах"
 
@@ -148,7 +163,7 @@ def test_prompt_carries_intent_and_contents(session_factory) -> None:
         tree.init_tree(session, project_id=pid, author="human:test")
         _doc(session, pid, "docs/VISION", "vision")
 
-        prompt = intent.build_prompt(intent.collect_sections(session, pid))
+        prompt = intent.build_prompt(intent.collect_sections(session, pid, load_policy(None)))
 
         assert "Назначение:" in prompt
         assert "docs/VISION" in prompt
@@ -183,7 +198,7 @@ def test_analyze_writes_findings(session_factory, monkeypatch) -> None:
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         assert result["issues"] == 1
@@ -209,7 +224,7 @@ def test_llm_failure_does_not_close_the_partition(session_factory, monkeypatch) 
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
         assert len(_open_ai_findings(session, pid)) == 1
 
@@ -219,7 +234,7 @@ def test_llm_failure_does_not_close_the_partition(session_factory, monkeypatch) 
         monkeypatch.setattr(intent, "_call_lite_raw", _boom)
 
         with pytest.raises(AIBackendError):
-            intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+            intent.analyze(session, project_id=pid, cfg=Config())
 
         assert len(_open_ai_findings(session, pid)) == 1, (
             "падение LLM не имеет права закрывать находки как «вылеченные»"
@@ -239,7 +254,7 @@ def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypa
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
         assert len(_open_ai_findings(session, pid)) == 1
 
@@ -250,7 +265,7 @@ def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypa
                 {"verdicts": [{"node_key": "vision", "covers_intent": True, "missing": []}]}
             ),
         )
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         # Первый чистый прогон не закрывает: вердикт модели субъективен, и
@@ -261,7 +276,7 @@ def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypa
             "находка обязана оставаться видимой куратору, пока не подтверждена"
         )
 
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         assert result["resolved"] == 1
@@ -278,7 +293,7 @@ def test_nothing_to_ask_still_returns_the_full_shape(session_factory) -> None:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
 
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
 
         assert result["sections"] == 0
         assert set(result) == {
@@ -317,7 +332,7 @@ def test_flapping_verdict_does_not_churn_events(session_factory, monkeypatch) ->
 
         for covers in (False, True, False, True):
             monkeypatch.setattr(intent, "_call_lite_raw", lambda *_a, _c=covers, **_k: _verdict(_c))
-            intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+            intent.analyze(session, project_id=pid, cfg=Config())
             session.flush()
 
         kinds = [
@@ -378,7 +393,7 @@ def test_silence_about_a_section_does_not_close_its_finding(session_factory, mon
                 }
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
         assert len(_open_ai_findings(session, pid)) == 2
 
@@ -391,9 +406,9 @@ def test_silence_about_a_section_does_not_close_its_finding(session_factory, mon
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         assert result["unanswered"] == 1, "неполный ответ обязан быть виден снаружи"
@@ -421,7 +436,7 @@ def test_verdict_covered_still_closes(session_factory, monkeypatch) -> None:
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         monkeypatch.setattr(
@@ -431,10 +446,84 @@ def test_verdict_covered_still_closes(session_factory, monkeypatch) -> None:
                 {"verdicts": [{"node_key": "vision", "covers_intent": True, "missing": []}]}
             ),
         )
-        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
-        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        result = intent.analyze(session, project_id=pid, cfg=Config())
         session.flush()
 
         assert result["unanswered"] == 0
         assert _open_ai_findings(session, pid) == []
+
+
+# ------------------------------------------------------------------ #
+# Закрытые документы (DEBT-093)                                       #
+# ------------------------------------------------------------------ #
+
+
+def _capture(prompts: list[str], covers: bool) -> object:
+    def _reply(prompt: str, *_a: object, **_k: object) -> str:
+        prompts.append(prompt)
+        verdict = {"node_key": "vision", "covers_intent": covers, "missing": ["X"]}
+        return json.dumps({"verdicts": [verdict]})
+
+    return _reply
+
+
+@pytest.mark.parametrize("label", [Sensitivity.RESTRICTED.value, "top-secret", "llm-ignore"])
+def test_closed_document_is_counted_but_not_shown(session_factory, monkeypatch, label) -> None:
+    cfg = Config()
+    if label == "llm-ignore":
+        cfg.privacy.ignore = {"p": ["doc:docs/PRIVATE"]}
+        label = Sensitivity.INTERNAL.value
+    prompts: list[str] = []
+    monkeypatch.setattr(intent, "_call_lite_raw", _capture(prompts, covers=True))
+    with transactional(session_factory) as session:
+        pid = _seed_project(session)
+        tree.init_tree(session, project_id=pid, author="human:test")
+        _doc(session, pid, "docs/OPEN", "vision")
+        _doc(session, pid, "docs/PRIVATE", "vision", sensitivity=label)
+
+        intent.analyze(session, project_id=pid, cfg=cfg)
+
+    (prompt,) = prompts
+    assert "docs/OPEN" in prompt
+    assert "PRIVATE" not in prompt
+    assert prompt.count("тело документа") == 1, "преамбула закрытого документа ушла в промпт"
+    assert "Документы (2):" in prompt
+    assert "(закрытых документов: 1)" in prompt
+
+
+def test_section_of_closed_documents_is_neither_asked_nor_healed(
+    session_factory, monkeypatch
+) -> None:
+    """Документы раздела закрыли: судить о нём нельзя, прежняя находка остаётся как есть."""
+    prompts: list[str] = []
+    monkeypatch.setattr(intent, "_call_lite_raw", _capture(prompts, covers=False))
+    with transactional(session_factory) as session:
+        pid = _seed_project(session)
+        tree.init_tree(session, project_id=pid, author="human:test")
+        _doc(session, pid, "docs/VISION", "vision")
+        _doc(session, pid, "docs/ARCH", "architecture")
+        intent.analyze(session, project_id=pid, cfg=Config())
+        assert [f["scope_id"] for f in _payloads(session, pid)] == ["vision"]
+
+        session.execute(
+            text("UPDATE document SET sensitivity = 'restricted' WHERE doc_key = 'docs/VISION'")
+        )
+        session.expire_all()
+        prompts.clear()
+        runs = [
+            intent.analyze(session, project_id=pid, cfg=Config())
+            for _ in range(intent.CLOSE_AFTER_MISSES)
+        ]
+
+        assert len(prompts) == len(runs)
+        assert all("## architecture" in p for p in prompts)
+        assert not any("## vision" in p or "docs/VISION" in p for p in prompts)
+        assert [(r["sections"], r["skipped"]) for r in runs] == [(1, 1)] * len(runs)
+        assert not any(r["updated"] or r["reopened"] or r["resolved"] for r in runs)
+        assert [f["scope_id"] for f in _payloads(session, pid)] == ["vision"]
+
+
+def _payloads(session: Session, project_id: ProjectId) -> list[dict]:
+    return [f["payload"] for f in _open_ai_findings(session, project_id)]
