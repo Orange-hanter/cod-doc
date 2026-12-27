@@ -40,12 +40,14 @@ from cod_doc.domain.entities import (
     QuestionLinkKind,
 )
 from cod_doc.domain.ids import ProjectId
+from cod_doc.services import doc_privacy, link_service, question_service
 from cod_doc.services import doc_service as docs
 from cod_doc.services import doc_tree_service as doc_tree
 from cod_doc.services import import_service as imports
-from cod_doc.services import link_service, question_service
 from cod_doc.services import revision_service as revisions
 from cod_doc.services.import_service import CoercedPayload, import_or_update_markdown, scan_folder
+
+from ._helpers import closed_note
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -743,10 +745,15 @@ async def doc_generate_preview(
     target_type = str(form.get("type") or "module-spec").strip()
     selected_keys = [str(k) for k in form.getlist("source")]
 
+    policy = doc_privacy.policy_for(session, project_db_id, cfg)
     sources_text: list[tuple[str, str]] = []
+    closed: dict[str, doc_privacy.DocRefusal] = {}
     for key in selected_keys:
         doc = docs.get(session, project_db_id, key)
         if doc is None or doc.row_id is None:
+            continue
+        if why := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+            closed[doc.doc_key] = why
             continue
         body = docs.render_body(session, doc.row_id, project_id=project_db_id) or doc.preamble or ""
         sources_text.append((doc.doc_key, body))
@@ -758,7 +765,11 @@ async def doc_generate_preview(
 
     try:
         if not sources_text:
-            raise AIBackendError("Не выбраны исходные документы.")
+            raise AIBackendError(
+                "Все выбранные документы закрыты от модели."
+                if closed
+                else "Не выбраны исходные документы."
+            )
         draft, meta = ai_generate.generate_doc_from_sources(
             sources_text, cfg=cfg, intent=intent, target_type=target_type
         )
@@ -795,7 +806,7 @@ async def doc_generate_preview(
                 else None
             ),
             "intent": intent,
-            "notice": notice,
+            "notice": notice + closed_note(closed),
             "document_types": _DOCUMENT_TYPES,
         },
     )

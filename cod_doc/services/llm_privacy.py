@@ -201,6 +201,20 @@ def _normalize_path(raw: str) -> str | None:
     return "" if norm == "." else norm
 
 
+def _verdict(policy: PrivacyPolicy, target: str, *, is_doc: bool) -> bool:
+    verdict = False
+    for rule in policy.ignore:
+        if rule.pattern.lstrip("!").startswith(_DOC_PREFIX) == is_doc and rule.regex.match(target):
+            verdict = not rule.negated
+    return verdict
+
+
+def is_path_ignored(policy: PrivacyPolicy, path: str) -> bool:
+    """То же для пути файла с диска. Это не ссылка: ``#`` и ``:`` — часть имени файла."""
+    normalized = _normalize_path(path)
+    return not normalized or _verdict(policy, normalized, is_doc=False)
+
+
 def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
     """True, если источник закрыт для LLM. Последнее совпавшее правило побеждает."""
     ref = ref.strip()
@@ -227,11 +241,7 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
         return kind not in _ENTITY_KINDS
     if is_doc:
         target = target[len(_DOC_PREFIX) :]
-    verdict = False
-    for rule in policy.ignore:
-        if rule.pattern.lstrip("!").startswith(_DOC_PREFIX) == is_doc and rule.regex.match(target):
-            verdict = not rule.negated
-    return verdict
+    return _verdict(policy, target, is_doc=is_doc)
 
 
 # ── Маскировка ───────────────────────────────────────────────────────────────
