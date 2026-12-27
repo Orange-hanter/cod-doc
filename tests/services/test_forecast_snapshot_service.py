@@ -120,7 +120,12 @@ def test_cycle_and_empty_forecast_do_not_break_a_move(s: Session) -> None:
     for scope in ("a", "b"):
         seed.plan(scope, "A")
         seed.task(f"{scope.upper()}-1", scope, "A")
-    move: dict[str, Any] = {"project_id": seed.project_id, "kind": "plan", "author": "t", "position": 1}
+    move: dict[str, Any] = {
+        "project_id": seed.project_id,
+        "kind": "plan",
+        "author": "t",
+        "position": 1,
+    }
     queue_service.move(s, ref="b", **move)  # истории нет — дат нет
     seed.blocks("A-1", "B-1")
     seed.blocks("B-1", "A-1")
