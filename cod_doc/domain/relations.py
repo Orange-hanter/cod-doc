@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -26,10 +27,14 @@ class RefKind(StrEnum):
     PERSONA = "persona"
     CODE = "code"
     URL = "url"
+    DESIGN = "design"
 
 
-#: Виды, у которых есть строка в БД (а значит, `uid`). `code`/`url` — литералы.
-ENTITY_KINDS: frozenset[RefKind] = frozenset(RefKind) - {RefKind.CODE, RefKind.URL}
+#: Литералы: строки в БД у них нет, концом ребра бывают только целью, ключ хранится текстом.
+LITERAL_KINDS: frozenset[RefKind] = frozenset({RefKind.CODE, RefKind.URL, RefKind.DESIGN})
+
+#: Виды, у которых есть строка в БД (а значит, `uid`).
+ENTITY_KINDS: frozenset[RefKind] = frozenset(RefKind) - LITERAL_KINDS
 
 #: Пример ключа каждого вида — для сообщений об ошибках.
 KEY_EXAMPLES: dict[RefKind, str] = {
@@ -48,7 +53,11 @@ KEY_EXAMPLES: dict[RefKind, str] = {
     RefKind.PERSONA: "head-chef",
     RefKind.CODE: "cod_doc/services/task_service.py::complete",
     RefKind.URL: "https://example.com/spec",
+    RefKind.DESIGN: "design/Orakul.pen#frm_8KQ2",
 }
+
+#: `<путь .pen>#<id узла>` (RFC 43 §3.2). Есть ли узел в файле, cod-doc не знает.
+_DESIGN_KEY = re.compile(r"[^#]*[^#/]\.pen#[^#\s]+")
 
 
 class RefSyntaxError(ValueError):
@@ -77,6 +86,12 @@ def parse_ref(raw: str) -> EntityRef:
         msg = (
             f"ссылка {raw!r}: пустой ключ или пробелы по краям. "
             f"Формат: {kind.value}:<key>, например {kind.value}:{KEY_EXAMPLES[kind]}"
+        )
+        raise RefSyntaxError(msg)
+    if kind is RefKind.DESIGN and not _DESIGN_KEY.fullmatch(key):
+        msg = (
+            f"ссылка {raw!r}: нужен файл .pen и id узла через #. "
+            f"Формат: design:<путь .pen>#<id узла>, например design:{KEY_EXAMPLES[kind]}"
         )
         raise RefSyntaxError(msg)
     return EntityRef(kind, key)

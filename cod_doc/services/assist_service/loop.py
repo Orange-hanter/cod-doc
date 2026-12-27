@@ -97,7 +97,7 @@ _INTERNAL: Final = "Внутренняя ошибка ассистента."
 _CLOSING: Final = re.compile(r"<\s*/\s*source", re.IGNORECASE)
 logger = logging.getLogger(__name__)
 #: Виды evidence, чьё имя в индексе может назвать закрытый источник.
-_NAMED_KINDS: Final = frozenset({"document", "section", "code"})
+_NAMED_KINDS: Final = frozenset({"document", "section", "code", "design"})
 _HISTORY_KINDS: Final = (
     AssistMessageKind.TEXT.value,
     AssistMessageKind.REPLY.value,

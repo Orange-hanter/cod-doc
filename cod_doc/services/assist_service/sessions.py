@@ -218,7 +218,9 @@ def _new_chip(
     except RefSyntaxError as exc:
         raise AssistTargetError("", raw, str(exc)) from None
     if parsed.kind not in ENTITY_KINDS:
-        raise AssistTargetError(parsed.kind.value, parsed.key, "у code/url нет чипа контекста")
+        raise AssistTargetError(
+            parsed.kind.value, parsed.key, "у code/url/design нет чипа контекста"
+        )
     hit = entity_ref.resolve_many(session, project_id, [parsed]).get(parsed)
     if hit is None:
         raise AssistTargetError(parsed.kind.value, parsed.key)

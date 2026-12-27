@@ -99,7 +99,7 @@ def _validate(spec: RelationTypeSpec, author: str) -> tuple[RelationType | None,
     from_kinds = _kinds(spec.from_kinds, "from_kinds", problems)
     to_kinds = _kinds(spec.to_kinds, "to_kinds", problems)
     if from_kinds - ENTITY_KINDS:
-        problems.append("from_kinds: источником может быть только сущность (не code/url)")
+        problems.append("from_kinds: источником может быть только сущность (не code/url/design)")
     if spec.symmetric:
         if from_kinds != to_kinds or to_kinds - ENTITY_KINDS:
             problems.append("symmetric: from_kinds и to_kinds должны совпадать и быть сущностями")

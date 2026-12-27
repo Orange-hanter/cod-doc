@@ -25,7 +25,7 @@ IGNORE_FILE: Final = ".cod-doc/llm-ignore"
 _DOC_PREFIX: Final = "doc:"
 _KIND_RE: Final = re.compile(r"^([A-Za-z_]{2,}):")
 # Виды ссылок на сущности БД (грамматика `kind:ref` RFC 39), у которых нет файла:
-# llm-ignore их не закрывает. Любой другой вид, кроме doc/section/code, — отказ.
+# llm-ignore их не закрывает. Любой другой вид, кроме doc/section/code/design, — отказ.
 _ENTITY_KINDS: Final = frozenset(
     {
         "task",
@@ -214,8 +214,9 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
             return True  # fail-closed: ключ выходит за пределы дерева
         target = _DOC_PREFIX + key
         is_doc = True
-    elif kind == "code" or not kind:
-        path = ref[len("code:") :] if kind else ref
+    elif kind in ("code", "design") or not kind:
+        # `design:файл.pen#узел` — тоже файл репозитория.
+        path = ref[len(kind) + 1 :] if kind else ref
         normalized = _normalize_path(path.split("#", 1)[0])
         if not normalized:
             return True  # fail-closed: вне корня проекта или пустой путь

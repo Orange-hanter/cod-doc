@@ -24,6 +24,7 @@ type RelatedSlot = Literal[
     "questions",
     "scenarios",
     "code",
+    "design",
 ]
 
 
@@ -339,6 +340,7 @@ class ContextRelated(TypedDict, total=False):
     questions: list[RelatedEntry]
     scenarios: list[RelatedEntry]
     code: list[RelatedEntry]
+    design: list[RelatedEntry]
     semantic: list[SearchHit]
 
 
