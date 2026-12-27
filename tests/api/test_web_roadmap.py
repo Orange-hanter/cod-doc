@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from cod_doc.cli import main
 from cod_doc.config import Config
+from cod_doc.domain.entities import TaskStatus
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -202,7 +203,7 @@ def test_closed_plan_stays_reachable(client: TestClient) -> None:
     try:
         with transactional(factory) as s:
             for task in s.scalars(select(TaskModel).where(TaskModel.task_id.like("BE-%"))):
-                task.status = "done"
+                task.status = TaskStatus.DONE
                 task.completed_at = datetime.now(UTC)
     finally:
         engine.dispose()
