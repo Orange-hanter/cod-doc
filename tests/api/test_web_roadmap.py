@@ -376,3 +376,26 @@ def test_milestones_are_on_the_scale_and_on_the_page(client: TestClient) -> None
     assert (empty["at"], empty["day"], empty["ok"]) == (None, None, False)
     assert 'id="milestones"' in html and 'data-milestone="beta"' in html
     assert "<b>Бета" not in html
+
+
+def test_reached_milestone_shows_its_day(client: TestClient) -> None:
+    """COR-040: достигнутая веха — с датой, без прогноза."""
+    _seed(closed_weeks=1)
+    _cli(["plan", "create", "gamma", "-p", SLUG, "--principle", "x"])
+    _cli(["plan", "section", "create", "gamma", "A", "Main", "-p", SLUG])
+    factory, engine = _factory()
+    with transactional(factory) as s:
+        section = s.scalars(
+            select(PlanSectionModel).join(PlanModel).where(PlanModel.scope == "gamma")
+        ).one()
+        task = s.scalars(select(TaskModel).where(TaskModel.task_id == "DN-0")).one()
+        task.plan_id, task.section_id = section.plan_id, section.row_id
+        task.completed_at = datetime(2026, 1, 5, 10, tzinfo=UTC)
+    engine.dispose()
+    create = ["milestone", "create", "g", "-p", SLUG, "--horizon", "now", "--title", "Готово"]
+    _cli([*create, "--required", "plan_section:gamma#A"])
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    (view,) = _timeline(html)["milestones"]
+    assert (view["ok"], view["day"]) == (True, "2026-01-05")
+    block = html[html.index('id="milestones"') : html.index('id="work-queue"')]
+    assert "достигнута 2026-01-05" in block and "прогноз" not in block

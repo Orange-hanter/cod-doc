@@ -8,13 +8,13 @@
       {%- if m.description %}<span class="muted">{{ m.description }}</span>{% endif %}
       <span class="l-row-meta">
         {{ ui.tag(horizon_labels.get(m.horizon | string, m.horizon)) }}
-        {%- if m.reached %}{{ ui.tag("достигнута" ~ (" " ~ m.reached_at[:10] if m.reached_at else ""), "ok") }}
+        {%- if m.reached %}{{ ui.tag("достигнута" ~ (" " ~ (m.reached_at | short_date) if m.reached_at else ""), "ok") }}
         {%- else %}<span class="l-mono">{{ m.done }} из {{ m.total }}</span>
         <span>{{ "≈ " ~ m.p50 ~ ", прогноз" if m.p50 else "без даты" }}</span>{% endif %}
         {%- for item in m["items"] %}
         {%- set _kind, _key = item.ref.split(":", 1) %}
         {%- set _scope = _key.split("#")[0] %}
-        <a href="{{ _base }}{{ "/stories/" ~ _key if _kind == "story" else "/plans/" ~ plan_ids[_scope] }}" class="l-mono" title="{{ item.title }}{{ "" if item.required else " — не обязательно" }}">{{ "✓ " if item.done }}{{ _key }}</a>
+        <a href="{{ _base }}{{ "/stories/" ~ _key if _kind == "story" else "/plans/" ~ plan_ids[_scope] }}" class="l-mono" title="{{ item.title }}{{ "" if item.required else " — не обязательно" }}">{% if item.done %}{{ ui.icon("check", 12, "сделано") }} {% endif %}{{ _key }}</a>
         {%- endfor %}
       </span>
     </div>
