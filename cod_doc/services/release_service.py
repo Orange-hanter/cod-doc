@@ -84,10 +84,11 @@ def _utc(value: datetime) -> datetime:
 
 def _find(session: Session, project_id: ProjectId, version: str) -> ReleaseModel | None:
     """``1.12.0`` и ``v1.12.0`` — один релиз: тег пишут и так, и так."""
-    bare = version[1:] if re.match(r"v\d", version) else version
+    bare = version[1:] if re.match(r"[vV]\d", version) else version
     return session.scalars(
         select(ReleaseModel).where(
-            ReleaseModel.project_id == project_id, ReleaseModel.version.in_([bare, f"v{bare}"])
+            ReleaseModel.project_id == project_id,
+            ReleaseModel.version.in_([bare, f"v{bare}", f"V{bare}"]),
         )
     ).first()
 
