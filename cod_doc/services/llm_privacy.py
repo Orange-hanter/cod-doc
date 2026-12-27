@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, cast
 from cod_doc.services.sensitivity_scanner import SECRET_PATTERNS
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 IGNORE_FILE: Final = ".cod-doc/llm-ignore"
 
@@ -276,6 +276,11 @@ def mask(policy: PrivacyPolicy, text: str) -> MaskResult:
 
         text = rx.sub(repl, text)
     return MaskResult(text, hits)
+
+
+def masker(policy: PrivacyPolicy) -> Callable[[str], str]:
+    """Маска для кода, который о политике не знает: ``context_get``, ``search``, индексатор."""
+    return lambda text: mask(policy, text).text
 
 
 def cut(policy: PrivacyPolicy, text: str, limit: int) -> str:

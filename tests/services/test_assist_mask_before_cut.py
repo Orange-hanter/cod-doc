@@ -176,7 +176,7 @@ def test_search_snippet_of_a_title_does_not_carry_a_torn_secret(seeded) -> None:
     (raw,) = search_service.search(s, **query)["by_kind"]["adr"]
     assert "theta" in raw["snippet"] and "token" not in raw["snippet"]
 
-    (hit,) = search_service.search(s, **query, clean=lc.masker(_POLICY))["by_kind"]["adr"]
+    (hit,) = search_service.search(s, **query, clean=llm_privacy.masker(_POLICY))["by_kind"]["adr"]
 
     assert "theta" not in hit["snippet"] + hit["title"]
 
@@ -203,7 +203,7 @@ def test_search_snippet_without_secrets_is_untouched(seeded) -> None:  # noqa: F
     plain = search_service.search(s, **args)
 
     assert plain["total"] > 0
-    assert search_service.search(s, **args, clean=lc.masker(_POLICY)) == plain
+    assert search_service.search(s, **args, clean=llm_privacy.masker(_POLICY)) == plain
 
 
 @pytest.mark.parametrize("secret", [_KEY, "ВНУТР-12345678"])

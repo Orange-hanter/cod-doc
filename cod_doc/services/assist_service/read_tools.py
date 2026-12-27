@@ -425,7 +425,7 @@ def _ctx_search(ctx: ReadContext, a: _CtxSearchArgs) -> _Draft:
         query=a.query,
         scope=a.scope,
         limit=a.limit,
-        clean=lens_context.masker(ctx.policy),
+        clean=llm_privacy.masker(ctx.policy),
     )
     hits = [(kind, h) for kind, hs in res["by_kind"].items() for h in hs]
     blocked = _blocked_docs(ctx, [h["ref"] for kind, h in hits if kind == "doc"])

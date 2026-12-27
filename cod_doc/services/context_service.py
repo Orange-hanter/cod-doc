@@ -104,6 +104,8 @@ from cod_doc.infra.models import (
 )
 from cod_doc.services import (
     adr_service,
+    doc_privacy,
+    llm_privacy,
     question_service,
     relation_service,
     story_context,
@@ -160,6 +162,8 @@ _MAX_STORIES = 3
 _MAX_CHAIN_DEPTH_TASKS = 5
 _MAX_CROSS_DOC_LINKS = 5
 _MAX_SEMANTIC_HITS = 5
+#: Начало заголовка или текста истории: столько уходит эмбеддеру как запрос.
+_SEMANTIC_QUERY_CHARS = 200
 _VALID_DEPTHS = tuple(depth.value for depth in ContextDepth)
 _ADR_FIELD_CHARS = 1500
 #: Поля текстов задачи без самих текстов: ``None``, ``None`` и ``False``.
@@ -1100,7 +1104,7 @@ def _build_story_context(
             "priority": story.priority,
             "section": section.key if section else None,
         },
-        story.narrative[:120],
+        story.narrative,
     )
     if depth == "L0":
         return packet
@@ -1308,11 +1312,16 @@ def _l2_document_links(session: Session, doc: DocumentModel) -> list[RelatedEntr
 # ---------------------------------------------------------------------------
 
 
-def _semantic_hits(query: str) -> list[SearchHit]:
+def _semantic_hits(
+    session: Session, project_id: ProjectId, target_kind: str, target_id: str, query: str
+) -> list[SearchHit]:
     """Run a semantic search over the project's ChromaDB index, if configured.
 
     Returns an empty list when the embedding backend is not available —
     keeps L3 callers safe in offline / placeholder-key setups.
+
+    Запрос уходит эмбеддеру: под маской секретов, а у закрытого документа не уходит вовсе —
+    его заголовок такая же часть документа (DEBT-103).
     """
     if not query.strip():
         return []
@@ -1328,9 +1337,14 @@ def _semantic_hits(query: str) -> list[SearchHit]:
         settings = settings_from_config(cfg)
         if not settings.is_usable:
             return []  # no embedding backend → graceful skip
+        policy = doc_privacy.policy_for(session, project_id, cfg)
+        if target_kind == "document":
+            doc = _resolve_document(session, project_id, target_id)
+            if doc is None or doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+                return []
 
         return search_documents(
-            query=query,
+            query=llm_privacy.mask(policy, query).text[:_SEMANTIC_QUERY_CHARS],
             chroma_path=cfg.chroma_path,
             settings=settings,
             n_results=_MAX_SEMANTIC_HITS,
@@ -1565,7 +1579,9 @@ def context_get(
     if depth == "L3":
         packet.related["semantic"] = []
         if effective_depth == depth:
-            hits = _semantic_hits(packet.semantic_query)
+            hits = _semantic_hits(
+                session, project_id, target_kind, target_id, packet.semantic_query
+            )
             if budget.afford(_entries_cost(hits)):
                 packet.related["semantic"] = hits
             else:
