@@ -4,7 +4,8 @@
  * только раскладка: шкала тянется, масштабируется и открывается на весь экран.
  * Строка — группа (план или секция), раскрывается до задач. Полоса: сплошные
  * отрезки — задача в статусе «в работе», тонкая линия — между ними, светлая
- * часть — прогноз до p50, гаснущая — запас до p85. Под датами — вехи (ромбы)
+ * часть — прогноз до p50, гаснущая — запас до p85. Тонкая линия под полосой — план,
+ * прогноз из снимка (COR-056). Под датами — вехи (ромбы)
  * и релизы (точки). Нажатие на веху оставляет на шкале только её задачи.
  *
  * Время — UTC, как на остальных страницах. Координаты внутри SVG умножает на
@@ -386,6 +387,33 @@
         + (p85 ? `с запасом до ${forecastDay(p85)}` : 'запас дальше горизонта прогноза');
     }
 
+    // ── План: прогноз из снимка ─────────────────────────────────────────
+    /* Сдвиг считают только задачи, у которых план есть: заведённая позже
+       не делает план просроченным. */
+    function planOf(tasks) {
+      const known = tasks.filter((t) => t.b);
+      if (!known.length) return null;
+      const end = max(known.map((t) => t.b[1]));
+      const open = known.some((t) => !t.e && !t.p);
+      const actual = max(known.map((t) => (t.e ? midnight(t.e) + DAY : t.p && t.p[1])));
+      return { start: min(known.map((t) => t.b[0])), end, shift: open ? null : Math.round((actual - end) / DAY) };
+    }
+    const shiftText = (days) => (days > 0 ? `позже на ${days} дн.` : days < 0 ? `раньше на ${-days} дн.` : 'по плану');
+    function planText(plan) {
+      return `План: к ${forecastDay(plan.end)}` + (plan.shift === null ? '' : `, ${shiftText(plan.shift)}`);
+    }
+    function drawPlan(parent, tasks, y) {
+      const plan = planOf(tasks);
+      if (!plan) return;
+      const x = X(plan.start);
+      const w = Math.max(6, X(plan.end) - x);
+      el('rect', { x, y: y + 3, width: w, height: 3, rx: 1.5, class: 'tl-plan' }, parent);
+      if (plan.shift) {
+        el('text', { x: x + w + 5, y: y + 9, 'font-size': 10.5, class: plan.shift > 0 ? 'tl-late' : 'tl-soft' }, parent,
+          `${plan.shift > 0 ? '+' : '−'}${Math.abs(plan.shift)} дн.`);
+      }
+    }
+
     function rangeText(tasks) {
       const lines = [];
       const starts = tasks.flatMap((t) => t.w.map((w) => w[0]));
@@ -398,6 +426,8 @@
       }
       const ahead = tasks.filter((t) => t.p);
       if (ahead.length) lines.push('Прогноз: ' + forecastText(ahead));
+      const plan = planOf(tasks);
+      if (plan) lines.push(planText(plan));
       const undated = tasks.filter((t) => !t.p && !t.e).length;
       if (undated) lines.push(tasks.length > 1 ? `Открытых задач без даты: ${undated}` : 'Прогноз: без даты');
       return lines.join('\n');
@@ -585,6 +615,7 @@
         const who = task ? `${task.id} ${task.t}` : group.label;
         const ranges = drawForecast(plot, tasks, who, !task, barY, barHeight)
           .concat(drawFact(plot, tasks, !task, barY, barHeight));
+        drawPlan(plot, tasks, barY + barHeight);
         const undated = tasks.some((t) => !t.p && !t.e);
         drawHints(line, ranges, undated, barY + barHeight - 2);
         y += height;

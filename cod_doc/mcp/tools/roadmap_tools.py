@@ -93,6 +93,10 @@ def register(mcp: FastMCP) -> None:
         ``releases`` — what the project rolled out and when, latest first
         (``release_list``); ``plan_scope`` does not narrow them.
 
+        ``planned`` — the forecast saved in a snapshot (weekly routine
+        ``forecast_snapshot`` or a queue move), ``shift_days`` — how many days
+        later than that the work ended or is now forecast; null = no snapshot.
+
         Dates are a throughput forecast, not deadlines; ``roadmap_get`` has the
         order and its reasons. ``cycle`` is set when the dependency graph has a
         cycle: then there are facts and no forecast.

@@ -911,6 +911,8 @@ _SPECS: tuple[TableSpec, ...] = (
     TableSpec("oidc_meta", _L),
     # --- local: суточный расход LLM (0059, RFC 37 §15.3) — расход реплики не уезжает
     TableSpec("llm_spend", _L),
+    # снимок прогноза этой реплики (COR-056)
+    TableSpec("forecast_snapshot", _L),
     # --- local: ассистент страницы (0060, RFC 37 §12.2) — не реплицируется
     TableSpec("assist_policy", _L),
     TableSpec("assist_session", _L),

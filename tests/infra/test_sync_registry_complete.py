@@ -243,6 +243,7 @@ def test_registry_classifies_tables_per_rfc() -> None:
         # настройки веб-логина (0056): ключ подписи сессии сервера
         "oidc_meta",
         "llm_spend",
+        "forecast_snapshot",
         "assist_policy",
         "assist_session",
         "assist_turn",

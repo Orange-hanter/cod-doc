@@ -38,6 +38,9 @@ Variables:
     <span><i class="tl-key tl-key-closing"></i>закрыта, начало не записано</span>
     <span><i class="tl-key tl-key-link"></i>между задачами</span>
     <span><i class="tl-key tl-key-forecast"></i>прогноз и запас, не срок</span>
+    {%- if view.planned %}
+    <span><i class="tl-key tl-key-plan"></i>план: прогноз из снимка, не срок</span>
+    {%- endif %}
     {%- if view.milestones %}
     <span><i class="tl-key tl-key-ms is-reached"></i>веха достигнута</span>
     <span><i class="tl-key tl-key-ms"></i>веха по прогнозу</span>
@@ -54,7 +57,7 @@ Variables:
   <summary>Таблицей</summary>
   <div class="table-scroll">
   <table class="grid timeline-table">
-    <thead><tr><th>{{ group_name }}</th><th>Закрыто</th><th>Начало работы</th><th>Последнее закрытие</th><th>В статусе «в работе», ч</th><th>Прогноз, ≈ p50</th></tr></thead>
+    <thead><tr><th>{{ group_name }}</th><th>Закрыто</th><th>Начало работы</th><th>Последнее закрытие</th><th>В статусе «в работе», ч</th><th>Прогноз, ≈ p50</th>{% if view.planned %}<th>План</th><th>Сдвиг, дн.</th>{% endif %}</tr></thead>
     <tbody>
       {%- for g in view.groups %}
       <tr data-group="{{ g.key }}">
@@ -64,6 +67,10 @@ Variables:
         <td class="mono">{{ g.closed or "—" }}</td>
         <td class="mono">{{ g.hours if g.started else "—" }}</td>
         <td class="mono">{{ g.p50 or ("без даты" if g.open else "—") }}</td>
+        {%- if view.planned %}
+        <td class="mono">{{ g.planned or "—" }}</td>
+        <td class="mono">{{ "—" if g.shift is none else "%+d" | format(g.shift) if g.shift else "0" }}</td>
+        {%- endif %}
       </tr>
       {%- endfor %}
     </tbody>

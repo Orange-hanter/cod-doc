@@ -374,3 +374,20 @@ def test_milestones_are_on_the_scale_and_on_the_page(client: TestClient) -> None
     assert (empty["at"], empty["day"], empty["ok"]) == (None, None, False)
     assert 'id="milestones"' in html and 'data-milestone="beta"' in html
     assert "<b>Бета" not in html
+
+
+def test_plan_line_appears_with_the_first_snapshot(client: TestClient) -> None:
+    """COR-056: без снимка о плане ни слова; перестановка очереди его заводит."""
+    _seed(closed_weeks=5)
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    assert "tl-key-plan" not in html and "Сдвиг" not in html
+    assert _timeline(html)["planned"] is False
+
+    _cli(["plan", "move", "beta", "-p", SLUG, "--before", "alpha"])
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    assert "tl-key-plan" in html and "Сдвиг" in html
+    data = _timeline(html)
+    assert data["planned"] is True
+    beta = data["groups"][0]
+    assert (beta["key"], beta["shift"], beta["planned"]) == ("beta", 0, beta["p50"])
+    assert beta["tasks"][0]["b"][1] == beta["tasks"][0]["p"][1]

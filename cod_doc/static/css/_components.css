@@ -4121,6 +4121,8 @@ main:has(> .back-bar) .sections-nav {
 .tl-today { stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
 .tl-today-pill { fill: var(--fg); }
 .tl-card svg .tl-today-text { fill: var(--bg); }
+.tl-plan { fill: var(--muted); }
+.tl-card svg .tl-late { fill: var(--danger); }
 .tl-ms { fill: var(--bg); stroke: var(--tl-milestone); stroke-width: 2; stroke-linejoin: round; }
 .tl-ms.is-reached { fill: var(--tl-milestone); }
 .tl-ms-line { stroke: var(--tl-milestone); opacity: 0.35; pointer-events: none; }
@@ -4151,6 +4153,7 @@ main:has(> .back-bar) .sections-nav {
 .tl-key-fact { background: var(--accent); }
 .tl-key-closing { width: 5px; border: 1.5px solid var(--accent); }
 .tl-key-link { height: 2px; background: var(--tl-between); }
+.tl-key-plan { height: 3px; background: var(--muted); }
 .tl-key-forecast { background: linear-gradient(90deg, var(--tl-forecast) 55%, transparent); }
 .tl-tip { position: fixed; z-index: 9; top: 0; left: 0; max-width: 340px; padding: 9px 12px; font-size: calc(12.5px * var(--text-scale, 1)); line-height: 1.45; color: var(--bg); background: var(--fg); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); opacity: 0; visibility: hidden; pointer-events: none; }
 .tl-tip.is-shown { opacity: 1; visibility: visible; }
