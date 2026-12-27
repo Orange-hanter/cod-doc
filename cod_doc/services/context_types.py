@@ -296,6 +296,12 @@ class VisionCard(RelationCard):
     excerpt: str
 
 
+class DesignCard(RelationCard):
+    """Макет истории или её критерия; ``note`` — пояснение связи, имени у узла нет."""
+
+    note: str | None
+
+
 class CommitCard(TypedDict):
     """Коммит задач истории (L2); ``title`` — ``None``, если ``git log`` не импортирован.
 
@@ -326,6 +332,7 @@ type RelatedEntry = (
     | AdrRelationCard
     | CommitCard
     | VisionCard
+    | DesignCard
 )
 
 

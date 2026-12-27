@@ -257,6 +257,19 @@ def test_design_ref_is_stored_as_literal_and_verified_by_file(w: W, tmp_path: Pa
         w.relate("design:ui.pen#n1", "discussed_in", "question:Q-001")
 
 
+def test_designed_in_is_for_story_and_criterion(w: W) -> None:
+    """COR-009: у задачи макета нет — отказ называет допустимые виды, без ложного примера."""
+    w.relate("story:US-007", "designed_in", "design:ui.pen#n1")
+    names = {i.type.name for i in rs.relation_types(w.s, project_id=w.pid, to_kind="design")}
+    assert "designed_in" in names
+    with pytest.raises(RelationError) as exc:
+        w.relate("task:ADO-001", "designed_in", "design:ui.pen#n1")
+    assert "'designed_in' определена для: criterion, story → design." in exc.value.hint
+    assert "Для task → design отношений нет" in exc.value.hint
+    assert "relates_to" not in exc.value.hint
+    assert w.edges() == 1
+
+
 def test_url_shape(w: W) -> None:
     w.relate("question:Q-001", "about", "url:https://example.com/x")
     with pytest.raises(RelationError, match="url"):
