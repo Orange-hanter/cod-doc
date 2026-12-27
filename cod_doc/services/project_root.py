@@ -39,8 +39,15 @@ def has_checkout(root: Path) -> bool:
 
 
 def file_state(project: ProjectModel, rel_path: str) -> bool | None:
-    """Есть ли файл в проекте; ``None`` — его не видно, но и рабочей копии нет (COR-013)."""
-    root = resolve(project)
-    if (root / rel_path).is_file():
+    """Есть ли файл в проекте; ``None`` — его не видно, но и рабочей копии нет (COR-013).
+
+    Путь за корнем (``..``, симлинк наружу) — ``False`` без обращения к файлу: строка
+    могла прийти синхронизацией, минуя проверки ``relate``.
+    """
+    root = resolve(project).resolve()
+    target = (root / rel_path).resolve()
+    if not target.is_relative_to(root):
+        return False
+    if target.is_file():
         return True
     return False if has_checkout(root) else None

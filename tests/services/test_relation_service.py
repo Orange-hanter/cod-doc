@@ -301,6 +301,13 @@ def test_design_file_is_looked_up_under_registry_root(w: W, tmp_path: Path) -> N
         w.relate("story:US-007", "designed_in", "design:gone.pen#n1")
     assert rs.verify(w.s, project_id=w.pid).broken == []
 
+    # Строка мимо `relate` (синхронизация): файл за корнем есть, но проверка его не выдаёт.
+    (tmp_path / "out.pen").write_text("{}", encoding="utf-8")
+    row = w.s.scalars(select(RelationModel)).one()
+    row.to_key = "../out.pen#n1"
+    assert len(rs.verify(w.s, project_id=w.pid).broken) == 1
+    assert row.broken_reason == "file_not_found"
+
 
 def test_design_without_checkout_behaves_like_code(w: W) -> None:
     """COR-013: без ``.git`` под корнем ``relate`` не судит, ``relation_verify`` строг."""
