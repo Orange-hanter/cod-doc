@@ -326,16 +326,33 @@ async def test_spend_is_recorded_off_the_event_loop(
 async def test_deadline_waits_for_running_step_before_final_write(
     factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = read_tools.call
+    """Дедлайн наступает по сигналу шага, а не по часам: подготовка хода длится сколько угодно."""
+    deadline_s = 61.0
+    loop, real_timeout, call = asyncio.get_running_loop(), asyncio.timeout, read_tools.call
+    deadlines: list[asyncio.Timeout] = []
+
+    def spy(delay: float | None) -> asyncio.Timeout:
+        timeout = real_timeout(delay)
+        if delay == deadline_s:
+            deadlines.append(timeout)
+        return timeout
 
     def slow(*args: Any, **kw: Any) -> Any:
-        time.sleep(1.0)  # блок БД шага ещё идёт в рабочем потоке, когда срабатывает дедлайн
+        # Блок БД шага уже идёт в рабочем потоке — теперь дедлайн.
+        (deadline,) = deadlines
+        loop.call_soon_threadsafe(deadline.reschedule, loop.time())
+        give_up = time.monotonic() + 10
+        while not deadline.expired() and time.monotonic() < give_up:
+            time.sleep(0.01)
+        time.sleep(0.3)  # ход, который не ждёт блока, успел бы записать итог раньше шага
         return call(*args, **kw)
 
+    monkeypatch.setattr(asyncio, "timeout", spy)
     monkeypatch.setattr(read_tools, "call", slow)
-    res = await _turn(factory, pid, _script(READ_Q2, READY), cfg=base._cfg(turn_deadline_s=0.5))
+    cfg = base._cfg(turn_deadline_s=deadline_s)
+    res = await _turn(factory, pid, _script(READ_Q2, READY), cfg=cfg)
     assert res.messages[-1].payload == {"code": "deadline", "retryable": True}
-    await asyncio.sleep(1.2)  # без ожидания блока шаг дописался бы сюда, после итога
+    await asyncio.sleep(0.6)  # без ожидания блока шаг дописался бы сюда, после итога
     assert _db_kinds(factory) == ["text", "evidence", "step", "evidence", "error"]
     row = _row(factory)
     assert (row.status, row.stopped, row.steps) == ("done", "error", 1)
