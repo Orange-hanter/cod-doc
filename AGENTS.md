@@ -174,8 +174,11 @@ pytest tests/ -n auto --dist loadfile -v --tb=short   # run the suite
 ruff check cod_doc/ tests/
 ruff format --check cod_doc/ tests/
 mypy cod_doc/
-pytest tests/ -n auto --dist loadfile --tb=short --timeout=120
+pytest $(scripts/affected_tests.py) -n auto --dist loadfile --tb=short --timeout=120
 ```
+
+Одной командой — `scripts/gate.sh --affected`; его же зовёт `pre-push`. Полный
+набор тестов гоняет CI на каждом PR, до зелёного CI не вливаем.
 
 Всё зелёное → готов PR. Если что-то не запускалось — явно отметь в
 PR-описании «not run, because <reason>».
@@ -217,7 +220,7 @@ ratchet существующего долга) — в
 ## 11. Definition of Done
 
 - [ ] Поведение соответствует acceptance criterion'у задачи или RFC.
-- [ ] `ruff`, `mypy`, `pytest` зелёные локально.
+- [ ] `scripts/gate.sh --affected` зелёный локально, полный набор — в CI.
 - [ ] Контракты синхронизированы (модель ↔ migration ↔ MCP ↔ docs).
 - [ ] Если изменение видимо в UI — приложен скриншот / описание.
 - [ ] Activity events эмитятся при write-операциях (proposal 09 / PCA-912).

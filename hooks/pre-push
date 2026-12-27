@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# COD-DOC pre-push hook: полный гейт перед пушем.
+# COD-DOC pre-push hook: гейт перед пушем.
+#
+# Ветка — `gate.sh --affected`: линт, типы и тесты, до которых правка достаёт по
+# импортам. Полный набор на каждый PR гоняет CI, повторять его здесь незачем.
+# Пуш в main или develop — полный гейт. Полный для ветки: GATE_FULL=1 git push.
 #
 # Точка перехода выбрана намеренно. Pre-commit был бы слишком часто — гейт
-# идёт ~5–6 минут (почти всё — pytest, см. scripts/gate.sh), а коммитов в
+# идёт минуты (почти всё — pytest, см. scripts/gate.sh), а коммитов в
 # ветке десяток. Момент, когда работа уезжает из локального дерева наружу, —
 # последний, где красный ещё дёшево чинится.
 #
@@ -36,15 +40,18 @@ fi
 # Удаление ветки (local sha из нулей) ничего не привносит в remote — гонять
 # на нём двухминутный гейт незачем.
 only_deletes=1
-while read -r _local_ref local_sha _remote_ref _remote_sha; do
+scope=(--affected)
+[[ "${GATE_FULL:-}" == "1" ]] && scope=()
+while read -r _local_ref local_sha remote_ref _remote_sha; do
   [[ -z "${local_sha:-}" ]] && continue
   [[ "$local_sha" =~ ^0+$ ]] || only_deletes=0
+  case "$remote_ref" in refs/heads/main | refs/heads/develop | refs/tags/*) scope=() ;; esac
 done
 if [[ $only_deletes -eq 1 ]]; then
   exit 0
 fi
 
-"$GATE"
+"$GATE" ${scope[@]+"${scope[@]}"}
 status=$?
 if [[ $status -ne 0 ]]; then
   echo

@@ -34,8 +34,13 @@
 #     локально, а в итоговой строке остаётся примечание.
 #
 # Использование:
-#   scripts/gate.sh          # весь гейт
-#   scripts/gate.sh --log    # плюс путь к логу даже на зелёном
+#   scripts/gate.sh             # весь гейт
+#   scripts/gate.sh --affected  # pytest только по затронутым тестам ветки
+#   scripts/gate.sh --log       # плюс путь к логу даже на зелёном
+#
+# `--affected` берёт список у scripts/affected_tests.py (граф импортов от
+# origin/main). Полный набор остаётся за CI: он идёт на каждый PR и на main.
+# Если список построить не удалось, гоняется полный набор.
 #
 # Код возврата: 0 — все шаги зелёные, иначе число упавших шагов.
 
@@ -71,7 +76,14 @@ LOG="$(mktemp "${LOG_DIR%/}/cod-doc-gate.XXXXXX")" || {
   exit 127
 }
 SHOW_LOG_ON_GREEN=0
-[[ "${1:-}" == "--log" ]] && SHOW_LOG_ON_GREEN=1
+AFFECTED=0
+for arg in "$@"; do
+  case "$arg" in
+    --log) SHOW_LOG_ON_GREEN=1 ;;
+    --affected) AFFECTED=1 ;;
+    *) echo "gate.sh: неизвестный аргумент $arg" >&2; exit 127 ;;
+  esac
+done
 
 # Выжимка из лога упавшего шага: сколько строк печатать на stdout.
 EXCERPT_LINES=60
@@ -108,7 +120,7 @@ run_step() {
   # зависания. Строка на старт — минимальный сигнал: в фоновом логе видно
   # продвижение с первой секунды. pytest помечен как долгий шаг.
   if [[ "$label" == "pytest" ]]; then
-    echo "→ pytest${PYTEST_WHERE}… (самый долгий шаг, ~5 минут)"
+    echo "→ pytest${PYTEST_WHERE}… (${PYTEST_SCOPE})"
   else
     echo "→ ${label}…"
   fi
@@ -123,7 +135,25 @@ run_step() {
 }
 
 # --- шаг 4: где и с какими флагами гонять pytest ---
-pytest_args=(tests/ -q --tb=short --timeout=120)
+pytest_targets=(tests/)
+PYTEST_SCOPE="весь набор, самый долгий шаг, ~5 минут"
+if [[ $AFFECTED -eq 1 ]]; then
+  py="$(bin python)"
+  if picked="$("${py:-python3}" "$REPO_ROOT/scripts/affected_tests.py")"; then
+    if [[ -z "$picked" ]]; then
+      pytest_targets=()
+      NOTES+=("код и тесты не менялись — pytest пропущен")
+    elif [[ "$picked" != "tests/" ]]; then
+      pytest_targets=()
+      while IFS= read -r file; do pytest_targets+=("$file"); done <<<"$picked"
+      PYTEST_SCOPE="затронутые файлы: ${#pytest_targets[@]}"
+      NOTES+=("${PYTEST_SCOPE}, полный набор — в CI")
+    fi
+  else
+    NOTES+=("затронутые тесты не определены — шёл полный набор")
+  fi
+fi
+pytest_args=(${pytest_targets[@]+"${pytest_targets[@]}"} -q --tb=short --timeout=120)
 # `loadfile`, а не дефолтный `load`: тесты делят внутрипроцессные глобалы,
 # и файл целиком на одном воркере сохраняет порядок обычного прогона.
 XDIST_ARGS=(-n auto --dist loadfile)
@@ -187,7 +217,9 @@ TOTAL_START=$SECONDS
 run_step "ruff"   "$RUFF" check cod_doc/ tests/
 run_step "format" "$RUFF" format --check cod_doc/ tests/
 run_step "mypy"   "$MYPY" cod_doc/
-if [[ $REMOTE -eq 1 ]]; then
+if [[ ${#pytest_targets[@]} -eq 0 ]]; then
+  :
+elif [[ $REMOTE -eq 1 ]]; then
   run_step "pytest" remote_pytest
 else
   run_step "pytest" "${LOCAL_PYTEST[@]}"
@@ -198,11 +230,11 @@ TOTAL=$((SECONDS - TOTAL_START))
 # уже есть в общей длительности, warnings в одну строку не нужны.
 tally="$(grep -oE '[0-9]+ (passed|failed|error)[^)]*' "$LOG" | tail -1 \
   | sed -E 's/,? *[0-9]+ warnings?//; s/ +in +[0-9].*$//; s/ *$//')"
-[[ -z "$tally" ]] && tally="pytest: счётчик не разобран"
+[[ -z "$tally" && ${#pytest_targets[@]} -gt 0 ]] && tally="pytest: счётчик не разобран"
 
 if [[ ${#FAILED[@]} -eq 0 ]]; then
   line="GATE OK  ruff·format·mypy  ${tally}  ${TOTAL}s"
-  for note in "${NOTES[@]}"; do line+="  [${note}]"; done
+  for note in ${NOTES[@]+"${NOTES[@]}"}; do line+="  [${note}]"; done
   echo "$line"
   if [[ $SHOW_LOG_ON_GREEN -eq 1 ]]; then
     echo "лог: $LOG"
@@ -236,5 +268,5 @@ for label in "${FAILED[@]}"; do
   echo
 done
 echo "полный лог: $LOG"
-for note in "${NOTES[@]}"; do echo "примечание: $note"; done
+for note in ${NOTES[@]+"${NOTES[@]}"}; do echo "примечание: $note"; done
 exit "${#FAILED[@]}"
