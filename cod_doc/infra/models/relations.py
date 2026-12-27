@@ -1,7 +1,7 @@
 """Relation + RelationType — граф связей (RFC 39 §3.3).
 
 Конец ребра — ``uid`` строки-цели (не ``row_id`` и не публичный ключ), FK на
-концах нет. ``to_uid`` NULL: конец ``code:``/``url:`` или ссылка вперёд
+концах нет. ``to_uid`` NULL: конец ``code:``/``url:``/``design:`` или ссылка вперёд
 (литерал в ``to_key``). ``resolved``/``broken_reason``/``last_checked`` —
 результат проверки на этой реплике, в sync они local.
 """

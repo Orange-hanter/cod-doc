@@ -120,7 +120,9 @@ def unknown_type_error(
     if similar:
         msg += f". Похоже: {similar[0]}"
     only_fallback = {rt.name for rt in usable} <= {"relates_to"}
-    if only_fallback:
+    if not usable:
+        hint = f"Для {f.value} → {t.value} отношений нет; своё заводит relation_type_define."
+    elif only_fallback:
         hint = (
             f"Для {f.value} → {t.value} допустим только relates_to; "
             "для своего отношения заведите тип через relation_type_define."
@@ -133,6 +135,8 @@ def unknown_type_error(
         )
     if pairs := _known_pairs(loaded, token):
         hint += f"\n{token!r} определена для: {pairs}."
+    if not usable:  # примера на эту пару нет: любой тип был бы отвергнут
+        return RelationError([msg], hint)
     example = similar[0] if similar else (names[0].split(" ")[0] if names else "relates_to")
     hint += f'\nПример: relate(from_ref="{from_ref}", type="{example}", to_ref="{to_ref}")'
     return RelationError([msg], hint)

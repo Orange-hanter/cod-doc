@@ -53,6 +53,10 @@ L3, по одной задаче в порядке ``related.tasks``: ``descript
 вытесняют ADR, коммиты и видение и не опускают ``effective_depth``. Урезанная или не
 вошедшая задача помечена ``texts_truncated``, полный текст — ``task_get``.
 
+Связи с узлом макета (``design:<файл .pen>#<id узла>``, COR-008) — ``related.design``.
+У истории там её макеты (``design:designed_in``) и макеты её критериев
+(``design:designed_in:criterion:<ref>``) с ``note`` связи (COR-009).
+
 Связи истории, вопроса и ADR числом не ограничены, только бюджетом (COR-045).
 Урезанный слот назван в ``meta.related_total`` с общим числом связей, а
 ``meta.truncated`` поднят. Задачи в нём отсортированы открытыми вперёд.
@@ -121,6 +125,7 @@ if TYPE_CHECKING:
         ContextPayload,
         ContextRelated,
         CriterionCard,
+        DesignCard,
         OpenQuestionHint,
         PlanProgress,
         QuestionRelationCard,
@@ -171,8 +176,15 @@ _RELATED_SLOT: Final[dict[RefKind, RelatedSlot]] = {
     RefKind.SCENARIO: "scenarios",
     RefKind.CODE: "code",
     RefKind.URL: "code",
+    RefKind.DESIGN: "design",
 }
-_NEW_SLOTS: Final[tuple[RelatedSlot, ...]] = ("adrs", "questions", "scenarios", "code")
+_NEW_SLOTS: Final[tuple[RelatedSlot, ...]] = (
+    "adrs",
+    "questions",
+    "scenarios",
+    "code",
+    "design",
+)
 
 
 def _excerpt(text: str, max_chars: int) -> str:
@@ -869,11 +881,12 @@ def _live_scenarios(
 
 def _criteria_with_scenarios(
     session: Session, project_id: ProjectId, story: UserStoryModel, budget: _Budget
-) -> list[CriterionCard]:
-    """Критерии истории и сценарии, что их проверяют.
+) -> tuple[list[CriterionCard], dict[int, list[relation_service.RelationView]]]:
+    """Критерии истории со сценариями, что их проверяют, и связи критериев по позиции.
 
     Бюджет сперва получает текст всех критериев, сценарии — остаток: критерий
-    без сценария полезен, сценарий без текста критерия — нет.
+    без сценария полезен, сценарий без текста критерия — нет. Макеты критериев из этих
+    же связей собирает ``story_context.story_design``.
     """
     every: list[CriterionCard] = [
         {"position": a.position, "text": a.criterion, "met": a.met} for a in story.acceptance
@@ -884,8 +897,7 @@ def _criteria_with_scenarios(
             session,
             project_id=project_id,
             ref=f"criterion:{story.story_id}#{c['position']}",
-            direction="in",
-            types=["verifies"],
+            types=["verifies", "designed_in"],
             include_derived=False,
         )
         for c in criteria
@@ -894,7 +906,7 @@ def _criteria_with_scenarios(
     for c in criteria:
         own = sorted({v.other.key for v in views[c["position"]] if v.other} & live.keys())
         c["scenarios"] = _affordable([live[sid] for sid in own], budget)
-    return criteria
+    return criteria, views
 
 
 def _direct_relations(
@@ -1110,7 +1122,8 @@ def _build_story_context(
                 "out_of_scope": bounds.get("out_of_scope"),
             }
             packet.core["module"] = story_head
-    packet.core["criteria"] = _criteria_with_scenarios(session, project_id, story, budget)
+    criteria, criteria_views = _criteria_with_scenarios(session, project_id, story, budget)
+    packet.core["criteria"] = criteria
     views = _direct_relations(session, project_id, f"story:{story.story_id}")
     # Вопросы ищутся по всем задачам истории, а не по тем, что влезли в бюджет.
     tasks = story_context.story_tasks(session, project_id, story, views)
@@ -1121,6 +1134,10 @@ def _build_story_context(
     own: dict[RelatedSlot, list[RelatedEntry]] = {
         "tasks": [*task_entries],
         "questions": [_story_question_card(q) for q in questions],
+        "design": [
+            _design_card(d)
+            for d in story_context.story_design(story.story_id, views, criteria_views)
+        ],
     }
     _relations_into(packet, session, project_id, views, budget, own=own)
     hints = story_context.open_question_hints(questions, _MAX_OPEN_QUESTIONS)
@@ -1175,6 +1192,16 @@ def _story_task_card(raw: story_context.StoryTaskEntry) -> StoryTaskRelationCard
         "type": raw["type"],
         "priority": raw["priority"],
         "blocked_by": [{"task_id": b["task_id"], "status": b["status"]} for b in raw["blocked_by"]],
+    }
+
+
+def _design_card(raw: story_context.DesignEntry) -> DesignCard:
+    return {
+        "ref": raw["ref"],
+        "title": raw["title"],
+        "why": raw["why"],
+        "resolved": raw["resolved"],
+        "note": raw["note"],
     }
 
 

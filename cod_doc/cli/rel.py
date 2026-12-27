@@ -307,7 +307,7 @@ def rel_type_deprecate(ctx: click.Context, name: str, project: str, author: str)
 @_JSON
 @click.pass_context
 def rel_verify(ctx: click.Context, project: str, refs: tuple[str, ...], as_json: bool) -> None:
-    """Проверить code:/url: и ссылки вперёд; код 1, если есть битые."""
+    """Проверить code:/url:/design: и ссылки вперёд; код 1, если есть битые."""
     from cod_doc.infra.db import transactional
     from cod_doc.services import relation_service
 

@@ -74,6 +74,9 @@ def test_is_ignored_gitignore_semantics() -> None:
         assert lp.is_ignored(policy, ref), ref
     assert not lp.is_ignored(policy, "src/secrets/README.md")
     assert not lp.is_ignored(policy, "src/app.py")
+    # design: — файл репозитория, правила путей к нему применяются
+    assert lp.is_ignored(policy, "design:src/secrets/ui.pen#n1")
+    assert not lp.is_ignored(policy, "design:design/ui.pen#n1")
     assert lp.is_ignored(policy, "doc:adr/ADR-007-keys")
     assert lp.is_ignored(policy, "doc:adr/ADR-007-keys#rotation")
     assert not lp.is_ignored(policy, "doc:adr/ADR-008")

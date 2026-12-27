@@ -60,7 +60,7 @@ def _task(session: Session, pid: ProjectId, plan_id: int, sec_id: int, task_id: 
 
 
 @pytest.fixture
-def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
+def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, ProjectId]]:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         now = datetime.now(UTC)
@@ -159,6 +159,61 @@ def test_question_l1_has_options_and_relations(seeded: tuple[Session, ProjectId]
     assert all("body" in o for o in core["options"])
     assert _refs(out["related"]["documents"]) == {"document:d/one": "about"}
     assert _refs(out["related"]["tasks"]) == {"task:T-001": "blocks"}
+
+
+def test_story_gives_its_own_and_criteria_designs(seeded: tuple[Session, ProjectId]) -> None:
+    """COR-009: макет истории раньше макетов критериев, ``note`` видна."""
+    session, pid = seeded
+    _relate(session, pid, "criterion:US-001#1", "designed_in", "design:design/x.pen#n2")
+    relation_service.relate(
+        session,
+        project_id=pid,
+        from_ref="story:US-001",
+        type="designed_in",
+        to_ref="design:design/x.pen#n1",
+        note="Пустая корзина",
+        author=AUTHOR,
+    )
+    out = context_service.context_get(session, pid, "story", "US-001")
+    assert out["related"]["design"] == [
+        {
+            "ref": "design:design/x.pen#n1",
+            "title": None,
+            "why": "design:designed_in",
+            "resolved": True,
+            "note": "Пустая корзина",
+        },
+        {
+            "ref": "design:design/x.pen#n2",
+            "title": None,
+            "why": "design:designed_in:criterion:US-001#1",
+            "resolved": True,
+            "note": None,
+        },
+    ]
+    assert [c["scenarios"] for c in out["core"]["criteria"]] == [[], []]
+
+
+def test_design_edges_have_their_own_slot(seeded: tuple[Session, ProjectId]) -> None:
+    """COR-008: своё место есть и у проектного типа, и у ``about`` вопроса."""
+    session, pid = seeded
+    relation_service.define_type(
+        session,
+        project_id=pid,
+        spec=relation_service.RelationTypeSpec(
+            name="drawn_in", inverse="draws", from_kinds=["story"], to_kinds=["design"]
+        ),
+        author=AUTHOR,
+    )
+    _relate(session, pid, "story:US-001", "drawn_in", "design:design/x.pen#n1")
+    _relate(session, pid, "question:Q-001", "about", "design:design/x.pen#n1")
+    _relate(session, pid, "question:Q-001", "about", "code:a.py::f")
+    story = as_json(context_service.context_get(session, pid, "story", "US-001"))["related"]
+    assert _refs(story["design"]) == {"design:design/x.pen#n1": "design:drawn_in"}
+    assert story["code"] == []
+    question = as_json(context_service.context_get(session, pid, "question", "Q-001"))["related"]
+    assert _refs(question["design"]) == {"design:design/x.pen#n1": "about"}
+    assert _refs(question["code"]) == {"code:a.py::f": "about"}
 
 
 def test_adr_l1_has_body_and_graph_neighbours(seeded: tuple[Session, ProjectId]) -> None:

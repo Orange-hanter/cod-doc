@@ -16,7 +16,7 @@ import ast
 import pytest
 
 from cod_doc.domain.ids import ProjectId
-from cod_doc.domain.relations import RefKind
+from cod_doc.domain.relations import LITERAL_KINDS, RefKind
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.services import doc_events, entity_events
 from cod_doc.services import doc_service as docs
@@ -116,7 +116,7 @@ def test_allowlist_is_a_ratchet() -> None:
 
 def test_entity_tables_match_ref_kinds() -> None:
     assert {RefKind(k) for k in entity_events.KIND_BY_TABLE.values()} == {
-        k for k in RefKind if k not in {RefKind.CODE, RefKind.URL}
+        k for k in RefKind if k not in LITERAL_KINDS
     }
 
 

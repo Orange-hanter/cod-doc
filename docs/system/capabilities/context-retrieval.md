@@ -55,6 +55,12 @@ L2 истории (COR-005) — след её задач, всех, а не то
 `description` и `acceptance` в записи `related.tasks`. `texts_truncated: true` — текст
 урезан или не вошёл, полный отдаёт `task_get`; `null` при `false` — поле у задачи пустое.
 Тексты не вытесняют ADR, коммиты и видение и не меняют `meta.effective_depth`.
+`related.design` (COR-008) — связи истории, вопроса и ADR с узлом макета:
+`design:<файл .pen>#<id узла>`; в `related.code` остаются код и url. У истории
+(COR-009) это её макеты, `why` = `design:designed_in`, и макеты её критериев,
+`design:designed_in:criterion:<ref>`; `note` связи говорит, что нарисовано.
+`relate` отвергает макет, файла которого нет в рабочей копии проекта (COR-013);
+без рабочей копии пишет без проверки, как `code:`.
 CLI — `cod-doc ctx get <вид> <id>` (COR-005), тот же пакет, что у MCP.
 
 ## 1. Зачем

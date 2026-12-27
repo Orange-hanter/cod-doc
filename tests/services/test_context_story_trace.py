@@ -442,6 +442,15 @@ def _seed_trace(session: Session) -> None:
     _vision_doc(session, pid)
     _relate(session, pid, "story:US-001", "derived_from", "section:docs/VISION#goal")
     _link(session, pid, "TS-001", SHA_A, DAY[0], "fix [wip]: один")
+    relation_service.relate(
+        session,
+        project_id=pid,
+        from_ref="story:US-001",
+        type="designed_in",
+        to_ref="design:ui.pen#n1",
+        note="Экран [зала]",
+        author=AUTHOR,
+    )
     _complete(session, "TS-002", "abc1234", DAY[3])
     _open(session, "TS-003", "high", "Описание [три] " + "о" * 2000, "Критерий")
     rows = {t.task_id: t.row_id for t in session.query(TaskModel)}
@@ -480,6 +489,8 @@ def test_cli_text_names_trace_and_refuses_unknown_target(project: Any) -> None:
     assert "adr:ADR-001 T ADR-001 — adr:via_task:TS-001" in shown.output
     assert f"{SHA_A} fix [wip]: один — commit:TS-001" in shown.output
     assert "Цель [одна]." in shown.output
+    assert "design:ui.pen#n1  — design:designed_in" in shown.output
+    assert "note: Экран [зала]" in shown.output
     assert "ждёт: TS-900 (todo)" in shown.output
     assert "description: Описание [три]" in shown.output
     assert "acceptance: Критерий" in shown.output

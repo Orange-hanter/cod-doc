@@ -50,6 +50,7 @@ KIND_LABELS = {
     "persona": "роль",
     "code": "код",
     "url": "ссылка",
+    "design": "макет",
     "commit": "коммит",
 }
 
@@ -69,6 +70,8 @@ LABELS = {
     "specifies": "Описывает",
     "derived_from": "Выведена из",
     "derives": "Порождает",
+    "designed_in": "Макет",
+    "designs": "Рисует",
     "acted_by": "Исполнитель",
     "acts_in": "Исполняет",
     "concerns": "В интересах",
