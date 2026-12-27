@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, cast
 
 from cod_doc.domain.entities import PersonaKind
 from cod_doc.services import persona_lookup
-from cod_doc.services.ai_text import AIBackendError
+from cod_doc.services.ai_text import AIBackendError, ask_model, mask_and_cut
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -226,7 +226,9 @@ def generate_stories(
     """
     if not docs_text.strip():
         raise AIBackendError("Nothing to read — docs are empty.")
-    user_msg = f"Intent: {intent.strip() or '(default)'}\n\nDocs:\n{docs_text[:60_000]}"
+    user_msg = (
+        f"Intent: {intent.strip() or '(default)'}\n\nDocs:\n{mask_and_cut(cfg, docs_text, 60_000)}"
+    )
     system_prompt = _STORY_SYSTEM_PROMPT
     if personas:
         system_prompt = _STORY_CATALOG_SYSTEM_PROMPT
@@ -256,7 +258,9 @@ def generate_doc_from_sources(
     """
     if not sources:
         raise AIBackendError("No source documents selected.")
-    excerpt = "\n\n".join(f"## {key}\n```\n{body[:6000]}\n```" for key, body in sources[:8])
+    excerpt = "\n\n".join(
+        f"## {key}\n```\n{mask_and_cut(cfg, body, 6000)}\n```" for key, body in sources[:8]
+    )
     from cod_doc.services.doc_type_guides import guide_for
 
     type_guide = guide_for(target_type)
@@ -320,7 +324,9 @@ def generate_master_from_folder(
     """
     if not files:
         raise AIBackendError("No files to scan.")
-    excerpt = "\n\n".join(f"## {path}\n```\n{body[:2000]}\n```" for path, body in files[:40])
+    excerpt = "\n\n".join(
+        f"## {path}\n```\n{mask_and_cut(cfg, body, 2000)}\n```" for path, body in files[:40]
+    )
     user_msg = f"Intent: {intent.strip() or '(default)'}\n\nFiles:\n{excerpt}"
     payload, meta = _chat_json(_MASTER_SYSTEM_PROMPT, user_msg, cfg=cfg)
     master_md = payload.get("master_md") or ""
@@ -384,43 +390,26 @@ def _chat_json(
     ``max_tokens`` lets callers override the default ``cfg.max_tokens`` cap —
     useful for doc generation where outputs benefit from a much larger budget.
     """
-    if not cfg.api_key:
-        raise AIBackendError("LLM backend not configured: set the API key in /settings.")
-
-    try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise AIBackendError("openai package is not installed.") from exc
-
-    client = OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
     started = time.monotonic()
-    try:
-        completion = client.chat.completions.create(
-            model=cfg.model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_msg},
-            ],
-            max_tokens=max_tokens if max_tokens is not None else cfg.max_tokens,
-            response_format={"type": "json_object"},
-        )
-    except Exception as exc:  # network, rate-limit, etc.
-        raise AIBackendError(f"LLM call failed: {exc}") from exc
+    reply = ask_model(
+        cfg,
+        system_prompt,
+        user_msg,
+        model=cfg.model,
+        max_tokens=max_tokens if max_tokens is not None else cfg.max_tokens,
+        json=True,
+    )
     duration_ms = int((time.monotonic() - started) * 1000)
-
-    raw_content = (completion.choices[0].message.content or "").strip()
-    if not raw_content:
-        raise AIBackendError("LLM returned empty content.")
+    raw_content = (reply.message.content or "").strip()
     try:
         payload = json.loads(raw_content)
     except json.JSONDecodeError as exc:
         raise AIBackendError(f"LLM did not return valid JSON: {exc}") from exc
 
-    usage = getattr(completion, "usage", None)
     meta = GenerationMeta(
         model=cfg.model,
-        input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
-        output_tokens=getattr(usage, "completion_tokens", 0) or 0,
+        input_tokens=reply.tokens_in,
+        output_tokens=reply.tokens_out,
         duration_ms=duration_ms,
     )
     return payload, meta
