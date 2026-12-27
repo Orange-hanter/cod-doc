@@ -115,7 +115,7 @@ def test_tooltip_keeps_seconds_and_names_the_zone() -> None:
 
 
 @pytest.mark.parametrize("fmt", [fmt_datetime, fmt_date, fmt_relative])
-def test_none_and_empty_render_em_dash(fmt) -> None:  # type: ignore[no-untyped-def]
+def test_none_and_empty_render_em_dash(fmt) -> None:
     assert fmt(None) == "—"
     assert fmt("") == "—"
 
@@ -130,7 +130,7 @@ def test_custom_empty_is_honoured() -> None:
 
 
 @pytest.mark.parametrize("fmt", [fmt_datetime, fmt_date, fmt_tooltip, fmt_relative])
-def test_unparseable_string_falls_back_to_itself(fmt) -> None:  # type: ignore[no-untyped-def]
+def test_unparseable_string_falls_back_to_itself(fmt) -> None:
     """Потерять непонятное значение хуже, чем показать его сырым."""
     assert fmt("что-то своё") == "что-то своё"
 

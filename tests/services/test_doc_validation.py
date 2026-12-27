@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,8 +15,11 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service as docs
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session, slug: str = "p") -> int:
+
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -25,7 +29,7 @@ def _add_project(session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def test_create_rejects_active_without_owner(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_active_without_owner(engine_with_schema) -> None:
     """FM-002: status=active requires non-empty owner."""
     from cod_doc.services.validation import ValidationError
 
@@ -47,7 +51,7 @@ def test_create_rejects_active_without_owner(engine_with_schema) -> None:  # typ
         assert exc_info.value.code == "FM-002"
 
 
-def test_create_rejects_sot_false_without_canonical_source(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_sot_false_without_canonical_source(engine_with_schema) -> None:
     """FM-003: source_of_truth=false requires a canonical_source field."""
     from cod_doc.services.validation import ValidationError
 
@@ -69,7 +73,7 @@ def test_create_rejects_sot_false_without_canonical_source(engine_with_schema) -
         assert exc_info.value.code == "FM-003"
 
 
-def test_create_accepts_draft_without_owner(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_accepts_draft_without_owner(engine_with_schema) -> None:
     """status=draft has no owner requirement (FM-002 is active-only)."""
     factory = make_session_factory(engine_with_schema)
 
@@ -87,7 +91,7 @@ def test_create_accepts_draft_without_owner(engine_with_schema) -> None:  # type
         assert doc.row_id is not None
 
 
-def test_create_rejects_absolute_path(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_absolute_path(engine_with_schema) -> None:
     """SD-100: doc_service.create must reject absolute paths (path traversal guard)."""
     from cod_doc.services import validation
 
@@ -108,7 +112,7 @@ def test_create_rejects_absolute_path(engine_with_schema) -> None:  # type: igno
         assert exc.value.code == "SD-100"
 
 
-def test_create_rejects_traversal_in_default_path(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_traversal_in_default_path(engine_with_schema) -> None:
     """If path is not given, default `<doc_key>.md` is also validated."""
     from cod_doc.services import validation
 
@@ -128,7 +132,7 @@ def test_create_rejects_traversal_in_default_path(engine_with_schema) -> None:  
         assert exc.value.code == "SD-100"
 
 
-def test_rename_rejects_absolute_new_path(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_rejects_absolute_new_path(engine_with_schema) -> None:
     """SD-100: doc_service.rename must reject absolute new_path."""
     from cod_doc.services import validation
 

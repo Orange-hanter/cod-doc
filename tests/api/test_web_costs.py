@@ -25,7 +25,7 @@ def client(assist_demo: None) -> Iterator[TestClient]:  # noqa: F811
         yield c
 
 
-def _spend(bucket: str, actor: str, tokens_in: int, tokens_out: int, *, days_ago: int = 0) -> None:
+def _spend(bucket: Any, actor: str, tokens_in: int, tokens_out: int, *, days_ago: int = 0) -> None:
     now = datetime.now(UTC) - timedelta(days=days_ago)
     with_db(
         lambda s, pid: llm_spend.record(

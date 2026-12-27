@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 factory = base.factory
 pid = base.pid
 
@@ -47,7 +49,7 @@ async def test_spawn_keeps_reference_and_logs_failure(caplog: pytest.LogCaptureF
 
 
 async def test_spawned_turn_survives_request_scope(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     async def request() -> TurnTicket:
         ticket = await base._turn(factory, pid, base._script(base.READY, base.ANSWER), wait=False)

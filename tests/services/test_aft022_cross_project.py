@@ -29,7 +29,7 @@ from cod_doc.infra.models import (
     RevisionModel,
     TaskModel,
 )
-from cod_doc.services import agent_service, checkout_service
+from cod_doc.services import agent_service, checkout_service, plan_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import revision_service as rev
 from cod_doc.services import task_service as tasks
@@ -38,11 +38,13 @@ from tests._roles import role
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _TID = "ADO-001"
 
 
 class _Proj(NamedTuple):
-    project: int
+    project: ProjectId
     plan: int
     section: int
     task_row: int
@@ -90,7 +92,7 @@ def _task_tools(monkeypatch: pytest.MonkeyPatch, factory: Any) -> FastMCP:
     return mcp
 
 
-def test_dependency_chains_resolve_the_task_inside_the_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dependency_chains_resolve_the_task_inside_the_project(engine_with_schema) -> None:
     """Страница задачи: цепочки по ``task_id`` в скоупе проекта, не ``MultipleResultsFound``."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -125,7 +127,7 @@ def test_dependency_chains_resolve_the_task_inside_the_project(engine_with_schem
 
 def test_update_status_and_mcp_status_tool_stay_in_the_project(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         a = _project_with_task(session, "a")
@@ -151,7 +153,7 @@ def test_update_status_and_mcp_status_tool_stay_in_the_project(
 
 def test_mcp_task_create_does_not_see_the_plan_of_another_project(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """Scope чужого плана — понятное «Plan not found», а не ошибка про row_id."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -170,7 +172,7 @@ def test_mcp_task_create_does_not_see_the_plan_of_another_project(
         )
 
 
-def test_legacy_rest_plan_is_per_project_when_the_scope_is_taken(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_legacy_rest_plan_is_per_project_when_the_scope_is_taken(engine_with_schema) -> None:
     """Второй проект hub-БД получает собственный legacy-план, а не чужой.
 
     Scope уникален в пределах проекта (STO-018, миграция 0047), поэтому оба
@@ -204,7 +206,7 @@ def test_legacy_rest_plan_is_per_project_when_the_scope_is_taken(engine_with_sch
 
 def test_revert_of_a_revision_whose_task_is_elsewhere_says_why(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """«Ревизия есть, сущность не здесь» — не «Revision not found»."""
     from cod_doc.mcp.tools import revision_tools
 
@@ -233,7 +235,7 @@ def test_revert_of_a_revision_whose_task_is_elsewhere_says_why(
         revert(project="b", revision_id="01HQX5Z9F0K8R0000000000000")
 
 
-def test_remove_mode_clears_legacy_paths_written_before_the_rule(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_mode_clears_legacy_paths_written_before_the_rule(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         a = _project_with_task(session, "a")
@@ -253,7 +255,7 @@ def test_remove_mode_clears_legacy_paths_written_before_the_rule(engine_with_sch
         assert change.new == ["src/keep.py"]
 
 
-def test_get_many_reads_only_the_project_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_many_reads_only_the_project_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         a = _project_with_task(session, "a")
@@ -266,7 +268,7 @@ def test_get_many_reads_only_the_project_tasks(engine_with_schema) -> None:  # t
         assert tasks.get_many(session, [], project_id=a.project) == {}
 
 
-def test_task_mutations_act_on_the_task_of_the_given_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_mutations_act_on_the_task_of_the_given_project(engine_with_schema) -> None:
     """complete / blocker / progress / checkout / release с ``project_id`` трогают
     задачу своего проекта, а не падают ``MultipleResultsFound``."""
     factory = make_session_factory(engine_with_schema)
@@ -298,7 +300,7 @@ def test_task_mutations_act_on_the_task_of_the_given_project(engine_with_schema)
         assert task_b.status is TaskStatus.DONE
 
 
-def test_mcp_checkout_stays_in_the_project(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_checkout_stays_in_the_project(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import checkout_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -316,7 +318,7 @@ def test_mcp_checkout_stays_in_the_project(engine_with_schema, monkeypatch) -> N
         assert tasks.get(session, _TID, project_id=a.project).status is TaskStatus.TODO  # type: ignore[union-attr]
 
 
-def test_dependency_chain_does_not_walk_into_another_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dependency_chain_does_not_walk_into_another_project(engine_with_schema) -> None:
     """Легаси-ребро в задачу чужого проекта не выводит её в цепочку."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -329,7 +331,7 @@ def test_dependency_chain_does_not_walk_into_another_project(engine_with_schema)
         assert plans.reverse_chain(session, _TID, project_id=b.project) == []
 
 
-def test_agent_release_and_blocker_report_stay_in_the_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_release_and_blocker_report_stay_in_the_project(engine_with_schema) -> None:
     """agent_release возвращает в todo через сервис (с ревизией) и в скоупе
     проекта; agent_report(blocker) блокирует задачу своего проекта."""
     factory = make_session_factory(engine_with_schema)
@@ -359,7 +361,7 @@ def test_agent_release_and_blocker_report_stay_in_the_project(engine_with_schema
         assert tasks.get(session, _TID, project_id=b.project).status is TaskStatus.TODO  # type: ignore[union-attr]
 
 
-def test_legacy_plan_creation_race_recovers(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_legacy_plan_creation_race_recovers(engine_with_schema, monkeypatch) -> None:
     """Гонка: между «отпечатком» до попытки и созданием план успевает появиться
     (параллельный запрос), а наше чтение его ещё не видит. Создание отказывает
     по уникальному scope, отпечаток изменился — повтор находит план и
@@ -369,10 +371,10 @@ def test_legacy_plan_creation_race_recovers(engine_with_schema, monkeypatch) -> 
         a = _project_with_task(session, "a")
 
     real_footprint = legacy_tasks._legacy_footprint
-    real_get = legacy_tasks.plan_service.get_by_scope
+    real_get = plan_service.get_by_scope
     race = {"inserted": False, "stale": False}
 
-    def footprint_then_concurrent_insert(session: Session, pid: int) -> Any:
+    def footprint_then_concurrent_insert(session: Session, pid: ProjectId) -> Any:
         snapshot = real_footprint(session, pid)
         if not race["inserted"]:
             race["inserted"] = True
@@ -395,7 +397,7 @@ def test_legacy_plan_creation_race_recovers(engine_with_schema, monkeypatch) -> 
         return real_get(session, scope, **kwargs)
 
     monkeypatch.setattr(legacy_tasks, "_legacy_footprint", footprint_then_concurrent_insert)
-    monkeypatch.setattr(legacy_tasks.plan_service, "get_by_scope", stale_once)
+    monkeypatch.setattr(plan_service, "get_by_scope", stale_once)
     with transactional(factory) as session:
         plan_id, section_id = legacy_tasks.ensure_legacy_plan(session, a.project)
 
@@ -409,7 +411,7 @@ def test_legacy_plan_creation_race_recovers(engine_with_schema, monkeypatch) -> 
         ]
 
 
-def test_mcp_task_get_reads_the_task_of_its_project(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_task_get_reads_the_task_of_its_project(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _project_with_task(session, "a")
@@ -420,7 +422,7 @@ def test_mcp_task_get_reads_the_task_of_its_project(engine_with_schema, monkeypa
     assert task_get(project="a", task_id=_TID)["title"] == "Task of a"
 
 
-def test_agent_blocker_report_on_a_done_task_leaves_nothing_behind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_blocker_report_on_a_done_task_leaves_nothing_behind(engine_with_schema) -> None:
     """done → blocked не разрешён: подсказка вместо исключения, и причина
     блокировки не остаётся висеть без перехода."""
     factory = make_session_factory(engine_with_schema)
@@ -440,7 +442,7 @@ def test_agent_blocker_report_on_a_done_task_leaves_nothing_behind(engine_with_s
         assert task.blocked_reason is None
 
 
-def test_agent_get_story_full_does_not_read_another_projects_story(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_get_story_full_does_not_read_another_projects_story(engine_with_schema) -> None:
     from cod_doc.services import story_service
 
     factory = make_session_factory(engine_with_schema)
@@ -468,7 +470,7 @@ def test_agent_get_story_full_does_not_read_another_projects_story(engine_with_s
         assert own["found"] is True
 
 
-def test_checkout_warning_reads_the_lock_of_the_projects_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_warning_reads_the_lock_of_the_projects_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         a = _project_with_task(session, "a")
@@ -494,7 +496,7 @@ def test_checkout_warning_reads_the_lock_of_the_projects_task(engine_with_schema
         ("task_set_blocker", {"reason": "waiting"}),
     ],
 )
-def test_mcp_task_mutations_touch_only_the_projects_task(  # type: ignore[no-untyped-def]
+def test_mcp_task_mutations_touch_only_the_projects_task(
     engine_with_schema, monkeypatch, tool: str, args: dict[str, Any]
 ) -> None:
     """AFT-023: каждая MCP-мутация задачи в hub-БД с одинаковым task_id меняет
@@ -534,7 +536,7 @@ def test_mcp_task_mutations_touch_only_the_projects_task(  # type: ignore[no-unt
             assert '"op": "progress"' in after_b[-1].diff
 
 
-def test_mcp_clear_blocker_and_release_stay_in_the_project(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_clear_blocker_and_release_stay_in_the_project(engine_with_schema, monkeypatch) -> None:
     from cod_doc.mcp.tools import checkout_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -570,7 +572,7 @@ def test_mcp_clear_blocker_and_release_stay_in_the_project(engine_with_schema, m
         )
 
 
-def test_reads_by_row_id_are_scoped_by_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reads_by_row_id_are_scoped_by_project(engine_with_schema) -> None:
     """AFT-023: head ревизии, аудит/критический путь плана и heartbeat задачи
     по row_id/task_id другого проекта не отдают ничего."""
     from cod_doc.services import heartbeat_service
@@ -602,7 +604,7 @@ def test_reads_by_row_id_are_scoped_by_project(engine_with_schema) -> None:  # t
 
 def test_mcp_move_to_plan_does_not_move_another_projects_task(
     engine_with_schema, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """``task_move_to_plan(project=B)`` не трогает одноимённую задачу проекта A:
     в скоупе B переносится только задача B."""
     factory = make_session_factory(engine_with_schema)
@@ -632,7 +634,7 @@ def test_mcp_move_to_plan_does_not_move_another_projects_task(
         assert task_b.section_id == target_section
 
 
-def test_ready_skips_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_skips_a_foreign_task_left_in_the_plan(engine_with_schema) -> None:
     """Задача чужого проекта с ``plan_id`` нашего плана (легаси-данные) в ready
     не попадает — так же, как её не видят audit/export/chain_layout."""
     factory = make_session_factory(engine_with_schema)
@@ -666,7 +668,7 @@ _PLAN_BY_ROW_ID: dict[str, Any] = {
 
 
 @pytest.mark.parametrize("read", sorted(_PLAN_BY_ROW_ID))
-def test_plan_ops_by_row_id_reject_a_plan_of_another_project(engine_with_schema, read) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ops_by_row_id_reject_a_plan_of_another_project(engine_with_schema, read) -> None:
     """Каждая операция над планом по row_id сверяет владельца: план проекта A из
     проекта B — ``PlanNotFoundError``, а из своего проекта читается."""
     factory = make_session_factory(engine_with_schema)
@@ -680,7 +682,7 @@ def test_plan_ops_by_row_id_reject_a_plan_of_another_project(engine_with_schema,
             call(session, a.plan, b.project)
 
 
-def test_critical_path_never_returns_a_foreign_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_never_returns_a_foreign_task(engine_with_schema) -> None:
     """Задача чужого проекта с plan_id нашего плана (легаси-данные) в
     критический путь не попадает. Ветка «все задачи независимы» выбирала
     исток по алфавиту среди всех задач плана — чужая с меньшим ID побеждала."""

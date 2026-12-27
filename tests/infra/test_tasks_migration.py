@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import text
 
+from cod_doc.domain.entities import TaskStatus
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -32,7 +33,7 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
@@ -92,7 +93,7 @@ def _seed_plan_with_tasks(session, statuses: list[str]) -> tuple[int, int, list[
     return plan.row_id, section.row_id, task_ids
 
 
-def test_migration_creates_tables_and_views(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_tables_and_views(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         tables = {
             r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
@@ -104,7 +105,7 @@ def test_migration_creates_tables_and_views(engine_with_schema) -> None:  # type
     assert {"section_totals", "plan_totals", "ready_tasks"} <= views
 
 
-def test_section_and_plan_totals_aggregate_correctly(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_and_plan_totals_aggregate_correctly(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -132,7 +133,7 @@ def test_section_and_plan_totals_aggregate_correctly(engine_with_schema) -> None
     assert tuple(plan_row) == (6, 3, 1)
 
 
-def test_section_totals_zero_for_empty_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_totals_zero_for_empty_section(engine_with_schema) -> None:
     """LEFT JOIN must yield (0, 0, 0) — not NULL — for a section without tasks."""
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
@@ -164,7 +165,7 @@ def test_section_totals_zero_for_empty_section(engine_with_schema) -> None:  # t
     assert tuple(row) == (0, 0, 0)
 
 
-def test_ready_tasks_excludes_blocked_pending(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_tasks_excludes_blocked_pending(engine_with_schema) -> None:
     """ready_tasks: pending tasks whose blocks-deps are all done."""
     factory = make_session_factory(engine_with_schema)
 
@@ -178,7 +179,7 @@ def test_ready_tasks_excludes_blocked_pending(engine_with_schema) -> None:  # ty
         # T3 blocks T2, but mark T3 done → T2 ready
         session.add(DependencyModel(from_task_id=t2, to_task_id=t3, kind="blocks"))
         session.flush()
-        session.get(TaskModel, t3).status = "done"
+        session.get_one(TaskModel, t3).status = TaskStatus.DONE
 
     with engine_with_schema.connect() as conn:
         ready_ids = {r[0] for r in conn.execute(text("SELECT row_id FROM ready_tasks"))}
@@ -190,7 +191,7 @@ def test_ready_tasks_excludes_blocked_pending(engine_with_schema) -> None:  # ty
     assert ready_ids == {t1, t2}
 
 
-def test_ready_tasks_ignores_non_blocks_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_tasks_ignores_non_blocks_kind(engine_with_schema) -> None:
     """A 'relates' edge to a pending task does NOT block readiness."""
     factory = make_session_factory(engine_with_schema)
 
@@ -203,7 +204,7 @@ def test_ready_tasks_ignores_non_blocks_kind(engine_with_schema) -> None:  # typ
     assert ready_ids == {t0, t1}
 
 
-def test_dependency_unique_edge(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dependency_unique_edge(engine_with_schema) -> None:
     """Same (from, to, kind) edge cannot be inserted twice."""
     from sqlalchemy.exc import IntegrityError
 

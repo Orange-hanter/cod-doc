@@ -13,12 +13,15 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import task_service
 from cod_doc.services import trace_service as traces
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -34,7 +37,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _make_task(session: Session, p: int, pl: int, s: int, tid: str) -> int:
+def _make_task(session: Session, p: ProjectId, pl: int, s: int, tid: str) -> int:
     t = task_service.create(
         session,
         project_id=p,
@@ -50,7 +53,7 @@ def _make_task(session: Session, p: int, pl: int, s: int, tid: str) -> int:
     return t.row_id
 
 
-def test_record_persists_minimal_chat_call(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_record_persists_minimal_chat_call(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -68,7 +71,7 @@ def test_record_persists_minimal_chat_call(engine_with_schema) -> None:  # type:
         assert rec.total_tokens == 162
 
 
-def test_list_for_task_returns_newest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_task_returns_newest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -82,7 +85,7 @@ def test_list_for_task_returns_newest_first(engine_with_schema) -> None:  # type
         assert [r.model for r in rows] == ["m3", "m2", "m1"]
 
 
-def test_list_excludes_other_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_excludes_other_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -97,7 +100,7 @@ def test_list_excludes_other_tasks(engine_with_schema) -> None:  # type: ignore[
         assert [r.model for r in a_rows] == ["m-A"]
 
 
-def test_record_serializes_tool_calls(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_record_serializes_tool_calls(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -106,7 +109,9 @@ def test_record_serializes_tool_calls(engine_with_schema) -> None:  # type: igno
             {"name": "task.list", "args": {"project": "demo"}},
             {"name": "doc.get", "args": {"key": "MASTER"}},
         ]
-        traces.record(session, model="m", task_id=tid, tool_calls=tool_calls, input_tokens=1)
+        traces.record(
+            session, model="m", task_id=tid, tool_calls=as_json(tool_calls), input_tokens=1
+        )
 
         [row] = traces.list_for_task(session, tid)
         assert row.tool_calls == tool_calls

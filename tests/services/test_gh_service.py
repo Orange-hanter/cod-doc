@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 
 import pytest
 
@@ -130,7 +131,7 @@ def test_missing_gh_binary_raises_gh_error(monkeypatch) -> None:
     def _boom(*_args, **_kwargs):
         raise FileNotFoundError
 
-    monkeypatch.setattr(gh_service.subprocess, "run", _boom)
+    monkeypatch.setattr(subprocess, "run", _boom)
     with pytest.raises(gh_service.GhError, match="gh"):
         gh_service.pr_changed_files(1, repo="a/b")
 

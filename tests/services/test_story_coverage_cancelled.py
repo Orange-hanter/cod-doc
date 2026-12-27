@@ -34,8 +34,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _make_task(session: Session, project_id: int, plan_id: int, sec_id: int, task_id: str) -> None:
+
+def _make_task(
+    session: Session, project_id: ProjectId, plan_id: int, sec_id: int, task_id: str
+) -> None:
     tasks.create(
         session,
         project_id=project_id,
@@ -49,7 +53,7 @@ def _make_task(session: Session, project_id: int, plan_id: int, sec_id: int, tas
     )
 
 
-def _link_task(session: Session, story_id: str, task_id: str, *, project_id: int) -> None:
+def _link_task(session: Session, story_id: str, task_id: str, *, project_id: ProjectId) -> None:
     stories.link(
         session,
         project_id=project_id,

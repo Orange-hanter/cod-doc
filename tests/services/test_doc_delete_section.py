@@ -37,8 +37,10 @@ from tests._scope import doc_project_id, only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session: Session, slug: str = "p") -> int:
+
+def _add_project(session: Session, slug: str = "p") -> ProjectId:
     from datetime import UTC, datetime
 
     now = datetime.now(UTC)
@@ -50,7 +52,7 @@ def _add_project(session: Session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def _new_doc(session: Session, project_id: int, doc_key: str = "handbook") -> Document:
+def _new_doc(session: Session, project_id: ProjectId, doc_key: str = "handbook") -> Document:
     return docs.create(
         session,
         project_id=project_id,
@@ -85,7 +87,7 @@ def _seed_three(session: Session) -> int:
     return doc.row_id
 
 
-def test_delete_section_removes_the_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_removes_the_row(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         doc_id = _seed_three(session)
@@ -109,7 +111,7 @@ def test_delete_section_removes_the_row(engine_with_schema) -> None:  # type: ig
     assert anchors == ["alpha", "gamma"]
 
 
-def test_delete_section_renumbers_the_rest(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_renumbers_the_rest(engine_with_schema) -> None:
     """`position` is an index in the document, so it must stay dense (0…n-1)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -127,7 +129,7 @@ def test_delete_section_renumbers_the_rest(engine_with_schema) -> None:  # type:
     assert [(s.anchor, s.position) for s in sections] == [("beta", 0), ("gamma", 1)]
 
 
-def test_delete_then_add_lands_at_the_end(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_then_add_lands_at_the_end(engine_with_schema) -> None:
     """The regression a hole in `position` would cause: append collides or skips."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -161,7 +163,7 @@ def test_delete_then_add_lands_at_the_end(engine_with_schema) -> None:  # type: 
     ]
 
 
-def test_delete_section_removes_the_body_from_the_rendered_document(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_removes_the_body_from_the_rendered_document(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         doc_id = _seed_three(session)
@@ -180,7 +182,7 @@ def test_delete_section_removes_the_body_from_the_rendered_document(engine_with_
     assert "Body of gamma." in body
 
 
-def test_delete_section_writes_a_revision_carrying_the_body(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_writes_a_revision_carrying_the_body(engine_with_schema) -> None:
     """ADO-040: the write leaves a trace, and the trace holds what was lost.
 
     ADO-213: the trace hangs on the living document, not on the deleted row —
@@ -215,7 +217,7 @@ def test_delete_section_writes_a_revision_carrying_the_body(engine_with_schema) 
     assert "/dev/null" in diff["diff"]
 
 
-def test_reverting_a_section_delete_is_refused_explicitly(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reverting_a_section_delete_is_refused_explicitly(engine_with_schema) -> None:
     """ADO-213: the delete revision says «not revertible» itself, not via a
     LookupError on a row that is gone."""
     factory = make_session_factory(engine_with_schema)
@@ -259,7 +261,7 @@ def _take_the_dead_id(session: Session, new_id: int | None, dead_id: int | None)
 
 
 def test_old_revision_of_a_deleted_section_never_reverts_onto_its_successor(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """ai-review #85 (major): `section.row_id` has no AUTOINCREMENT.
 
@@ -319,7 +321,7 @@ def test_old_revision_of_a_deleted_section_never_reverts_onto_its_successor(
     assert bodies["delta"] == "Body of delta."
 
 
-def test_delete_section_emits_an_activity_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_emits_an_activity_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         doc_id = _seed_three(session)
@@ -343,7 +345,7 @@ def test_delete_section_emits_an_activity_event(engine_with_schema) -> None:  # 
     assert event.payload["position"] == 1
 
 
-def test_delete_section_rejects_an_unknown_anchor(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_rejects_an_unknown_anchor(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         doc_id = _seed_three(session)
@@ -357,7 +359,7 @@ def test_delete_section_rejects_an_unknown_anchor(engine_with_schema) -> None:  
             )
 
 
-def test_delete_section_rejects_an_unknown_document(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_rejects_an_unknown_document(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_three(session)
@@ -371,7 +373,7 @@ def test_delete_section_rejects_an_unknown_document(engine_with_schema) -> None:
             )
 
 
-def test_delete_section_takes_its_links_with_it(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_takes_its_links_with_it(engine_with_schema) -> None:
     """Parsed link rows hang off the section; leaving them would orphan them."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -402,7 +404,7 @@ def test_delete_section_takes_its_links_with_it(engine_with_schema) -> None:  # 
         assert session.execute(select(LinkModel)).scalars().all() == []
 
 
-def test_unlabelled_section_revision_is_not_reverted_blindly(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unlabelled_section_revision_is_not_reverted_blindly(engine_with_schema) -> None:
     """ai-review #85 (major): сторож пропускал ревизии без метки `section:…#…`.
 
     Без метки принадлежность ревизии секции не доказать, а откат патчит строку
@@ -445,7 +447,7 @@ def test_unlabelled_section_revision_is_not_reverted_blindly(engine_with_schema)
     assert body == "Body of beta."
 
 
-def test_label_in_the_section_body_does_not_pass_for_the_header(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_label_in_the_section_body_does_not_pass_for_the_header(engine_with_schema) -> None:
     """ai-review #85 (major): сторож искал метку по всему diff.
 
     Правка gamma, в теле которой упомянута `section:handbook#delta`, после

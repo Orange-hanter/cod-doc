@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 _TOOL = "project_repair"
 _PROJECT = "reptool"
 
@@ -105,7 +107,7 @@ def _alpha_drift(session: Session, root: Path) -> DriftStatus:
     return projection_service.detect_drift(session, doc.row_id, root_path=root).status
 
 
-def _project_id(session: Session) -> int:
+def _project_id(session: Session) -> ProjectId:
     from cod_doc.infra.repositories import ProjectRepository
 
     row = ProjectRepository(session).get_by_slug(_PROJECT)
@@ -152,7 +154,7 @@ def test_signature_defaults() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_dry_run_default_writes_nothing(project) -> None:  # type: ignore[no-untyped-def]
+def test_dry_run_default_writes_nothing(project) -> None:
     """Вызов без аргументов, кроме `project`, не трогает ни диск, ни БД."""
     factory, root = project
     _seed_edited_in_place(root)
@@ -172,7 +174,7 @@ def test_dry_run_default_writes_nothing(project) -> None:  # type: ignore[no-unt
         assert _alpha_drift(session, root) is DriftStatus.EDITED_IN_PLACE
 
 
-def test_explicit_dry_run_false_repairs(project) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_dry_run_false_repairs(project) -> None:
     """Починка происходит только по явному `dry_run=false`."""
     factory, root = project
     _seed_edited_in_place(root)
@@ -199,7 +201,7 @@ def test_explicit_dry_run_false_repairs(project) -> None:  # type: ignore[no-unt
 # --------------------------------------------------------------------------- #
 
 
-def test_payload_matches_repair_result_as_dict(project) -> None:  # type: ignore[no-untyped-def]
+def test_payload_matches_repair_result_as_dict(project) -> None:
     """Тул не изобретает свою форму — отдаёт `RepairResult.as_dict()`."""
     factory, root = project
     _seed_edited_in_place(root)
@@ -219,7 +221,7 @@ def test_payload_matches_repair_result_as_dict(project) -> None:  # type: ignore
     assert payload == expected
 
 
-def test_payload_survives_json_dumps(project) -> None:  # type: ignore[no-untyped-def]
+def test_payload_survives_json_dumps(project) -> None:
     """Ни Path, ни datetime наружу: иначе вызов падал бы на транспорте."""
     _seed_edited_in_place(root=project[1])
 

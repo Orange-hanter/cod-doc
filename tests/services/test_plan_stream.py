@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
@@ -40,11 +42,11 @@ def journal(s: Session) -> tuple[int, int]:
     )
 
 
-def ensure(s: Session, pid: int, key: str) -> Any:
+def ensure(s: Session, pid: ProjectId, key: str) -> Any:
     return plan_service.ensure_module_section(s, project_id=pid, module_key=key, author=AUTHOR)
 
 
-def add_task(s: Session, pid: int, section: Any, title: str) -> str:
+def add_task(s: Session, pid: ProjectId, section: Any, title: str) -> str:
     return task_service.create(
         s, project_id=pid, plan_id=section.plan_id, section_id=section.row_id, title=title,
         type=TaskType.CHORE, priority=Priority.LOW, author=AUTHOR,
@@ -55,7 +57,7 @@ def section_of(s: Session, task_id: str) -> int:
     return s.scalars(select(TaskModel.section_id).where(TaskModel.task_id == task_id)).one()
 
 
-def test_ensure_is_idempotent(proj: tuple[Session, int]) -> None:
+def test_ensure_is_idempotent(proj: tuple[Session, ProjectId]) -> None:
     s, pid = proj
     before = journal(s)
     section = ensure(s, pid, "stock")
@@ -73,7 +75,7 @@ def test_ensure_is_idempotent(proj: tuple[Session, int]) -> None:
     assert add_task(s, pid, section, "x") == "WRK-001"
 
 
-def test_unknown_module_writes_nothing(proj: tuple[Session, int]) -> None:
+def test_unknown_module_writes_nothing(proj: tuple[Session, ProjectId]) -> None:
     s, pid = proj
     before = journal(s)
     with pytest.raises(UnknownModuleError, match="'nope'"):
@@ -82,7 +84,7 @@ def test_unknown_module_writes_nothing(proj: tuple[Session, int]) -> None:
     assert journal(s) == before
 
 
-def test_user_plan_is_reused_and_letters_go_past_z(proj: tuple[Session, int]) -> None:
+def test_user_plan_is_reused_and_letters_go_past_z(proj: tuple[Session, ProjectId]) -> None:
     s, pid = proj
     own = plan_service.create_plan(
         s, project_id=pid, scope="stream", principle="мой", author=AUTHOR, id_prefix="OWN"
@@ -99,7 +101,7 @@ def test_user_plan_is_reused_and_letters_go_past_z(proj: tuple[Session, int]) ->
     assert (plan.principle, plan.id_prefix) == ("мой", "OWN")
 
 
-def test_merge_moves_tasks_of_every_status(proj: tuple[Session, int]) -> None:
+def test_merge_moves_tasks_of_every_status(proj: tuple[Session, ProjectId]) -> None:
     s, pid = proj
     source = ensure(s, pid, "stock")
     todo, done = add_task(s, pid, source, "a"), add_task(s, pid, source, "b")
@@ -112,7 +114,7 @@ def test_merge_moves_tasks_of_every_status(proj: tuple[Session, int]) -> None:
     assert [r.row_id for r in s.scalars(select(PlanSectionModel))] == [target.row_id]
 
 
-def test_merge_without_tasks_opens_no_target_section(proj: tuple[Session, int]) -> None:
+def test_merge_without_tasks_opens_no_target_section(proj: tuple[Session, ProjectId]) -> None:
     s, pid = proj
     ensure(s, pid, "stock")
     story_service.merge_sections(
@@ -121,7 +123,9 @@ def test_merge_without_tasks_opens_no_target_section(proj: tuple[Session, int]) 
     assert list(s.scalars(select(PlanSectionModel))) == []
 
 
-def test_delete_module_is_refused_while_its_section_has_tasks(proj: tuple[Session, int]) -> None:
+def test_delete_module_is_refused_while_its_section_has_tasks(
+    proj: tuple[Session, ProjectId],
+) -> None:
     s, pid = proj
     section = ensure(s, pid, "stock")
     for title in ("a", "b"):
@@ -138,7 +142,7 @@ def test_delete_module_is_refused_while_its_section_has_tasks(proj: tuple[Sessio
     assert [r.row_id for r in s.scalars(select(PlanSectionModel))] == [section.row_id]
 
 
-def test_two_bound_sections_left_by_a_sync_are_both_merged(proj: tuple[Session, int]) -> None:
+def test_two_bound_sections_left_by_a_sync_are_both_merged(proj: tuple[Session, ProjectId]) -> None:
     """Две реплики завели секцию одному модулю: после pull их две, и обе — модуля."""
     s, pid = proj
     first = ensure(s, pid, "stock")

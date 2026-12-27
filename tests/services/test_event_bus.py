@@ -63,7 +63,7 @@ async def test_emit_inside_async_context_is_noop_for_no_subscribers() -> None:
 # ── COD-072: queue_emit defers until commit ────────────────────────────
 
 
-async def test_queue_emit_fires_only_after_commit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+async def test_queue_emit_fires_only_after_commit(engine_with_schema) -> None:
     """queue_emit accumulates events; after_commit listener flushes them."""
     from sqlalchemy.orm import Session as _Session
 
@@ -98,7 +98,7 @@ async def test_publish_does_not_leak_into_unsubscribed_queue() -> None:
     assert queue.empty()
 
 
-async def test_queue_emit_drops_events_on_rollback(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+async def test_queue_emit_drops_events_on_rollback(engine_with_schema) -> None:
     """A rolled-back transaction must NOT push any event to subscribers."""
     from sqlalchemy.orm import Session as _Session
 

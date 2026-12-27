@@ -13,7 +13,7 @@ def _get_tool(name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-async def test_tools_diff_missing_snapshot_returns_hint(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+async def test_tools_diff_missing_snapshot_returns_hint(tmp_path: Path, monkeypatch) -> None:
     # Use a name that surely doesn't exist on disk.
     diff = _get_tool("tools_diff")
     result = await diff(since="this-snapshot-does-not-exist-9999")
@@ -21,7 +21,7 @@ async def test_tools_diff_missing_snapshot_returns_hint(tmp_path: Path, monkeypa
     assert "hint" in result
 
 
-async def test_tools_diff_against_fresh_snapshot_is_empty(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+async def test_tools_diff_against_fresh_snapshot_is_empty(tmp_path: Path, monkeypatch) -> None:
     # Take a snapshot of *current* catalog into a tmp dir, then patch the
     # tool's lookup path. (We monkeypatch via the env-aware approach by
     # writing into .cod-doc/tool_snapshots/ which is the default dir the

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType
+from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -25,8 +25,10 @@ from tests.services.test_task_move_to_section import _task as _mv_task
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -46,7 +48,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
 
 def _task(
     session: Session,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     sec_id: int,
     task_id: str = "PLN-001",
@@ -67,7 +69,7 @@ def _task(
     )
 
 
-def test_create_persists_task_with_todo_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_persists_task_with_todo_status(engine_with_schema) -> None:
     """ADO-156: задача рождается в каноническом `todo`, а не в легаси `pending`."""
     factory = make_session_factory(engine_with_schema)
 
@@ -85,13 +87,13 @@ def test_create_persists_task_with_todo_status(engine_with_schema) -> None:  # t
         assert loaded.priority == Priority.MEDIUM
 
 
-def test_create_writes_initial_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_writes_initial_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
         task = _task(session, p, pl, s)
-        history = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)
+        history = rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)
 
         assert len(history) == 1
         assert history[0].parent_revision_id is None
@@ -99,7 +101,7 @@ def test_create_writes_initial_revision(engine_with_schema) -> None:  # type: ig
         assert payload["op"] == "create"
 
 
-def test_create_auto_generates_task_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_auto_generates_task_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -130,7 +132,7 @@ def test_create_auto_generates_task_id(engine_with_schema) -> None:  # type: ign
         assert t2.task_id == "PLN-002"
 
 
-def test_create_without_task_id_and_prefix_derives_prefix_from_scope(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_without_task_id_and_prefix_derives_prefix_from_scope(engine_with_schema) -> None:
     """AFT-011: без task_id и id_prefix префикс выводится из scope плана.
 
     Сид — план `p-plan` без задач: первые три буквы scope → `PPL`.
@@ -152,7 +154,7 @@ def test_create_without_task_id_and_prefix_derives_prefix_from_scope(engine_with
         assert task.task_id == "PPL-001"
 
 
-def test_create_rejects_invalid_task_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_invalid_task_id(engine_with_schema) -> None:
     from cod_doc.services import validation as v
 
     factory = make_session_factory(engine_with_schema)
@@ -173,7 +175,7 @@ def test_create_rejects_invalid_task_id(engine_with_schema) -> None:  # type: ig
         assert exc.value.code == "TP-001"
 
 
-def test_create_rejects_invalid_id_prefix(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_invalid_id_prefix(engine_with_schema) -> None:
     from cod_doc.services import validation as v
 
     factory = make_session_factory(engine_with_schema)
@@ -194,7 +196,7 @@ def test_create_rejects_invalid_id_prefix(engine_with_schema) -> None:  # type: 
         assert exc.value.code == "TP-002"
 
 
-def test_create_with_affected_files(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_affected_files(engine_with_schema) -> None:
     from sqlalchemy import select as _select
 
     from cod_doc.infra.models import AffectedFileModel
@@ -224,7 +226,7 @@ def test_create_with_affected_files(engine_with_schema) -> None:  # type: ignore
 # --------------------------------------------------------------------------- #
 
 
-def test_create_with_blocked_by_persists_dependency_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_blocked_by_persists_dependency_rows(engine_with_schema) -> None:
     """blocked_by → dependency rows (kind='blocks', from=new → to=blocker)."""
     from sqlalchemy import select as _select
 
@@ -256,7 +258,7 @@ def test_create_with_blocked_by_persists_dependency_rows(engine_with_schema) -> 
         ]
 
 
-def test_create_with_unknown_blocked_by_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_unknown_blocked_by_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -273,7 +275,7 @@ def test_create_with_unknown_blocked_by_raises(engine_with_schema) -> None:  # t
         assert "DOES-999" in str(exc.value)
 
 
-def test_create_with_story_id_creates_story_link(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_story_id_creates_story_link(engine_with_schema) -> None:
     """story_id → story_link row (story → to_kind='task', relation='implemented_by')."""
     from sqlalchemy import select as _select
 
@@ -316,7 +318,7 @@ def test_create_with_story_id_creates_story_link(engine_with_schema) -> None:  #
         assert link.relation == "implemented_by"
 
 
-def test_create_with_unknown_story_id_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_unknown_story_id_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -333,7 +335,7 @@ def test_create_with_unknown_story_id_raises(engine_with_schema) -> None:  # typ
         assert "US-DOES-NOT-EXIST" in str(exc.value)
 
 
-def test_plan_ready_excludes_tasks_with_unfinished_blockers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ready_excludes_tasks_with_unfinished_blockers(engine_with_schema) -> None:
     """After PCA-902 fix: plan.ready honours dependency edges from blocked_by."""
     from cod_doc.services import plan_service
 
@@ -357,7 +359,7 @@ def test_plan_ready_excludes_tasks_with_unfinished_blockers(engine_with_schema) 
         assert "MY-002" not in ready_ids
 
 
-def _second_plan(session: Session, project_id: int, scope: str) -> tuple[int, int]:
+def _second_plan(session: Session, project_id: ProjectId, scope: str) -> tuple[int, int]:
     """Ещё один план в ТОМ ЖЕ проекте."""
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=scope, created=now, last_updated=now)
@@ -369,7 +371,7 @@ def _second_plan(session: Session, project_id: int, scope: str) -> tuple[int, in
     return plan.row_id, sec.row_id
 
 
-def test_auto_id_counts_across_the_whole_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_auto_id_counts_across_the_whole_project(engine_with_schema) -> None:
     """ADO-177: нумерация обязана идти по проекту, а не по плану.
 
     `task_id` уникален по `(project_id, task_id)`. Пока максимум искался
@@ -412,7 +414,7 @@ def test_auto_id_counts_across_the_whole_project(engine_with_schema) -> None:  #
         )
 
 
-def test_auto_id_is_isolated_between_projects(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_auto_id_is_isolated_between_projects(engine_with_schema) -> None:
     """Расширили скоуп до проекта — но не дальше: соседний проект не влияет."""
     factory = make_session_factory(engine_with_schema)
 
@@ -455,7 +457,7 @@ def test_auto_id_is_isolated_between_projects(engine_with_schema) -> None:  # ty
 
 def test_create_rejects_plan_of_another_project_and_section_of_another_plan(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """AFT-022: ``plan_id``/``section_id`` — независимые FK; принадлежность сверяется."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

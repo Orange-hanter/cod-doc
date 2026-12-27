@@ -21,7 +21,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import cod_doc.infra.models.link_suggestions  # noqa: F401 — в metadata, как у apply
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, Sensitivity, TaskType
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    Priority,
+    Sensitivity,
+    TaskType,
+    saved_row_id,
+)
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_registry as reg
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
@@ -47,6 +54,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine, Table
     from sqlalchemy.orm import sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:dakh"
 SLUG = "demo"
 
@@ -57,7 +66,7 @@ class Replica:
     sf: sessionmaker[Session]
     engine: Engine
     db_path: Path
-    project_id: int
+    project_id: ProjectId
     plan_id: int
     section_id: int
 
@@ -188,7 +197,7 @@ def make_doc(r: Replica, doc_key: str, sections: dict[str, str]) -> None:
             doc_service.add_section(
                 s,
                 project_id=r.project_id,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor=anchor,
                 heading=anchor.title(),
                 level=2,

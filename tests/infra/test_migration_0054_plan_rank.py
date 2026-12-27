@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from cod_doc.domain.ids import ProjectId
 from tests._alembic import run_alembic
 from tests.infra.test_migration_0049_preserves_data import (
     _counts,
@@ -31,12 +32,16 @@ from tests.infra.test_migration_0049_preserves_data import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+
 _THIS = "0054_plan_rank"
 _PREVIOUS = _down_revision(_THIS)
 
 #: Проект → ожидаемый порядок row_id планов. Литерал из сида, а не тот же SQL,
 #: что у миграции.
-_EXPECTED: dict[int, list[int]] = {1: [3, 1, 4, 2], 2: [6, 5]}
+_EXPECTED: dict[ProjectId, list[int]] = {
+    ProjectId(1): [3, 1, 4, 2],
+    ProjectId(2): [6, 5],
+}
 
 
 def _seed_plans(db_path: Path) -> None:
@@ -90,7 +95,7 @@ def upgraded(tmp_path: Path) -> tuple[Path, dict[str, int]]:
     return db_path, seeded
 
 
-def _order(db_path: Path, project_id: int) -> list[int]:
+def _order(db_path: Path, project_id: ProjectId) -> list[int]:
     conn = sqlite3.connect(db_path)
     try:
         return [

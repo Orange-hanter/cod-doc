@@ -24,6 +24,7 @@ from cod_doc.infra.models import SectionModel, SyncOpModel
 from cod_doc.infra.models.link_suggestions import LinkSuggestionModel
 from cod_doc.services.link_service import semantic
 from cod_doc.services.sync_service import digest, pull, push
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ def chroma(monkeypatch: pytest.MonkeyPatch) -> Config:
     monkeypatch.setattr(reindex, "get_collection", lambda *_a, **_k: _Collection())
     monkeypatch.setattr(embeddings, "settings_from_config", lambda _cfg: None)
     config: Any = SimpleNamespace(chroma_path="unused")
-    return config  # type: ignore[no-any-return]
+    return config
 
 
 @pytest.fixture
@@ -92,8 +93,8 @@ def _source_section(rep: r.Replica) -> int:
 def _suggest(rep: r.Replica, config: Config) -> list[dict[str, Any]]:
     """Пересчёт подсказок секции-источника на реплике."""
     with transactional(rep.sf) as s:
-        return semantic.suggest_for_section(
-            s, _source_section(rep), config, project_id=rep.project_id
+        return as_json(
+            semantic.suggest_for_section(s, _source_section(rep), config, project_id=rep.project_id)
         )
 
 
@@ -121,7 +122,7 @@ def _decide(rep: r.Replica, state: str) -> None:
 
 def _pending(rep: r.Replica) -> list[dict[str, Any]]:
     with transactional(rep.sf, commit=False) as s:
-        return semantic.list_suggestions(s, project_id=rep.project_id, state="pending")
+        return as_json(semantic.list_suggestions(s, project_id=rep.project_id, state="pending"))
 
 
 def test_rejection_rides_by_key_and_does_not_resurface_after_recompute(pair, chroma) -> None:

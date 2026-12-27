@@ -15,6 +15,7 @@ import hashlib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_service as docs
@@ -67,7 +68,7 @@ def _sha(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     model = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     model.created = now
@@ -105,7 +106,7 @@ def _accepted_document(session: Session, root_path: Path, *, file_text: str, db_
     return doc_id
 
 
-def test_orphan_section_is_reported_under_in_sync(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_orphan_section_is_reported_under_in_sync(engine_with_schema, tmp_path: Path) -> None:
     """The whole point: `in_sync` and an orphaned section at the same time."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -118,7 +119,7 @@ def test_orphan_section_is_reported_under_in_sync(engine_with_schema, tmp_path: 
     assert report.orphan_sections == ("context-map",)
 
 
-def test_no_orphans_when_the_file_carries_every_section(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_no_orphans_when_the_file_carries_every_section(engine_with_schema, tmp_path: Path) -> None:
     """The signal has to stay rare — a matching file reports nothing."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -130,7 +131,7 @@ def test_no_orphans_when_the_file_carries_every_section(engine_with_schema, tmp_
     assert report.orphan_sections == ()
 
 
-def test_a_section_only_the_file_has_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_a_section_only_the_file_has_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:
     """Direction matters: the DB missing a heading is a pending import, not this."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -142,7 +143,7 @@ def test_a_section_only_the_file_has_is_not_an_orphan(engine_with_schema, tmp_pa
     assert report.orphan_sections == ()
 
 
-def test_db_authored_deeper_section_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_db_authored_deeper_section_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:
     """Level 2 only — the file never had a way to carry an `###` section."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -165,7 +166,7 @@ def test_db_authored_deeper_section_is_not_an_orphan(engine_with_schema, tmp_pat
     assert report.orphan_sections == ()
 
 
-def test_a_missing_file_reports_no_orphans(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_a_missing_file_reports_no_orphans(engine_with_schema, tmp_path: Path) -> None:
     """No file, nothing to compare against — `missing` already says it all."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -181,14 +182,14 @@ def test_a_missing_file_reports_no_orphans(engine_with_schema, tmp_path: Path) -
 
 def test_project_drift_counts_orphans_and_lists_the_document(
     engine_with_schema, tmp_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """An `in_sync` document with an orphan still has to reach `issues`."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
     root.mkdir()
     with transactional(factory) as session:
         _accepted_document(session, root, file_text=ONE_SECTION, db_text=TWO_SECTIONS)
-        report = proj.detect_project_drift(session, 1, root_path=root)
+        report = proj.detect_project_drift(session, ProjectId(1), root_path=root)
 
     assert report.counts[ORPHAN_SECTION_COUNT_KEY] == 1
     assert [item.doc_key for item in report.issues] == ["master"]
@@ -196,7 +197,7 @@ def test_project_drift_counts_orphans_and_lists_the_document(
     assert report.issues[0].report.orphan_sections == ("context-map",)
 
 
-def test_replace_import_clears_the_orphan_signal(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_replace_import_clears_the_orphan_signal(engine_with_schema, tmp_path: Path) -> None:
     """The cure the CLI points at actually works."""
     factory = make_session_factory(engine_with_schema)
     root = tmp_path / "repo"
@@ -205,7 +206,7 @@ def test_replace_import_clears_the_orphan_signal(engine_with_schema, tmp_path: P
         doc_id = _accepted_document(session, root, file_text=ONE_SECTION, db_text=TWO_SECTIONS)
         proj.import_document(
             session,
-            1,
+            ProjectId(1),
             root / "master.md",
             author="human:test",
             root_path=root,
@@ -240,7 +241,7 @@ Scenario body.
 """
 
 
-def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema, tmp_path: Path) -> None:
     """ADO-213: the heading is right there in the file — the section is not gone.
 
     Identity was the stored anchor against the anchor `_slugify` re-derives
@@ -271,7 +272,7 @@ def test_a_hand_authored_anchor_is_not_an_orphan(engine_with_schema, tmp_path: P
     assert report.orphan_sections == ()
 
 
-def test_a_heading_the_file_really_dropped_is_still_an_orphan(  # type: ignore[no-untyped-def]
+def test_a_heading_the_file_really_dropped_is_still_an_orphan(
     engine_with_schema, tmp_path: Path
 ) -> None:
     """The heading fallback must not blunt the signal it is guarding."""

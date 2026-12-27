@@ -18,6 +18,7 @@ from cod_doc.services import (
     story_service,
 )
 from cod_doc.services.story_service import StoryPersonasError
+from tests._json import as_json
 from tests.services.test_relation_service import W
 
 if TYPE_CHECKING:
@@ -82,7 +83,7 @@ def test_role_labels_from_edges(w: W) -> None:
 def test_story_without_edges_has_empty_label(bare: W) -> None:
     """PER-015: отката на текст колонки нет — подпись пуста."""
     roles = story_service.role_labels(bare.s, project_id=bare.pid, stories=_stories(bare))
-    assert roles["US-007"] == {"persona": "", "acted_by": [], "concerns": []}
+    assert as_json(roles)["US-007"] == {"persona": "", "acted_by": [], "concerns": []}
 
 
 @pytest.mark.parametrize("name", ["staff", "Сотрудник", "персонал"])
@@ -102,7 +103,7 @@ def test_list_filter_unknown_role_suggests(w: W) -> None:
 
 
 def test_context_story_card_shows_both_roles(w: W) -> None:
-    out = context_service.context_get(w.s, w.pid, "story", "US-064")
+    out = as_json(context_service.context_get(w.s, w.pid, "story", "US-064"))
     card = out["target_summary"]
     assert card["persona"] == "Управляющий"
     assert [p["title"] for p in card["acted_by"]] == ["Управляющий"]
@@ -119,7 +120,7 @@ def test_context_l1_linked_story_shows_both_roles(w: W) -> None:
         relation=StoryRelation.IMPLEMENTED_BY,
         author=AUTHOR,
     )
-    out = context_service.context_get(w.s, w.pid, "task", "ADO-001")
+    out = as_json(context_service.context_get(w.s, w.pid, "task", "ADO-001"))
     (entry,) = out["related"]["stories"]
     assert [p["key"] for p in entry["acted_by"]] == ["venue-manager"]
     assert [p["key"] for p in entry["concerns"]] == ["staff"]

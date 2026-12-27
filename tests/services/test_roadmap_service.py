@@ -49,7 +49,7 @@ ROADMAP_PY = Path(__file__).resolve().parents[2] / "cod_doc" / "domain" / "roadm
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 

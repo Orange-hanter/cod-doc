@@ -29,6 +29,9 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
 _PREVIOUS = "0040_document_status_resolved_done"
 _AUTHOR = "human:test"
 
@@ -43,7 +46,7 @@ def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _seed(session: Session) -> tuple[int, int, int]:
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     project.created = now
@@ -67,7 +70,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
 
 def _make(
     session: Session,
-    ids: tuple[int, int, int],
+    ids: tuple[ProjectId, int, int],
     task_id: str,
     *,
     blocked_by: list[str] | None = None,
@@ -103,7 +106,7 @@ def _status(engine: Engine, task_id: str) -> str:
     return str(row[0])
 
 
-def _two_todo_tasks(engine: Engine) -> int:
+def _two_todo_tasks(engine: Engine) -> ProjectId:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         ids = _seed(session)

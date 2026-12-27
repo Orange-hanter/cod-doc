@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from cod_doc.cli import main
 from cod_doc.config import Config
+from cod_doc.domain.entities import AssistSessionStatus
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.infra.repositories import ProjectRepository
@@ -22,6 +23,8 @@ from cod_doc.services.assist_service import TargetRef, policy, sessions, store
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+
+    from cod_doc.domain.ids import ProjectId
 
 LOCAL = policy.Caller("human:alice", None, frozenset())
 
@@ -58,7 +61,7 @@ def tool(name: str) -> Callable[..., Any]:
     return fn
 
 
-def with_db(fn: Callable[[Any, int], Any]) -> Any:
+def with_db(fn: Callable[[Any, ProjectId], Any]) -> Any:
     """``fn(session, project_id)`` в транзакции проекта ``demo``."""
     entry = Config.load().get_project("demo")
     assert entry is not None
@@ -78,13 +81,13 @@ def project_uid() -> str:
     )
 
 
-def closed_assist_session(s: Any, pid: int) -> None:
+def closed_assist_session(s: Any, pid: ProjectId) -> None:
     """Закрытая сессия с итогом мимо индекса: индексирует её проверяемый путь."""
     row = store.create_session(
         s, pid, kind="question", ref="Q-900", uid=None, lens="question", author="human:alice",
         title="Q-900", context=[], now=datetime.now(UTC),
     )  # fmt: skip
-    row.status, row.summary = "closed", "ротация ключей решена через KMS"
+    row.status, row.summary = AssistSessionStatus.CLOSED, "ротация ключей решена через KMS"
 
 
 def open_session(ref: str = "question:Q-001") -> str:
@@ -105,7 +108,7 @@ def say(
 ) -> None:
     """Реплика ``kind`` в ленту сессии ``sid`` с временем ``at``."""
 
-    def add(s: Any, pid: int) -> None:
+    def add(s: Any, pid: ProjectId) -> None:
         row = store.session_by_id(s, pid, sid)
         assert row is not None
         store.append_message(

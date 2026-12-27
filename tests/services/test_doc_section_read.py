@@ -14,6 +14,7 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel, RevisionModel, SectionModel
 from cod_doc.services import doc_service as docs
 from cod_doc.services import revision_service as rev
+from tests._json import as_json
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -22,9 +23,11 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 class Seed(NamedTuple):
-    project_id: int
+    project_id: ProjectId
     doc_id: int
     section_ids: dict[str, int]
     # revision_id последней записи каждой секции, снятый сразу после записи.
@@ -139,14 +142,14 @@ def _capture_sql(engine: Engine) -> Iterator[list[str]]:
 
 
 def _read(
-    engine: Engine, doc_id: int, anchors: list[str], *, project_id: int
+    engine: Engine, doc_id: int, anchors: list[str], *, project_id: ProjectId
 ) -> list[dict[str, Any]]:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
-        return docs.read_sections(session, doc_id, anchors, project_id=project_id)
+        return as_json(docs.read_sections(session, doc_id, anchors, project_id=project_id))
 
 
-def test_read_one_section_returns_contract_keys(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_read_one_section_returns_contract_keys(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     result = _read(engine_with_schema, seed.doc_id, ["beta"], project_id=seed.project_id)
     assert len(result) == 1
@@ -165,7 +168,7 @@ def test_read_one_section_returns_contract_keys(engine_with_schema) -> None:  # 
     assert result[0]["content_hash"] == docs.content_hash("BODY-BETA")
 
 
-def test_read_many_sections_keeps_request_order(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_read_many_sections_keeps_request_order(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     result = _read(
         engine_with_schema, seed.doc_id, ["gamma", "alpha", "gamma"], project_id=seed.project_id
@@ -174,7 +177,7 @@ def test_read_many_sections_keeps_request_order(engine_with_schema) -> None:  # 
     assert [r["body"] for r in result] == ["BODY-GAMMA", "BODY-ALPHA-V2"]
 
 
-def test_head_revision_id_after_patch(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_head_revision_id_after_patch(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     result = _read(
         engine_with_schema,
@@ -205,7 +208,7 @@ def test_head_revision_id_after_patch(engine_with_schema) -> None:  # type: igno
         )
 
 
-def test_unknown_anchor_is_structured_miss(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_anchor_is_structured_miss(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     result = _read(engine_with_schema, seed.doc_id, ["alpha", "nope"], project_id=seed.project_id)
     assert len(result) == 2
@@ -221,7 +224,7 @@ def test_unknown_anchor_is_structured_miss(engine_with_schema) -> None:  # type:
     assert "spec" in miss["hint"]
 
 
-def test_read_does_not_load_other_bodies(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_read_does_not_load_other_bodies(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     with _capture_sql(engine_with_schema) as statements:
         result = _read(engine_with_schema, seed.doc_id, ["beta"], project_id=seed.project_id)
@@ -236,7 +239,7 @@ def test_read_does_not_load_other_bodies(engine_with_schema) -> None:  # type: i
     assert not any("ORDER BY section.position" in s for s in statements)
 
 
-def test_empty_anchors_and_missing_doc_raise(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_empty_anchors_and_missing_doc_raise(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     with pytest.raises(ValueError, match="anchors"):
         _read(engine_with_schema, seed.doc_id, [], project_id=seed.project_id)
@@ -244,7 +247,7 @@ def test_empty_anchors_and_missing_doc_raise(engine_with_schema) -> None:  # typ
         _read(engine_with_schema, 999999, ["alpha"], project_id=seed.project_id)
 
 
-def test_heads_for_entities_batch(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heads_for_entities_batch(engine_with_schema) -> None:
     seed = _seed(engine_with_schema)
     ids = [seed.section_ids["alpha"], seed.section_ids["beta"], seed.section_ids["delta"]]
     factory = make_session_factory(engine_with_schema)
@@ -263,7 +266,7 @@ def test_heads_for_entities_batch(engine_with_schema) -> None:  # type: ignore[n
         assert statements == []
 
 
-def test_read_sections_of_another_projects_document_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_read_sections_of_another_projects_document_is_not_found(engine_with_schema) -> None:
     """AFT-023: document_id — row_id на всю БД; документ чужого проекта читается
     как отсутствующий, тела его секций не отдаются."""
     seed = _seed(engine_with_schema)

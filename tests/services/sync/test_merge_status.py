@@ -25,6 +25,7 @@ from cod_doc.infra.models import TaskModel
 from cod_doc.services import checkout_service
 from cod_doc.services.sync_service import conflicts, merge, status_merge
 from cod_doc.services.task_status_machine import ALLOWED_TRANSITIONS
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 from tests.services.sync import _two_orders as t
 
@@ -46,7 +47,7 @@ def _set_status(rep: r.Replica, status: str) -> None:
     with transactional(rep.sf) as s:
         cap.set_author(s, r.AUTHOR)
         row = s.scalars(select(TaskModel).where(TaskModel.task_id == TASK)).one()
-        row.status = status
+        row.status = as_json(status)
 
 
 def _task(rep: r.Replica) -> TaskModel:

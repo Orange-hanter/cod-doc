@@ -18,13 +18,16 @@ from cod_doc.infra.models import (
 from cod_doc.infra.repositories import UserStoryRepository
 from cod_doc.services import checkout_service, heartbeat_service, task_service
 from cod_doc.services.heartbeat_service import PAYLOAD_BUDGET_BYTES
+from tests._json import as_json
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="hb-proj", title="Heartbeat Proj", root_path="/tmp/hb", config_json={})
     proj.created = now
@@ -42,7 +45,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _create_task(session, p, pl, s, **kw):  # type: ignore[no-untyped-def]
+def _create_task(session, p, pl, s, **kw):
     return task_service.create(
         session,
         project_id=p,
@@ -60,13 +63,15 @@ def _create_task(session, p, pl, s, **kw):  # type: ignore[no-untyped-def]
 # --------------------------------------------------------------------------- #
 
 
-def test_heartbeat_returns_full_shape_for_pending_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_returns_full_shape_for_pending_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
         _create_task(session, p, pl, s, task_id="HB-001", title="t")
-        ctx = heartbeat_service.heartbeat_context(
-            session, project_id=sole_project_id(session), task_id="HB-001"
+        ctx = as_json(
+            heartbeat_service.heartbeat_context(
+                session, project_id=sole_project_id(session), task_id="HB-001"
+            )
         )
 
     assert set(ctx.keys()) == {
@@ -90,7 +95,7 @@ def test_heartbeat_returns_full_shape_for_pending_task(engine_with_schema) -> No
     assert ctx["active_skills_hint"] == ["orchestrator"]
 
 
-def test_heartbeat_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _pl, _s = _seed_plan(session)
@@ -103,7 +108,7 @@ def test_heartbeat_unknown_task_raises(engine_with_schema) -> None:  # type: ign
 # --------------------------------------------------------------------------- #
 
 
-def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> None:
     """≤ 4 KB JSON-encoded for a representative task with story + a few blockers."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -129,8 +134,10 @@ def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> Non
             blocked_by=["HB-010", "HB-020"],
             story_id="US-HB",
         )
-        ctx = heartbeat_service.heartbeat_context(
-            session, project_id=sole_project_id(session), task_id="HB-030"
+        ctx = as_json(
+            heartbeat_service.heartbeat_context(
+                session, project_id=sole_project_id(session), task_id="HB-030"
+            )
         )
 
     encoded = json.dumps(ctx, ensure_ascii=False).encode("utf-8")
@@ -139,7 +146,7 @@ def test_heartbeat_payload_under_4kb_for_typical_task(engine_with_schema) -> Non
     assert ctx["ancestry"]["story"]["id"] == "US-HB"
 
 
-def test_next_action_ignores_closed_blockers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_next_action_ignores_closed_blockers(engine_with_schema) -> None:
     """WRK-013: ждать советуем только незакрытый блокер; ``done`` и ``cancelled`` — закрыты."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -177,7 +184,7 @@ def test_next_action_ignores_closed_blockers(engine_with_schema) -> None:  # typ
         assert guess().startswith("continue")
 
 
-def test_heartbeat_trims_long_titles(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_trims_long_titles(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     long_title = "x" * 500
     with transactional(factory) as session:
@@ -196,7 +203,7 @@ def test_heartbeat_trims_long_titles(engine_with_schema) -> None:  # type: ignor
 # --------------------------------------------------------------------------- #
 
 
-def test_heartbeat_no_cursor_returns_empty_recent_changes(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_no_cursor_returns_empty_recent_changes(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -220,7 +227,7 @@ def test_heartbeat_no_cursor_returns_empty_recent_changes(engine_with_schema) ->
     assert ctx["recent_changes"] == []
 
 
-def test_heartbeat_with_cursor_returns_only_newer_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_with_cursor_returns_only_newer_revisions(engine_with_schema) -> None:
     """since_revision_id → revisions strictly after that cursor."""
     from cod_doc.domain.entities import EntityKind, TaskStatus
     from cod_doc.services import revision_service as rev
@@ -273,7 +280,7 @@ def test_heartbeat_with_cursor_returns_only_newer_revisions(engine_with_schema) 
 
 def test_heartbeat_unknown_cursor_returns_empty_recent_changes(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -288,7 +295,7 @@ def test_heartbeat_unknown_cursor_returns_empty_recent_changes(
     assert ctx["recent_changes"] == []
 
 
-def test_heartbeat_cursor_caps_at_20_entries(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_heartbeat_cursor_caps_at_20_entries(engine_with_schema) -> None:
     """recent_changes capped at _RECENT_CHANGES_MAX (20)."""
     from cod_doc.domain.entities import EntityKind, TaskStatus
     from cod_doc.services import revision_service as rev
@@ -325,7 +332,7 @@ def test_heartbeat_cursor_caps_at_20_entries(engine_with_schema) -> None:  # typ
 # --------------------------------------------------------------------------- #
 
 
-def test_next_action_guess_pending_no_blockers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_next_action_guess_pending_no_blockers(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -336,7 +343,7 @@ def test_next_action_guess_pending_no_blockers(engine_with_schema) -> None:  # t
     assert "checkout" in ctx["next_action_guess"]
 
 
-def test_next_action_guess_when_blocked_by_open_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_next_action_guess_when_blocked_by_open_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)

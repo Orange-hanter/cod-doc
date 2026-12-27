@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from cod_doc.cli import main
 from cod_doc.config import Config
-from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.entities import Priority, TaskType, saved_row_id
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -176,7 +176,7 @@ def _seed_files(name: str, paths: list[str]) -> None:
             paths=paths,
             mode="replace",
             author="human:seed",
-            project_id=project.row_id,
+            project_id=saved_row_id(project),
         )
 
 

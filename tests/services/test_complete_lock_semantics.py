@@ -21,9 +21,11 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _lock(
-    factory: sessionmaker[Session], task_id: str, project_id: int
+    factory: sessionmaker[Session], task_id: str, project_id: ProjectId
 ) -> tuple[str | None, datetime | None]:
     with transactional(factory) as s:
         row = s.execute(
@@ -34,7 +36,7 @@ def _lock(
         return row.checked_out_by, row.checked_out_at
 
 
-def test_complete_releases_the_lock_and_release_after_it_is_a_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_releases_the_lock_and_release_after_it_is_a_noop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
     with transactional(factory) as s:

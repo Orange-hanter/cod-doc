@@ -9,6 +9,7 @@ import pytest
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.services import approval_service, doc_service
 from cod_doc.services.curator_ops import CURATOR_OPS, ApplyContext, CuratorOpError
+from tests._json import as_json
 from tests.services.test_curator_ops_contract import (
     _BODY,
     CONTRACT_CASES,
@@ -23,16 +24,20 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _ADD: dict[str, Any] = {"doc_key": "guide", "heading": "Новая секция", "body": "Текст.\n"}
 
 
-def _approve(session: Session, pid: int, approval_id: str) -> dict[str, Any]:
-    return approval_service.resolve(
-        session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+def _approve(session: Session, pid: ProjectId, approval_id: str) -> dict[str, Any]:
+    return as_json(
+        approval_service.resolve(
+            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        )
     )
 
 
-def _ranks(session: Session, pid: int, doc_id: int) -> dict[str, str | None]:
+def _ranks(session: Session, pid: ProjectId, doc_id: int) -> dict[str, str | None]:
     return {s.anchor: s.rank for s in doc_service.get_sections(session, doc_id, project_id=pid)}
 
 

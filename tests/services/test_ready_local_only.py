@@ -19,10 +19,12 @@ from cod_doc.services.ready_service import ready_batch_for_project
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _ROOT = "/repo/proj"
 
 
-def _seed(session: Session) -> tuple[int, int, dict[str, str]]:
+def _seed(session: Session) -> tuple[ProjectId, int, dict[str, str]]:
     """Проект с root '/repo/proj', один план, четыре todo-задачи без блокеров.
 
     A — без файлов; B — относительный путь; C — смешанные; D — только чужие.
@@ -71,7 +73,7 @@ def _seed(session: Session) -> tuple[int, int, dict[str, str]]:
     return proj.row_id, plan.row_id, ids
 
 
-def test_ready_batch_for_project_local_only_drops_only_all_foreign(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_batch_for_project_local_only_drops_only_all_foreign(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _plan_id, ids = _seed(session)
@@ -88,7 +90,7 @@ def test_ready_batch_for_project_local_only_drops_only_all_foreign(engine_with_s
         }
 
 
-def test_ready_batch_counts_skipped(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_batch_counts_skipped(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plan_id, ids = _seed(session)
@@ -108,7 +110,7 @@ def test_ready_batch_counts_skipped(engine_with_schema) -> None:  # type: ignore
         )
 
 
-def test_limit_applies_after_filter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_limit_applies_after_filter(engine_with_schema) -> None:
     """Чужая D идёт первой (priority critical), но limit срезает ПОСЛЕ фильтра."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

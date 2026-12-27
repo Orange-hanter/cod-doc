@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 WRONG = "0123456789ab"
 BETA = "Beta body.\n"
 
@@ -38,7 +40,7 @@ def _table(hash_: str) -> str:
     return f"| 1 | Beta | `doc:beta_md` | `{hash_}` | ok |"
 
 
-def _seed(session: Session, root: Path, *, tracked: bool) -> int:
+def _seed(session: Session, root: Path, *, tracked: bool) -> ProjectId:
     (root / "beta.md").write_text(BETA, encoding="utf-8")
     master_text = f"# MASTER\n\n## Links\n\n{_registry(WRONG)}\n\n## Table\n\n{_table(WRONG)}\n"
     (root / "MASTER.md").write_text(master_text, encoding="utf-8")
@@ -77,14 +79,14 @@ def _seed(session: Session, root: Path, *, tracked: bool) -> int:
     return proj.row_id
 
 
-def _master_body(session: Session, pid: int) -> str:
+def _master_body(session: Session, pid: ProjectId) -> str:
     d = docs.get_by_path(session, pid, "MASTER.md")
     assert d is not None
     assert d.row_id is not None
     return docs.render_body(session, d.row_id, project_id=pid) or ""
 
 
-def test_tracked_registry_is_rewritten_in_db_not_on_disk(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_tracked_registry_is_rewritten_in_db_not_on_disk(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s, tmp_path, tracked=True)
@@ -117,7 +119,7 @@ def test_tracked_registry_is_rewritten_in_db_not_on_disk(engine_with_schema, tmp
         assert event.payload["target"] == "db"
 
 
-def test_untracked_registry_is_rewritten_on_disk(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_untracked_registry_is_rewritten_on_disk(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s, tmp_path, tracked=False)
@@ -128,7 +130,7 @@ def test_untracked_registry_is_rewritten_on_disk(engine_with_schema, tmp_path) -
     assert _registry(_real_hash()) in (tmp_path / "MASTER.md").read_text(encoding="utf-8")
 
 
-def test_mcp_tool_dry_run_then_apply(engine_with_schema, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_tool_dry_run_then_apply(engine_with_schema, tmp_path, monkeypatch) -> None:
     from cod_doc.mcp.tools import repair_tools
 
     factory = make_session_factory(engine_with_schema)
@@ -157,7 +159,7 @@ def test_mcp_tool_dry_run_then_apply(engine_with_schema, tmp_path, monkeypatch) 
         assert WRONG not in _master_body(s, pid)
 
 
-def test_db_rewrite_is_atomic(engine_with_schema, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_db_rewrite_is_atomic(engine_with_schema, tmp_path, monkeypatch) -> None:
     """Падение на второй секции откатывает и первую: реестр не остаётся наполовину новым."""
     factory = make_session_factory(engine_with_schema)
     real_patch = docs.patch_section
@@ -181,7 +183,7 @@ def test_db_rewrite_is_atomic(engine_with_schema, tmp_path, monkeypatch) -> None
         assert _table(WRONG) in _master_body(s, pid)
 
 
-def test_mcp_tool_without_registry_reports_instead_of_crashing(  # type: ignore[no-untyped-def]
+def test_mcp_tool_without_registry_reports_instead_of_crashing(
     engine_with_schema, tmp_path, monkeypatch
 ) -> None:
     from cod_doc.mcp.tools import repair_tools

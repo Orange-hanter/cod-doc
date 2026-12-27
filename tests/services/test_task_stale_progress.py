@@ -17,8 +17,10 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -36,7 +38,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
 
 def _make_in_progress(
     session: Session,
-    proj: int,
+    proj: ProjectId,
     plan: int,
     sec: int,
     tid: str,
@@ -74,7 +76,7 @@ def _make_in_progress(
     return 0
 
 
-def test_list_stale_returns_tasks_older_than_threshold(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_stale_returns_tasks_older_than_threshold(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -86,7 +88,7 @@ def test_list_stale_returns_tasks_older_than_threshold(engine_with_schema) -> No
         assert [t.task_id for t in stale] == ["PR-001"]
 
 
-def test_list_stale_ignores_pending_and_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_stale_ignores_pending_and_done(engine_with_schema) -> None:
     """Stale only flags IN_PROGRESS tasks — PENDING/DONE are out of scope."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -118,7 +120,7 @@ def test_list_stale_ignores_pending_and_done(engine_with_schema) -> None:  # typ
         assert [t.task_id for t in stale] == ["PR-002"]
 
 
-def test_list_stale_threshold_zero_returns_all_in_progress(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_stale_threshold_zero_returns_all_in_progress(engine_with_schema) -> None:
     """threshold_hours=0 means 'anything older than now' → all in-progress except just-created."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -129,7 +131,7 @@ def test_list_stale_threshold_zero_returns_all_in_progress(engine_with_schema) -
         assert len(stale) == 1
 
 
-def test_log_progress_touches_last_updated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_log_progress_touches_last_updated(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -152,7 +154,7 @@ def test_log_progress_touches_last_updated(engine_with_schema) -> None:  # type:
         assert after == []
 
 
-def test_log_progress_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_log_progress_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -174,7 +176,7 @@ def test_log_progress_writes_revision(engine_with_schema) -> None:  # type: igno
         assert "step 2 of 5" in last.diff
 
 
-def test_log_progress_rejects_empty_message(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_log_progress_rejects_empty_message(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)

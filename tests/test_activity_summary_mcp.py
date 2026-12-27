@@ -20,6 +20,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 
 from cod_doc.domain.entities import Project as ProjectEntity
+from cod_doc.domain.entities import saved_row_id
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import activity_service
@@ -53,7 +54,7 @@ def _seed(session: Session) -> int:
     proj.created = _dt(9, 1, 10)
     proj.updated = _dt(9, 1, 10)
     session.flush()
-    pid = proj.row_id
+    pid = saved_row_id(proj)
     # Старше since='2026-09-12' — не должен попадать в summary.
     activity_service.emit(
         session,

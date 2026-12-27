@@ -12,6 +12,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests.infra.test_migration_0049_preserves_data import (
     _columns,
     _counts,
@@ -104,7 +105,7 @@ def _seeded(tmp_path: Path) -> tuple[Path, dict[str, int]]:
 def _all_counts(db_path: Path) -> dict[str, int]:
     edges = _rows(db_path, "SELECT count(*) FROM relation")[0][0]
     personas = _rows(db_path, "SELECT count(*) FROM persona")[0][0]
-    return _counts(db_path) | {"relation": edges, "persona": personas}
+    return as_json(_counts(db_path) | {"relation": edges, "persona": personas})
 
 
 def test_upgrade_drops_column_and_keeps_criteria_and_links(tmp_path: Path) -> None:

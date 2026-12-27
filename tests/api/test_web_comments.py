@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,15 +12,25 @@ from fastapi.testclient import TestClient
 from cod_doc.api.web.assist_ui import assist_ui_invalidate
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
-from cod_doc.domain.entities import AssistAccessLevel, DocumentStatus, DocumentType, Sensitivity
+from cod_doc.domain.entities import (
+    AssistAccessLevel,
+    DocumentStatus,
+    DocumentType,
+    Sensitivity,
+    saved_row_id,
+)
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import comment_service as comments
 from cod_doc.services import doc_service as docs
 from cod_doc.services.assist_service import policy
+from cod_doc.services.project_lookup import require_project_id
 from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
 from tests._scope import only_project_id
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 @pytest.fixture
@@ -52,7 +62,7 @@ def comments_client(tmp_path: Path, migrate_db):
         session.flush()
         doc = docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="guides/intro",
             type=DocumentType.GUIDE,
             status=DocumentStatus.ACTIVE,
@@ -65,7 +75,7 @@ def comments_client(tmp_path: Path, migrate_db):
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="overview",
             heading="Overview",
             level=2,
@@ -102,9 +112,10 @@ def test_create_section_comment_via_post(comments_client) -> None:
     e, f = _engine(db_path)
     with transactional(f) as s:
         # Project + doc lookup via service.
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
+        proj_id = require_project_id(s, "demo")
         doc = docs.get(s, proj_id, "guides/intro")
-        rows = comments.list_for_document(s, doc.row_id, project_id=proj_id)
+        assert doc is not None
+        rows = comments.list_for_document(s, saved_row_id(doc), project_id=proj_id)
     e.dispose()
     assert len(rows) == 1
     assert rows[0].anchor == "overview"
@@ -124,9 +135,10 @@ def test_create_doc_level_comment(comments_client) -> None:
 
     e, f = _engine(db_path)
     with transactional(f) as s:
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
+        proj_id = require_project_id(s, "demo")
         doc = docs.get(s, proj_id, "guides/intro")
-        rows = comments.list_for_document(s, doc.row_id, project_id=proj_id)
+        assert doc is not None
+        rows = comments.list_for_document(s, saved_row_id(doc), project_id=proj_id)
     e.dispose()
     assert len(rows) == 1
     assert rows[0].section_id is None
@@ -144,9 +156,10 @@ def test_comment_resolve_and_reopen(comments_client) -> None:
 
     e, f = _engine(db_path)
     with transactional(f) as s:
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
+        proj_id = require_project_id(s, "demo")
         doc = docs.get(s, proj_id, "guides/intro")
-        cid = comments.list_for_document(s, doc.row_id, project_id=proj_id)[0].row_id
+        assert doc is not None
+        cid = comments.list_for_document(s, saved_row_id(doc), project_id=proj_id)[0].row_id
     e.dispose()
 
     r = client.post(
@@ -158,6 +171,7 @@ def test_comment_resolve_and_reopen(comments_client) -> None:
     e, f = _engine(db_path)
     with transactional(f) as s:
         c = comments.get(s, cid, project_id=proj_id)
+        assert c is not None
     e.dispose()
     assert c.status == "resolved"
 
@@ -169,6 +183,7 @@ def test_comment_resolve_and_reopen(comments_client) -> None:
     e, f = _engine(db_path)
     with transactional(f) as s:
         c = comments.get(s, cid, project_id=proj_id)
+        assert c is not None
     e.dispose()
     assert c.status == "open"
 
@@ -182,9 +197,10 @@ def test_comment_delete(comments_client) -> None:
     )
     e, f = _engine(db_path)
     with transactional(f) as s:
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
+        proj_id = require_project_id(s, "demo")
         doc = docs.get(s, proj_id, "guides/intro")
-        cid = comments.list_for_document(s, doc.row_id, project_id=proj_id)[0].row_id
+        assert doc is not None
+        cid = comments.list_for_document(s, saved_row_id(doc), project_id=proj_id)[0].row_id
     e.dispose()
 
     r = client.post(
@@ -260,10 +276,13 @@ def test_apply_routes_are_gone(comments_client) -> None:
 
     e, f = _engine(db_path)
     with transactional(f) as s:
-        proj_id = ProjectRepository(s).get_by_slug("demo").row_id
+        proj_id = require_project_id(s, "demo")
         doc = docs.get(s, proj_id, "guides/intro")
-        body = docs.get_sections(s, doc.row_id, project_id=proj_id)[0].body
-        statuses = [c.status for c in comments.list_for_document(s, doc.row_id, project_id=proj_id)]
+        assert doc is not None
+        body = docs.get_sections(s, saved_row_id(doc), project_id=proj_id)[0].body
+        statuses = [
+            c.status for c in comments.list_for_document(s, saved_row_id(doc), project_id=proj_id)
+        ]
     e.dispose()
     assert body == "Body of overview."
     assert statuses == ["open"]
@@ -281,16 +300,16 @@ def test_apply_routes_are_gone(comments_client) -> None:
 def test_comments_block_offers_assist_action(assist_demo: None) -> None:  # noqa: F811
     from cod_doc.api.server import app
 
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         doc = docs.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.ACTIVE, title="Guide", author="human:a", owner="human:a",
         )  # fmt: skip
         docs.add_section(
-            s, project_id=pid, document_id=doc.row_id, anchor="formats", heading="Форматы",
+            s, project_id=pid, document_id=saved_row_id(doc), anchor="formats", heading="Форматы",
             level=2, position=0, body="CSV.", author="human:a",
         )  # fmt: skip
-        comments.create(s, project_id=pid, document_id=doc.row_id, body="Добавить JSON",
+        comments.create(s, project_id=pid, document_id=saved_row_id(doc), body="Добавить JSON",
                         anchor="formats")  # fmt: skip
 
     with_db(corpus)

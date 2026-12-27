@@ -28,12 +28,15 @@ from cod_doc.services import (
 from cod_doc.services import story_verification_service as verification
 from cod_doc.services.human_decision import HumanDecisionError
 from cod_doc.services.scenario_run_service import ScenarioRunError
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 HUMAN = "human:dakh"
 PASSED, FAILED = ScenarioRunVerdict.PASSED, ScenarioRunVerdict.FAILED
@@ -43,7 +46,7 @@ NOT_HUMANS = ("agent:claude", "cli", "mcp", "human:", "human: ")
 
 
 class World:
-    def __init__(self, session: Session, pid: int) -> None:
+    def __init__(self, session: Session, pid: ProjectId) -> None:
         self.s, self.pid = session, pid
 
     def story(
@@ -159,6 +162,7 @@ def test_text_edit_returns_scenario_to_draft_and_keeps_old_text(w: World, edit: 
     assert (after.status, after.confirmed) == ("draft", False)
     assert after.confirmed_text == before.text != after.text
     previous = verification.confirmation_to_dict(after)["previous_text"]
+    assert previous is not None
     assert previous["title"] == "T SCN-001"
     assert previous["steps"] == ["one", "two"]
 
@@ -202,7 +206,7 @@ def test_text_changed_past_the_service_is_not_confirmed(w: World) -> None:
 
 def test_confirmed_before_cor_046_needs_confirming_again(w: World) -> None:
     model = w.s.scalars(select(ScenarioModel).where(ScenarioModel.scenario_id == "SCN-001")).one()
-    model.status = "confirmed"
+    model.status = ScenarioStatus.CONFIRMED
     w.s.flush()
     assert not w.check("SCN-001").confirmed
     w.confirm("SCN-001")
@@ -289,7 +293,7 @@ def test_result_on_an_older_text_is_outdated(w: World) -> None:
     last = w.check("SCN-001").last_result
     assert last is not None
     assert (last.verdict, last.outdated) == (PASSED, True)
-    assert verification.result_to_dict(last)["checked_text"]["expected"] == "e"
+    assert as_json(verification.result_to_dict(last))["checked_text"]["expected"] == "e"
     v = w.get()
     assert (v.passed, v.outdated, v.unchecked) == (0, 1, 1)
 

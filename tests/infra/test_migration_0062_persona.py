@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _THIS = "0062_persona"
 _PREVIOUS = _down_revision(_THIS)
 
@@ -69,7 +71,7 @@ def test_downgrade_is_symmetric(upgraded: tuple[Path, dict[str, int]], tmp_path:
 
 
 @pytest.fixture
-def session(tmp_path: Path):  # type: ignore[no-untyped-def]
+def session(tmp_path: Path):
     url = f"sqlite:///{tmp_path / 'p.db'}"
     run_alembic("upgrade", "head", db_url=url)
     engine = make_engine(url)
@@ -82,7 +84,7 @@ def session(tmp_path: Path):  # type: ignore[no-untyped-def]
     engine.dispose()
 
 
-def _persona(session: Session, key: str, project_id: int | None = None) -> PersonaModel:
+def _persona(session: Session, key: str, project_id: ProjectId | None = None) -> PersonaModel:
     pid = project_id or session.query(ProjectModel).one().row_id
     row = PersonaModel(project_id=pid, key=key, title="Шеф-повар", kind="human")
     session.add(row)

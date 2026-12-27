@@ -20,7 +20,7 @@ from sqlalchemy import select, text
 
 from cod_doc.cli import main
 from cod_doc.config import Config
-from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.entities import Priority, TaskType, saved_row_id
 from cod_doc.infra import sync_epochs
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
@@ -57,7 +57,7 @@ def _machine(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def _factory():  # type: ignore[no-untyped-def]
+def _factory():
     entry = Config.load().get_project(SLUG)
     assert entry is not None
     return db_for_entry(entry)[0]
@@ -381,7 +381,7 @@ def test_sync_export_pending_to_file_and_stdout(
 # --- restricted (CLO-033) -----------------------------------------------------------
 
 
-def _seed_restricted_doc(sf, project: str) -> None:  # type: ignore[no-untyped-def]
+def _seed_restricted_doc(sf, project: str) -> None:
     """Restricted-документ с двумя секциями: ни одна его строка не уезжает."""
     from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
     from cod_doc.services import doc_service
@@ -404,7 +404,7 @@ def _seed_restricted_doc(sf, project: str) -> None:  # type: ignore[no-untyped-d
             doc_service.add_section(
                 s,
                 project_id=pid,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor=anchor,
                 heading=anchor,
                 level=2,

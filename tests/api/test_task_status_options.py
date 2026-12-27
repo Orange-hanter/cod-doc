@@ -15,6 +15,7 @@ from cod_doc.api.web.templates_env import (
     task_status_choices,
 )
 from cod_doc.domain.entities import TASK_STATUS_ALIASES, TaskStatus
+from tests._json import as_json
 
 CANONICAL_COUNT = 7
 
@@ -71,9 +72,9 @@ def test_chain_done_count_counts_closed_tasks() -> None:
             {"level": 1, "tasks": [{"status": "done"}, {"status": "blocked"}]},
         ]
     }
-    assert chain_done_count(chain) == 2
+    assert chain_done_count(as_json(chain)) == 2
 
 
 def test_chain_done_count_on_empty_chain() -> None:
-    assert chain_done_count({"levels": []}) == 0
-    assert chain_done_count({}) == 0
+    assert chain_done_count(as_json({"levels": []})) == 0
+    assert chain_done_count(as_json({})) == 0

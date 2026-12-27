@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -17,8 +18,11 @@ from cod_doc.infra.models import (
 )
 from cod_doc.services import metrics_service, task_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session) -> tuple[int, int, int]:  # type: ignore[no-untyped-def]
+
+def _seed(session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="metp", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -53,7 +57,7 @@ def _make(session, pid, plid, sid, tid, *, type=TaskType.FEATURE, prio=Priority.
 # ----------------------------------------------------------------- #
 
 
-def test_complete_records_metrics_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_records_metrics_row(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -70,7 +74,7 @@ def test_complete_records_metrics_row(engine_with_schema) -> None:  # type: igno
     assert m.commit_count == 0  # populated later by OBI-010
 
 
-def test_record_is_idempotent_on_recomplete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_record_is_idempotent_on_recomplete(engine_with_schema) -> None:
     """Re-completing the same task (after reopen) must not create a 2nd row."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -81,7 +85,7 @@ def test_record_is_idempotent_on_recomplete(engine_with_schema) -> None:  # type
     # Reopen via direct model touch (state-machine path is checked elsewhere).
     with transactional(factory) as session:
         m = session.execute(select(TaskModel).where(TaskModel.task_id == "MET-002")).scalar_one()
-        m.status = TaskStatus.IN_PROGRESS.value
+        m.status = TaskStatus.IN_PROGRESS
     # Complete again — second call should be a no-op for metrics.
     with transactional(factory) as session:
         task_service.complete(session, project_id=pid, task_id="MET-002", author="a")
@@ -95,7 +99,7 @@ def test_record_is_idempotent_on_recomplete(engine_with_schema) -> None:  # type
 # ----------------------------------------------------------------- #
 
 
-def test_summary_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_empty(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _plid, _sid = _seed(session)
@@ -105,7 +109,7 @@ def test_summary_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-d
     assert s["duration_hours"]["p50"] is None
 
 
-def test_summary_returns_percentiles_by_type(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_returns_percentiles_by_type(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -132,7 +136,7 @@ def test_summary_returns_percentiles_by_type(engine_with_schema) -> None:  # typ
 # ----------------------------------------------------------------- #
 
 
-def test_sparkline_returns_fixed_length(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sparkline_returns_fixed_length(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _plid, _sid = _seed(session)
@@ -142,7 +146,7 @@ def test_sparkline_returns_fixed_length(engine_with_schema) -> None:  # type: ig
     assert all("date" in b and "count" in b for b in buckets)
 
 
-def test_sparkline_counts_today_completion(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sparkline_counts_today_completion(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)

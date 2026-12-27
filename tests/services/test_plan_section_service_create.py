@@ -32,6 +32,8 @@ from cod_doc.services.validation import ValidationError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 
 SECTIONS_PY = (
     Path(__file__).resolve().parents[2] / "cod_doc" / "services" / "plan_service" / "sections.py"
@@ -49,7 +51,7 @@ def _project(session: Session, slug: str) -> int:
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -71,7 +73,7 @@ def _audit_counts(sf: sessionmaker[Session]) -> tuple[int, int]:
         return _count(s, RevisionModel), _count(s, ActivityEventModel)
 
 
-def _make_plan(sf: sessionmaker[Session], project_id: int, scope: str = "plan-x") -> None:
+def _make_plan(sf: sessionmaker[Session], project_id: ProjectId, scope: str = "plan-x") -> None:
     with transactional(sf) as s:
         svc.create_plan(s, project_id=project_id, scope=scope, principle="from-rfc", author="t")
 
@@ -82,7 +84,7 @@ def test_entity_kind_plan_section_value() -> None:
 
 
 def test_create_plan_writes_revision_and_event(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)
@@ -105,7 +107,7 @@ def test_create_plan_writes_revision_and_event(
 
 
 def test_create_plan_duplicate_scope_raises(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, ProjectId]
 ) -> None:
     alpha, beta = projects
     _make_plan(sf, alpha)
@@ -125,7 +127,7 @@ def test_create_plan_duplicate_scope_raises(
 
 
 def test_create_section_writes_revision_and_event(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)
@@ -177,7 +179,7 @@ def test_create_section_writes_revision_and_event(
 
 
 def test_create_section_reason_optional(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)
@@ -193,7 +195,7 @@ def test_create_section_reason_optional(
 
 
 def test_create_section_duplicate_letter_raises(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)
@@ -230,7 +232,9 @@ def test_create_section_duplicate_letter_raises(
         assert _count(s, PlanSectionModel) == 1
 
 
-def test_resolver_checks_project_id(sf: sessionmaker[Session], projects: tuple[int, int]) -> None:
+def test_resolver_checks_project_id(
+    sf: sessionmaker[Session], projects: tuple[ProjectId, ProjectId]
+) -> None:
     alpha, beta = projects
     _make_plan(sf, alpha)
 
@@ -248,7 +252,7 @@ def test_resolver_checks_project_id(sf: sessionmaker[Session], projects: tuple[i
 
 
 def test_write_is_atomic_with_revision_and_event(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)
@@ -269,7 +273,7 @@ def test_write_is_atomic_with_revision_and_event(
 
 
 def test_revert_plan_section_not_supported(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     """Решение, а не случайность: ревизии секций плана автоматически не откатываются."""
     alpha, _ = projects
@@ -320,7 +324,7 @@ def test_package_reexports_write_functions() -> None:
 
 
 def test_create_plan_race_on_unique_maps_to_already_exists(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     with transactional(sf) as s:
@@ -333,7 +337,7 @@ def test_create_plan_race_on_unique_maps_to_already_exists(
 
 
 def test_create_section_race_on_unique_maps_to_already_exists(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     _make_plan(sf, alpha)

@@ -249,7 +249,7 @@ def test_signature_mismatch_on_empty_collection_is_allowed(monkeypatch) -> None:
     )
     _install_openai_ef(monkeypatch, captured=captured)
 
-    assert reindex.get_collection("/tmp/x", EmbeddingSettings(backend="openai", api_key="sk"))
+    reindex.get_collection("/tmp/x", EmbeddingSettings(backend="openai", api_key="sk"))
 
 
 def test_legacy_collection_without_signature_is_accepted(monkeypatch) -> None:
@@ -262,7 +262,7 @@ def test_legacy_collection_without_signature_is_accepted(monkeypatch) -> None:
     )
     _install_openai_ef(monkeypatch, captured=captured)
 
-    assert reindex.get_collection("/tmp/x", EmbeddingSettings(backend="openai", api_key="sk"))
+    reindex.get_collection("/tmp/x", EmbeddingSettings(backend="openai", api_key="sk"))
 
 
 def test_chroma_dimension_error_is_translated() -> None:

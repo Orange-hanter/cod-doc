@@ -589,7 +589,7 @@ def _machine(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 0, (out, err)
 
 
-def _factory():  # type: ignore[no-untyped-def]
+def _factory():
     entry = Config.load().get_project(r.SLUG)
     assert entry is not None
     return db_for_entry(entry)[0]

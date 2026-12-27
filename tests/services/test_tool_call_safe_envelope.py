@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -53,7 +54,7 @@ async def test_envelope_success_path_for_capabilities() -> None:
 
 async def test_envelope_validation_error_for_unknown_task(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -77,7 +78,7 @@ async def test_envelope_validation_error_for_unknown_task(
 
 async def test_duplicate_task_id_maps_to_conflict(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     """AFT-011: занятый task_id → conflict с next_free_id, без SQL в конверте."""
     from cod_doc.domain.entities import Priority, TaskType
@@ -88,7 +89,7 @@ async def test_duplicate_task_id_maps_to_conflict(
         _seed(session)
         task_service.create(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             plan_id=1,
             section_id=1,
             title="seeded",
@@ -125,7 +126,7 @@ async def test_duplicate_task_id_maps_to_conflict(
     assert "INSERT" not in error["message"]
 
 
-async def test_integrity_error_maps_to_conflict(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+async def test_integrity_error_maps_to_conflict(monkeypatch) -> None:
     """AFT-011: сырой IntegrityError → conflict, текст SQL-выражения не утекает."""
     import sqlite3
 

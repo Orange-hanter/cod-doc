@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
@@ -74,19 +75,19 @@ def commits_client(tmp_path: Path, migrate_db):
         proj.updated = now
         session.flush()
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="x", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="x", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
         session.flush()
         sec = PlanSectionRepository(session).add(
-            PlanSection(plan_id=plan.row_id, letter="A", title="A", slug="A", position=0)
+            PlanSection(plan_id=saved_row_id(plan), letter="A", title="A", slug="A", position=0)
         )
         session.flush()
         for tid in ("WEB-001", "WEB-002"):
             tasks.create(
                 session,
-                project_id=proj.row_id,
+                project_id=saved_row_id(proj),
                 plan_id=plan.row_id,
                 section_id=sec.row_id,
                 title=f"Task {tid}",
@@ -103,7 +104,7 @@ def commits_client(tmp_path: Path, migrate_db):
         yield client, entry
 
 
-def test_commits_page_empty_state(commits_client) -> None:  # type: ignore[no-untyped-def]
+def test_commits_page_empty_state(commits_client) -> None:
     client, entry = commits_client
     r = client.get(f"/p/{entry.name}/commits")
     assert r.status_code == 200
@@ -111,7 +112,7 @@ def test_commits_page_empty_state(commits_client) -> None:  # type: ignore[no-un
     assert "Re-scan git log" in r.text
 
 
-def test_commits_import_then_page_shows_rows(commits_client) -> None:  # type: ignore[no-untyped-def]
+def test_commits_import_then_page_shows_rows(commits_client) -> None:
     client, entry = commits_client
     r = client.post(f"/p/{entry.name}/commits/import", follow_redirects=False)
     assert r.status_code == 303
@@ -124,7 +125,7 @@ def test_commits_import_then_page_shows_rows(commits_client) -> None:  # type: i
     assert f"/p/{entry.name}/tasks/WEB-001" in page.text
 
 
-def test_commits_tab_in_project_navigation(commits_client) -> None:  # type: ignore[no-untyped-def]
+def test_commits_tab_in_project_navigation(commits_client) -> None:
     client, entry = commits_client
     r = client.get(f"/p/{entry.name}")
     assert r.status_code == 200

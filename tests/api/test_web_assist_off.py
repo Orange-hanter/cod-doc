@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi.testclient import TestClient
 
@@ -25,6 +25,9 @@ from tests._assist_mcp import (  # noqa: F401
 )
 from tests.api.test_web_assist_proposals import _propose
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 MARKERS = ('id="thread"', "Черновик ассистента")
 DOCK_MARKERS = (
     "assist-dock",
@@ -36,7 +39,7 @@ DOCK_MARKERS = (
 _PARAM = re.compile(r"\{(\w+)(?::[^}]*)?\}")
 
 
-def _create_guide(s: Any, pid: int) -> None:
+def _create_guide(s: Any, pid: ProjectId) -> None:
     doc_service.create(
         s,
         project_id=pid,

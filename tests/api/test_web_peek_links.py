@@ -208,6 +208,6 @@ def test_python_built_links_ask_peekable() -> None:
 def test_peekable_kinds() -> None:
     for kind in ("task", "doc", "document", "section"):
         assert peekable(kind), kind
-    for kind in ("story", "adr", "url", None):
-        assert not peekable(kind), kind
+    for other in ("story", "adr", "url", None):
+        assert not peekable(other), other
     assert "task" in PEEKABLE_KINDS

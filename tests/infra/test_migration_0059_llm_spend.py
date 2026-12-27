@@ -12,6 +12,7 @@ from sqlalchemy.schema import CreateTable
 
 from cod_doc.infra.models import LlmSpendModel
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests.infra.test_migration_0049_preserves_data import (
     _counts,
     _down_revision,
@@ -91,5 +92,5 @@ def test_model_matches_migration(upgraded: tuple[Path, dict[str, int]]) -> None:
 
 
 def test_ddl_compiles_for_postgres() -> None:
-    ddl = str(CreateTable(LlmSpendModel.__table__).compile(dialect=postgresql.dialect()))
+    ddl = str(CreateTable(as_json(LlmSpendModel.__table__)).compile(dialect=postgresql.dialect()))
     assert "PRIMARY KEY (project_id, bucket, day, actor)" in ddl

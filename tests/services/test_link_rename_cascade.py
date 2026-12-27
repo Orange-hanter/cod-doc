@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind
+from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service as docs
@@ -16,8 +16,10 @@ from tests._scope import only_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -27,7 +29,9 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _add_doc(session: Session, project_id: int, *, doc_key: str, title: str | None = None) -> int:
+def _add_doc(
+    session: Session, project_id: ProjectId, *, doc_key: str, title: str | None = None
+) -> int:
     doc = docs.create(
         session,
         project_id=project_id,
@@ -42,7 +46,7 @@ def _add_doc(session: Session, project_id: int, *, doc_key: str, title: str | No
 
 
 def _add_doc_with_path(
-    session: Session, project_id: int, *, doc_key: str, path: str, title: str | None = None
+    session: Session, project_id: ProjectId, *, doc_key: str, path: str, title: str | None = None
 ) -> int:
     doc = docs.create(
         session,
@@ -63,7 +67,7 @@ def _add_doc_with_path(
 # ============================================================================ #
 
 
-def test_rename_cascade_updates_link_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_updates_link_rows(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -80,7 +84,7 @@ def test_rename_cascade_updates_link_rows(engine_with_schema) -> None:  # type: 
             body="See [[doc:old-key]] and [[doc:old-key#a]].",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         report = links.rename_cascade(
             session,
@@ -91,7 +95,7 @@ def test_rename_cascade_updates_link_rows(engine_with_schema) -> None:  # type: 
         )
         assert report.updated_links == 2
         # All link rows now point to new-key.
-        rows = links.list_for_section(session, sec.row_id)
+        rows = links.list_for_section(session, saved_row_id(sec))
         assert all(r.to_doc_key == "new-key" or r.to_doc_key is None for r in rows)
         # `raw` was rewritten as well.
         for r in rows:
@@ -99,7 +103,7 @@ def test_rename_cascade_updates_link_rows(engine_with_schema) -> None:  # type: 
             assert "new-key" in r.raw
 
 
-def test_rename_cascade_rewrites_section_body_and_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_rewrites_section_body_and_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -116,9 +120,11 @@ def test_rename_cascade_rewrites_section_body_and_writes_revision(engine_with_sc
             body="Pointer: [[doc:old-key]].",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
-        before = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=proj)
+        before = rev.list_for_entity(
+            session, EntityKind.SECTION, saved_row_id(sec), project_id=proj
+        )
         n_before = len(before)
 
         links.rename_cascade(
@@ -132,15 +138,15 @@ def test_rename_cascade_rewrites_section_body_and_writes_revision(engine_with_sc
         # Body in DB updated.
         from cod_doc.infra.models import SectionModel
 
-        body = session.get(SectionModel, sec.row_id).body
+        body = session.get_one(SectionModel, sec.row_id).body
         assert "old-key" not in body
         assert "new-key" in body
 
-        after = rev.list_for_entity(session, EntityKind.SECTION, sec.row_id, project_id=proj)
+        after = rev.list_for_entity(session, EntityKind.SECTION, saved_row_id(sec), project_id=proj)
         assert len(after) == n_before + 1
 
 
-def test_rename_cascade_no_op_when_keys_match(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_no_op_when_keys_match(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -157,7 +163,7 @@ def test_rename_cascade_no_op_when_keys_match(engine_with_schema) -> None:  # ty
             body="[[doc:x]]",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         report = links.rename_cascade(
             session,
@@ -170,7 +176,7 @@ def test_rename_cascade_no_op_when_keys_match(engine_with_schema) -> None:  # ty
         assert report.rewritten_sections == 0
 
 
-def test_rename_cascade_only_touches_matching_links(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_only_touches_matching_links(engine_with_schema) -> None:
     """Links to other docs must remain unchanged."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -189,7 +195,7 @@ def test_rename_cascade_only_touches_matching_links(engine_with_schema) -> None:
             body="See [[doc:old-key]] and [[doc:other]].",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         links.rename_cascade(
             session,
@@ -198,7 +204,7 @@ def test_rename_cascade_only_touches_matching_links(engine_with_schema) -> None:
             new_doc_key="renamed",
             author="human:test",
         )
-        rows = links.list_for_section(session, sec.row_id)
+        rows = links.list_for_section(session, saved_row_id(sec))
         keys = sorted([r.to_doc_key for r in rows if r.to_doc_key is not None])
         assert keys == ["other", "renamed"]
 
@@ -208,7 +214,7 @@ def test_rename_cascade_only_touches_matching_links(engine_with_schema) -> None:
 # ============================================================================ #
 
 
-def test_rename_cascade_rewrites_markdown_relative_via_path_map(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_rewrites_markdown_relative_via_path_map(engine_with_schema) -> None:
     """Sibling document referencing a renamed doc via `[label](../old.md)` is rewritten."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -236,7 +242,7 @@ def test_rename_cascade_rewrites_markdown_relative_via_path_map(engine_with_sche
             body="See [overview](../M1-auth/overview.md) for details.",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         report = links.rename_cascade(
             session,
@@ -249,12 +255,12 @@ def test_rename_cascade_rewrites_markdown_relative_via_path_map(engine_with_sche
 
         from cod_doc.infra.models import SectionModel
 
-        body = session.get(SectionModel, sec.row_id).body
+        body = session.get_one(SectionModel, sec.row_id).body
         assert body == "See [overview](../M1-auth/spec.md) for details."
         assert report.rewritten_sections == 1
 
 
-def test_rename_cascade_path_only_change_rewrites_markdown(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_path_only_change_rewrites_markdown(engine_with_schema) -> None:
     """When only the document's path changes (doc_key stays), markdown refs still update."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -272,7 +278,7 @@ def test_rename_cascade_path_only_change_rewrites_markdown(engine_with_schema) -
             body="Read [overview](overview.md).",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         report = links.rename_cascade(
             session,
@@ -285,12 +291,12 @@ def test_rename_cascade_path_only_change_rewrites_markdown(engine_with_schema) -
 
         from cod_doc.infra.models import SectionModel
 
-        body = session.get(SectionModel, sec.row_id).body
+        body = session.get_one(SectionModel, sec.row_id).body
         assert body == "Read [overview](intro.md)."
         assert report.rewritten_sections == 1
 
 
-def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> None:
     """Anchor part of a markdown-relative ref must be preserved across the rewrite."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -310,7 +316,7 @@ def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> 
             body="Jump to [step 2](../auth/spec.md#step-2).",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         links.rename_cascade(
             session,
@@ -323,11 +329,11 @@ def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> 
 
         from cod_doc.infra.models import SectionModel
 
-        body = session.get(SectionModel, sec.row_id).body
+        body = session.get_one(SectionModel, sec.row_id).body
         assert body == "Jump to [step 2](../auth/v2.md#step-2)."
 
 
-def test_rename_cascade_idempotent_on_repeat(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_idempotent_on_repeat(engine_with_schema) -> None:
     """Re-running the cascade with the new path_map (already applied) is a no-op."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -347,7 +353,7 @@ def test_rename_cascade_idempotent_on_repeat(engine_with_schema) -> None:  # typ
             body="See [m1](../M1/spec.md) and [[doc:modules/M1/spec]].",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         report1 = links.rename_cascade(
             session,
@@ -372,7 +378,7 @@ def test_rename_cascade_idempotent_on_repeat(engine_with_schema) -> None:  # typ
         assert report2.updated_links == 0
 
 
-def test_rename_cascade_skips_urls_and_anchors(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_rename_cascade_skips_urls_and_anchors(engine_with_schema) -> None:
     """URLs and bare anchors must NOT be rewritten regardless of path_map."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -391,7 +397,7 @@ def test_rename_cascade_skips_urls_and_anchors(engine_with_schema) -> None:  # t
             body=body,
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         links.rename_cascade(
             session,
@@ -404,13 +410,13 @@ def test_rename_cascade_skips_urls_and_anchors(engine_with_schema) -> None:  # t
 
         from cod_doc.infra.models import SectionModel
 
-        new_body = session.get(SectionModel, sec.row_id).body
+        new_body = session.get_one(SectionModel, sec.row_id).body
         assert "https://example.com/x.md" in new_body
         assert "[up](#x)" in new_body
         assert "[x](y.md)" in new_body
 
 
-def test_doc_service_rename_with_path_change_cascades_markdown(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_service_rename_with_path_change_cascades_markdown(engine_with_schema) -> None:
     """End-to-end: DocService.rename(new_path=...) propagates path_map to LinkService."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -432,7 +438,7 @@ def test_doc_service_rename_with_path_change_cascades_markdown(engine_with_schem
             body="Read [overview](../M1/overview.md).",
             author="human:test",
         )
-        links.resolve_section(session, sec.row_id)
+        links.resolve_section(session, saved_row_id(sec))
 
         docs.rename(
             session,
@@ -445,5 +451,5 @@ def test_doc_service_rename_with_path_change_cascades_markdown(engine_with_schem
 
         from cod_doc.infra.models import SectionModel
 
-        body = session.get(SectionModel, sec.row_id).body
+        body = session.get_one(SectionModel, sec.row_id).body
         assert body == "Read [overview](../M1/spec.md)."

@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 CAP = 100
 
 
@@ -77,7 +79,7 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
 
 @pytest.mark.parametrize(("token_budget", "truncated"), [(1000, False), (250, True)])
 def test_long_master_does_not_mark_packet_truncated(
-    seeded: tuple[Session, int], token_budget: int, truncated: bool
+    seeded: tuple[Session, ProjectId], token_budget: int, truncated: bool
 ) -> None:
     """Выдержка MASTER — 1200 символов; файл в 24 000 больше обоих бюджетов."""
     session, pid = seeded

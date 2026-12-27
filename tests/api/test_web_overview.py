@@ -26,6 +26,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -73,7 +74,7 @@ def overview_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="ov-bootstrap", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="ov-bootstrap", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -81,7 +82,7 @@ def overview_client(tmp_path: Path, migrate_db):
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Section A",
                 slug="section-a",
@@ -94,7 +95,7 @@ def overview_client(tmp_path: Path, migrate_db):
         for _ in range(3):
             tasks.create(
                 session,
-                project_id=proj.row_id,
+                project_id=saved_row_id(proj),
                 plan_id=plan.row_id,
                 section_id=section.row_id,
                 title=f"Pending task {_}",
@@ -105,7 +106,7 @@ def overview_client(tmp_path: Path, migrate_db):
             )
         done_t = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Already done",
@@ -123,7 +124,7 @@ def overview_client(tmp_path: Path, migrate_db):
 
         doc = doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="docs/health",
             type=DocumentType.GUIDE,
             status=DocumentStatus.ACTIVE,
@@ -131,17 +132,19 @@ def overview_client(tmp_path: Path, migrate_db):
             owner="docs",
             author="human:dakh",
         )
-        projection_service.export_document(session, doc.row_id, root_path=repo, author="human:test")
+        projection_service.export_document(
+            session, saved_row_id(doc), root_path=repo, author="human:test"
+        )
         routine_service.create(
             session,
-            proj.row_id,
+            saved_row_id(proj),
             name="doc_drift_daily",
             check_name="doc_drift",
             trigger="cron",
             cron="0 0 * * *",
             on_finding="comment_only",
         )
-        routine_service.run_now(session, proj.row_id, "doc_drift_daily")
+        routine_service.run_now(session, saved_row_id(proj), "doc_drift_daily")
     engine.dispose()
 
     from cod_doc.api.server import app
@@ -365,10 +368,10 @@ def test_complete_post_unknown_task_404(overview_client) -> None:
 # ── ADO-155: черновик импорта MASTER.md ──────────────────────────────────
 
 
-def _scan_draft(client, entry, monkeypatch):  # type: ignore[no-untyped-def]
+def _scan_draft(client, entry, monkeypatch):
     from cod_doc.services import ai_generate
 
-    def fake(files, *, cfg, intent=""):  # type: ignore[no-untyped-def]
+    def fake(files, *, cfg, intent=""):
         draft = ai_generate.MasterDraft(
             master_md="# Proposed\n",
             coverage_tasks=[ai_generate.TaskDraft(title="Cover X", section_letter="A")],
@@ -453,7 +456,7 @@ def test_master_preview_hides_yaml_frontmatter(tmp_path: Path, migrate_db) -> No
 # ── ADO-109 / ADO-107 / ADO-152: ссылки, бейджи и подписи ────────────────
 
 
-def test_master_links_use_doc_key_not_filename(tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
+def test_master_links_use_doc_key_not_filename(tmp_path: Path, migrate_db) -> None:
     """ADO-109: href строился из имени файла, а страница ищет по doc_key → 404."""
     repo = tmp_path / "mk-demo"
     (repo / ".cod-doc").mkdir(parents=True)
@@ -487,7 +490,7 @@ def test_master_links_use_doc_key_not_filename(tmp_path: Path, migrate_db) -> No
 
         doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="docs/system/MASTER",
             type=DocumentType.CAPABILITY,
             status=DocumentStatus.ACTIVE,
@@ -511,7 +514,7 @@ def test_master_links_use_doc_key_not_filename(tmp_path: Path, migrate_db) -> No
         assert follow.status_code == 200
 
 
-def test_master_links_hidden_when_document_not_imported(tmp_path: Path, migrate_db) -> None:  # type: ignore[no-untyped-def]
+def test_master_links_hidden_when_document_not_imported(tmp_path: Path, migrate_db) -> None:
     """Файл на диске есть, в БД нет — вместо битой ссылки честный текст."""
     repo = tmp_path / "nomk-demo"
     (repo / ".cod-doc").mkdir(parents=True)

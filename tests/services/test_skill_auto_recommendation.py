@@ -47,7 +47,7 @@ def test_recommend_for_tool_doc_create_includes_doc_style() -> None:
 
 def test_task_create_response_carries_recommended_skills(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     _idempotency.clear()
     factory = make_session_factory(engine_with_schema)

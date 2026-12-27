@@ -6,6 +6,7 @@ SessionGate — логин, страницы двух проектов реес�
 
 from __future__ import annotations
 
+import functools
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -159,14 +160,15 @@ def test_node_pages_operator_only_member_sees_own_index() -> None:
 def test_unreadable_or_empty_registry_has_no_operator() -> None:
     """Сбой чтения реестра не делает оператором узла (fail-closed)."""
     admin_demo = _who(**{"u-demo": "admin"})
-    for projects in ({}, {"demo": "u-demo", "broken": None}):
+    registries: tuple[dict[str, str | None], ...] = ({}, {"demo": "u-demo", "broken": None})
+    for projects in registries:
         verdict = web_access.decide(
             admin_demo,
             method="GET",
             path="/settings",
             websocket=False,
             uid_of=_UIDS.get,
-            registry=lambda projects=projects: projects,
+            registry=functools.partial(dict, projects),
         )
         assert isinstance(verdict, web_access.Deny), projects
 

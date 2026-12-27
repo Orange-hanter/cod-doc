@@ -6,6 +6,7 @@ import pytest
 
 from cod_doc.core.context import get_context, parse_ref
 from cod_doc.core.hash_calc import make_ref
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,7 +41,7 @@ def test_get_context_valid(repo: Path) -> None:
     ref = _make_valid_ref(repo)
     result = get_context(ref, repo)
     assert result["status"] == "VALID"
-    assert "Auth" in result["content"]
+    assert "Auth" in str(result["content"])
     assert result["metadata"]["depth"] == "L1"
 
 
@@ -84,7 +85,7 @@ def test_get_context_l2_dependencies(repo: Path) -> None:
     outer.write_text(f"# Auth\nDepends on: {inner_ref}", encoding="utf-8")
     outer_ref = make_ref(outer, repo)
 
-    result = get_context(outer_ref, repo, depth="L2")
+    result = as_json(get_context(outer_ref, repo, depth="L2"))
     assert result["status"] == "VALID"
     assert len(result["metadata"]["dependencies"]) == 1
 
@@ -99,4 +100,4 @@ def test_get_context_hashless_ref_is_valid_after_edit(repo: Path) -> None:
 
     assert result["status"] == "VALID"
     assert result["metadata"]["vec_id"] == "doc:specs_auth_md"
-    assert "Edited." in result["content"]
+    assert "Edited." in str(result["content"])

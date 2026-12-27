@@ -26,6 +26,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @dataclass
 class FakePullRequests:
@@ -43,7 +45,7 @@ class Stand:
     owner: Path
     clone: Path
     engine: Engine
-    project_id: int
+    project_id: ProjectId
     prs: FakePullRequests
 
     def sync(self) -> sync.SyncReport:
@@ -79,7 +81,7 @@ def _commit_all(repo: Path, message: str) -> None:
     run_git(["push", "--quiet", "origin", "HEAD:main"], repo)
 
 
-def _add_section(session: Session, project_id: int, doc_key: str, anchor: str) -> None:
+def _add_section(session: Session, project_id: ProjectId, doc_key: str, anchor: str) -> None:
     doc = doc_service.get(session, project_id, doc_key)
     assert doc is not None and doc.row_id is not None
     doc_service.add_section(

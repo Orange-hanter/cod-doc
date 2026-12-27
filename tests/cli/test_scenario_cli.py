@@ -24,7 +24,7 @@ def _init_project(tmp_path: Path, name: str = "p") -> Path:
     return root
 
 
-def _new_scenario(runner: CliRunner, *extra: str):  # type: ignore[no-untyped-def]
+def _new_scenario(runner: CliRunner, *extra: str):
     return runner.invoke(
         main,
         [

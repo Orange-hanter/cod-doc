@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.fastmcp import FastMCP
 
-from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType
+from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType, saved_row_id
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.repositories import (
@@ -33,19 +33,19 @@ def _seed(
     proj.updated = now
     session.flush()
     plan = PlanRepository(session).add(
-        Plan(project_id=proj.row_id, scope="pr-plan", principle="test-first")
+        Plan(project_id=saved_row_id(proj), scope="pr-plan", principle="test-first")
     )
     plan.created = now
     plan.last_updated = now
     session.flush()
     section = PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan.row_id, letter="A", title="Core", slug="A-Core", position=0)
+        PlanSection(plan_id=saved_row_id(plan), letter="A", title="Core", slug="A-Core", position=0)
     )
     session.flush()
     for task_id in task_ids:
         task_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             task_id=task_id,
@@ -57,12 +57,12 @@ def _seed(
             acceptance="AC-1",
             affected_files=(foreign_files or {}).get(task_id),
         )
-    return proj.row_id
+    return saved_row_id(proj)
 
 
 def _plan_ready(
-    monkeypatch,  # type: ignore[no-untyped-def]
-    engine,  # type: ignore[no-untyped-def]
+    monkeypatch,
+    engine,
     task_ids: list[str],
     foreign_files: dict[str, list[str]] | None = None,
 ) -> Any:
@@ -78,7 +78,7 @@ def _plan_ready(
     return mcp._tool_manager._tools["plan_ready"].fn
 
 
-def test_plan_ready_default_is_compact(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ready_default_is_compact(engine_with_schema, monkeypatch) -> None:
     plan_ready = _plan_ready(monkeypatch, engine_with_schema, ["PR-001"])
 
     result = plan_ready(project="pr", plan_scope="pr-plan")
@@ -91,7 +91,7 @@ def test_plan_ready_default_is_compact(engine_with_schema, monkeypatch) -> None:
     assert result["skipped_foreign"] == 0
 
 
-def test_plan_ready_include_body_returns_bodies(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ready_include_body_returns_bodies(engine_with_schema, monkeypatch) -> None:
     plan_ready = _plan_ready(monkeypatch, engine_with_schema, ["PR-001"])
 
     result = plan_ready(project="pr", plan_scope="pr-plan", include_body=True)
@@ -104,7 +104,7 @@ def test_plan_ready_include_body_returns_bodies(engine_with_schema, monkeypatch)
 
 
 @pytest.mark.parametrize("include_body", [False, True])
-def test_plan_ready_limit_still_applies(engine_with_schema, monkeypatch, include_body) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ready_limit_still_applies(engine_with_schema, monkeypatch, include_body) -> None:
     plan_ready = _plan_ready(monkeypatch, engine_with_schema, ["PR-001", "PR-002", "PR-003"])
 
     result = plan_ready(project="pr", plan_scope="pr-plan", limit=2, include_body=include_body)
@@ -112,7 +112,7 @@ def test_plan_ready_limit_still_applies(engine_with_schema, monkeypatch, include
     assert len(result["tasks"]) == 2
 
 
-def test_plan_ready_skips_foreign(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_plan_ready_skips_foreign(engine_with_schema, monkeypatch) -> None:
     """AFT-012 (RFC 27 F13): задача со всеми файлами вне root_path проекта — чужая.
 
     root_path сида — '/tmp/pr'; у FRG-001 единственный affected_file

@@ -49,9 +49,11 @@ def _rows(db: Path, sql: str) -> list[tuple[Any, ...]]:
 def test_init_seeds_project(tmp_path: Path) -> None:
     stand = tmp_path / "stand"
     real_db = tmp_path / "real.db"
-    for _ in range(2):  # повторный init пересоздаёт каталог
-        res = _stand("init", "--dir", str(stand), real_db=real_db)
-        assert res.returncode == 0, res.stderr
+    first = _stand("init", "--dir", str(stand), real_db=real_db)
+    assert first.returncode == 0, first.stderr
+    # повторный init пересоздаёт каталог
+    res = _stand("init", "--dir", str(stand), real_db=real_db)
+    assert res.returncode == 0, res.stderr
     assert not real_db.exists(), "init писал в БД из COD_DOC_DB_URL окружения"
     db = stand / "repo" / ".cod-doc" / "state.db"
     assert _rows(db, "SELECT slug FROM project") == [("assist-demo",)]

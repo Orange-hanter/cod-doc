@@ -134,7 +134,7 @@ related_docs:
 | Job | Status |
 |-----|--------|
 | **Lint (ruff)** — `ruff check` + `ruff format --check` | ✅ blocking |
-| **Typecheck (mypy)** — `mypy cod_doc/` strict | ✅ blocking |
+| **Typecheck (mypy)** — `mypy cod_doc/ tests/`, `cod_doc` strict | ✅ blocking |
 | **Test py3.14** — агрегат трёх долей `Test py3.14 (i/3)`: `pytest -n auto --dist loadfile` с `COD_DOC_TEST_SHARD=i/3` (раскладка по файлам, хук в `tests/conftest.py`); матрица только 3.14 (ADO-097, переезд с 3.13 — 2026-10-05) | ✅ blocking |
 | **Zsh completion** — дрейф артефакта + синтаксис | ✅ blocking |
 | **Docker build** — сборка образа + smoke test | ✅ blocking |

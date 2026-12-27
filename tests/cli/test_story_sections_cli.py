@@ -31,7 +31,7 @@ def _init_project(tmp_path: Path) -> CliRunner:
     return runner
 
 
-def _read(story_id: str):  # type: ignore[no-untyped-def]
+def _read(story_id: str):
     entry = Config.load().get_project(PROJECT)
     assert entry is not None
     factory, engine = db_for_entry(entry)

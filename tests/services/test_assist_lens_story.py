@@ -36,6 +36,7 @@ from cod_doc.services.assist_service import TargetRef, TurnResult, lenses, turn
 from cod_doc.services.assist_service import gaps as gap_card
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 from tests._roles import role
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
@@ -44,20 +45,22 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
 POLICY = llm_privacy.load_policy(None)
 US1 = TargetRef("story", "US-001")
 
 
-def _story(s: Session, pid: int, sid: str, status: UserStoryStatus, *criteria: str) -> None:
+def _story(s: Session, pid: ProjectId, sid: str, status: UserStoryStatus, *criteria: str) -> None:
     story_service.create(
         s, project_id=pid, story_id=sid, acted_by=role(s, pid, "покупатель"), narrative=f"Хочу оплатить {sid}",
         priority=Priority.MEDIUM, author=AUTHOR, status=status, acceptance=list(criteria),
     )  # fmt: skip
 
 
-def _scenario(s: Session, pid: int, to_kind: ScenarioLinkKind, to_ref: str) -> str:
+def _scenario(s: Session, pid: ProjectId, to_kind: ScenarioLinkKind, to_ref: str) -> str:
     sc = scenario_service.create(
         s, project_id=pid, title=f"Сценарий {to_ref}", kind=ScenarioKind.HAPPY_PATH,
         preconditions="корзина", expected="оплачено", steps=["оплатить"], group_key="pay",
@@ -70,7 +73,7 @@ def _scenario(s: Session, pid: int, to_kind: ScenarioLinkKind, to_ref: str) -> s
     return sc.scenario_id
 
 
-def _pass_scenarios(s: Session, pid: int, sid: str) -> None:
+def _pass_scenarios(s: Session, pid: ProjectId, sid: str) -> None:
     """Приёмка требует подтверждённых и пройденных сценариев (COR-047)."""
     scenario_run_service.start(s, project_id=pid, story_id=sid, app_version="1", author=AUTHOR)
     for check in story_verification_service.get(s, project_id=pid, story_id=sid).scenarios:
@@ -120,19 +123,21 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _packet(s: Session, pid: int, target: TargetRef = US1, budget: int = 50_000) -> lc.PacketResult:
+def _packet(
+    s: Session, pid: ProjectId, target: TargetRef = US1, budget: int = 50_000
+) -> lc.PacketResult:
     lens, info = lenses.resolve_target(s, pid, target)
     return lc.build(
         s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(budget)
     )
 
 
-def test_context_packet(s: Session, pid: int) -> None:
+def test_context_packet(s: Session, pid: ProjectId) -> None:
     lens, info = lenses.resolve_target(s, pid, US1)
     assert (lens.name, info.ref, info.graph_ref, info.state) == (
         "story", "US-001", "story:US-001", "ready",
@@ -160,11 +165,11 @@ def test_context_packet(s: Session, pid: int) -> None:
     assert "планы проекта: pl" in other["coverage:story:US-002"].body
 
 
-def _rules(s: Session, pid: int, sid: str) -> dict[str, str]:
+def _rules(s: Session, pid: ProjectId, sid: str) -> dict[str, str]:
     return {g.rule: g.text for g in gap_card(s, pid, TargetRef("story", sid)).gaps}
 
 
-def test_gaps(s: Session, pid: int) -> None:
+def test_gaps(s: Session, pid: ProjectId) -> None:
     got = _rules(s, pid, "US-001")
     assert set(got) == {"story.criterion_without_scenario", "story.coverage_incomplete"}
     assert got["story.criterion_without_scenario"] == "Критерии без сценария: 1 — #1."
@@ -207,7 +212,7 @@ def _draft(title: str) -> dict[str, Any]:
 
 
 async def test_generate_creates_task_create_proposals(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     propose = {
         "action": "propose",
@@ -227,7 +232,7 @@ async def test_generate_creates_task_create_proposals(
     )  # fmt: skip
     assert isinstance(res, TurnResult)
     with transactional(factory, commit=False) as s:
-        items = approval_service.list_approvals(s, pid)["items"]
+        items = as_json(approval_service.list_approvals(s, pid))["items"]
         assert len(items) == 2
         assert {a["payload"]["args"]["story_id"] for a in items} == {"US-001"}
         assert s.scalar(select(func.count()).select_from(TaskModel)) == before

@@ -67,7 +67,10 @@ def _seed(*, closed_weeks: int) -> None:
             }
             project_id = s.scalar(select(PlanModel.project_id).limit(1))
             now = datetime.now(UTC)
-            rows = [("AL-1", "alpha", "todo", None), ("AL-2", "alpha", "in_progress", None)]
+            rows: list[tuple[str, str, str, datetime | None]] = [
+                ("AL-1", "alpha", "todo", None),
+                ("AL-2", "alpha", "in_progress", None),
+            ]
             rows += [("BE-1", "beta", "todo", None), ("BE-2", "beta", "todo", None)]
             rows += [
                 (f"DN-{w}", "alpha", "done", now - timedelta(weeks=w + 1))

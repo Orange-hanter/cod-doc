@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from cod_doc.api.web.markdown import render_inline, render_markdown
 from cod_doc.api.web.prose_links import ProseLinks, _on_disk, collect
 from cod_doc.domain.entities import EntityKind
+from cod_doc.services import entity_ref_service, repo_index_service
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 REPO = "https://github.com/o/r"
 
 
-def _links(**kw) -> ProseLinks:  # type: ignore[no-untyped-def]
+def _links(**kw) -> ProseLinks:
     return ProseLinks(
         slug="demo",
         repo_url=kw.get("repo_url", REPO),
@@ -168,16 +169,16 @@ def test_candidates_are_capped_before_queries(monkeypatch) -> None:
 
     seen: dict[str, int] = {}
 
-    def fake_ids(_session, _project_id, ids):  # type: ignore[no-untyped-def]
+    def fake_ids(_session, _project_id, ids):
         seen["ids"] = len(set(ids))
         return {}
 
-    def fake_paths(_session, _project_id, paths):  # type: ignore[no-untyped-def]
+    def fake_paths(_session, _project_id, paths):
         seen["paths"] = len(paths)
         return set()
 
-    monkeypatch.setattr(prose_links.entity_ref_service, "existing_public_ids", fake_ids)
-    monkeypatch.setattr(prose_links.repo_index_service, "indexed_paths", fake_paths)
+    monkeypatch.setattr(entity_ref_service, "existing_public_ids", fake_ids)
+    monkeypatch.setattr(repo_index_service, "indexed_paths", fake_paths)
     many = " ".join(f"ADO-{i} src/f{i}.py" for i in range(prose_links._CANDIDATE_LIMIT + 50))
     ProseLinks.build(None, 1, slug="demo", repo_url=REPO, root=None, texts=[many])  # type: ignore[arg-type]
     assert seen == {"ids": prose_links._CANDIDATE_LIMIT, "paths": prose_links._CANDIDATE_LIMIT}

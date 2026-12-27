@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
 AUTHOR = "human:alice"
 CLEAN = "Текст без чисел и ссылок, достаточно длинный для живой секции."
 
@@ -47,7 +50,7 @@ def pid(s: Session, tmp_path: Any) -> int:
 
 def _doc(
     s: Session,
-    pid: int,
+    pid: ProjectId,
     *bodies: str,
     status: DocumentStatus = DocumentStatus.ACTIVE,
     type: DocumentType = DocumentType.JOURNAL,
@@ -66,21 +69,21 @@ def _doc(
     return doc.row_id
 
 
-def _remarks(s: Session, pid: int, key: str = "d") -> list[Remark]:
+def _remarks(s: Session, pid: ProjectId, key: str = "d") -> list[Remark]:
     lens, info = resolve_target(s, pid, TargetRef("document", key))
     return list(run_checks(s, pid, lens, info))
 
 
-def _rules(s: Session, pid: int, key: str = "d") -> list[str]:
+def _rules(s: Session, pid: ProjectId, key: str = "d") -> list[str]:
     return [r.rule for r in _remarks(s, pid, key)]
 
 
-def test_clean_document_has_no_remarks(s: Session, pid: int) -> None:
+def test_clean_document_has_no_remarks(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, CLEAN)
     assert _remarks(s, pid) == []
 
 
-def test_draft_not_ready(s: Session, pid: int) -> None:
+def test_draft_not_ready(s: Session, pid: ProjectId) -> None:
     doc_id = _doc(s, pid, CLEAN, "", status=DocumentStatus.DRAFT)
     comment_service.create(s, project_id=pid, document_id=doc_id, body="Уточнить.", author=AUTHOR)
     (r,) = [r for r in _remarks(s, pid) if r.rule == "document.draft_not_ready"]
@@ -89,12 +92,12 @@ def test_draft_not_ready(s: Session, pid: int) -> None:
     assert "document.draft_not_ready" not in _rules(s, pid, key=_clean_active(s, pid))
 
 
-def _clean_active(s: Session, pid: int) -> str:
+def _clean_active(s: Session, pid: ProjectId) -> str:
     _doc(s, pid, CLEAN, "", key="active")  # пустая секция, но не черновик
     return "active"
 
 
-def test_fewer_sections_than_type(s: Session, pid: int) -> None:
+def test_fewer_sections_than_type(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, CLEAN, type=DocumentType.VISION)
     (r,) = [r for r in _remarks(s, pid) if r.rule == "document.fewer_sections_than_type"]
     assert r.severity == "info"
@@ -102,7 +105,7 @@ def test_fewer_sections_than_type(s: Session, pid: int) -> None:
     assert len(section_outline("vision")) == 7  # перечень разобран из гайда
 
 
-def test_number_without_link(s: Session, pid: int) -> None:
+def test_number_without_link(s: Session, pid: ProjectId) -> None:
     _doc(
         s, pid,
         "Задержка выросла на 40%.\n\nРост 30% по [[doc:other]].\n\nРелиз v1.2.3 вышел 2026-01-02.",
@@ -115,26 +118,26 @@ def test_number_without_link(s: Session, pid: int) -> None:
     assert "40%" in found[0].text and "200 мс" in found[1].text
 
 
-def test_number_without_link_capped(s: Session, pid: int) -> None:
+def test_number_without_link_capped(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, "\n\n".join(f"Пункт {i}: 5%." for i in range(15)))
     found = [r for r in _remarks(s, pid) if r.rule == "document.number_without_link"]
     assert len(found) == 10
 
 
-def test_broken_links(s: Session, pid: int) -> None:
+def test_broken_links(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, "См. [[doc:nope]].")
     (r,) = [r for r in _remarks(s, pid) if r.rule == "document.broken_links"]
     assert r.ref == "section:d#s0" and "doc:nope" in r.text
 
 
-def test_drift(s: Session, pid: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_drift(s: Session, pid: ProjectId, monkeypatch: pytest.MonkeyPatch) -> None:
     _doc(s, pid, CLEAN)
     edited = SimpleNamespace(status=projection_service.DriftStatus.EDITED_IN_PLACE)
     monkeypatch.setattr(projection_service, "detect_drift", lambda *_a, **_k: edited)
     assert _rules(s, pid) == ["document.drift"]
 
 
-def test_open_findings(s: Session, pid: int) -> None:
+def test_open_findings(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, CLEAN)
     seed = FindingSeed(
         fingerprint="fp", source="ai_review", title="Устарело", severity="major", kind="stale",
@@ -144,7 +147,7 @@ def test_open_findings(s: Session, pid: int) -> None:
     assert _rules(s, pid) == ["document.open_findings"]
 
 
-def test_run_checks_ceiling(s: Session, pid: int) -> None:
+def test_run_checks_ceiling(s: Session, pid: ProjectId) -> None:
     _doc(s, pid, *(f"См. [[doc:nope{i}]]." for i in range(CHECK_MAX_REMARKS + 5)))
     found = _remarks(s, pid)
     assert len(found) == CHECK_MAX_REMARKS + 1

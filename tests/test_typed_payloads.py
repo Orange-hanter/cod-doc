@@ -38,6 +38,7 @@ from cod_doc.infra.models import (
 from cod_doc.mcp.server import mcp
 from cod_doc.services import adr_service, context_service, question_service, story_service
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
@@ -128,7 +129,7 @@ def seeded(tmp_path: Path) -> Any:
 
 async def _call(name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Ответ тула; ``structuredContent`` обязан совпасть с тем, что вернула функция."""
-    content, structured = await mcp.call_tool(name, args)
+    content, structured = as_json(await mcp.call_tool(name, args))
     if mcp._tool_manager._tools[name].fn_metadata.wrap_output:
         structured = structured["result"]
     assert json.loads(content[0].text) == structured, name
@@ -231,4 +232,4 @@ def test_tool_schema_enum_is_the_domain_enum(tool: str, param: str, enum: type) 
     schema = mcp._tool_manager._tools[tool].parameters
     prop = schema["properties"][param]
     ref = next(p for p in [prop, *prop.get("anyOf", [])] if "$ref" in p)["$ref"]
-    assert schema["$defs"][ref.rsplit("/", 1)[1]]["enum"] == [m.value for m in enum]
+    assert schema["$defs"][ref.rsplit("/", 1)[1]]["enum"] == [m.value for m in as_json(enum)]

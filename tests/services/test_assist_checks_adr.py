@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cod_doc.domain.entities import ADRStatus
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import adr_service
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:alice"
 
@@ -40,16 +43,16 @@ def pid(s: Session, tmp_path: Any) -> int:
     return p.row_id
 
 
-def _relate(s: Session, pid: int, a: str, b: str, kind: str = "depends_on") -> None:
+def _relate(s: Session, pid: ProjectId, a: str, b: str, kind: str = "depends_on") -> None:
     adr_service.relate(s, project_id=pid, from_adr_id=a, to_adr_id=b, kind=kind, author=AUTHOR)
 
 
-def _remarks(s: Session, pid: int, adr_id: str) -> list[Remark]:
+def _remarks(s: Session, pid: ProjectId, adr_id: str) -> list[Remark]:
     lens, info = resolve_target(s, pid, TargetRef("adr", adr_id))
     return list(run_checks(s, pid, lens, info))
 
 
-def test_neighbour_status_conflict(s: Session, pid: int) -> None:
+def test_neighbour_status_conflict(s: Session, pid: ProjectId) -> None:
     # без связей и с принятым соседом — пусто
     assert _remarks(s, pid, "ADR-001") == []
     _relate(s, pid, "ADR-001", "ADR-005")
@@ -83,7 +86,7 @@ def test_neighbour_status_conflict(s: Session, pid: int) -> None:
     )  # fmt: skip
     old = adr_service.get(s, pid, "ADR-005")
     assert old is not None
-    old.status = "accepted"  # рассинхрон статуса и ребра замены (импорт, синхронизация)
+    old.status = ADRStatus.ACCEPTED  # рассинхрон статуса и ребра замены (импорт, синхронизация)
     s.flush()
     got = _remarks(s, pid, "ADR-006")
     assert [(r.rule, r.severity, r.ref) for r in got] == [

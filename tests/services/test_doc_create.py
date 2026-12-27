@@ -13,6 +13,7 @@ from cod_doc.domain.entities import (
     DocumentType,
     EntityKind,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
@@ -22,8 +23,10 @@ from cod_doc.services import revision_service as rev
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session, slug: str = "p") -> int:
+
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -34,7 +37,7 @@ def _add_project(session, slug: str = "p") -> int:
 
 
 def _new_doc(
-    session: Session, project_id: int, doc_key: str = "modules/M1-auth/overview"
+    session: Session, project_id: ProjectId, doc_key: str = "modules/M1-auth/overview"
 ) -> Document:
     return docs.create(
         session,
@@ -50,7 +53,7 @@ def _new_doc(
     )
 
 
-def test_create_persists_document_with_defaults(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_persists_document_with_defaults(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -67,13 +70,15 @@ def test_create_persists_document_with_defaults(engine_with_schema) -> None:  # 
         assert loaded.frontmatter == {}
 
 
-def test_create_writes_initial_document_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_writes_initial_document_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
         proj_id = _add_project(session)
         doc = _new_doc(session, proj_id)
-        history = rev.list_for_entity(session, EntityKind.DOCUMENT, doc.row_id, project_id=proj_id)
+        history = rev.list_for_entity(
+            session, EntityKind.DOCUMENT, saved_row_id(doc), project_id=proj_id
+        )
 
         assert len(history) == 1
         assert history[0].parent_revision_id is None
@@ -81,7 +86,7 @@ def test_create_writes_initial_document_revision(engine_with_schema) -> None:  #
         assert "Intro paragraph." in history[0].diff
 
 
-def test_create_duplicate_doc_key_violates_unique(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_duplicate_doc_key_violates_unique(engine_with_schema) -> None:
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)

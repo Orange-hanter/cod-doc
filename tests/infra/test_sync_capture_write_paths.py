@@ -54,6 +54,7 @@ from cod_doc.domain.entities import (
     TaskStatus,
     TaskType,
     UserStoryStatus,
+    saved_row_id,
 )
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_registry as reg
@@ -139,6 +140,7 @@ from cod_doc.services import (
 from cod_doc.services.finding_service.dedup import FindingSeed
 from cod_doc.services.link_service import semantic
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests._roles import role
 from tests.services._surface_parity import ServiceSpec, discovered_mutations
 
@@ -146,6 +148,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:dakh"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -161,7 +165,7 @@ Expect = list[tuple[str, "Callable[[], str]"]]
 @dataclass
 class World:
     session: Session
-    pid: int
+    pid: ProjectId
     plan_id: int
     sec_a: int
     sec_b: int
@@ -245,7 +249,7 @@ def _seed(session: Session, root: Path) -> dict[str, int]:
         doc_service.add_section(
             session,
             project_id=pid,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor=anchor,
             heading=anchor.title(),
             level=2,
@@ -298,7 +302,7 @@ def _seed(session: Session, root: Path) -> dict[str, int]:
         "plan_id": plan.row_id,
         "sec_a": secs["A"],
         "sec_b": secs["B"],
-        "doc_id": doc.row_id,
+        "doc_id": saved_row_id(doc),
     }
 
 
@@ -310,14 +314,14 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, 
     run_alembic("upgrade", "head", db_url=url)
     engine = make_engine(url)
     with make_session_factory(engine)() as session:
-        ids = _seed(session, base)
+        ids: dict[str, Any] = _seed(session, base)
         session.commit()
     engine.dispose()
     return db, ids
 
 
 @pytest.fixture
-def world(template: tuple[Path, dict[str, int]], tmp_path: Path) -> Iterator[World]:
+def world(template: tuple[Path, dict[str, Any]], tmp_path: Path) -> Iterator[World]:
     src, ids = template
     db = tmp_path / "world.db"
     shutil.copyfile(src, db)
@@ -1633,7 +1637,7 @@ def _suggestion(w: World) -> LinkSuggestionModel:
         to_doc_key="spec-a",
         to_section_id=None,
         score=0.9,
-        evidence={},
+        evidence=as_json({}),
     )
     w.session.flush()
     return w.session.scalars(select(LinkSuggestionModel)).one()
@@ -1787,7 +1791,9 @@ def _open_title_conflict(w: World) -> str:
         base="base",
         theirs_op="01JTHEIRSOP0000000000000000",
     )
-    return conflicts.open_conflict(w.session, w.pid, spec, author=AUTHOR)
+    conflict_id = conflicts.open_conflict(w.session, w.pid, spec, author=AUTHOR)
+    assert conflict_id is not None
+    return conflict_id
 
 
 @case("sync_service.open_conflict")

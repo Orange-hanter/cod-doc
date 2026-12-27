@@ -27,11 +27,12 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Document
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:test"
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
         ProjectEntity(slug="demo", title="Demo", root_path="/tmp/demo", config={})
@@ -43,7 +44,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _doc(session: Session, project_id: int, *, doc_key: str, title: str) -> Document:
+def _doc(session: Session, project_id: ProjectId, *, doc_key: str, title: str) -> Document:
     return doc_service.create(
         session,
         project_id=project_id,
@@ -55,7 +56,7 @@ def _doc(session: Session, project_id: int, *, doc_key: str, title: str) -> Docu
     )
 
 
-def _refs(session: Session, project_id: int, query: str) -> list[Any]:
+def _refs(session: Session, project_id: ProjectId, query: str) -> list[Any]:
     hits = search_service.search(session, project_id=project_id, query=query, scope="doc")
     return [h["ref"] for h in hits["by_kind"]["doc"]]
 
@@ -156,7 +157,7 @@ def test_import_markdown_indexes_the_document_once(
     calls: list[str] = []
     real = search_service.index_doc
 
-    def counting(session: Session, *, project_id: int, doc_key: str) -> None:
+    def counting(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
         calls.append(doc_key)
         real(session, project_id=project_id, doc_key=doc_key)
 
@@ -179,7 +180,7 @@ def test_import_or_update_indexes_once_on_create_and_on_update(
     calls: list[str] = []
     real = search_service.index_doc
 
-    def counting(session: Session, *, project_id: int, doc_key: str) -> None:
+    def counting(session: Session, *, project_id: ProjectId, doc_key: str) -> None:
         calls.append(doc_key)
         real(session, project_id=project_id, doc_key=doc_key)
 

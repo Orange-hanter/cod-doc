@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.pool import NullPool
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, register_sqlite_pragmas, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -39,6 +40,7 @@ from cod_doc.services.finding_service import (
 )
 from cod_doc.services.task_service import TaskNotFoundError
 from tests._alembic import run_alembic
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -48,7 +50,7 @@ if TYPE_CHECKING:
 # --------------------------------------------------------------------------- #
 
 
-def _seed_plan(session: Any) -> tuple[int, int, int]:
+def _seed_plan(session: Any) -> tuple[ProjectId, int, int]:
     """Return (project_id, plan_id, section_id)."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -180,7 +182,7 @@ def _ai_seeds(count: int, source_run_id: str) -> list[FindingSeed]:
     return seeds
 
 
-def test_repeated_ingest_updates_times_seen(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_repeated_ingest_updates_times_seen(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _, _ = _seed_plan(session)
@@ -220,7 +222,7 @@ def test_repeated_ingest_updates_times_seen(engine_with_schema) -> None:  # type
 # --------------------------------------------------------------------------- #
 
 
-def _concurrent_worker(db_path: Path, project_id: int, source_run_id: str) -> dict[str, int]:
+def _concurrent_worker(db_path: Path, project_id: ProjectId, source_run_id: str) -> dict[str, int]:
     """Target function for multiprocessing concurrency test."""
     url = f"sqlite:///{db_path}"
     engine = create_engine(
@@ -238,10 +240,10 @@ def _concurrent_worker(db_path: Path, project_id: int, source_run_id: str) -> di
             session, project_id=project_id, source_run_id=source_run_id, seeds=seeds
         )
     engine.dispose()
-    return result.as_dict()
+    return as_json(result.as_dict())
 
 
-def test_concurrent_ingest_no_database_is_locked(tmp_path: Path, engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_concurrent_ingest_no_database_is_locked(tmp_path: Path, engine_with_schema) -> None:
     db_path = tmp_path / "concurrent.db"
     # Migrate the file DB that will be shared by worker processes.
     run_alembic("upgrade", "head", db_url=f"sqlite:///{db_path}")
@@ -303,7 +305,7 @@ def test_concurrent_ingest_no_database_is_locked(tmp_path: Path, engine_with_sch
 # --------------------------------------------------------------------------- #
 
 
-def _ingest_single_finding(session: Any, project_id: int) -> FindingModel:
+def _ingest_single_finding(session: Any, project_id: ProjectId) -> FindingModel:
     fp, basis = fingerprint_ai_review(
         path="src/x.py", fp="fp-1", severity="major", title="Promote me"
     )
@@ -329,7 +331,7 @@ def _ingest_single_finding(session: Any, project_id: int) -> FindingModel:
     ).scalar_one()
 
 
-def test_promote_by_ref_resolves_plan_section_and_finding(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_by_ref_resolves_plan_section_and_finding(engine_with_schema) -> None:
     """Резолв для ``finding_promote`` живёт в сервисе: scope, буква (без регистра), uid."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -360,7 +362,7 @@ def test_promote_by_ref_resolves_plan_section_and_finding(engine_with_schema) ->
         ("p-plan", "A", "missing-uid", "finding 'missing-uid' not found"),
     ],
 )
-def test_promote_by_ref_misses_raise_value_error(  # type: ignore[no-untyped-def]
+def test_promote_by_ref_misses_raise_value_error(
     engine_with_schema, plan_scope: str, letter: str, uid: str | None, message: str
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -378,7 +380,7 @@ def test_promote_by_ref_misses_raise_value_error(  # type: ignore[no-untyped-def
             )
 
 
-def test_promote_create_task_emits_activity_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_create_task_emits_activity_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, plan_id, section_id = _seed_plan(session)
@@ -394,10 +396,10 @@ def test_promote_create_task_emits_activity_event(engine_with_schema) -> None:  
             author="test",
         )
         assert outcome["promoted"] is True
-        assert outcome["task_id"].startswith("FND-")
+        assert str(outcome["task_id"]).startswith("FND-")
 
         session.flush()
-        refreshed = session.get(FindingModel, finding.row_id)
+        refreshed = session.get_one(FindingModel, finding.row_id)
         assert refreshed.status == "promoted"
         assert refreshed.promoted_task_id == outcome["task_id"]
 
@@ -414,7 +416,7 @@ def test_promote_create_task_emits_activity_event(engine_with_schema) -> None:  
         assert events[0].payload["promoted_task_id"] == outcome["task_id"]
 
 
-def test_promote_create_task_rejects_plan_of_another_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_create_task_rejects_plan_of_another_project(engine_with_schema) -> None:
     """AFT-022: рутина не кладёт задачу проекта A в план проекта B."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -447,10 +449,10 @@ def test_promote_create_task_rejects_plan_of_another_project(engine_with_schema)
                 section_id=foreign_sec.row_id,
                 author="test",
             )
-        assert session.get(FindingModel, finding.row_id).status == "open"
+        assert session.get_one(FindingModel, finding.row_id).status == "open"
 
 
-def test_promote_update_existing_task_of_another_project_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_update_existing_task_of_another_project_is_not_found(engine_with_schema) -> None:
     """``promoted_task_id``, указывающий на задачу другого проекта (перенесённая
     находка), не правит чужую задачу: update_description ищет её в скоупе проекта."""
     factory = make_session_factory(engine_with_schema)
@@ -502,7 +504,7 @@ def test_promote_update_existing_task_of_another_project_is_not_found(engine_wit
         assert untouched.description == "не трогать"
 
 
-def test_promote_comment_only_is_no_op(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_comment_only_is_no_op(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _, _ = _seed_plan(session)
@@ -518,12 +520,12 @@ def test_promote_comment_only_is_no_op(engine_with_schema) -> None:  # type: ign
         )
         assert outcome["promoted"] is False
 
-        refreshed = session.get(FindingModel, finding.row_id)
+        refreshed = session.get_one(FindingModel, finding.row_id)
         assert refreshed.status == "open"
         assert refreshed.promoted_task_id is None
 
 
-def test_promote_update_existing_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_update_existing_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, plan_id, section_id = _seed_plan(session)
@@ -568,7 +570,7 @@ def test_promote_update_existing_task(engine_with_schema) -> None:  # type: igno
 # --------------------------------------------------------------------------- #
 
 
-def test_list_and_get_findings(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_and_get_findings(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _, _ = _seed_plan(session)
@@ -589,10 +591,10 @@ def test_list_and_get_findings(engine_with_schema) -> None:  # type: ignore[no-u
 
         assert get_finding(session, project_id, "no-such-uid") is None
         # Cross-project isolation: same uid, other project id → miss.
-        assert get_finding(session, project_id + 1, finding.finding_uid) is None
+        assert get_finding(session, ProjectId(project_id + 1), finding.finding_uid) is None
 
 
-def test_dismiss_emits_activity_event_once(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dismiss_emits_activity_event_once(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _, _ = _seed_plan(session)
@@ -627,7 +629,7 @@ def test_dismiss_emits_activity_event_once(engine_with_schema) -> None:  # type:
         assert events[0].payload["reason"] == "noise"
 
 
-def test_dismiss_unknown_finding_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dismiss_unknown_finding_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, _, _ = _seed_plan(session)
@@ -635,7 +637,7 @@ def test_dismiss_unknown_finding_raises(engine_with_schema) -> None:  # type: ig
             dismiss_finding(session, project_id=project_id, finding_uid="missing-uid")
 
 
-def test_promote_refuses_plan_of_another_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_promote_refuses_plan_of_another_project(engine_with_schema) -> None:
     """plan_id/section_id — сырые row_id: план чужого проекта отвергается до записи."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -667,7 +669,7 @@ def test_promote_refuses_plan_of_another_project(engine_with_schema) -> None:  #
 
 
 @pytest.mark.parametrize(("author", "expected"), [("routine:triage", "routine"), (None, "system")])
-def test_promote_event_actor_kind_follows_author(engine_with_schema, author, expected) -> None:  # type: ignore[no-untyped-def]
+def test_promote_event_actor_kind_follows_author(engine_with_schema, author, expected) -> None:
     """ADR-012: actor_kind выводится из author, а не проставляется руками."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

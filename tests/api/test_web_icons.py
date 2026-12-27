@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from jinja2 import nodes
 
 from cod_doc.api.web.templates_env import TEMPLATES_DIR, templates
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,7 +83,7 @@ def _icon_names(arg: nodes.Expr) -> list[str] | None:
 
 
 def test_every_used_icon_exists() -> None:
-    icons = set(templates.env.get_template("_ui/ledger.html").module.ICONS)
+    icons = set(as_json(templates.env.get_template("_ui/ledger.html").module).ICONS)
     missing, dynamic, used = [], [], set()
     for path in _templates():
         rel = _rel(path)
@@ -107,12 +108,12 @@ def test_every_used_icon_exists() -> None:
 
 def test_icon_macro_accessibility() -> None:
     ui = templates.env.get_template("_ui/ledger.html").module
-    deco = str(ui.icon("search"))
+    deco = str(as_json(ui).icon("search"))
     assert 'aria-hidden="true"' in deco
     assert "role=" not in deco
     assert 'viewBox="0 0 24 24"' in deco
     assert 'stroke="currentColor"' in deco
-    named = str(ui.icon("x", 14, label="Закрыть <b>"))
+    named = str(as_json(ui).icon("x", 14, label="Закрыть <b>"))
     assert 'role="img"' in named
     assert "<title>Закрыть &lt;b&gt;</title>" in named
     assert "aria-hidden" not in named
@@ -124,7 +125,7 @@ def test_kit_shows_every_icon_and_topbar_uses_it() -> None:
 
     with TestClient(app) as client:
         body = client.get("/ui/kit").text
-    for name in templates.env.get_template("_ui/ledger.html").module.ICONS:
+    for name in as_json(templates.env.get_template("_ui/ledger.html").module).ICONS:
         assert f"<code>{name}</code>" in body, name
     topbar = body.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
     assert topbar.count('class="l-icon"') >= 3  # поиск, тема светлая/тёмная

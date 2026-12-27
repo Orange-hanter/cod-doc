@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _project(session: Session, slug: str) -> int:
+
+def _project(session: Session, slug: str) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -65,7 +67,7 @@ def test_entity_filter_does_not_cross_projects(engine_with_schema: Engine) -> No
             diff='{"op": "adr-9"}',
         )
 
-        def diffs(pid: int, kind: EntityKind | None) -> list[str]:
+        def diffs(pid: ProjectId, kind: EntityKind | None) -> list[str]:
             rows = revision_service.list_for_project(session, pid, entity_kind=kind, entity_id=7)
             return sorted(r.diff for r in rows)
 

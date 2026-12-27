@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistAccessLevel as L
-from cod_doc.domain.entities import AssistMode
+from cod_doc.domain.entities import AssistMode, AssistRequesterRole
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, AssistPolicyModel, ProjectModel
 from cod_doc.services import request_identity
@@ -23,12 +23,15 @@ from cod_doc.services.assist_service import AssistAccessError, AssistDisabledErr
 from cod_doc.services.assist_service import policy as pol
 from cod_doc.services.assist_service.policy import Allowed, Caller
 from cod_doc.services.request_identity import AccessDeniedError, Identity
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 UID = "proj-uid-pol"
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
@@ -105,7 +108,7 @@ def _caller(role: str | None) -> Caller:
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -124,7 +127,7 @@ def _cfg(max_level: str = "draft") -> Config:
     return cfg
 
 
-def _set_level(session: Session, pid: int, level: L) -> None:
+def _set_level(session: Session, pid: ProjectId, level: L) -> None:
     session.add(AssistPolicyModel(project_id=pid, access_level=level.value, changed_by="x"))
     session.flush()
 
@@ -141,7 +144,7 @@ def _turn_cases() -> list[tuple[str, str | None, L, int, str]]:
 @pytest.mark.parametrize(("mode", "role", "level", "idx", "cell"), _turn_cases())
 def test_matrix_cell(
     factory: sessionmaker[Session],
-    pid: int,
+    pid: ProjectId,
     mode: str,
     role: str | None,
     level: L,
@@ -181,7 +184,7 @@ def test_matrix_cell(
 @pytest.mark.parametrize(("action", "role", "by", "ok"), OTHER_TABLE)
 def test_other_actions(
     factory: sessionmaker[Session],
-    pid: int,
+    pid: ProjectId,
     action: str,
     role: str | None,
     by: str | None,
@@ -204,14 +207,14 @@ def test_other_actions(
                 pol.authorize(s, pid, **kwargs)  # type: ignore[arg-type]
 
 
-def test_reader_foreign_question_denied(factory: sessionmaker[Session], pid: int) -> None:
+def test_reader_foreign_question_denied(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with transactional(factory) as s, pytest.raises(AssistAccessError) as ei:
         pol.authorize(
             s,
             pid,
             caller=_caller("reader"),
             action="turn",
-            lens=QUESTION,  # type: ignore[arg-type]
+            lens=QUESTION,
             mode=AssistMode.DISCUSS,
             question_owner="bob",
             cfg=_cfg(),
@@ -219,7 +222,7 @@ def test_reader_foreign_question_denied(factory: sessionmaker[Session], pid: int
     assert ei.value.required == "question-owner"
 
 
-def test_generate_requires_draft(factory: sessionmaker[Session], pid: int) -> None:
+def test_generate_requires_draft(factory: sessionmaker[Session], pid: ProjectId) -> None:
     kw = {"caller": _caller("writer"), "lens": QUESTION, "cfg": _cfg(), "action": "turn"}
     with transactional(factory) as s:
         _set_level(s, pid, L.READ)
@@ -229,7 +232,9 @@ def test_generate_requires_draft(factory: sessionmaker[Session], pid: int) -> No
         assert pol.authorize(s, pid, mode=AssistMode.DISCUSS, **kw).ops == ()  # type: ignore[arg-type]
 
 
-def test_weak_roles_get_only_question_answer(factory: sessionmaker[Session], pid: int) -> None:
+def test_weak_roles_get_only_question_answer(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     with transactional(factory) as s:
         _set_level(s, pid, L.DRAFT)
         for role in ("responder", "reader"):
@@ -238,7 +243,7 @@ def test_weak_roles_get_only_question_answer(factory: sessionmaker[Session], pid
                 pid,
                 caller=_caller(role),
                 action="turn",
-                lens=QUESTION,  # type: ignore[arg-type]
+                lens=QUESTION,
                 mode=AssistMode.GENERATE,
                 question_owner="alice",
                 cfg=_cfg(),
@@ -247,7 +252,7 @@ def test_weak_roles_get_only_question_answer(factory: sessionmaker[Session], pid
 
 
 def test_effective_level_is_min_of_policy_and_node(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         assert pol.policy_get(s, pid, cfg=_cfg("draft")).effective_level is L.READ
@@ -257,14 +262,14 @@ def test_effective_level_is_min_of_policy_and_node(
         assert pol.policy_get(s, pid, cfg=_cfg("off")).effective_level is L.OFF
 
 
-def test_no_row_defaults_to_read(factory: sessionmaker[Session], pid: int) -> None:
+def test_no_row_defaults_to_read(factory: sessionmaker[Session], pid: ProjectId) -> None:
     with transactional(factory) as s:
         p = pol.policy_get(s, pid, cfg=_cfg())
     assert (p.access_level, p.changed_by, p.changed_at) == (L.READ, "system", None)
 
 
 def test_effective_limits_weak_role_uses_weak_member_budget(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     cfg = _cfg()
     with transactional(factory) as s:
@@ -289,7 +294,7 @@ def _member(role: str) -> Iterator[None]:
 
 
 def test_policy_set_requires_admin_and_emits_event(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with _member("writer"), transactional(factory) as s:
         caller = pol.caller_from_request("human:alice")
@@ -317,13 +322,13 @@ def test_policy_set_requires_admin_and_emits_event(
         assert len(events) == 1
         ev = events[0]
         assert (ev.actor_id, ev.actor_kind, ev.scope_kind) == ("human:alice", "human", "project")
-        assert ev.payload["from"]["access_level"] == "read"
-        assert ev.payload["to"]["access_level"] == "draft"
-        assert ev.payload["to"]["tokens_per_turn"] == 5000
+        assert as_json(ev.payload)["from"]["access_level"] == "read"
+        assert as_json(ev.payload)["to"]["access_level"] == "draft"
+        assert as_json(ev.payload)["to"]["tokens_per_turn"] == 5000
 
 
 def test_policy_set_without_changes_writes_nothing(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         pol.policy_set(s, pid, caller=_caller(None), access_level=L.READ, cfg=_cfg())
@@ -332,7 +337,7 @@ def test_policy_set_without_changes_writes_nothing(
 
 
 def test_policy_set_none_resets_limit_unset_keeps_it(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     local = _caller(None)
     with transactional(factory) as s:
@@ -346,7 +351,7 @@ def test_policy_set_none_resets_limit_unset_keeps_it(
 
 
 def test_policy_set_off_requests_cancel_of_active_turns(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         sess = store.create_session(
@@ -354,7 +359,7 @@ def test_policy_set_off_requests_cancel_of_active_turns(
             title="t", context=[], now=NOW,
         )  # fmt: skip
         turn = store.create_turn(
-            s, sess, mode="discuss", requested_by="human:a", spend_actor="human:a", requester_role="writer",
+            s, sess, mode="discuss", requested_by="human:a", spend_actor="human:a", requester_role=AssistRequesterRole.WRITER,
             protocol="tools", model=None, lite_model=None, now=NOW,
         )  # fmt: skip
         assert turn.cancel_requested is False
@@ -372,7 +377,7 @@ def test_author_must_belong_to_token() -> None:
 
 
 def test_bound_token_without_project_role_is_denied(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     """Ревью безопасности: токен без роли в проекте — отказ, а не локальный оператор."""
     identity = Identity(

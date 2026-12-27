@@ -40,7 +40,7 @@ def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _seed(session, statuses: list[str]) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+def _seed(session, statuses: list[str]) -> tuple[int, int]:
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     project.created = now

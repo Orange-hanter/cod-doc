@@ -25,16 +25,19 @@ from cod_doc.services import (
     revert_service,
     revision_service,
 )
+from tests._json import as_json
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _BODY = "См. [гайд](old.md) и [[old.md]]. Слово old.md в прозе не трогаем.\n"
 
 
-def _project(session: Session) -> int:
+def _project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     project.created = now
@@ -44,7 +47,7 @@ def _project(session: Session) -> int:
     return project.row_id
 
 
-def _doc(session: Session, pid: int, key: str = "guide") -> int:
+def _doc(session: Session, pid: ProjectId, key: str = "guide") -> int:
     doc = doc_service.create(
         session,
         project_id=pid,
@@ -70,13 +73,15 @@ def _doc(session: Session, pid: int, key: str = "guide") -> int:
     return doc.row_id
 
 
-def _section_head(session: Session, pid: int) -> str | None:
+def _section_head(session: Session, pid: ProjectId) -> str | None:
     return curator_ops.CURATOR_OPS["link_retarget"].head(
         session, pid, {"doc_key": "guide", "anchor": "setup"}
     )
 
 
-def _propose_retarget(session: Session, pid: int, *, base: str | None, old: str = "old.md") -> str:
+def _propose_retarget(
+    session: Session, pid: ProjectId, *, base: str | None, old: str = "old.md"
+) -> str:
     result = approval_service.request_doc_patch(
         session,
         pid,
@@ -98,7 +103,7 @@ def _body(session: Session, doc_id: int) -> str:
     )
 
 
-def _status(session: Session, pid: int, approval_id: str) -> str:
+def _status(session: Session, pid: ProjectId, approval_id: str) -> str:
     approval = approval_service.get(session, pid, approval_id)
     assert approval is not None
     return approval.status
@@ -127,8 +132,10 @@ def test_approving_applies_the_patch_by_the_approver_and_revert_undoes_it(
         doc_id = _doc(session, pid)
         approval_id = _propose_retarget(session, pid, base=_section_head(session, pid))
 
-        result = approval_service.resolve(
-            session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+        result = as_json(
+            approval_service.resolve(
+                session, pid, approval_id, decision="approve", resolved_by="human:dakh"
+            )
         )
 
         assert result["approval"]["status"] == "approved"

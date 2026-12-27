@@ -239,7 +239,7 @@ def test_malformed_meta_is_refused_with_sync_102(world: tuple, field: str, value
     _synced(a, b, store)
     meta = store.get_json(_uid(a), META_KEY)
     assert meta is not None
-    store.cas_json(_uid(a), META_KEY, meta[1], {**meta[0], field: value})  # type: ignore[dict-item]
+    store.cas_json(_uid(a), META_KEY, meta[1], {**meta[0], field: value})
     r.make_task(b, "DEM-005")
     with pytest.raises(ObjectMissingError, match=r"SYNC-102: meta\.json"):
         _push(b, store)

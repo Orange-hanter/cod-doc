@@ -22,11 +22,11 @@ from tests._scripted_adapter import (
 )
 
 
-def run(coro):  # type: ignore[no-untyped-def]
+def run(coro):
     return asyncio.run(coro)
 
 
-def _chat(adapter: ScriptedAdapter, **kw):  # type: ignore[no-untyped-def]
+def _chat(adapter: ScriptedAdapter, **kw):
     return adapter.chat(kw.pop("messages", []), kw.pop("tools", []), model="m", max_tokens=10, **kw)
 
 

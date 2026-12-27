@@ -14,6 +14,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -22,6 +23,7 @@ from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import doc_service as docs
 from cod_doc.services import search_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,7 +79,7 @@ def v1_client(tmp_path: Path, migrate_db):
 
         docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="modules/M1-auth/overview",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -87,7 +89,7 @@ def v1_client(tmp_path: Path, migrate_db):
             sensitivity=Sensitivity.INTERNAL,
             preamble="Top preamble.",
         )
-        search_service.reindex_all(session, proj.row_id)
+        search_service.reindex_all(session, saved_row_id(proj))
     engine.dispose()
 
     from cod_doc.api.server import app
@@ -184,8 +186,8 @@ def test_post_findings_accepts_export_version_2(v1_client) -> None:
         **_AI_REVIEW_EXPORT,
         "version": 2,
         "findings": [
-            {**_AI_REVIEW_EXPORT["findings"][0], "verifierStatus": "confirmed"},
-            {**_AI_REVIEW_EXPORT["findings"][1], "actionabilityScore": 0.7},
+            {**as_json(_AI_REVIEW_EXPORT)["findings"][0], "verifierStatus": "confirmed"},
+            {**as_json(_AI_REVIEW_EXPORT)["findings"][1], "actionabilityScore": 0.7},
         ],
     }
     r = v1_client.post(

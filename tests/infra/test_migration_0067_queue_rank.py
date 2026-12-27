@@ -6,6 +6,7 @@ import sqlite3
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra import rank
 from tests._alembic import run_alembic
 from tests.infra.test_migration_0049_preserves_data import (
@@ -20,6 +21,7 @@ from tests.infra.test_migration_0064_story_section_boundaries import _run
 
 if TYPE_CHECKING:
     from pathlib import Path
+
 
 _THIS = "0067_queue_rank"
 _PREVIOUS = _down_revision(_THIS)
@@ -87,7 +89,7 @@ def _seed(db_path: Path) -> None:
         conn.close()
 
 
-def _queue(db_path: Path, project_id: int) -> list[object]:
+def _queue(db_path: Path, project_id: ProjectId) -> list[object]:
     return [
         ref
         for _, ref in _run(
@@ -109,10 +111,10 @@ def test_backfill_up_and_down_on_populated_data(tmp_path: Path) -> None:
     schema, counts, plans = _schema(db_path), _counts(db_path), _run(db_path, _PLANS)
 
     run_alembic("upgrade", _THIS, db_url=url)
-    assert _queue(db_path, 1) == [
+    assert _queue(db_path, ProjectId(1)) == [
         "stream", "rfc", "US-002", "WRK-001", "US-001", "US-005", "WRK-002",
     ]  # fmt: skip
-    assert _queue(db_path, 2) == ["stream", "rfc", "US-001", "WRK-004"]
+    assert _queue(db_path, ProjectId(2)) == ["stream", "rfc", "US-001", "WRK-004"]
     assert _run(db_path, _PLANS) == plans
     assert (_counts(db_path), _fk_violations(db_path)) == (counts, [])
     ranks = [r for (r,) in _run(db_path, "SELECT queue_rank FROM user_story WHERE project_id = 1")]

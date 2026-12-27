@@ -6,7 +6,7 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     UserStoryStatus,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -35,7 +36,11 @@ from cod_doc.infra.repositories import (
 from cod_doc.services import doc_service, plan_service, story_service
 from cod_doc.services.assist_service import policy
 from tests._assist_mcp import LOCAL, assist_demo, with_db  # noqa: F401
+from tests._json import as_json
 from tests._roles import role
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 @pytest.fixture
@@ -75,7 +80,7 @@ def stories_client(tmp_path: Path, migrate_db):
         project_db_id = proj.row_id
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="cod-doc", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="cod-doc", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -84,7 +89,7 @@ def stories_client(tmp_path: Path, migrate_db):
 
         PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Core",
                 slug="A-Core",
@@ -348,7 +353,9 @@ def _seed_catalog(entry, project_db_id) -> None:
 def _roles(entry, project_db_id, story_id):
     engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
     with transactional(make_session_factory(engine)) as session:
-        roles = story_service.get_personas(session, project_id=project_db_id, story_id=story_id)
+        roles = as_json(
+            story_service.get_personas(session, project_id=project_db_id, story_id=story_id)
+        )
     engine.dispose()
     return {k: [p["key"] for p in v] for k, v in roles.items()}
 
@@ -496,7 +503,7 @@ def test_story_page_without_draft_level_explains(assist_demo: None) -> None:  # 
         assert "Задачи по истории" not in page
 
 
-def _story(s: Any, pid: int) -> None:
+def _story(s: Any, pid: ProjectId) -> None:
     story_service.create(
         s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
         narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
@@ -736,9 +743,9 @@ def test_story_page_offers_allowed_transitions(stories_client) -> None:
         )
         return [
             (
-                re.search(r'name="new_status" value="(\w+)"', f).group(1),
+                re.findall(r'name="new_status" value="(\w+)"', f)[0],
                 'name="reason" required' in f,
-                re.search(r"<button[^>]*>([^<]+)</button>", f).group(1),
+                re.findall(r"<button[^>]*>([^<]+)</button>", f)[0],
             )
             for f in forms
         ]
