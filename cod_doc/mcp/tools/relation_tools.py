@@ -66,7 +66,8 @@ def register(mcp: FastMCP) -> None:
         plan_section (``scope#A``), finding, module; цель ещё и ``code:path::symbol``,
         ``url:https://…`` или ``design:path.pen#<id узла>``. type — имя, алиас или обратное имя из
         ``relation_types`` (``see_also`` → ``relates_to``; обратное имя даёт то же
-        ребро с переставленными концами).
+        ребро с переставленными концами). Файл ``design:`` обязан быть в рабочей копии
+        проекта; где её нет, связь пишется без проверки.
 
         Возвращает ребро как записано: канонический ``type``, направление
         хранения (``from``/``to``), ``edge_uid`` и ``created`` (``false`` — такое

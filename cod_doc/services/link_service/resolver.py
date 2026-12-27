@@ -383,6 +383,18 @@ def resolve_code_ref(
     return _resolve_code_ref(session, project_id, file_path, symbol)
 
 
+def missing_in_checkout(session: Session, project_id: ProjectId, file_path: str) -> bool:
+    """Файла точно нет: рабочая копия под корнем проекта есть, а файла в ней нет (COR-013).
+
+    Без рабочей копии (``_has_source_checkout``) или без известного корня судить не по
+    чему — ``False``. Сам файл ищет то же правило, что у ``resolve_code_ref``.
+    """
+    root = _project_root(session, project_id)
+    if root is None or not _has_source_checkout(root):
+        return False
+    return not _resolve_code_ref(session, project_id, file_path, None)[0]
+
+
 def _resolve_code_ref(
     session: Session,
     project_id: ProjectId,
