@@ -24,3 +24,23 @@ def resolve(project: ProjectModel) -> Path:
     if entry is not None and entry.root.is_dir():
         return entry.root
     return Path(project.root_path).expanduser().resolve()
+
+
+def has_checkout(root: Path) -> bool:
+    """Лежит ли под корнем проекта рабочая копия исходников.
+
+    Ссылки на код, каталоги, картинки и макеты проверяются по диску. На узле, где у
+    проекта только снапшот документации (сервер Гермеса: ``projects/<slug>``
+    без ``.git``), такой файл отсутствует не потому, что ссылка битая, а
+    потому, что исходников там нет: каждая ссылка на код шла в находки. Признак
+    рабочей копии — ``.git`` (каталог или файл worktree'а).
+    """
+    return (root / ".git").exists()
+
+
+def file_state(project: ProjectModel, rel_path: str) -> bool | None:
+    """Есть ли файл в проекте; ``None`` — его не видно, но и рабочей копии нет (COR-013)."""
+    root = resolve(project)
+    if (root / rel_path).is_file():
+        return True
+    return False if has_checkout(root) else None

@@ -29,7 +29,7 @@ from cod_doc.domain.relations import (
 )
 from cod_doc.infra import sync_registry
 from cod_doc.infra.models import ProjectModel, RelationModel
-from cod_doc.services import activity_service, link_service
+from cod_doc.services import activity_service, project_root
 from cod_doc.services.entity_ref import ResolvedRef, resolve_many
 
 from ._types import RelationEdge, RelationError
@@ -82,8 +82,8 @@ def _literal_problem(session: Session, project_id: ProjectId, ref: EntityRef) ->
         if not path.parts or path.is_absolute() or ".." in path.parts:
             return f"to_ref: {ref} — путь файла относительный, без '..' ({form})"
         # Файл `code:` проверяет только relation_verify; макет — уже запись (COR-013).
-        if ref.kind is RefKind.DESIGN and link_service.missing_in_checkout(
-            session, project_id, str(path)
+        if ref.kind is RefKind.DESIGN and (
+            project_root.file_state(session.get_one(ProjectModel, project_id), str(path)) is False
         ):
             return f"to_ref: {ref} — файла {str(path)!r} нет в рабочей копии проекта"
     return None
