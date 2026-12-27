@@ -89,6 +89,7 @@ from cod_doc.infra.models import (
     QuestionOptionModel,
     RelationModel,
     RelationTypeModel,
+    ReleaseModel,
     RevisionModel,
     RoutineModel,
     ScenarioLinkModel,
@@ -126,6 +127,7 @@ from cod_doc.services import (
     question_service,
     queue_service,
     relation_service,
+    release_service,
     routine_service,
     scenario_run_service,
     scenario_service,
@@ -2116,6 +2118,35 @@ def _(w: World) -> Expect:
     uid = w.now(PersonaModel, key="chef")
     persona_service.delete(w.session, project_id=w.pid, key="chef", author=AUTHOR)
     return [("persona", uid)]
+
+
+def _release(w: World, **kw: object) -> None:
+    release_service.record(
+        w.session,
+        project_id=w.pid,
+        version="v1.0.0",
+        released_at=datetime(2026, 12, 1, tzinfo=UTC),
+        author=AUTHOR,
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+@case("release_service.record")
+def _(w: World) -> Expect:
+    _release(w, ships=["story:US-001"])
+    return [
+        ("release", w.later(ReleaseModel, version="v1.0.0")),
+        ("relation", w.later(RelationModel, type="ships")),
+    ]
+
+
+@case("release_service.delete")
+def _(w: World) -> Expect:
+    _release(w)
+    w.commit()
+    uid = w.now(ReleaseModel, version="v1.0.0")
+    release_service.delete(w.session, project_id=w.pid, version="v1.0.0", author=AUTHOR)
+    return [("release", uid)]
 
 
 @case("orm.commit_link")

@@ -48,10 +48,21 @@ class GroupView(TypedDict):
     tasks: list[TaskView]
 
 
+class ReleaseView(TypedDict):
+    v: str  # версия
+    at: int
+    day: str
+    t: str | None  # одной строкой, что внутри
+    u: str | None  # описание релиза
+    n: list[str]  # состав: id историй и задач
+
+
 class TimelineView(TypedDict):
     now: int
     task_base: str
     groups: list[GroupView]
+    #: По возрастанию даты — в порядке шкалы.
+    releases: list[ReleaseView]
 
 
 _SECONDS_PER_HOUR = 3600
@@ -118,6 +129,20 @@ def _group(
     }
 
 
+def _releases(timeline: TimelinePayload) -> list[ReleaseView]:
+    return [
+        {
+            "v": release["version"],
+            "at": _epoch(release["released_at"]),
+            "day": release["released_at"][:10],
+            "t": release["summary"],
+            "u": release["url"],
+            "n": [ref.partition(":")[2] for ref in release["ships"]],
+        }
+        for release in reversed(timeline["releases"])
+    ]
+
+
 def plan_groups(
     timeline: TimelinePayload, *, slug: str, plan_href: Callable[[str], str | None]
 ) -> TimelineView:
@@ -136,6 +161,7 @@ def plan_groups(
             )
             for plan in timeline["plans"]
         ],
+        "releases": _releases(timeline),
     }
 
 
@@ -150,4 +176,9 @@ def section_groups(
         for letter, title in sections
         if (mine := [task for task in tasks if task["section_letter"] == letter])
     ]
-    return {"now": now, "task_base": f"/p/{slug}/tasks/", "groups": groups}
+    return {
+        "now": now,
+        "task_base": f"/p/{slug}/tasks/",
+        "groups": groups,
+        "releases": _releases(timeline),
+    }

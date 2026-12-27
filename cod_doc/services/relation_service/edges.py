@@ -57,6 +57,7 @@ _REVISION_KINDS: dict[RefKind, EntityKind] = {
     RefKind.PLAN: EntityKind.PLAN,
     RefKind.PLAN_SECTION: EntityKind.PLAN_SECTION,
     RefKind.MODULE: EntityKind.MODULE,
+    RefKind.RELEASE: EntityKind.RELEASE,
 }
 
 

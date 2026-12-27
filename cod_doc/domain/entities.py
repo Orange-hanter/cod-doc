@@ -580,6 +580,7 @@ class EntityKind(StrEnum):
     ADR_TOPIC = "adr_topic"
     SCENARIO = "scenario"
     QUESTION = "question"
+    RELEASE = "release"
 
 
 class ContextTargetKind(StrEnum):

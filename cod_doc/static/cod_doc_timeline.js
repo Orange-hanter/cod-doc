@@ -4,7 +4,7 @@
  * только раскладка: шкала тянется, масштабируется и открывается на весь экран.
  * Строка — группа (план или секция), раскрывается до задач. Полоса: сплошные
  * отрезки — задача в статусе «в работе», тонкая линия — между ними, светлая
- * часть — прогноз до p50, гаснущая — запас до p85.
+ * часть — прогноз до p50, гаснущая — запас до p85. Точки под датами — релизы.
  *
  * Время — UTC, как на остальных страницах. Координаты внутри SVG умножает на
  * регулятор размера текста viewBox, поэтому кегль здесь задан числами.
@@ -21,6 +21,10 @@
   // Отрезок без видимой ширины всё равно должно быть видно.
   const MIN_BAR = 4;
   const TIP_TASKS = 6;
+  const AXIS_HEIGHT = 52;
+  const RELEASE_LANE = 30;
+  // Точки релизов ближе этого сливаются в одну с числом.
+  const RELEASE_GAP = 27;
   // Карточка → как снять её слушателей с document: htmx подменяет тело экрана.
   const live = new Map();
   let mounted = 0;
@@ -96,10 +100,12 @@
     const closings = all.filter((t) => t.e).map((t) => t.e);
     const spans = all.flatMap((t) => t.w);
     const forecasts = all.filter((t) => t.p);
-    const firstFact = Math.min(data.now, min(closings), min(spans.map((w) => w[0])));
+    const firstFact = Math.min(data.now, min(closings), min(spans.map((w) => w[0])),
+      min(data.releases.map((r) => r.at)));
     const first = firstFact - 2 * DAY;
     // Закрытый план кончается последней работой, а не сегодняшним днём.
-    const lastPoint = Math.max(max(closings), max(spans.map((w) => w[1])), max(forecasts.map((t) => t.p[2] || t.p[1])));
+    const lastPoint = Math.max(max(closings), max(spans.map((w) => w[1])), max(forecasts.map((t) => t.p[2] || t.p[1])),
+      max(data.releases.map((r) => r.at)));
     const last = (Number.isFinite(lastPoint) ? lastPoint : data.now) + 2 * DAY;
     const maxWindow = Math.max(last - first, 420 * DAY);
 
@@ -204,8 +210,8 @@
       ticks.forEach((t) => el('line', { x1: X(t), x2: X(t), y1: y, y2: height, class: 'tl-grid' }, svg));
     }
 
-    function drawHead(step, ticks, dayWidth, todayVisible) {
-      const height = 52;
+    function drawHead(step, ticks, dayWidth, todayVisible, narrow) {
+      const height = AXIS_HEIGHT + (data.releases.length ? RELEASE_LANE : 0);
       size(head, height);
       backdrop(head, height, 44, step, ticks, dayWidth);
       const start = new Date(from * 1000);
@@ -232,13 +238,76 @@
           'text-anchor': daily ? 'middle' : 'start',
         }, head, dayWidth > 4 ? dayOnly(t) : dayMonth(t));
       });
-      if (!todayVisible) return;
+      if (todayVisible) drawToday(today, height);
+      if (data.releases.length) drawReleases(AXIS_HEIGHT + 12, narrow);
+    }
+
+    function drawToday(today, height) {
       el('line', { x1: today, x2: today, y1: 42, y2: height, class: 'tl-today' }, head);
       el('rect', { x: today - 33, y: 24, width: 66, height: 19, rx: 9.5, class: 'tl-today-pill' }, head);
       el('text', {
         x: today, y: 37.5, 'text-anchor': 'middle', class: 'tl-today-text',
         'font-size': 11.5, 'font-weight': 600,
       }, head, 'сегодня');
+    }
+
+    function releaseClusters() {
+      const out = [];
+      data.releases.filter((r) => r.at >= from && r.at <= to).forEach((release) => {
+        const prev = out[out.length - 1];
+        if (prev && X(release.at) - X(prev[0].at) < RELEASE_GAP) prev.push(release);
+        else out.push([release]);
+      });
+      return out;
+    }
+    function releaseText(release) {
+      const inside = release.n.slice(0, TIP_TASKS).join(', ')
+        + (release.n.length > TIP_TASKS ? ` и ещё ${release.n.length - TIP_TASKS}` : '');
+      return [`Выкачен ${dayTime(release.at)}`, clip(release.t || '', 200), inside && `Вошло: ${inside}`]
+        .filter(Boolean).join('\n');
+    }
+    function drawReleases(y, narrow) {
+      if (!narrow) el('text', { x: 16, y: y + 4, 'font-size': 13, 'font-weight': 600 }, head, 'Релизы');
+      const clusters = releaseClusters();
+      clusters.forEach((cluster, i) => {
+        const [release] = cluster;
+        // Точка — на первом релизе группы: так соседние группы не налезают.
+        const x = X(release.at);
+        const newest = cluster[cluster.length - 1];
+        if (cluster.length > 1) {
+          const node = el('g', {}, head);
+          el('rect', { x: x - 13, y: y - 13, width: 26, height: 26, fill: 'transparent' }, node);
+          el('circle', { cx: x, cy: y, r: 10, class: 'tl-release' }, node);
+          el('text', {
+            x, y: y + 4, 'text-anchor': 'middle', class: 'tl-release-count', 'font-size': 11, 'font-weight': 700,
+          }, node, cluster.length);
+          const names = cluster.slice(-TIP_TASKS).reverse()
+            .map((r) => `${r.v} · ${dayTime(r.at)}${r.t ? '\n   ' + clip(r.t, 60) : ''}`);
+          if (cluster.length > TIP_TASKS) names.push(`и ещё ${cluster.length - TIP_TASKS}`);
+          describe(node, `Релизов: ${cluster.length}, ${release.v} … ${newest.v}`, names.join('\n'));
+          press(node, 'r:' + release.v, () => {
+            const pad = Math.max((newest.at - release.at) * 0.35, DAY / 4);
+            markZoom(null);
+            go(release.at - pad, newest.at + pad);
+          });
+          return;
+        }
+        const node = release.u
+          ? el('a', { href: release.u, target: '_blank', rel: 'noopener', class: 'tl-hit' }, head)
+          : el('g', {}, head);
+        node.dataset.key = 'r:' + release.v;
+        if (release.u) {
+          node.addEventListener('dragstart', (ev) => ev.preventDefault());
+          node.addEventListener('click', (ev) => { if (moved) ev.preventDefault(); });
+        }
+        el('rect', { x: x - 13, y: y - 13, width: 26, height: 26, fill: 'transparent' }, node);
+        el('circle', { cx: x, cy: y, r: 5.5, class: 'tl-release' }, node);
+        const next = clusters[i + 1] ? X(clusters[i + 1][0].at) - 14 : right;
+        if (x + 11 + textWidth(release.v, 11.5) < next) {
+          el('text', { x: x + 10, y: y + 4, class: 'tl-soft', 'font-size': 11.5 }, node, release.v);
+        }
+        describe(node, release.v, releaseText(release));
+      });
     }
 
     // p85 за горизонтом прогноза — запас без конца, а не дата p50.
@@ -486,7 +555,7 @@
     function draw() {
       hideTip();
       const active = document.activeElement;
-      const key = rowsSvg.contains(active) ? active.dataset.key : null;
+      const key = body.contains(active) || head.contains(active) ? active.dataset.key : null;
       scale = parseFloat(getComputedStyle(card).getPropertyValue('--text-scale')) || 1;
       width = body.clientWidth / scale;
       const narrow = width < NARROW;
@@ -503,10 +572,10 @@
       }
       const todayVisible = data.now >= from && data.now <= to;
       drawRows(step, ticks, dayWidth, todayVisible, narrow);
-      drawHead(step, ticks, dayWidth, todayVisible);
+      drawHead(step, ticks, dayWidth, todayVisible, narrow);
       drawOverview(narrow);
       if (key) {
-        const again = [...rowsSvg.querySelectorAll('[data-key]')].find((n) => n.dataset.key === key);
+        const again = [...card.querySelectorAll('.tl-head [data-key], .tl-rows [data-key]')].find((n) => n.dataset.key === key);
         if (again) again.focus({ preventScroll: true });
       }
     }

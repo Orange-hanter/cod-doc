@@ -56,6 +56,7 @@ from .plans import (
 from .project import ProjectModel
 from .questions import OpenQuestionModel, QuestionLinkModel, QuestionOptionModel
 from .relations import RelationModel, RelationTypeModel
+from .releases import ReleaseModel
 from .repo_index import RepoFileModel, RepoImportModel, RepoSymbolModel
 from .revisions import AgentRunModel, RevisionModel
 from .routines import RoutineModel, RoutineRunModel
@@ -165,6 +166,7 @@ __all__ = [
     "QuestionOptionModel",
     "RelationModel",
     "RelationTypeModel",
+    "ReleaseModel",
     "ReplicaModel",
     "RepoFileModel",
     "RepoImportModel",

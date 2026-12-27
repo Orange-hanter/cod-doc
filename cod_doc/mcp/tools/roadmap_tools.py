@@ -90,6 +90,9 @@ def register(mcp: FastMCP) -> None:
         included), ``completed_at``, ``queue_from``/``p50``/``p85``. A done task
         with empty ``work`` was closed without a recorded start.
 
+        ``releases`` — what the project rolled out and when, latest first
+        (``release_list``); ``plan_scope`` does not narrow them.
+
         Dates are a throughput forecast, not deadlines; ``roadmap_get`` has the
         order and its reasons. ``cycle`` is set when the dependency graph has a
         cycle: then there are facts and no forecast.

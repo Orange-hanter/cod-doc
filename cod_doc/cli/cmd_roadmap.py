@@ -35,6 +35,9 @@ _FLAG_MARKS = {
     "cross_plan": "⇄",
     "backlog": "·",
 }
+#: В ``roadmap timeline`` — только последние; все отдаёт ``release list``.
+_RELEASES_SHOWN = 5
+
 _WARNINGS = {
     "inflow_exceeds": "за окно создано больше задач, чем закрыто — даты оптимистичны",
     "short_sample": "истории меньше 4 недель — показан только порядок",
@@ -238,6 +241,9 @@ def _print_timeline(payload: TimelinePayload) -> None:
             _day(plan["p85"]),
         )
     console.print(plans)
+    if latest := payload["releases"][:_RELEASES_SHOWN]:
+        shown = ", ".join(f"{r['version']} {_day(r['released_at'])}" for r in latest)
+        console.print(f"Релизы: {shown} (все — cod-doc release list)", markup=False)
     for plan in payload["plans"]:
         if "tasks" not in plan:
             continue
