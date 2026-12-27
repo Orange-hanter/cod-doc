@@ -24,6 +24,8 @@ from cod_doc.infra.models import ActivityEventModel, RevisionModel, TaskMetricsM
 from cod_doc.services import activity_service
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
@@ -74,39 +76,59 @@ _DONE = "done"
 _SECONDS_PER_HOUR = 3600.0
 
 
-def _transitions(session: Session, task: TaskModel) -> list[tuple[str, datetime]]:
-    """Таймлайн ``(статус, с какого момента)`` задачи из ``activity_event``.
+def _status_of(kind: str, payload: object) -> str | None:
+    """Статус, в который перевело событие; ``None`` — событие не переход.
 
-    FLW-003: переходы — журнал событий, а не диффы ревизий. ``task.status_changed``
-    без ``old_status`` — дубль MCP-обёртки до FLW-001 — пропускается: он
-    повторяет переход сервиса или несёт статус без исходного. Легаси-написания
-    (``in-progress``, ``pending``) сводятся к каноническим.
+    FLW-003: ``task.status_changed`` без ``old_status`` — дубль MCP-обёртки до
+    FLW-001 — пропускается: он повторяет переход сервиса или несёт статус без
+    исходного. Легаси-написания (``in-progress``, ``pending``) сводятся к
+    каноническим.
     """
-    rows = session.execute(
-        select(ActivityEventModel.kind, ActivityEventModel.ts, ActivityEventModel.payload)
-        .where(
-            ActivityEventModel.project_id == task.project_id,
-            ActivityEventModel.scope_kind == "task",
-            ActivityEventModel.scope_id == task.task_id,
-            ActivityEventModel.kind.in_(_TRANSITION_KINDS),
-        )
-        .order_by(ActivityEventModel.ts, ActivityEventModel.row_id)
-    ).all()
-    out: list[tuple[str, datetime]] = []
-    for kind, ts, payload in rows:
-        data = payload if isinstance(payload, dict) else {}
-        if kind == "task.completed":
-            status = _DONE
-        elif kind == "task.checked_out":
-            status = str(data.get("new_status") or _IN_PROGRESS)
-        elif "old_status" in data and data.get("new_status"):
-            status = str(data["new_status"])
-        else:
-            continue
-        at = _as_utc(ts)
-        if at is not None:
-            out.append((canonical_task_status(status), at))
+    data = payload if isinstance(payload, dict) else {}
+    if kind == "task.completed":
+        return _DONE
+    if kind == "task.checked_out":
+        return canonical_task_status(str(data.get("new_status") or _IN_PROGRESS))
+    if "old_status" in data and data.get("new_status"):
+        return canonical_task_status(str(data["new_status"]))
+    return None
+
+
+def status_transitions(
+    session: Session, project_id: int, *, task_ids: Collection[str] | None = None
+) -> dict[str, list[tuple[str, datetime]]]:
+    """``task_id`` → ``[(статус, с какого момента), …]`` из журнала событий.
+
+    FLW-003: переходы — ``activity_event``, а не диффы ревизий. ``task_ids`` —
+    только эти задачи; без него — все задачи проекта одним запросом. Задачи без
+    событий в ответе нет.
+    """
+    stmt = select(
+        ActivityEventModel.scope_id,
+        ActivityEventModel.kind,
+        ActivityEventModel.ts,
+        ActivityEventModel.payload,
+    ).where(
+        ActivityEventModel.project_id == project_id,
+        ActivityEventModel.scope_kind == "task",
+        ActivityEventModel.kind.in_(_TRANSITION_KINDS),
+    )
+    if task_ids is not None:
+        stmt = stmt.where(ActivityEventModel.scope_id.in_(task_ids))
+    out: dict[str, list[tuple[str, datetime]]] = {}
+    for task_id, kind, ts, payload in session.execute(
+        stmt.order_by(ActivityEventModel.ts, ActivityEventModel.row_id)
+    ).all():
+        status, at = _status_of(kind, payload), _as_utc(ts)
+        if task_id is not None and status is not None and at is not None:
+            out.setdefault(task_id, []).append((status, at))
     return out
+
+
+def _transitions(session: Session, task: TaskModel) -> list[tuple[str, datetime]]:
+    """Таймлайн ``(статус, с какого момента)`` одной задачи."""
+    found = status_transitions(session, task.project_id, task_ids=[task.task_id])
+    return found.get(task.task_id, [])
 
 
 def _derive_state_durations(

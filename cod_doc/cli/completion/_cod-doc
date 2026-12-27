@@ -4345,8 +4345,9 @@ _cod-doc() {
     (cod_doc_roadmap_cmd)
       curcontext="${curcontext%:*:*}:cod-doc-roadmap-$words[1]:"
       case $words[1] in
-        (show) _cod_doc_roadmap_show && ret=0 ;;
-        (*)    _default && ret=0 ;;
+        (show)     _cod_doc_roadmap_show && ret=0 ;;
+        (timeline) _cod_doc_roadmap_timeline && ret=0 ;;
+        (*)        _default && ret=0 ;;
       esac
       ;;
   esac
@@ -4357,6 +4358,7 @@ _cod-doc() {
   local -a cmds
   cmds=(
     'show:Очередь задач всего проекта с прогнозом p50/p85.'
+    'timeline:Когда над планами работали и когда до них дойдёт очередь.'
   )
   _describe -t cod-doc-roadmap-commands 'cod-doc roadmap command' cmds
 }
@@ -4372,6 +4374,19 @@ _cod-doc() {
     '(--weeks)--weeks=[Окно выборки, недель]:weeks' \
     '(--seed)--seed=[Seed Монте-Карло]:seed' \
     '(--asof)--asof=[Дата отсчёта прогноза YYYY-MM-DD (по умолчанию — сегодня, UTC)]:asof' \
+    '(--json)--json[Вывод в JSON]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_roadmap_timeline] )) || _cod_doc_roadmap_timeline() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Слаг проекта]:project:_cod_doc_projects' \
+    '(--plan)--plan=[Один план, с его задачами]:plan-scope:_cod_doc_plans' \
+    '(--include-backlog)--include-backlog[Включить backlog]' \
     '(--json)--json[Вывод в JSON]' \
     '(- *)--help[Show this message and exit.]' && ret=0
   return ret

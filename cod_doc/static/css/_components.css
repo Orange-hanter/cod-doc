@@ -1248,6 +1248,7 @@ a.nav-card-title:hover { color: var(--accent); }
 .costs-table { min-width: 860px; }        /* 7 колонок, из них пять числовых */
 .plans-table { min-width: 880px; }        /* scope + принцип прозой + прогресс-бар 100px */
 .roadmap-table { min-width: 960px; }      /* задача прозой + план + две даты + отметки */
+.timeline-table { min-width: 760px; }     /* название + пять коротких колонок чисел и дат */
 .tasks-legacy-table { min-width: 700px; }
 .section-tasks { min-width: 680px; }
 /* Живёт в узком треке `.overview-block` (auto-fit от 340px), поэтому порог
@@ -4046,86 +4047,10 @@ main:has(> .back-bar) .sections-nav {
 .proposal-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 6px; }
 .proposal-questions { margin: 0; padding-left: 18px; line-height: 1.7; }
 
-/* --- RFC 36 §3.5: дорожная карта (/p/{slug}/roadmap, страница плана) ------- */
-/* Полосы позиционирует сервер (`api/web/roadmap_chart.py`): left/width в %.
-   Цвета — только токены темы, поэтому тёмная тема работает без оверрайдов. */
+/* --- RFC 36 §3.5: дорожная карта (/p/{slug}/roadmap) ----------------------- */
 .rm-intro { max-width: 70ch; }
 .rm-toggles { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .rm-warning { margin: var(--space-1) 0; }
-.rm-chart {
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
-  margin: var(--space-3) 0;
-  background: var(--bg);
-}
-.rm-row {
-  display: grid;
-  grid-template-columns: minmax(180px, 30%) 1fr;
-  gap: var(--space-3);
-  align-items: center;
-  min-height: 26px;
-}
-.rm-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rm-label > a { overflow: hidden; text-overflow: ellipsis; }
-.rm-track {
-  position: relative;
-  height: 22px;
-  background: var(--bg-alt);
-  border-radius: var(--radius-sm);
-}
-.rm-axis .rm-track { background: transparent; height: 20px; }
-.rm-tick {
-  position: absolute;
-  top: 0;
-  transform: translateX(-50%);
-  font-size: 0.75em;
-  color: var(--muted);
-  font-family: var(--font-mono);
-}
-.rm-today {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-  border-left: 2px dashed var(--accent);
-  pointer-events: none;
-  z-index: 1;
-}
-.rm-bar {
-  position: absolute;
-  top: 5px;
-  height: 12px;
-  border-radius: var(--radius-sm);
-  display: block;
-}
-.rm-bar-plan { top: 3px; height: 16px; }
-.rm-bar-forecast { background: var(--accent); }
-.rm-bar-tail { background: var(--accent-soft-bg); border: 1px dashed var(--accent); }
-.rm-bar-done { background: var(--success-soft-bg); border: 1px solid var(--success-border); }
-.rm-bar-working { background: var(--info-soft-bg); border: 1px solid var(--info-border); }
-/* V2 (ROAD-010): источник веса — сплошная оценка, штриховка эмпирики, редкая — средней. */
-.rm-bar-forecast.rm-src-empirical {
-  background: repeating-linear-gradient(135deg, var(--accent) 0 4px, var(--accent-soft-bg) 4px 6px);
-}
-.rm-bar-forecast.rm-src-uniform {
-  background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--accent-soft-bg) 2px 6px);
-}
-.rm-note { position: absolute; left: var(--space-2); top: 2px; font-size: 0.85em; }
-.rm-group { border-top: 1px solid var(--border-soft); padding: var(--space-1) 0; }
-.rm-group-name { font-weight: 600; }
-.rm-tasks > summary { cursor: pointer; font-size: 0.85em; margin: 2px 0 2px var(--space-1); }
-.rm-task-row .rm-label { padding-left: var(--space-4); font-size: 0.9em; }
-.rm-task-link { color: inherit; }
-.rm-marks { color: var(--muted-strong); }
 .rm-move { display: inline-flex; gap: 2px; }
 .rm-btn {
   border: 1px solid var(--border);
@@ -4146,11 +4071,79 @@ main:has(> .back-bar) .sections-nav {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.rm-legend { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: 0.85em; margin-top: var(--space-2); }
-.rm-swatch { display: inline-block; width: 18px; height: 10px; border-radius: 2px; position: static; }
-@media (max-width: 640px) {
-  .rm-row { grid-template-columns: 1fr; gap: 2px; }
-  .rm-axis .rm-label { display: none; }
+
+/* --- COR-055: таймлайн (_frag/timeline.html, static/cod_doc_timeline.js) --- */
+/* Раскладку считает скрипт, здесь цвета и оболочка. Кегль внутри SVG задаёт
+   скрипт: его умножает на --text-scale viewBox. */
+.tl-card {
+  --tl-forecast: color-mix(in srgb, var(--accent) 45%, var(--bg));
+  --tl-between: color-mix(in srgb, var(--accent) 28%, var(--bg));
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-3) 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+}
+.tl-card:fullscreen, .tl-card.is-full { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+.tl-card.is-full { position: fixed; inset: 0; z-index: 200; }
+.tl-card:fullscreen .tl-body, .tl-card.is-full .tl-body { flex: 1; min-height: 0; overflow-y: auto; }
+.tl-lock { overflow: hidden; }
+.tl-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 16px; font-size: calc(13px * var(--text-scale, 1)); }
+.tl-seg { display: flex; padding: 2px; background: var(--bg-soft); border-radius: var(--radius-md); }
+.tl-tools button { min-height: 30px; padding: 5px 11px; font: inherit; color: var(--fg); white-space: nowrap; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.tl-tools button:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.tl-tools .tl-solo { background: var(--bg-soft); border-radius: var(--radius-md); }
+.tl-tools .tl-seg button[aria-pressed="true"] { font-weight: 600; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+.tl-tools button:focus-visible, .tl-tools input:focus-visible, .tl-card svg [data-key]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tl-tools label { display: flex; gap: 7px; align-items: center; margin: 0; cursor: pointer; }
+.tl-tools input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.tl-space { flex: 1; }
+.tl-card svg { display: block; box-sizing: content-box; user-select: none; -webkit-user-select: none; }
+.tl-card svg text { fill: var(--fg); font-family: inherit; font-variant-numeric: tabular-nums; }
+.tl-card svg .tl-soft { fill: var(--muted); }
+.tl-card svg a { text-decoration: none; }
+.tl-head, .tl-overview { flex: none; }
+.tl-head { border-bottom: 1px solid var(--border); }
+.tl-head, .tl-rows { cursor: grab; touch-action: pan-y; }
+.is-dragging .tl-head, .is-dragging .tl-rows { cursor: grabbing; }
+.tl-overview { border-top: 1px solid var(--border); cursor: pointer; touch-action: none; }
+.tl-hit { cursor: pointer; }
+.is-dragging .tl-hit { cursor: grabbing; }
+.tl-weekend { fill: var(--bg-alt); }
+.tl-grid { stroke: var(--border-soft); }
+.tl-today { stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
+.tl-today-pill { fill: var(--fg); }
+.tl-card svg .tl-today-text { fill: var(--bg); }
+.tl-row-bg { fill: var(--bg); }
+.tl-row:hover > .tl-row-bg { fill: var(--bg-soft); }
+.tl-meter { fill: var(--border); }
+.tl-fact { fill: var(--accent); }
+.tl-closing { fill: var(--bg); stroke: var(--accent); stroke-width: 1.5; }
+.tl-link { fill: var(--tl-between); }
+.tl-forecast { fill: var(--tl-forecast); }
+.tl-closed-day { fill: var(--accent); opacity: 0.75; }
+.tl-window { fill: var(--fg); fill-opacity: 0.07; stroke: var(--fg); stroke-opacity: 0.55; stroke-width: 1.5; }
+.tl-defs { position: absolute; }
+.tl-fade-from { stop-color: var(--tl-forecast); stop-opacity: 0.5; }
+.tl-fade-to { stop-color: var(--tl-forecast); stop-opacity: 0.1; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 5px 20px; padding: 10px 16px 12px; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--muted); border-top: 1px solid var(--border); }
+.tl-legend span { display: inline-flex; gap: 7px; align-items: center; }
+.tl-key { width: 26px; height: 10px; border-radius: 4px; }
+.tl-key-fact { background: var(--accent); }
+.tl-key-closing { width: 5px; border: 1.5px solid var(--accent); }
+.tl-key-link { height: 2px; background: var(--tl-between); }
+.tl-key-forecast { background: linear-gradient(90deg, var(--tl-forecast) 55%, transparent); }
+.tl-tip { position: fixed; z-index: 9; top: 0; left: 0; max-width: 340px; padding: 9px 12px; font-size: calc(12.5px * var(--text-scale, 1)); line-height: 1.45; color: var(--bg); background: var(--fg); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); opacity: 0; visibility: hidden; pointer-events: none; }
+.tl-tip.is-shown { opacity: 1; visibility: visible; }
+.tl-tip strong { display: block; }
+.tl-tip div { white-space: pre-line; opacity: 0.86; }
+.tl-table { margin: 0 0 var(--space-4); }
+.tl-table > summary { color: var(--muted); cursor: pointer; }
+@media (max-width: 699px) {
+  .tl-tools { padding: 10px; }
+  .tl-space { display: none; }
 }
 
 /* Поиск проекта: форма переносится на узком экране, кнопка не уезжает за край. */

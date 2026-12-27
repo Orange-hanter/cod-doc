@@ -1,8 +1,8 @@
-"""MCP tool: ``roadmap_get`` — очередь работ проекта и прогноз (RFC 36 §3.6, ROAD-005).
+"""MCP tools ``roadmap_get`` и ``timeline_get`` — очередь, прогноз и факт (RFC 36 §3.6, ROAD-005).
 
 Профили ``standard`` / ``full``; ``agent`` и ``minimal`` — явные allowlist'ы
-в ``cod_doc/mcp/profiles.py``, имени там нет (контракт C-03). Тул чтения:
-внесён в ``mcp/access_policy.READER_TOOLS``. Ничего не пишет (C-11).
+в ``cod_doc/mcp/profiles.py``, имён там нет (контракт C-03). Тулы чтения:
+внесены в ``mcp/access_policy.READER_TOOLS``. Ничего не пишут (C-11).
 
 Порядок меняют ``queue_move`` и ``plan_move``.
 """
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from cod_doc.mcp.tools._db import require_project_id, session_factory
 from cod_doc.services.serializers import RoadmapPayload
+from cod_doc.services.timeline_service import TimelinePayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -72,3 +73,39 @@ def register(mcp: FastMCP) -> None:
                 seed=seed,
             )
         return roadmap_to_dict(roadmap, plan_scope=plan_scope)
+
+    @mcp.tool(name="timeline_get")
+    def timeline_get(
+        project: str, plan_scope: str | None = None, include_backlog: bool = False
+    ) -> TimelinePayload:
+        """When the work happened and when the queue is expected to get there (COR-055).
+
+        One row per plan, queue order first, then closed plans by last closure:
+        ``done``/``total``, ``work_started``, ``last_completed``, ``work_hours``
+        and the forecast ``p50``/``p85`` of the last open task. ``cancelled``
+        tasks are left out, ``backlog`` join only with ``include_backlog=true``.
+
+        ``plan_scope`` returns that plan with its ``tasks``: ``work`` — spans in
+        status in_progress from the event journal (wall clock, idle time
+        included), ``completed_at``, ``queue_from``/``p50``/``p85``. A done task
+        with empty ``work`` was closed without a recorded start.
+
+        Dates are a throughput forecast, not deadlines; ``roadmap_get`` has the
+        order and its reasons. ``cycle`` is set when the dependency graph has a
+        cycle: then there are facts and no forecast.
+        """
+        from datetime import UTC, datetime
+
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import timeline_service
+
+        sf, _ = session_factory(project)
+        with transactional(sf) as session:
+            return timeline_service.build(
+                session,
+                project_id=require_project_id(session, project),
+                now=datetime.now(UTC),
+                plan_scope=plan_scope,
+                with_tasks=plan_scope is not None,
+                include_backlog=include_backlog,
+            )

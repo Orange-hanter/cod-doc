@@ -37,10 +37,6 @@ ALLOWLIST: dict[tuple[str, str], str] = {
         "справка об импорте: схема «часть файла → поле БД»"
     ),
     ("project/docs_list.html", "→ preamble"): "та же справка об импорте",
-    ("_frag/roadmap_chart.html", "↑ подтянута вперёд"): (
-        "легенда к метке задачи на графике: метку «↑» рисует "
-        "api/web/roadmap_chart.py (_MARKS), её замена — правка вне шаблонов"
-    ),
 }
 
 _COMMENT = re.compile(r"\{#.*?#\}", re.S)
