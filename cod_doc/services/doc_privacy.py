@@ -25,7 +25,10 @@ if TYPE_CHECKING:
 __all__ = ["OPEN_SENSITIVITIES", "DocRefusal", "closed_keys", "policy_for", "refusal"]
 
 #: Метки, с которыми документ можно отдать модели; незнакомая — закрыта, как restricted.
-OPEN_SENSITIVITIES: Final = frozenset(Sensitivity) - {Sensitivity.RESTRICTED}
+#: Перечень, а не «все, кроме restricted»: новая метка закрыта, пока её сюда не впишут.
+OPEN_SENSITIVITIES: Final = frozenset(
+    {Sensitivity.PUBLIC, Sensitivity.INTERNAL, Sensitivity.CONFIDENTIAL}
+)
 
 DocRefusal = Literal["llm-ignore", "restricted"]
 

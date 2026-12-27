@@ -488,6 +488,7 @@ def test_closed_document_is_counted_but_not_shown(session_factory, monkeypatch, 
     (prompt,) = prompts
     assert "docs/OPEN" in prompt
     assert "PRIVATE" not in prompt
+    assert prompt.count("тело документа") == 1, "преамбула закрытого документа ушла в промпт"
     assert "Документы (2):" in prompt
     assert "(закрытых документов: 1)" in prompt
 
