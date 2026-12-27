@@ -38,6 +38,7 @@ from cod_doc.mcp.tools import (
     flow_tools,
     legacy_agent_tools,
     link_tools,
+    milestone_tools,
     persona_tools,
     plan_tools,
     question_tools,
@@ -93,6 +94,8 @@ for _module in (
     persona_tools,
     # RFC 43 §8.5 / COR-054 release_* (что и когда выкатили)
     release_tools,
+    # RFC 43 §8.7 / COR-040 milestone_* (вехи с горизонтом)
+    milestone_tools,
     link_tools,
     revision_tools,
     # COD-033 context.get

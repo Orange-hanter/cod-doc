@@ -4,7 +4,8 @@
  * только раскладка: шкала тянется, масштабируется и открывается на весь экран.
  * Строка — группа (план или секция), раскрывается до задач. Полоса: сплошные
  * отрезки — задача в статусе «в работе», тонкая линия — между ними, светлая
- * часть — прогноз до p50, гаснущая — запас до p85. Точки под датами — релизы.
+ * часть — прогноз до p50, гаснущая — запас до p85. Под датами — вехи (ромбы)
+ * и релизы (точки). Нажатие на веху оставляет на шкале только её задачи.
  *
  * Время — UTC, как на остальных страницах. Координаты внутри SVG умножает на
  * регулятор размера текста viewBox, поэтому кегль здесь задан числами.
@@ -22,6 +23,7 @@
   const MIN_BAR = 4;
   const TIP_TASKS = 6;
   const AXIS_HEIGHT = 52;
+  const MILESTONE_LANE = 27;
   const RELEASE_LANE = 30;
   // Точки релизов ближе этого сливаются в одну с числом.
   const RELEASE_GAP = 27;
@@ -97,15 +99,19 @@
     const zoomButtons = card.querySelectorAll('[data-days]');
 
     const all = data.groups.flatMap((g) => g.tasks);
+    // Без даты — в таблице вех, на шкале им места нет.
+    const milestones = data.milestones.filter((m) => m.at).sort((p, q) => p.at - q.at);
+    const unpick = card.querySelector('[data-tl="unpick"]');
+    let picked = null;
     const closings = all.filter((t) => t.e).map((t) => t.e);
     const spans = all.flatMap((t) => t.w);
     const forecasts = all.filter((t) => t.p);
     const firstFact = Math.min(data.now, min(closings), min(spans.map((w) => w[0])),
-      min(data.releases.map((r) => r.at)));
+      min(data.releases.map((r) => r.at)), min(milestones.map((m) => m.at)));
     const first = firstFact - 2 * DAY;
     // Закрытый план кончается последней работой, а не сегодняшним днём.
     const lastPoint = Math.max(max(closings), max(spans.map((w) => w[1])), max(forecasts.map((t) => t.p[2] || t.p[1])),
-      max(data.releases.map((r) => r.at)));
+      max(data.releases.map((r) => r.at)), max(milestones.map((m) => m.hi || m.at)));
     const last = (Number.isFinite(lastPoint) ? lastPoint : data.now) + 2 * DAY;
     const maxWindow = Math.max(last - first, 420 * DAY);
 
@@ -190,10 +196,12 @@
     // ── Отрисовка ──────────────────────────────────────────────────────
     function visibleRows() {
       const rows = [];
+      const ids = picked && new Set(picked.ids);
       data.groups.forEach((group) => {
-        if (closedBox && !closedBox.checked && !group.open) return;
-        rows.push({ group });
-        if (opened.has(group.key)) group.tasks.forEach((task) => rows.push({ group, task }));
+        const tasks = ids ? group.tasks.filter((t) => ids.has(t.id)) : group.tasks;
+        if (ids ? !tasks.length : closedBox && !closedBox.checked && !group.open) return;
+        rows.push({ group, tasks });
+        if (ids || opened.has(group.key)) tasks.forEach((task) => rows.push({ group, task, tasks: [task] }));
       });
       return rows;
     }
@@ -211,7 +219,10 @@
     }
 
     function drawHead(step, ticks, dayWidth, todayVisible, narrow) {
-      const height = AXIS_HEIGHT + (data.releases.length ? RELEASE_LANE : 0);
+      const spots = placeMilestones(narrow, dayWidth);
+      const lanes = milestones.length ? Math.max(1, ...spots.map((s) => s.lane + 1)) : 0;
+      const releasesTop = AXIS_HEIGHT + (lanes ? lanes * MILESTONE_LANE + 6 : 0);
+      const height = releasesTop + (data.releases.length ? RELEASE_LANE : 0);
       size(head, height);
       backdrop(head, height, 44, step, ticks, dayWidth);
       const start = new Date(from * 1000);
@@ -239,7 +250,8 @@
         }, head, dayWidth > 4 ? dayOnly(t) : dayMonth(t));
       });
       if (todayVisible) drawToday(today, height);
-      if (data.releases.length) drawReleases(AXIS_HEIGHT + 12, narrow);
+      if (lanes) drawMilestones(spots, height, narrow);
+      if (data.releases.length) drawReleases(releasesTop + 12, narrow);
     }
 
     function drawToday(today, height) {
@@ -249,6 +261,62 @@
         x: today, y: 37.5, 'text-anchor': 'middle', class: 'tl-today-text',
         'font-size': 11.5, 'font-weight': 600,
       }, head, 'сегодня');
+    }
+
+    // ── Вехи ───────────────────────────────────────────────────────────
+    /* Название стоит рядом с ромбом, у правого края — слева от него; что
+       налезает, уходит на дорожку ниже. */
+    function placeMilestones(narrow, dayWidth) {
+      const named = !narrow && dayWidth > 9;
+      const taken = [];
+      return milestones.filter((m) => m.at >= from && m.at <= to).map((milestone) => {
+        const x = X(milestone.at);
+        const name = named ? cut(milestone.t, 340, 12.5) : '';
+        const room = named ? textWidth(name, 12.5) + 8 : 0;
+        const flip = named && x + 18 + room > right;
+        const start = x - 14 - (flip ? room + 4 : 0);
+        const end = x + 14 + (flip ? 0 : room);
+        let lane = 0;
+        while (taken[lane] && taken[lane].some(([a, b]) => a < end + 8 && b > start - 8)) lane += 1;
+        (taken[lane] ??= []).push([start, end]);
+        return { milestone, x, name, flip, start, end, lane };
+      });
+    }
+    function milestoneText(m) {
+      const when = m.ok ? `Достигнута ${dayMonth(m.at)}`
+        : `Прогноз, не срок: ≈ ${forecastDay(m.at)}, `
+          + (m.hi ? `с запасом до ${forecastDay(m.hi)}` : 'запас дальше горизонта прогноза');
+      return [`Горизонт: ${m.h}`, when, `Обязательного сделано: ${m.d} из ${m.n}`,
+        picked === m ? 'Нажмите, чтобы вернуть все строки' : 'Нажмите, чтобы оставить только её задачи'].join('\n');
+    }
+    function pick(milestone) {
+      picked = milestone;
+      unpick.hidden = !milestone;
+      if (milestone) unpick.textContent = `Веха: ${clip(milestone.t, 40)} ✕`;
+      draw();
+    }
+    unpick.addEventListener('click', () => pick(null));
+    function drawMilestones(spots, height, narrow) {
+      const top = AXIS_HEIGHT + 14;
+      if (!narrow) el('text', { x: 16, y: top + 4, 'font-size': 13, 'font-weight': 600 }, head, 'Вехи');
+      spots.forEach(({ milestone, x, name, flip, start, end, lane }) => {
+        const y = top + lane * MILESTONE_LANE;
+        const on = picked === milestone;
+        el('line', { x1: x, x2: x, y1: y + 10, y2: height, class: on ? 'tl-ms-line is-on' : 'tl-ms-line' }, head);
+        const node = el('g', {}, head);
+        el('rect', { x: start, y: y - 13, width: end - start, height: 26, rx: 13, class: on ? 'tl-ms-back is-on' : 'tl-ms-back' }, node);
+        el('path', {
+          d: `M${x} ${y - 9}L${x + 9} ${y}L${x} ${y + 9}L${x - 9} ${y}Z`,
+          class: milestone.ok ? 'tl-ms is-reached' : 'tl-ms',
+        }, node);
+        if (name) {
+          el('text', { x: x + (flip ? -15 : 15), y: y + 4.5, 'text-anchor': flip ? 'end' : 'start', 'font-size': 12.5 }, node, name);
+        }
+        describe(node, milestone.t, milestoneText(milestone));
+        node.setAttribute('aria-label', milestone.t);
+        node.setAttribute('aria-pressed', String(on));
+        press(node, 'm:' + milestone.k, () => pick(on ? null : milestone));
+      });
     }
 
     function releaseClusters() {
@@ -496,10 +564,13 @@
       if (todayVisible) {
         el('line', { x1: X(data.now), x2: X(data.now), y1: 0, y2: total, class: 'tl-today' }, rowsSvg);
       }
+      milestones.filter((m) => m.at >= from && m.at <= to).forEach((m) => {
+        el('line', { x1: X(m.at), x2: X(m.at), y1: 0, y2: total, class: picked === m ? 'tl-ms-line is-on' : 'tl-ms-line' }, rowsSvg);
+      });
       const window_ = el('clipPath', { id: clipId }, el('defs', {}, rowsSvg));
       el('rect', { x: left - 3, y: 0, width: right - left + 6, height: total }, window_);
       let y = 0;
-      rows.forEach(({ group, task }) => {
+      rows.forEach(({ group, task, tasks }) => {
         const height = heightOf({ task });
         const line = el('g', { class: 'tl-row' }, rowsSvg);
         el('rect', { x: 0, y, width: narrow ? width : left - 12, height: narrow ? above : height, class: 'tl-row-bg' }, line);
@@ -509,7 +580,6 @@
           groupLabel(line, group, y, height, narrow);
         }
         const plot = el('g', { 'clip-path': `url(#${clipId})` }, line);
-        const tasks = task ? [task] : group.tasks;
         const barHeight = task ? 10 : 14;
         const barY = y + above + (task ? 9 : 16);
         const who = task ? `${task.id} ${task.t}` : group.label;

@@ -45,6 +45,7 @@ from .documents import (
 from .findings import ExternalRefModel, FindingModel, FindingSourceRunModel
 from .llm_spend import LlmSpendModel
 from .metrics import TaskMetricsModel
+from .milestones import MilestoneModel
 from .modules import ModuleCodeModel, ModuleDependencyModel, ModuleModel
 from .plans import (
     AffectedFileModel,
@@ -152,6 +153,7 @@ __all__ = [
     "FindingSourceRunModel",
     "LinkModel",
     "LlmSpendModel",
+    "MilestoneModel",
     "ModuleCodeModel",
     "ModuleDependencyModel",
     "ModuleModel",

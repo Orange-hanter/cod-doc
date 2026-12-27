@@ -7,7 +7,8 @@
   полоса мерит ожидание в очереди (на живой БД cod-doc 2026-12-27 медиана 27 ч
   против 0,7 ч работы);
 - **прогноз** — ``roadmap_service``: p50/p85 и место в очереди;
-- **релизы** — ``release_service``: что и когда выкатили.
+- **релизы** — ``release_service``: что и когда выкатили;
+- **вехи** — ``milestone_service``, с прогнозом по задачам обязательных пунктов.
 
 Если задачу закрыли без записанного начала (старше журнала, или ``complete`` сам
 сделал checkout), отрезок не выдумывается: ``work`` пуст, есть ``completed_at``.
@@ -25,12 +26,18 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import TaskStatus, canonical_task_status
 from cod_doc.infra.models import PlanModel, PlanSectionModel, TaskModel
-from cod_doc.services import metrics_service, release_service, roadmap_service
+from cod_doc.services import (
+    metrics_service,
+    milestone_service,
+    release_service,
+    roadmap_service,
+)
+from cod_doc.services.milestone_service import MilestonePayload
 from cod_doc.services.plan_service import PlanNotFoundError
 from cod_doc.services.release_service import ReleasePayload  # noqa: TC001 — FastMCP читает TypedDict
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -89,12 +96,20 @@ class TimelinePlanPayload(TypedDict):
     tasks: NotRequired[list[TimelineTaskPayload]]
 
 
+class TimelineMilestonePayload(MilestonePayload):
+    #: Прогноз последнего обязательного пункта; ``None`` — достигнута или без даты.
+    p50: str | None
+    p85: str | None
+
+
 class TimelinePayload(TypedDict):
     meaning: str
     now: str
     plans: list[TimelinePlanPayload]
     #: Выкаченные версии проекта, от последней к первой; ``plan_scope`` их не сужает.
     releases: list[ReleasePayload]
+    #: Вехи проекта, по горизонтам; ``plan_scope`` их не сужает.
+    milestones: list[TimelineMilestonePayload]
     warnings: list[str]
     #: Цикл в графе зависимостей: очереди и прогноза нет, есть только факт.
     cycle: str | None
@@ -272,6 +287,10 @@ def build(
         "now": now.isoformat(),
         "plans": plans,
         "releases": release_service.list_for_project(session, project_id),
+        "milestones": [
+            _milestone(row, places)
+            for row in milestone_service.list_for_project(session, project_id)
+        ],
         "warnings": [str(w) for w in roadmap.forecast.warnings] if roadmap else [],
         "cycle": cycle,
     }
@@ -283,6 +302,30 @@ def latest_forecast(
     """Когда закроется последняя открытая задача; хоть одна без даты — даты нет."""
     dates = [task[quantile] for task in tasks if task["status"] != _DONE]
     return max((d for d in dates if d), default=None) if all(dates) else None
+
+
+def _milestone(row: MilestonePayload, places: Mapping[str, _Place]) -> TimelineMilestonePayload:
+    """Веху закроет последняя задача обязательных пунктов.
+
+    Пункт без открытых задач в очереди (историю ещё не разложили, задачи в
+    backlog) предсказать нечем: даты нет у всей вехи.
+    """
+    ahead: list[_Place] = []
+    known = True
+    for item in row["items"]:
+        if not item["required"] or item["done"]:
+            continue
+        waiting = [places[task_id] for task_id in item["tasks"] if task_id in places]
+        known = known and bool(waiting)
+        ahead += waiting
+    p50 = [place.p50 for place in ahead if place.p50 is not None]
+    p85 = [place.p85 for place in ahead if place.p85 is not None]
+    dated = known and bool(ahead) and len(p50) == len(ahead)
+    return {
+        **row,
+        "p50": _iso(max(p50)) if dated else None,
+        "p85": _iso(max(p85)) if dated and len(p85) == len(ahead) else None,
+    }
 
 
 def _plan(

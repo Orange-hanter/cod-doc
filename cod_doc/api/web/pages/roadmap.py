@@ -20,7 +20,7 @@ from cod_doc.api.web.assist_ui import SCREEN_ROADMAP, assist_target
 from cod_doc.api.web.errors import NotFoundWebError, ValidationWebError
 from cod_doc.api.web.fragments._shared import _is_htmx
 from cod_doc.api.web.templates_env import templates
-from cod_doc.api.web.timeline_view import plan_groups
+from cod_doc.api.web.timeline_view import HORIZON_LABELS, plan_groups
 from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.roadmap import FORECAST_WINDOW_WEEKS
 from cod_doc.services import plan_service, queue_service, roadmap_service, timeline_service
@@ -78,6 +78,8 @@ def _context(
             slug=slug,
             plan_href=lambda scope: f"/p/{slug}/plans/{plan_ids[scope]}",
         ),
+        "milestones": timeline["milestones"],
+        "horizon_labels": HORIZON_LABELS,
         "payload": payload,
         "warnings": [_WARNINGS.get(w, w) for w in timeline["warnings"]],
     }

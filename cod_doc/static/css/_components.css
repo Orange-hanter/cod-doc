@@ -1249,6 +1249,7 @@ a.nav-card-title:hover { color: var(--accent); }
 .plans-table { min-width: 880px; }        /* scope + принцип прозой + прогресс-бар 100px */
 .roadmap-table { min-width: 960px; }      /* задача прозой + план + две даты + отметки */
 .timeline-table { min-width: 760px; }     /* название + пять коротких колонок чисел и дат */
+.milestones-table { min-width: 620px; }   /* название прозой + горизонт + счёт + дата */
 .releases-table { min-width: 620px; }     /* версия + дата + прозой + состав */
 .tasks-legacy-table { min-width: 700px; }
 .section-tasks { min-width: 680px; }
@@ -4079,6 +4080,7 @@ main:has(> .back-bar) .sections-nav {
 .tl-card {
   --tl-forecast: color-mix(in srgb, var(--accent) 45%, var(--bg));
   --tl-between: color-mix(in srgb, var(--accent) 28%, var(--bg));
+  --tl-milestone: var(--warning);
   display: flex;
   flex-direction: column;
   margin: var(--space-3) 0;
@@ -4101,6 +4103,8 @@ main:has(> .back-bar) .sections-nav {
 .tl-tools label { display: flex; gap: 7px; align-items: center; margin: 0; cursor: pointer; }
 .tl-tools input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 .tl-space { flex: 1; }
+.tl-tools .tl-picked { background: color-mix(in srgb, var(--tl-milestone) 16%, var(--bg)); }
+.tl-tools [hidden] { display: none; }
 .tl-card svg { display: block; box-sizing: content-box; user-select: none; -webkit-user-select: none; }
 .tl-card svg text { fill: var(--fg); font-family: inherit; font-variant-numeric: tabular-nums; }
 .tl-card svg .tl-soft { fill: var(--muted); }
@@ -4117,6 +4121,12 @@ main:has(> .back-bar) .sections-nav {
 .tl-today { stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
 .tl-today-pill { fill: var(--fg); }
 .tl-card svg .tl-today-text { fill: var(--bg); }
+.tl-ms { fill: var(--bg); stroke: var(--tl-milestone); stroke-width: 2; stroke-linejoin: round; }
+.tl-ms.is-reached { fill: var(--tl-milestone); }
+.tl-ms-line { stroke: var(--tl-milestone); opacity: 0.35; pointer-events: none; }
+.tl-ms-line.is-on { stroke-width: 2; opacity: 1; }
+.tl-ms-back { fill: var(--bg); fill-opacity: 0.85; }
+.tl-hit:hover > .tl-ms-back, .tl-ms-back.is-on { fill: color-mix(in srgb, var(--tl-milestone) 16%, var(--bg)); fill-opacity: 1; }
 .tl-release { fill: var(--fg); stroke: var(--bg); stroke-width: 2; }
 .tl-hit:hover > .tl-release { fill: var(--accent); }
 .tl-card svg .tl-release-count { fill: var(--bg); pointer-events: none; }
@@ -4135,6 +4145,8 @@ main:has(> .back-bar) .sections-nav {
 .tl-legend { display: flex; flex-wrap: wrap; gap: 5px 20px; padding: 10px 16px 12px; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--muted); border-top: 1px solid var(--border); }
 .tl-legend span { display: inline-flex; gap: 7px; align-items: center; }
 .tl-key { width: 26px; height: 10px; border-radius: 4px; }
+.tl-key-ms { width: 10px; border: 2px solid var(--tl-milestone); border-radius: 1px; transform: rotate(45deg); }
+.tl-key-ms.is-reached { background: var(--tl-milestone); }
 .tl-key-release { width: 10px; border-radius: 50%; background: var(--fg); }
 .tl-key-fact { background: var(--accent); }
 .tl-key-closing { width: 5px; border: 1.5px solid var(--accent); }
