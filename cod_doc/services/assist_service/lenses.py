@@ -133,8 +133,8 @@ def _cut_selection(text: str) -> str:
     """Начало выделения. Политики проекта здесь нет: встроенные маски и обрезка по слову,
     чтобы от секрета, который узнаёт только своя маска, не осталось начала.
     """
-    head = llm_privacy.cut(llm_privacy.load_policy(None), text, SELECTION_MAX_CHARS - 1)
-    return (re.sub(r"\s\S*\Z", "", head) or head) + "…"
+    masked = llm_privacy.mask(llm_privacy.load_policy(None), text).text
+    return llm_privacy.cut_words(masked, SELECTION_MAX_CHARS - 1) + "…"
 
 
 #: Имя экрана — имя обработчика маршрута; иное (ввод пользователя) отбрасывается.

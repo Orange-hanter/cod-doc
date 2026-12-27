@@ -47,6 +47,7 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.services.entity_ref import ResolvedRef, describe, resolve_many
+from cod_doc.services.llm_privacy import cut_words
 
 from ._types import RelationError, RelationView
 from ._vocab import Loaded, load
@@ -346,7 +347,7 @@ def _commits(session: Session, pid: ProjectId, me: ResolvedRef) -> list[_Raw]:
             _OUT,
             _K.CODE,
             text=f"commit:{c.short_sha}",
-            title=(c.message or "").splitlines()[0][:_COMMIT_TITLE_CHARS] if c.message else None,
+            title=cut_words(c.message.splitlines()[0], _COMMIT_TITLE_CHARS) if c.message else None,
         )
         for c in session.scalars(
             select(CommitLinkModel)

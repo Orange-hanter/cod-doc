@@ -952,13 +952,17 @@ def search(
     slugs = _slug_by_id(session, ids)
     by_kind: dict[str, list[SearchHitPayload]] = {k: [] for k in sorted(_VALID_SCOPES)}
     for r in rows:
+        title, snippet = r.title, r.snippet
+        if clean is not None:
+            # Заголовок истории — обрезанное начало её текста, а тело несёт текст целиком.
+            torn = r.kind == "story" and len(title) >= _STORY_TITLE_BUDGET
+            title = clean(r.body)[:_STORY_TITLE_BUDGET] if torn else clean(title)
+            snippet = _clean_snippet(snippet, f"{title}\n{r.ref}\n{r.body}", clean)
         by_kind.setdefault(r.kind, []).append(
             {
                 "ref": r.ref,
-                "title": r.title,
-                "snippet": r.snippet
-                if clean is None
-                else _clean_snippet(r.snippet, f"{r.title}\n{r.ref}\n{r.body}", clean),
+                "title": title,
+                "snippet": snippet,
                 "score": round(float(r.score), 4),
                 "project": slugs.get(int(r.project_id)),
             }

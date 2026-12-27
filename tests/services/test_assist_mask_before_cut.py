@@ -1,7 +1,7 @@
 """DEBT-101: пакет ассистента маскирует текст до обрезки, а не после.
 
 Текст набит секретами подряд: где бы ни прошла обрезка, она попадает внутрь одного из них,
-и начало секрета (``AKIA``) остаётся, если маска сработала позже.
+и начало секрета (``ghp_``) остаётся, если маска сработала позже.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from cod_doc.services import (
     comment_service,
     doc_service,
     llm_privacy,
+    relation_service,
     revision_service,
     search_service,
     story_service,
@@ -36,8 +37,9 @@ if TYPE_CHECKING:
 
     from cod_doc.domain.ids import ProjectId
 
-_KEY = "AKIA" + "Q" * 16
-_WALL = f"{_KEY} " * 600
+#: Длиннее своей замены: иначе маска растягивает текст, и начало секрета срезает предел пакета.
+_KEY = "ghp_" + "Q" * 36
+_WALL = f"{_KEY} " * 400
 _POLICY = llm_privacy.load_policy(None, extra_mask=[r"ВНУТР-\d{8}"])
 
 
@@ -69,10 +71,15 @@ def _leaky_doc(s: Session, pid: ProjectId) -> int:
     return doc.row_id
 
 
-def _clean(packet: lc.PacketResult, *, titles: bool = True) -> None:
-    text = lc.render(packet) if titles else "\n".join(i.body for i in packet.items)
-    assert "[masked:aws_access_key]" in text
-    assert "AKIA" not in text
+def _sent(packet: lc.PacketResult) -> str:
+    """Текст пакета, каким его получит модель: шлюз маскирует его ещё раз."""
+    return llm_privacy.mask(_POLICY, lc.render(packet)).text
+
+
+def _clean(packet: lc.PacketResult) -> None:
+    text = _sent(packet)
+    assert "[masked:github_pat]" in text
+    assert "ghp_" not in text
     assert packet.masked > 0
 
 
@@ -94,7 +101,13 @@ def test_adr_and_story_are_masked_before_the_cut(seeded) -> None:  # noqa: F811
         priority=Priority.MEDIUM, author=AUTHOR,
     )  # fmt: skip
 
+    relation_service.relate(
+        s, project_id=pid, from_ref="question:Q-001", type="about",
+        to_ref="story:US-009", author=AUTHOR,
+    )  # fmt: skip
+
     _clean(_packet(s, pid, "adr:ADR-009"))
+    _clean(_packet(s, pid, "question:Q-001"))
     # заголовок истории — начало её текста, он режется отдельно
     _clean(_packet(s, pid, "story:US-009"))
 
@@ -112,7 +125,8 @@ def test_revision_diff_is_masked_before_the_cut(seeded) -> None:  # noqa: F811
     assert section.row_id is not None
     head = revision_service.head_for_entity(s, EntityKind.SECTION, section.row_id, project_id=pid)
 
-    _clean(_packet(s, pid, f"revision:{head}", budget=1500))
+    for budget in (1500, 1504, 1508):  # предел сдвигается, секрет под ним меняется
+        _clean(_packet(s, pid, f"revision:{head}", budget=budget))
 
 
 def test_master_excerpt_is_masked_before_the_cut(seeded, tmp_path: Path) -> None:  # noqa: F811
@@ -144,6 +158,20 @@ def test_search_snippet_does_not_carry_a_torn_secret(seeded) -> None:  # noqa: F
     for text in (lc.render(packet), found.text):
         assert "adr:ADR-009" in text
         assert "theta" not in text
+
+
+def test_search_title_of_a_story_is_masked_before_the_cut(seeded) -> None:  # noqa: F811
+    s, pid = seeded
+    story_service.create(
+        s, project_id=pid, story_id="US-009", acted_by=role(s, pid, "dev"),
+        narrative=f"склад {_WALL}", priority=Priority.MEDIUM, author=AUTHOR,
+    )  # fmt: skip
+    search_service.reindex_all(s, pid)
+
+    packet = _packet(s, pid, "project", utterance="склад")
+
+    assert "story:US-009" in lc.render(packet)
+    _clean(packet)
 
 
 def test_search_snippet_without_secrets_is_untouched(seeded) -> None:  # noqa: F811

@@ -285,6 +285,17 @@ def cut(policy: PrivacyPolicy, text: str, limit: int) -> str:
     return text if len(text) <= limit else mask(policy, text).text[:limit]
 
 
+def cut_words(text: str, limit: int) -> str:
+    """Начало текста без разорванного слова — для заголовков, которые режут до политики.
+
+    Маска дальше по пути не узнает начало секрета, поэтому половина слова не остаётся.
+    Одно слово длиннее предела режется как есть.
+    """
+    if len(text) <= limit or text[limit].isspace():
+        return text[:limit]
+    return re.sub(r"\s\S*\Z", "", text[:limit])
+
+
 def count_masked(text: str) -> int:
     """Сколько мест в тексте закрыто маской, в том числе ещё до обрезки (``cut``)."""
     return text.count(_MASKED_PREFIX)

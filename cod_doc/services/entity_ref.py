@@ -56,6 +56,7 @@ from cod_doc.infra.models import (
     TaskModel,
     UserStoryModel,
 )
+from cod_doc.services.llm_privacy import cut_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -193,7 +194,7 @@ def _fetch(
         if not uid:
             msg = f"{kind.value}:{key} (row_id={row_id}) без uid — ребро адресовать нечем"
             raise MissingUidError(msg)
-        text = title[:_STORY_TITLE_CHARS] if kind is RefKind.STORY else title
+        text = cut_words(title, _STORY_TITLE_CHARS) if kind is RefKind.STORY else title
         out.append(ResolvedRef(kind, uid, row_id, key, text))
     return out
 
