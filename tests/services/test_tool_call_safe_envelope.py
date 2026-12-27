@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import pytest
 
 from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
@@ -13,6 +15,10 @@ from cod_doc.infra.models import (
     ProjectModel,
 )
 from cod_doc.mcp.server import mcp as live_mcp
+from tests.cli.test_story_sections_cli import PROJECT, _init_project
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _get_tool(name: str) -> Any:
@@ -151,3 +157,44 @@ async def test_integrity_error_maps_to_conflict(monkeypatch) -> None:
     assert error["retry_safe"] is False
     assert statement not in error["message"]
     assert "INSERT" not in error["message"]
+
+
+_MILESTONE = {"project": PROJECT, "key": "ctx", "title": "Контекст", "horizon": "now"}
+
+
+async def test_arguments_are_coerced_like_in_a_direct_call(tmp_path: Path) -> None:
+    """DEBT-098: enum из JSON — строка; прокси приводит её, как прямой вызов тула."""
+    _init_project(tmp_path)
+    safe = _get_tool("tool_call_safe")
+    made = await safe(tool_name="milestone_create", args=_MILESTONE)
+    assert made["ok"] is True, made["error"]
+    assert made["result"]["horizon"] == "now"
+    direct = live_mcp._tool_manager._tools["milestone_update"]
+    updated = await direct.run({"project": PROJECT, "key": "ctx", "horizon": "later"})
+    proxied = await safe(
+        tool_name="milestone_update",
+        args={"project": PROJECT, "key": "ctx", "horizon": "later"},
+    )
+    assert proxied["result"] == updated == {**made["result"], "horizon": "later"}
+
+
+@pytest.mark.parametrize(
+    ("change", "needles"),
+    [
+        ({"horizon": "someday"}, ["horizon", "'now', 'next' or 'later'"]),
+        ({"horizont": "now"}, ["horizont: unknown argument", "takes: project, key"]),
+        ({"title": None}, ["title: "]),
+    ],
+)
+async def test_bad_arguments_are_a_validation_error(
+    tmp_path: Path, change: dict[str, Any], needles: list[str]
+) -> None:
+    """DEBT-098: ошибка вызывающего — validation без повтора, и ничего не записано."""
+    _init_project(tmp_path)
+    safe = _get_tool("tool_call_safe")
+    out = await safe(tool_name="milestone_create", args={**_MILESTONE, **change})
+    assert out["ok"] is False
+    assert (out["error"]["code"], out["error"]["retry_safe"]) == ("validation", False)
+    assert all(needle in out["error"]["message"] for needle in needles), out["error"]["message"]
+    listed = await safe(tool_name="milestone_list", args={"project": PROJECT})
+    assert listed["result"] == []
