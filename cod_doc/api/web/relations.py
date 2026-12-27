@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from cod_doc.domain.ids import ProjectId
 from cod_doc.services import doc_service, relation_service
@@ -128,10 +128,17 @@ SOURCES = {
 }
 
 
+def _split(url: str) -> SplitResult:
+    try:
+        return urlsplit(url)
+    except ValueError:  # `http://[`: адрес не разбирается, страница падать не должна
+        return urlsplit("")
+
+
 def safe_url(url: str | None) -> str | None:
     """Адрес для ``href``: только http(s). Сервисы другого не пишут, но строка может
     прийти синком или из старых таблиц — ``javascript:`` стал бы XSS."""
-    return url if url and urlsplit(url).scheme.lower() in {"http", "https"} else None
+    return url if url and _split(url).scheme.lower() in {"http", "https"} else None
 
 
 def href(slug: str, ref: str) -> str:
@@ -185,7 +192,7 @@ def _row(slug: str, view: RelationView) -> _Row:
     if kind == "url":
         # hostname, не netloc: в netloc попал бы userinfo (`user:pass@`) из старой строки;
         # он же вырезается из адреса, который показывается вместо заголовка.
-        parts = urlsplit(key)
+        parts = _split(key)
         host = parts.hostname or ""
         try:
             port = f":{parts.port}" if parts.port else ""

@@ -61,9 +61,10 @@ def test_record_keeps_version_date_and_contents(w: W) -> None:
     assert release_service.list_for_project(w.s, w.pid) == [out]
 
 
-def test_same_version_is_updated_not_duplicated(w: W) -> None:
+@pytest.mark.parametrize("same", ["1.2.0", "V1.2.0"])
+def test_same_version_is_updated_not_duplicated(w: W, same: str) -> None:
     _record(w, summary="a", ships=["ADO-001"])
-    again = _record(w, "1.2.0", released_at=AT + timedelta(hours=1))
+    again = _record(w, same, released_at=AT + timedelta(hours=1))
     assert _count(w, ReleaseModel) == 1
     assert again["version"] == "v1.2.0"
     assert again["released_at"] == "2026-12-20T10:30:00+00:00"
@@ -137,3 +138,9 @@ def test_delete_drops_contents_but_not_the_task(w: W) -> None:
     assert relation_service.relations(w.s, project_id=w.pid, ref="task:ADO-001") == []
     with pytest.raises(ReleaseNotFoundError):
         release_service.delete(w.s, project_id=w.pid, version="v1.2.0", author="t")
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "http://[", "https://a b"])
+def test_bad_url_is_refused(w: W, url: str) -> None:
+    with pytest.raises(ReleaseError, match="url"):
+        _record(w, url=url)

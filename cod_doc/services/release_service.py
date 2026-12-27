@@ -17,6 +17,7 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, TypedDict
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
@@ -51,6 +52,15 @@ _CONTENT_KINDS: Final = (RefKind.TASK, RefKind.STORY)
 _CLOCK_SKEW: Final = timedelta(minutes=5)
 
 
+def _is_url(value: str) -> bool:
+    if not _URL.fullmatch(value):
+        return False
+    try:
+        return bool(urlsplit(value).hostname)
+    except ValueError:  # `http://[` — страница потом не разберёт
+        return False
+
+
 class ReleaseError(ValueError):
     """Запись релиза отвергнута: версия, дата, адрес или состав."""
 
@@ -74,10 +84,11 @@ def _utc(value: datetime) -> datetime:
 
 def _find(session: Session, project_id: ProjectId, version: str) -> ReleaseModel | None:
     """``1.12.0`` и ``v1.12.0`` — один релиз: тег пишут и так, и так."""
-    bare = version[1:] if re.match(r"v\d", version) else version
+    bare = version[1:] if re.match(r"[vV]\d", version) else version
     return session.scalars(
         select(ReleaseModel).where(
-            ReleaseModel.project_id == project_id, ReleaseModel.version.in_([bare, f"v{bare}"])
+            ReleaseModel.project_id == project_id,
+            ReleaseModel.version.in_([bare, f"v{bare}", f"V{bare}"]),
         )
     ).first()
 
@@ -149,7 +160,7 @@ def record(
     at = _utc(released_at)
     if at > (now or datetime.now(UTC)) + _CLOCK_SKEW:
         raise ReleaseError(f"дата выкатки {at.isoformat()} в будущем: релиз — то, что уже выкатили")
-    if url and not _URL.fullmatch(url):
+    if url and not _is_url(url):
         raise ReleaseError(f"url {url!r}: нужен http(s)://… без пробелов")
     wanted: list[EntityRef] | None = None
     if ships is not None:

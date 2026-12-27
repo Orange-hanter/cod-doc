@@ -19,6 +19,7 @@ from sqlalchemy import select, update
 
 from cod_doc.cli import main
 from cod_doc.config import Config
+from cod_doc.domain.entities import TaskStatus
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -203,7 +204,7 @@ def test_closed_plan_stays_reachable(client: TestClient) -> None:
     try:
         with transactional(factory) as s:
             for task in s.scalars(select(TaskModel).where(TaskModel.task_id.like("BE-%"))):
-                task.status = "done"
+                task.status = TaskStatus.DONE
                 task.completed_at = datetime.now(UTC)
     finally:
         engine.dispose()
@@ -350,13 +351,14 @@ def test_releases_are_points_and_a_table(client: TestClient) -> None:
     assert "<b>x" not in html
 
     # Синк пишет строку мимо release_service: чужая схема в ссылку не попадает.
-    factory, engine = _factory()
-    with transactional(factory) as session:
-        session.execute(update(ReleaseModel).values(url="javascript:alert(1)"))
-    engine.dispose()
-    html = client.get(f"/p/{SLUG}/roadmap").text
-    assert _timeline(html)["releases"][0]["u"] is None
-    assert "javascript:" not in html
+    for url in ("javascript:alert(1)", "http://["):
+        factory, engine = _factory()
+        with transactional(factory) as session:
+            session.execute(update(ReleaseModel).values(url=url))
+        engine.dispose()
+        html = client.get(f"/p/{SLUG}/roadmap").text
+        assert _timeline(html)["releases"][0]["u"] is None
+        assert f'href="{url}' not in html
 
 
 def test_milestones_are_on_the_scale_and_on_the_page(client: TestClient) -> None:
