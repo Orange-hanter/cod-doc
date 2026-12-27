@@ -23,6 +23,7 @@
 | module | `module_id` |
 | persona | `key` |
 | release | `version` |
+| milestone | `key` |
 | code, url | не строки БД: `ValueError` |
 
 Закреплённый провизорный ID ищется только по текущему ключу: алиасы
@@ -42,6 +43,7 @@ from cod_doc.infra.models import (
     ADRModel,
     DocumentModel,
     FindingModel,
+    MilestoneModel,
     ModuleModel,
     OpenQuestionModel,
     PersonaModel,
@@ -94,6 +96,7 @@ def _plain(
         | DocumentModel
         | PersonaModel
         | ReleaseModel
+        | MilestoneModel
     ],
     key: InstrumentedAttribute[str],
     title: InstrumentedAttribute[str],
@@ -116,6 +119,7 @@ _PLAIN: dict[RefKind, _PlainKind] = {
     RefKind.DOCUMENT: _plain(DocumentModel, DocumentModel.doc_key, DocumentModel.title),
     RefKind.PERSONA: _plain(PersonaModel, PersonaModel.key, PersonaModel.title),
     RefKind.RELEASE: _plain(ReleaseModel, ReleaseModel.version, ReleaseModel.version),
+    RefKind.MILESTONE: _plain(MilestoneModel, MilestoneModel.key, MilestoneModel.title),
 }
 
 

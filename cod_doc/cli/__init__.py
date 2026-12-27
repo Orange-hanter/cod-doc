@@ -66,6 +66,7 @@ cod-doc ctx structure     — pinned SHA structure_context
 cod-doc scenario new|list|show|update|retire|steps|link|unlink|export|coverage
 cod-doc question new|list|show|edit|resolve|drop|reopen|option|link|unlink|verify|import
 cod-doc persona list|show|create|update|merge|delete — справочник ролей (RFC 42)
+cod-doc milestone list|create|update|delete — вехи: горизонт и обязательные истории
 cod-doc release list|record|delete — выкаченные версии: дата и состав
 cod-doc rel add|rm|ls|types|type define|type deprecate|verify — граф связей (RFC 39)
 cod-doc approval list|show|approve|deny|cancel
@@ -135,6 +136,7 @@ from cod_doc.cli.cmd_update import update
 from cod_doc.cli.completion.cmd import completion
 from cod_doc.cli.doc import doc
 from cod_doc.cli.link import link
+from cod_doc.cli.milestone import milestone
 from cod_doc.cli.obligation import obligation
 from cod_doc.cli.persona import persona
 from cod_doc.cli.plan import plan
@@ -209,6 +211,7 @@ main.add_command(flow)
 main.add_command(story)
 main.add_command(persona)
 main.add_command(release)
+main.add_command(milestone)
 main.add_command(scenario)
 main.add_command(question)
 main.add_command(rel)

@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
+from cod_doc.api.web.relations import safe_url
 from cod_doc.services.timeline_service import latest_forecast
 
 if TYPE_CHECKING:
@@ -57,15 +58,31 @@ class ReleaseView(TypedDict):
     n: list[str]  # состав: id историй и задач
 
 
+class MilestoneView(TypedDict):
+    k: str
+    t: str  # название
+    h: str  # горизонт словами
+    d: int  # обязательных пунктов сделано
+    n: int  # и всего
+    ok: bool  # достигнута
+    at: int | None  # когда достигнута или прогноз p50; None — на шкале её нет
+    hi: int | None  # прогноз p85
+    day: str | None  # та же дата словами: ``≈`` — прогноз
+    ids: list[str]  # задачи вехи
+
+
 class TimelineView(TypedDict):
     now: int
     task_base: str
     groups: list[GroupView]
     #: По возрастанию даты — в порядке шкалы.
     releases: list[ReleaseView]
+    milestones: list[MilestoneView]
 
 
 _SECONDS_PER_HOUR = 3600
+
+HORIZON_LABELS = {"now": "сейчас", "next": "дальше", "later": "потом"}
 
 
 def _epoch(value: str) -> int:
@@ -129,6 +146,28 @@ def _group(
     }
 
 
+def _milestones(timeline: TimelinePayload) -> list[MilestoneView]:
+    out: list[MilestoneView] = []
+    for row in timeline["milestones"]:
+        at, p50, p85 = row["reached_at"], row["p50"], row["p85"]
+        moment = _epoch(at) if at else _day_end(p50) if p50 else None
+        out.append(
+            {
+                "k": row["key"],
+                "t": row["title"],
+                "h": HORIZON_LABELS.get(str(row["horizon"]), str(row["horizon"])),
+                "d": row["done"],
+                "n": row["total"],
+                "ok": row["reached"],
+                "at": moment,
+                "hi": _day_end(p85) if p85 else None,
+                "day": at[:10] if at else f"≈ {p50}" if p50 else None,
+                "ids": sorted({task for item in row["items"] for task in item["tasks"]}),
+            }
+        )
+    return out
+
+
 def _releases(timeline: TimelinePayload) -> list[ReleaseView]:
     return [
         {
@@ -136,7 +175,7 @@ def _releases(timeline: TimelinePayload) -> list[ReleaseView]:
             "at": _epoch(release["released_at"]),
             "day": release["released_at"][:10],
             "t": release["summary"],
-            "u": release["url"],
+            "u": safe_url(release["url"]),
             "n": [ref.partition(":")[2] for ref in release["ships"]],
         }
         for release in reversed(timeline["releases"])
@@ -162,6 +201,7 @@ def plan_groups(
             for plan in timeline["plans"]
         ],
         "releases": _releases(timeline),
+        "milestones": _milestones(timeline),
     }
 
 
@@ -181,4 +221,5 @@ def section_groups(
         "task_base": f"/p/{slug}/tasks/",
         "groups": groups,
         "releases": _releases(timeline),
+        "milestones": _milestones(timeline),
     }

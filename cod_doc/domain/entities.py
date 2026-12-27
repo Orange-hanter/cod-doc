@@ -244,6 +244,14 @@ STORY_INITIAL_STATUSES: Final = (
 )
 
 
+class MilestoneHorizon(StrEnum):
+    """Когда браться за веху (RFC 43 §8.7). Порядок членов — порядок показа."""
+
+    NOW = "now"
+    NEXT = "next"
+    LATER = "later"
+
+
 class PersonaKind(StrEnum):
     """Вид роли справочника (RFC 42 §3.1)."""
 
@@ -581,6 +589,7 @@ class EntityKind(StrEnum):
     SCENARIO = "scenario"
     QUESTION = "question"
     RELEASE = "release"
+    MILESTONE = "milestone"
 
 
 class ContextTargetKind(StrEnum):

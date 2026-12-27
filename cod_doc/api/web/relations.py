@@ -49,6 +49,7 @@ KIND_LABELS = {
     "module": "модуль",
     "persona": "роль",
     "release": "релиз",
+    "milestone": "веха",
     "code": "код",
     "url": "ссылка",
     "design": "макет",
@@ -79,6 +80,10 @@ LABELS = {
     "concerned_by": "Касается",
     "ships": "Выкатил",
     "shipped_in": "Выкачено в",
+    "requires": "Обязательно",
+    "required_for": "Обязательно для вехи",
+    "includes": "Включает",
+    "included_in": "Входит в веху",
     "owned_by": "Владелец",
     "owns": "Владеет",
     "verifies": "Проверяет",
@@ -123,6 +128,12 @@ SOURCES = {
 }
 
 
+def safe_url(url: str | None) -> str | None:
+    """Адрес для ``href``: только http(s). Сервисы другого не пишут, но строка может
+    прийти синком или из старых таблиц — ``javascript:`` стал бы XSS."""
+    return url if url and urlsplit(url).scheme.lower() in {"http", "https"} else None
+
+
 def href(slug: str, ref: str) -> str:
     """Страница другого конца `kind:key`; пусто — у вида нет страницы (code, finding, …)."""
     kind, _, key = ref.partition(":")
@@ -131,11 +142,7 @@ def href(slug: str, ref: str) -> str:
     if kind == "criterion":
         story, _, position = key.partition("#")
         return f"/p/{slug}/stories/{story}" + (f"#crit-{position}" if position else "")
-    # `relate` пишет только http(s), но строка может прийти синком или из старых
-    # таблиц: в href идёт лишь http(s), иначе `javascript:` стал бы XSS.
-    if kind == "url" and urlsplit(key).scheme.lower() in {"http", "https"}:
-        return key
-    return ""
+    return safe_url(key) or "" if kind == "url" else ""
 
 
 class _SectionRef(TypedDict):

@@ -23,13 +23,14 @@ Variables:
       <button type="button" data-tl="in" aria-label="Приблизить">+</button>
     </div>
     <button type="button" class="tl-solo" data-tl="today">Сегодня</button>
+    <button type="button" class="tl-solo tl-picked" data-tl="unpick" hidden></button>
     <span class="tl-space"></span>
     {%- if _hide %}
     <label><input type="checkbox" data-tl="closed"> Закрытые: {{ _closed }}</label>
     {%- endif %}
     <button type="button" class="tl-solo" data-tl="full" aria-pressed="false" aria-keyshortcuts="F" title="Клавиша F">На весь экран</button>
   </div>
-  <svg class="tl-head" role="group" aria-label="Шкала времени, UTC{% if view.releases %}, и релизы{% endif %}"></svg>
+  <svg class="tl-head" role="group" aria-label="Шкала времени, UTC{% if view.milestones %}, вехи{% endif %}{% if view.releases %}, релизы{% endif %}"></svg>
   <div class="tl-body"><svg class="tl-rows" role="group" aria-label="Работа и прогноз по строкам"></svg></div>
   <svg class="tl-overview" role="img" aria-label="Закрытые задачи по дням за всю историю и видимый период"></svg>
   <div class="tl-legend">
@@ -37,6 +38,10 @@ Variables:
     <span><i class="tl-key tl-key-closing"></i>закрыта, начало не записано</span>
     <span><i class="tl-key tl-key-link"></i>между задачами</span>
     <span><i class="tl-key tl-key-forecast"></i>прогноз и запас, не срок</span>
+    {%- if view.milestones %}
+    <span><i class="tl-key tl-key-ms is-reached"></i>веха достигнута</span>
+    <span><i class="tl-key tl-key-ms"></i>веха по прогнозу</span>
+    {%- endif %}
     {%- if view.releases %}
     <span><i class="tl-key tl-key-release"></i>релиз выкачен</span>
     {%- endif %}
@@ -64,6 +69,18 @@ Variables:
     </tbody>
   </table>
   </div>
+  {%- if view.milestones %}
+  <div class="table-scroll">
+  <table class="grid milestones-table">
+    <thead><tr><th>Веха</th><th>Горизонт</th><th>Обязательного сделано</th><th>Достигнута или ≈ p50</th></tr></thead>
+    <tbody>
+      {%- for m in view.milestones %}
+      <tr><td>{{ m.t }}</td><td>{{ m.h }}</td><td class="mono">{{ m.d }} из {{ m.n }}</td><td class="mono">{{ m.day or ("достигнута" if m.ok else "без даты") }}</td></tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+  {%- endif %}
   {%- if view.releases %}
   <div class="table-scroll">
   <table class="grid releases-table">

@@ -34,6 +34,7 @@ KNOWN_CONSUMERS: frozenset[str] = frozenset(
         "story_trace.story_vision",
         "story_context.story_design",
         "release_service.list_for_project",
+        "milestone_service.list_for_project",
     }
 )
 
@@ -111,6 +112,7 @@ _SEARCH = "search_service.index_story"
 _VISION = "story_trace.story_vision"
 _DESIGN = "story_context.story_design"
 _RELEASES = "release_service.list_for_project"
+_MILESTONES = "milestone_service.list_for_project"
 
 #: Рёбра история → роль пишет только `story_service.set_personas`: инварианты
 #: (RFC 42 §3.2, §3.6) проверяются на весь набор, а не на одно ребро.
@@ -204,6 +206,22 @@ BUILTIN_TYPES: tuple[RelationType, ...] = (
         {_K.STORY, _K.TASK},
         {_RELEASES, _WEB},
         "что вошло в релиз",
+    ),
+    _t(
+        "requires",
+        "required_for",
+        {_K.MILESTONE},
+        {_K.STORY, _K.PLAN_SECTION},
+        {_MILESTONES, _WEB},
+        "без этого веха не достигнута",
+    ),
+    _t(
+        "includes",
+        "included_in",
+        {_K.MILESTONE},
+        {_K.STORY, _K.PLAN_SECTION},
+        {_MILESTONES, _WEB},
+        "входит в веху, но не обязательно",
     ),
     _t("owned_by", "owns", {_K.STORY}, {_K.MODULE}, {_L1}, "модуль-владелец истории"),
     _t(
