@@ -21,6 +21,9 @@
   // Отрезок без видимой ширины всё равно должно быть видно.
   const MIN_BAR = 4;
   const TIP_TASKS = 6;
+  // Карточка → как снять её слушателей с document: htmx подменяет тело экрана.
+  const live = new Map();
+  let mounted = 0;
 
   const fmt = (options) => {
     const f = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', ...options });
@@ -100,6 +103,8 @@
     const last = (Number.isFinite(lastPoint) ? lastPoint : data.now) + 2 * DAY;
     const maxWindow = Math.max(last - first, 420 * DAY);
 
+    const clipId = `tl-window-${++mounted}`;
+    const gone = new AbortController();
     const opened = new Set();
     let from = 0;
     let to = 0;
@@ -422,7 +427,7 @@
       if (todayVisible) {
         el('line', { x1: X(data.now), x2: X(data.now), y1: 0, y2: total, class: 'tl-today' }, rowsSvg);
       }
-      const window_ = el('clipPath', { id: 'tl-window' }, el('defs', {}, rowsSvg));
+      const window_ = el('clipPath', { id: clipId }, el('defs', {}, rowsSvg));
       el('rect', { x: left - 3, y: 0, width: right - left + 6, height: total }, window_);
       let y = 0;
       rows.forEach(({ group, task }) => {
@@ -434,7 +439,7 @@
           if (y) el('line', { x1: 0, x2: width, y1: y, y2: y, class: 'tl-grid' }, line);
           groupLabel(line, group, y, height, narrow);
         }
-        const plot = el('g', { 'clip-path': 'url(#tl-window)' }, line);
+        const plot = el('g', { 'clip-path': `url(#${clipId})` }, line);
         const tasks = task ? [task] : group.tasks;
         const barHeight = task ? 10 : 14;
         const barY = y + above + (task ? 9 : 16);
@@ -615,7 +620,8 @@
     });
 
     function jump(ev) {
-      const centre = first + ((localX(ev, overview) - left) / (right - left)) * (last - first);
+      const share = (localX(ev, overview) - left) / (right - left);
+      const centre = first + Math.min(1, Math.max(0, share)) * (last - first);
       const half = (to - from) / 2;
       setWindow(centre - half, centre + half);
       drawSoon();
@@ -656,10 +662,10 @@
       }
     }
     fullButton.addEventListener('click', toggleFull);
-    document.addEventListener('fullscreenchange', () => { if (card.isConnected) afterFull(); });
+    document.addEventListener('fullscreenchange', afterFull, { signal: gone.signal });
 
     document.addEventListener('keydown', (ev) => {
-      if (!card.isConnected || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (document.querySelector('dialog[open]')) return;
       if (ev.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
       if (ev.code === 'KeyF') {
@@ -672,7 +678,7 @@
         const shift = (to - from) * 0.2 * (ev.key === 'ArrowLeft' ? -1 : 1);
         go(from + shift, to + shift);
       }
-    });
+    }, { signal: gone.signal });
 
     // Проект без работы за последний месяц открывается на всей истории.
     const [monthStart] = around(35);
@@ -681,13 +687,23 @@
     markZoom(preset);
     setWindow(...windowFor(preset));
     if (data.groups.length === 1) opened.add(data.groups[0].key);
-    new ResizeObserver(() => {
+    const resized = new ResizeObserver(() => {
       if (Math.abs(body.clientWidth / scale - width) > 0.5) draw();
-    }).observe(body);
+    });
+    resized.observe(body);
+    live.set(card, () => { gone.abort(); resized.disconnect(); });
     draw();
   }
 
-  const mountAll = () => document.querySelectorAll('.tl-card').forEach(mount);
+  function mountAll() {
+    live.forEach((unmount, card) => {
+      if (card.isConnected) return;
+      unmount();
+      live.delete(card);
+      document.documentElement.classList.remove('tl-lock');
+    });
+    document.querySelectorAll('.tl-card').forEach(mount);
+  }
   mountAll();
   // htmx подменяет тело экрана при перестановке плана.
   document.addEventListener('htmx:load', mountAll);
