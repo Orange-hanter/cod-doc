@@ -19,10 +19,13 @@ from cod_doc.infra.models import ActivityEventModel, RevisionModel
 from cod_doc.services import approval_service, curator_ops, question_service
 from cod_doc.services.assist_service import store
 from tests._assist_mcp import assist_demo, open_session, with_db  # noqa: F401
+from tests._json import as_json
 from tests.api.test_web_assist import _login_as, oidc  # noqa: F401
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from cod_doc.domain.ids import ProjectId
 
 HX = {"HX-Request": "true"}
 UPDATE = {"question_id": "Q-001", "context": "Новый контекст."}
@@ -39,7 +42,7 @@ def _propose(op: str = "question_update", args: dict[str, Any] | None = None, re
     sid = open_session(ref or f"question:{(args or UPDATE)['question_id']}")
     args = dict(args or UPDATE)
 
-    def make(s: Any, pid: int) -> str:
+    def make(s: Any, pid: ProjectId) -> str:
         row = store.session_by_id(s, pid, sid)
         assert row is not None
         cop = curator_ops.require(op)
@@ -62,7 +65,7 @@ def _propose(op: str = "question_update", args: dict[str, Any] | None = None, re
 def _approval(aid: str) -> approval_service.Approval:
     a = with_db(lambda s, pid: approval_service.get(s, pid, aid))
     assert a is not None
-    return a  # type: ignore[no-any-return]
+    return a
 
 
 def _question(qid: str = "Q-001") -> Any:
@@ -70,7 +73,7 @@ def _question(qid: str = "Q-001") -> Any:
 
 
 def _head_author(op: str, args: dict[str, Any]) -> str:
-    def read(s: Any, pid: int) -> str:
+    def read(s: Any, pid: ProjectId) -> str:
         head = curator_ops.require(op).head(s, pid, args)
         return str(
             s.scalars(select(RevisionModel.author).where(RevisionModel.revision_id == head)).one()
@@ -155,7 +158,7 @@ def test_edit_form_and_apply_edited(client: TestClient) -> None:
     assert "l-diff-card-applied" in r.text
     a = _approval(aid)
     assert a.status == "approved" and a.decision_comment == "edited"
-    assert a.payload["applied_args"]["context"] == "Правлено.\nВторая строка."
+    assert as_json(a.payload)["applied_args"]["context"] == "Правлено.\nВторая строка."
     assert a.payload["args"] == UPDATE  # исходное предложение не переписано
     assert _question().context == "Правлено.\nВторая строка."
     assert _head_author("question_update", UPDATE) == "human:alice"

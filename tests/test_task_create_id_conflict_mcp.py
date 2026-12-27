@@ -16,7 +16,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 
-from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType
+from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType, saved_row_id
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import TaskModel
@@ -59,18 +59,18 @@ def _seed(session: Session) -> int:
     proj.updated = now
     session.flush()
     plan = PlanRepository(session).add(
-        Plan(project_id=proj.row_id, scope=_SCOPE, principle="test-first")
+        Plan(project_id=saved_row_id(proj), scope=_SCOPE, principle="test-first")
     )
     plan.created = now
     plan.last_updated = now
     session.flush()
     section = PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan.row_id, letter="A", title="Core", slug="A-Core", position=0)
+        PlanSection(plan_id=saved_row_id(plan), letter="A", title="Core", slug="A-Core", position=0)
     )
     session.flush()
     task_service.create(
         session,
-        project_id=proj.row_id,
+        project_id=saved_row_id(proj),
         plan_id=plan.row_id,
         section_id=section.row_id,
         title="seeded task",
@@ -79,7 +79,7 @@ def _seed(session: Session) -> int:
         author="test",
         task_id="ADO-003",
     )
-    return proj.row_id
+    return saved_row_id(proj)
 
 
 def _task_create(monkeypatch: pytest.MonkeyPatch, engine: Engine) -> Any:

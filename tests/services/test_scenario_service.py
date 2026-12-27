@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import select
@@ -25,13 +26,16 @@ from cod_doc.services import doc_service, scenario_service
 from cod_doc.services.scenario_service import ScenarioAlreadyExistsError, ScenarioNotFoundError
 from cod_doc.services.validation import ValidationError
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 BODY = {
     "preconditions": "A plan with one open task exists.",
     "expected": "plan_progress reports one task done.",
 }
 
 
-def _seed(session) -> int:  # type: ignore[no-untyped-def]
+def _seed(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="scn", title="P", root_path="/tmp/scn", config_json={})
     proj.created = now
@@ -41,8 +45,8 @@ def _seed(session) -> int:  # type: ignore[no-untyped-def]
     return proj.row_id
 
 
-def _create(session, pid: int, **kw):  # type: ignore[no-untyped-def]
-    params = {
+def _create(session, pid: ProjectId, **kw):
+    params: dict[str, Any] = {
         "title": "Plan progress recomputes after a task completes",
         "kind": ScenarioKind.HAPPY_PATH,
         "group_key": "plan-management",
@@ -59,7 +63,7 @@ def _create(session, pid: int, **kw):  # type: ignore[no-untyped-def]
 # --------------------------------------------------------------------------- #
 
 
-def test_create_allocates_first_scenario_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_allocates_first_scenario_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -68,7 +72,7 @@ def test_create_allocates_first_scenario_id(engine_with_schema) -> None:  # type
     assert s.status is ScenarioStatus.DRAFT
 
 
-def test_scenario_ids_increment_within_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_scenario_ids_increment_within_project(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -77,7 +81,7 @@ def test_scenario_ids_increment_within_project(engine_with_schema) -> None:  # t
     assert second.scenario_id == "SCN-002"
 
 
-def test_duplicate_scenario_id_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_duplicate_scenario_id_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -86,7 +90,7 @@ def test_duplicate_scenario_id_rejected(engine_with_schema) -> None:  # type: ig
             _create(session, pid, scenario_id="SCN-007")
 
 
-def test_group_key_defaults_to_doc_key_basename(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_group_key_defaults_to_doc_key_basename(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -99,7 +103,7 @@ def test_group_key_defaults_to_doc_key_basename(engine_with_schema) -> None:  # 
     assert s.group_key == "plan-management"
 
 
-def test_create_requires_group_or_doc_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_requires_group_or_doc_key(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -107,7 +111,7 @@ def test_create_requires_group_or_doc_key(engine_with_schema) -> None:  # type: 
             _create(session, pid, group_key=None)
 
 
-def test_steps_are_persisted_in_order(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_steps_are_persisted_in_order(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -125,7 +129,7 @@ def test_steps_are_persisted_in_order(engine_with_schema) -> None:  # type: igno
 # --------------------------------------------------------------------------- #
 
 
-def test_anchor_resolves_document_and_snapshots_hash(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_anchor_resolves_document_and_snapshots_hash(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -149,7 +153,7 @@ def test_anchor_resolves_document_and_snapshots_hash(engine_with_schema) -> None
     assert s.doc_key == "docs/system/capabilities/plan-management"
 
 
-def test_unimported_anchor_is_tolerated(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unimported_anchor_is_tolerated(engine_with_schema) -> None:
     """A scenario may be authored before its capability document is imported."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -164,7 +168,7 @@ def test_unimported_anchor_is_tolerated(engine_with_schema) -> None:  # type: ig
 # --------------------------------------------------------------------------- #
 
 
-def test_coverage_verdict_rejected_as_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_coverage_verdict_rejected_as_status(engine_with_schema) -> None:
     """RFC 24 §9 verdicts are producer evidence, never a hand-typed claim status."""
     from cod_doc.services import validation
 
@@ -175,7 +179,7 @@ def test_coverage_verdict_rejected_as_status(engine_with_schema) -> None:  # typ
         assert "scenario_assessment" in str(exc.value)
 
 
-def test_body_without_steps_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_body_without_steps_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -184,7 +188,7 @@ def test_body_without_steps_rejected(engine_with_schema) -> None:  # type: ignor
         assert exc.value.code == "SCV-005"
 
 
-def test_bad_group_key_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_bad_group_key_rejected(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -198,7 +202,7 @@ def test_bad_group_key_rejected(engine_with_schema) -> None:  # type: ignore[no-
 # --------------------------------------------------------------------------- #
 
 
-def test_update_changes_only_given_fields(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_changes_only_given_fields(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -214,7 +218,7 @@ def test_update_changes_only_given_fields(engine_with_schema) -> None:  # type: 
     assert updated.expected == BODY["expected"]
 
 
-def test_update_without_changes_writes_no_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_without_changes_writes_no_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -230,7 +234,7 @@ def test_update_without_changes_writes_no_revision(engine_with_schema) -> None: 
         assert _revision_count(session, s.row_id) == before
 
 
-def test_retire_is_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_retire_is_idempotent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -246,7 +250,7 @@ def test_retire_is_idempotent(engine_with_schema) -> None:  # type: ignore[no-un
         assert _revision_count(session, s.row_id) == before
 
 
-def test_unknown_scenario_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_scenario_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -261,7 +265,7 @@ def test_unknown_scenario_raises(engine_with_schema) -> None:  # type: ignore[no
 # --------------------------------------------------------------------------- #
 
 
-def test_set_steps_replaces_and_renumbers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_steps_replaces_and_renumbers(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -277,7 +281,7 @@ def test_set_steps_replaces_and_renumbers(engine_with_schema) -> None:  # type: 
     assert [st.position for st in steps] == [0]
 
 
-def _step_rows(session, scenario_row_id: int) -> list[ScenarioStepModel]:  # type: ignore[no-untyped-def]
+def _step_rows(session, scenario_row_id: int) -> list[ScenarioStepModel]:
     return list(
         session.scalars(
             select(ScenarioStepModel)
@@ -287,7 +291,7 @@ def _step_rows(session, scenario_row_id: int) -> list[ScenarioStepModel]:  # typ
     )
 
 
-def test_set_steps_keeps_rows_of_surviving_steps(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_steps_keeps_rows_of_surviving_steps(engine_with_schema) -> None:
     """CLO-007: дифф, а не замена — у сохранённого шага тот же uid и ранг.
 
     До CLO-007 ``set_steps`` удалял все шаги и вставлял новые: uid менялся у
@@ -318,10 +322,10 @@ def test_set_steps_keeps_rows_of_surviving_steps(engine_with_schema) -> None:  #
         # Вставленные — новые строки; порядок рангов совпадает с порядком шагов.
         assert {by_text["new"][1], by_text["d"][1]}.isdisjoint({v[1] for v in before.values()})
         ranks = [r.rank for r in after]
-        assert ranks == sorted(ranks) and len(set(ranks)) == len(ranks)
+        assert ranks == sorted(map(str, ranks)) and len(set(ranks)) == len(ranks)
 
 
-def test_set_steps_removes_only_dropped_steps(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_steps_removes_only_dropped_steps(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -335,7 +339,7 @@ def test_set_steps_removes_only_dropped_steps(engine_with_schema) -> None:  # ty
     assert [r.uid for r in after] == [before["a"], before["c"]]
 
 
-def test_add_step_appends(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_step_appends(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -355,7 +359,7 @@ def test_add_step_appends(engine_with_schema) -> None:  # type: ignore[no-untype
 # --------------------------------------------------------------------------- #
 
 
-def _revision_count(session, row_id: int) -> int:  # type: ignore[no-untyped-def]
+def _revision_count(session, row_id: int) -> int:
     return len(
         list(
             session.execute(
@@ -368,7 +372,7 @@ def _revision_count(session, row_id: int) -> int:  # type: ignore[no-untyped-def
     )
 
 
-def _event_kinds(session, scenario_id: str) -> list[str]:  # type: ignore[no-untyped-def]
+def _event_kinds(session, scenario_id: str) -> list[str]:
     return [
         e.kind
         for e in session.execute(
@@ -382,7 +386,7 @@ def _event_kinds(session, scenario_id: str) -> list[str]:  # type: ignore[no-unt
     ]
 
 
-def test_every_mutation_writes_revision_and_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_every_mutation_writes_revision_and_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -415,7 +419,7 @@ def test_every_mutation_writes_revision_and_event(engine_with_schema) -> None:  
         assert _revision_count(session, s.row_id) == 4
 
 
-def test_actor_kind_derived_from_author(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_actor_kind_derived_from_author(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -432,7 +436,7 @@ def test_actor_kind_derived_from_author(engine_with_schema) -> None:  # type: ig
 # --------------------------------------------------------------------------- #
 
 
-def test_list_for_group_is_ordered_by_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_group_is_ordered_by_position(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)

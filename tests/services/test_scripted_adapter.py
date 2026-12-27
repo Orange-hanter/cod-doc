@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING
 
 from cod_doc.agent.adapters.base import AdapterCapabilities, accumulate_chunks, supports_streaming
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, text, tool_call
 
 if TYPE_CHECKING:
@@ -48,5 +49,5 @@ async def test_stream_fragments() -> None:
     assert whole.message.tool_calls is not None
     assert (
         whole.message.tool_calls[0].function.arguments
-        == tool_call("answer", args).choices[0].message.tool_calls[0].function.arguments
-    )  # type: ignore[index]
+        == as_json(tool_call("answer", args).choices[0].message.tool_calls)[0].function.arguments
+    )

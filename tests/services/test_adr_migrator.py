@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import adr_migrator, adr_service
@@ -13,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_MD = REPO_ROOT / "arch" / "architecture.md"
 
 
-def _seed(session) -> int:
+def _seed(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="adr_mig", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -70,7 +71,7 @@ def test_parser_captures_context_and_decision() -> None:
 # ----------------------------------------------------------------- #
 
 
-def test_migrate_from_file_creates_five_adrs(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migrate_from_file_creates_five_adrs(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -83,19 +84,19 @@ def test_migrate_from_file_creates_five_adrs(engine_with_schema) -> None:  # typ
     assert result["skipped"] == []
 
     with transactional(factory) as session:
-        rows = adr_service.list_for_project(session, 1)
+        rows = adr_service.list_for_project(session, ProjectId(1))
     assert len(rows) == 5
     for row in rows:
         assert row.status == "accepted"
         assert row.author == "human:migration"
 
 
-def test_migrate_idempotent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migrate_idempotent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
         adr_migrator.migrate_from_file(session, project_id=pid, md_path=LEGACY_MD)
     with transactional(factory) as session:
-        result = adr_migrator.migrate_from_file(session, project_id=1, md_path=LEGACY_MD)
+        result = adr_migrator.migrate_from_file(session, project_id=ProjectId(1), md_path=LEGACY_MD)
     assert result["created"] == []
     assert len(result["skipped"]) == 5

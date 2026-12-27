@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.services import checkout_service as checkout
@@ -16,13 +17,14 @@ from cod_doc.services.checkout_service import (
     CheckoutConflictError,
     CheckoutStatusError,
 )
+from tests._json import as_json
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _seed_task(session: Session, task_id: str = "CO-001", status: str = "pending") -> int:
+def _seed_task(session: Session, task_id: str = "CO-001", status: str = "pending") -> ProjectId:
     """Проект «co» с задачей ``task_id`` в статусе ``status``; возвращает ``project_id``."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="co", title="CO", root_path="/tmp/co", config_json={})
@@ -58,12 +60,12 @@ def _seed_task(session: Session, task_id: str = "CO-001", status: str = "pending
     # мигрированной БД, иначе не получить.
     assert t.row_id is not None
     m = session.query(TaskModel).filter(TaskModel.task_id == task_id).one()
-    m.status = status
+    m.status = as_json(status)
     session.flush()
-    return int(proj.row_id)
+    return ProjectId(proj.row_id)
 
 
-def test_checkout_of_a_legacy_pending_row_lands_canonical(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_of_a_legacy_pending_row_lands_canonical(engine_with_schema) -> None:
     """Легаси-строка на входе принимается, но чекаут приземляется в канон (ADO-156).
 
     До этого написание результата зависело от написания источника, и одно и
@@ -82,7 +84,7 @@ def test_checkout_of_a_legacy_pending_row_lands_canonical(engine_with_schema) ->
         assert result.idempotent is False
 
 
-def test_checkout_canonical_todo_promotes_to_underscore(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_canonical_todo_promotes_to_underscore(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session, status="todo")
@@ -93,7 +95,7 @@ def test_checkout_canonical_todo_promotes_to_underscore(engine_with_schema) -> N
         assert result.new_status == "in_progress"
 
 
-def test_checkout_idempotent_same_agent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_idempotent_same_agent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -106,12 +108,14 @@ def test_checkout_idempotent_same_agent(engine_with_schema) -> None:  # type: ig
         assert second.idempotent is True
         assert second.checked_out_by == first.checked_out_by
         # SQLite strips tzinfo on round-trip; compare naive timestamps.
+        assert second.checked_out_at is not None
+        assert first.checked_out_at is not None
         assert second.checked_out_at.replace(tzinfo=None) == first.checked_out_at.replace(
             tzinfo=None
         )
 
 
-def test_checkout_conflict_different_agent_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_conflict_different_agent_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -122,7 +126,7 @@ def test_checkout_conflict_different_agent_raises(engine_with_schema) -> None:  
             )
 
 
-def test_checkout_status_mismatch_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_status_mismatch_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_task(session, status="done")
@@ -136,7 +140,7 @@ def test_checkout_status_mismatch_raises(engine_with_schema) -> None:  # type: i
             )
 
 
-def test_release_clears_lock(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_clears_lock(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -146,7 +150,7 @@ def test_release_clears_lock(engine_with_schema) -> None:  # type: ignore[no-unt
         assert result.idempotent is False
 
 
-def test_release_idempotent_when_no_lock(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_idempotent_when_no_lock(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -156,7 +160,7 @@ def test_release_idempotent_when_no_lock(engine_with_schema) -> None:  # type: i
         assert result.idempotent is True
 
 
-def test_release_different_agent_raises_without_force(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_different_agent_raises_without_force(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -165,7 +169,7 @@ def test_release_different_agent_raises_without_force(engine_with_schema) -> Non
             checkout.release(session, "CO-001", project_id=sole_project_id(session), agent="B")
 
 
-def test_release_force_bypasses_owner_check(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_force_bypasses_owner_check(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -176,7 +180,7 @@ def test_release_force_bypasses_owner_check(engine_with_schema) -> None:  # type
         assert result.checked_out_by is None
 
 
-def test_has_active_checkout_distinguishes_owner(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_has_active_checkout_distinguishes_owner(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -195,7 +199,7 @@ def test_has_active_checkout_distinguishes_owner(engine_with_schema) -> None:  #
         )
 
 
-def test_release_stale_releases_old_locks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_stale_releases_old_locks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -208,7 +212,7 @@ def test_release_stale_releases_old_locks(engine_with_schema) -> None:  # type: 
         assert released == ["CO-001"]
 
 
-def test_release_stale_skips_fresh_locks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_stale_skips_fresh_locks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed_task(session)
@@ -217,7 +221,7 @@ def test_release_stale_skips_fresh_locks(engine_with_schema) -> None:  # type: i
         assert released == []
 
 
-def _seed_locked_task(session: Session, *, slug: str, task_id: str) -> int:
+def _seed_locked_task(session: Session, *, slug: str, task_id: str) -> ProjectId:
     """Отдельный проект со своей задачей под замком двухчасовой давности.
 
     Возвращает ``project_id`` — по нему тесты и режут чистку.
@@ -249,10 +253,10 @@ def _seed_locked_task(session: Session, *, slug: str, task_id: str) -> int:
     m = session.query(TaskModel).filter(TaskModel.task_id == task_id).one()
     m.checked_out_at = now - timedelta(hours=2)
     session.flush()
-    return int(proj.row_id)
+    return ProjectId(proj.row_id)
 
 
-def test_release_stale_scoped_to_project_spares_the_neighbour(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_stale_scoped_to_project_spares_the_neighbour(engine_with_schema) -> None:
     """ADO-192: в hub-БД чистка одного проекта не смеет трогать чужие замки."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -265,7 +269,7 @@ def test_release_stale_scoped_to_project_spares_the_neighbour(engine_with_schema
         assert neighbour.checked_out_by == "agent-A"
 
 
-def test_release_stale_without_project_id_stays_db_wide(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_release_stale_without_project_id_stays_db_wide(engine_with_schema) -> None:
     """Умолчание не изменилось: функция остаётся общей чисткой всей БД."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -275,8 +279,8 @@ def test_release_stale_without_project_id_stays_db_wide(engine_with_schema) -> N
         assert sorted(checkout.release_stale(session, ttl_minutes=30)) == ["AL-001", "BE-001"]
 
 
-def test_checkout_unknown_task_raises_lookup(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_unknown_task_raises_lookup(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(LookupError):
         # Проекта #1 в пустой БД нет — задачи в нём тем более.
-        checkout.checkout(session, "NO-SUCH", project_id=1, agent="A")
+        checkout.checkout(session, "NO-SUCH", project_id=ProjectId(1), agent="A")

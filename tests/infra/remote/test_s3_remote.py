@@ -26,6 +26,7 @@ from cod_doc.infra.remote.errors import (
     RemoteUnavailableError,
 )
 from cod_doc.infra.remote.s3 import S3Remote
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -43,7 +44,7 @@ def _client_error(code: str, status: int, op: str = "PutObject") -> ClientError:
     return ClientError(
         {
             "Error": {"Code": code, "Message": f"see {PRESIGNED} key={SECRET}"},
-            "ResponseMetadata": {"HTTPStatusCode": status},
+            "ResponseMetadata": as_json({"HTTPStatusCode": status}),
         },
         op,
     )

@@ -6,22 +6,25 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlalchemy import update
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.text import normalize_title
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.services import task_service
 from cod_doc.services.task_service import (
     DuplicateTaskError,
-    _normalize_title,
     find_duplicate_by_title,
 )
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -37,7 +40,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _create(session, p, pl, s, tid: str, title: str, **kwargs) -> object:  # type: ignore[no-untyped-def]
+def _create(session, p, pl, s, tid: str, title: str, **kwargs) -> object:
     return task_service.create(
         session,
         project_id=p,
@@ -53,24 +56,24 @@ def _create(session, p, pl, s, tid: str, title: str, **kwargs) -> object:  # typ
 
 
 # ---------------------------------------------------------------------------
-# _normalize_title — pure helper
+# normalize_title — pure helper
 # ---------------------------------------------------------------------------
 
 
 def test_normalize_title_collapses_case_and_punctuation() -> None:
-    assert _normalize_title("Implement: Auth-Service!") == "implement auth service"
-    assert _normalize_title("  Implement   auth   service  ") == "implement auth service"
-    assert _normalize_title("Implement: Auth/Service") == _normalize_title("implement auth service")
+    assert normalize_title("Implement: Auth-Service!") == "implement auth service"
+    assert normalize_title("  Implement   auth   service  ") == "implement auth service"
+    assert normalize_title("Implement: Auth/Service") == normalize_title("implement auth service")
 
 
 def test_normalize_title_unicode_keeps_word_chars() -> None:
-    assert _normalize_title("Реализовать: Авто-логин!") == "реализовать авто логин"
+    assert normalize_title("Реализовать: Авто-логин!") == "реализовать авто логин"
 
 
 def test_normalize_title_empty_string() -> None:
-    assert _normalize_title("") == ""
-    assert _normalize_title("   ") == ""
-    assert _normalize_title("!!!") == ""
+    assert normalize_title("") == ""
+    assert normalize_title("   ") == ""
+    assert normalize_title("!!!") == ""
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +81,7 @@ def test_normalize_title_empty_string() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_find_duplicate_returns_match(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_find_duplicate_returns_match(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -90,7 +93,7 @@ def test_find_duplicate_returns_match(engine_with_schema) -> None:  # type: igno
         assert match.task_id == "PR-001"
 
 
-def test_find_duplicate_returns_none_when_no_match(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_find_duplicate_returns_none_when_no_match(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -99,7 +102,7 @@ def test_find_duplicate_returns_none_when_no_match(engine_with_schema) -> None: 
         assert find_duplicate_by_title(session, p, "Refactor: index loader") is None
 
 
-def test_find_duplicate_scoped_to_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_find_duplicate_scoped_to_project(engine_with_schema) -> None:
     """A same-title task in a *different* project must not be reported."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -143,7 +146,7 @@ def test_find_duplicate_scoped_to_project(engine_with_schema) -> None:  # type: 
 # ---------------------------------------------------------------------------
 
 
-def test_create_with_allow_duplicate_false_raises_on_match(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_allow_duplicate_false_raises_on_match(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -163,7 +166,7 @@ def test_create_with_allow_duplicate_false_raises_on_match(engine_with_schema) -
         assert exc.value.normalized_title == "implement search by tag"
 
 
-def test_create_with_allow_duplicate_true_inserts(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_allow_duplicate_true_inserts(engine_with_schema) -> None:
     """Default `allow_duplicate=True` preserves legacy behaviour."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -186,7 +189,7 @@ def test_create_with_allow_duplicate_true_inserts(engine_with_schema) -> None:  
         assert {r.task_id for r in rows} == {"PR-001", "PR-002"}
 
 
-def test_create_default_allows_duplicate_for_legacy_callers(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_default_allows_duplicate_for_legacy_callers(engine_with_schema) -> None:
     """Default behaviour is permissive — legacy callers and tests stay green."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -202,7 +205,7 @@ def test_create_default_allows_duplicate_for_legacy_callers(engine_with_schema) 
 # ── COD-076: normalized_title column is populated + indexed lookup ──────
 
 
-def test_create_populates_normalized_title(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_populates_normalized_title(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -224,7 +227,7 @@ def test_create_populates_normalized_title(engine_with_schema) -> None:  # type:
 
 
 def test_find_duplicate_falls_back_to_legacy_null_rows(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     """Pre-migration tasks have NULL normalized_title; the helper still finds them."""
     factory = make_session_factory(engine_with_schema)
@@ -243,9 +246,7 @@ def test_find_duplicate_falls_back_to_legacy_null_rows(
         )
         # Simulate a pre-migration state by clearing the column.
         session.execute(
-            TaskModel.__table__.update()
-            .where(TaskModel.task_id == "PR-001")
-            .values(normalized_title=None)
+            update(TaskModel).where(TaskModel.task_id == "PR-001").values(normalized_title=None)
         )
         session.flush()
 

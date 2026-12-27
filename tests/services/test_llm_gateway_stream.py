@@ -13,6 +13,7 @@ from cod_doc.services import llm_gateway as gw
 from cod_doc.services import llm_privacy
 from cod_doc.services.llm_spend import Usage
 from tests import _scripted_adapter as sa
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -83,7 +84,7 @@ async def _stream(
     async def on_chunk(chunk: ChatChunk) -> None:
         seen.append(chunk)
 
-    reply = await gw.stream(ad, ctx, messages, model="m", max_tokens=50, on_chunk=on_chunk)
+    reply = await gw.stream(ad, ctx, as_json(messages), model="m", max_tokens=50, on_chunk=on_chunk)
     return reply, seen
 
 

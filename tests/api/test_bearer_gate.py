@@ -24,7 +24,7 @@ from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import access_service as acc
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, MutableMapping
     from pathlib import Path
 
 ADMIN = "human:root"
@@ -305,9 +305,9 @@ async def test_websocket_denied_with_close() -> None:
     async def app(scope: Any, receive: Any, send: Any) -> None:
         pytest.fail("гейт пропустил websocket")
 
-    sent: list[dict[str, Any]] = []
+    sent: list[MutableMapping[str, Any]] = []
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: MutableMapping[str, Any]) -> None:
         sent.append(message)
 
     async def receive() -> dict[str, Any]:

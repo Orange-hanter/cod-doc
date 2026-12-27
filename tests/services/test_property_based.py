@@ -17,6 +17,7 @@ from cod_doc.services.projection_service._frontmatter import (
     _parse_frontmatter,
     _render_frontmatter,
 )
+from tests._json import as_json
 
 # ---------------------------------------------------------------------------
 # Regex patterns mirroring _patterns.py — used to generate valid/invalid inputs.
@@ -66,7 +67,7 @@ def test_parse_frontmatter_no_fence_returns_empty(s: str) -> None:
 @settings(max_examples=300)
 def test_parse_frontmatter_roundtrip_string_values(d: dict[str, str]) -> None:
     """Round-trip: render then parse recovers all keys with their string values."""
-    rendered = _render_frontmatter(d)
+    rendered = _render_frontmatter(as_json(d))
     parsed = _parse_frontmatter(rendered)
     assert isinstance(parsed, dict)
     for key, val in d.items():
@@ -87,7 +88,7 @@ def test_parse_frontmatter_roundtrip_string_values(d: dict[str, str]) -> None:
     )
 )
 @settings(max_examples=200)
-def test_parse_frontmatter_roundtrip_known_fields(d: dict) -> None:  # type: ignore[type-arg]
+def test_parse_frontmatter_roundtrip_known_fields(d: dict) -> None:
     """Round-trip for the canonical frontmatter fields used by DocumentModel."""
     rendered = _render_frontmatter(d)
     parsed = _parse_frontmatter(rendered)

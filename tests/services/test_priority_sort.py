@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from cod_doc.domain.entities import Priority, TaskType
 from cod_doc.infra.db import make_session_factory, transactional
@@ -27,8 +27,10 @@ from cod_doc.services import task_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="prio", title="Prio", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -44,7 +46,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def test_priority_sql_order_yields_semantic_ranking(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_priority_sql_order_yields_semantic_ranking(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -80,7 +82,7 @@ def test_priority_sql_order_yields_semantic_ranking(engine_with_schema) -> None:
     assert ordered == ["PR-002", "PR-004", "PR-003", "PR-001"]
 
 
-def test_unknown_priority_values_sink_to_bottom(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_priority_values_sink_to_bottom(engine_with_schema) -> None:
     """Defensive: an unexpected raw value (corrupted DB row) doesn't crash
     the query — it just sorts last."""
     factory = make_session_factory(engine_with_schema)
@@ -99,9 +101,7 @@ def test_unknown_priority_values_sink_to_bottom(engine_with_schema) -> None:  # 
         )
         # Manual UPDATE → simulate a bad value that bypassed the enum.
         session.execute(
-            TaskModel.__table__.update()
-            .where(TaskModel.task_id == "PR-001")
-            .values(priority="undefined")
+            update(TaskModel).where(TaskModel.task_id == "PR-001").values(priority="undefined")
         )
         session.flush()
 

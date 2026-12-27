@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import func, select
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra import sync_registry as reg
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
@@ -41,6 +42,8 @@ _MINUTE = 60
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.services.sync_service.changeset import FieldValue
+
 TASK = "DEM-001"
 
 
@@ -59,7 +62,7 @@ def _task(rep: r.Replica) -> TaskModel:
 
 
 def _open(
-    rep: r.Replica, *, kind: str = "field", field: str | None = "title", **values: object
+    rep: r.Replica, *, kind: str = "field", field: str | None = "title", **values: FieldValue
 ) -> str:
     task = _task(rep)
     spec = conflicts.ConflictSpec(
@@ -73,7 +76,9 @@ def _open(
         theirs_op="01JTHEIRSOP0000000000000000",
     )
     with transactional(rep.sf) as s:
-        return conflicts.open_conflict(s, rep.project_id, spec, author="system:sync")
+        conflict_id = conflicts.open_conflict(s, rep.project_id, spec, author="system:sync")
+        assert conflict_id is not None
+        return conflict_id
 
 
 def _pending_ops(rep: r.Replica) -> list[dict[str, object]]:
@@ -90,7 +95,7 @@ def _task_ops(rep: r.Replica) -> list[dict[str, object]]:
     return [op for op in _pending_ops(rep) if op["kind"] not in {"revision", "sync_resolution"}]
 
 
-def _count(rep: r.Replica, model: type, *where: object) -> int:
+def _count(rep: r.Replica, model: type, *where: Any) -> int:
     with transactional(rep.sf) as s:
         return int(s.scalar(select(func.count()).select_from(model).where(*where)) or 0)
 
@@ -263,9 +268,11 @@ def test_unknown_or_resolved_conflict_is_sync_302(rep: r.Replica) -> None:
 def test_conflict_of_another_project_is_sync_302(rep: r.Replica) -> None:
     uid = _open(rep)
     with pytest.raises(ConflictNotFoundError), transactional(rep.sf) as s:
-        conflicts.resolve_conflict(s, rep.project_id + 1, uid, take="ours", author="human:x")
+        conflicts.resolve_conflict(
+            s, ProjectId(rep.project_id + 1), uid, take="ours", author="human:x"
+        )
     with transactional(rep.sf) as s:
-        assert conflicts.list_conflicts(s, rep.project_id + 1) == []
+        assert conflicts.list_conflicts(s, ProjectId(rep.project_id + 1)) == []
 
 
 def test_double_checkout_without_theirs_op_in_journal_is_sync_301(rep: r.Replica) -> None:

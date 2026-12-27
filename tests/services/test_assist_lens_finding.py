@@ -14,11 +14,14 @@ from cod_doc.services.assist_service import TargetRef, lenses
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service.errors import AssistPrivacyError, AssistTargetError
 from cod_doc.services.finding_service import FindingSeed
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:alice"
 POLICY = llm_privacy.load_policy(None)
@@ -51,16 +54,16 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _uid(s: Session, pid: int) -> str:
+def _uid(s: Session, pid: ProjectId) -> str:
     return str(finding_service.list_findings(s, pid)[0]["finding_uid"])
 
 
-def test_context_and_ops(s: Session, pid: int) -> None:
+def test_context_and_ops(s: Session, pid: ProjectId) -> None:
     uid = _uid(s, pid)
     target = TargetRef("finding", uid)
     lens, info = lenses.resolve_target(s, pid, target)
@@ -91,7 +94,7 @@ def test_context_and_ops(s: Session, pid: int) -> None:
 
 
 def test_curator_next_is_called_without_links_walk(
-    s: Session, pid: int, monkeypatch: pytest.MonkeyPatch
+    s: Session, pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Обход секций корпуса (``skip_links=False``) — только для пункта ``link``."""
     real = curator_service.next
@@ -99,7 +102,7 @@ def test_curator_next_is_called_without_links_walk(
 
     def spy(*a: Any, skip_links: bool = False, **kw: Any) -> dict[str, Any]:
         calls.append(skip_links)
-        return real(*a, skip_links=skip_links, **kw)
+        return as_json(real(*a, skip_links=skip_links, **kw))
 
     monkeypatch.setattr(curator_service, "next", spy)
     drift = TargetRef("curator_item", "drift:guide")  # файла docs/guide.md на диске нет
@@ -112,7 +115,7 @@ def test_curator_next_is_called_without_links_walk(
     assert calls == [False]
 
 
-def test_finding_code_rule_gates_document_path(s: Session, pid: int) -> None:
+def test_finding_code_rule_gates_document_path(s: Session, pid: ProjectId) -> None:
     """Путь находки — документ; правило llm-ignore на сам файл тоже закрывает находку."""
     target = TargetRef("finding", _uid(s, pid))
     lens, info = lenses.resolve_target(s, pid, target)
@@ -121,7 +124,7 @@ def test_finding_code_rule_gates_document_path(s: Session, pid: int) -> None:
         lc.build(s, pid, lens, info, target, chips=(), policy=closed, budget=lc.ContextBudget(999))
 
 
-def test_finding_without_path_gates_bare_ignored_filename(s: Session, pid: int) -> None:
+def test_finding_without_path_gates_bare_ignored_filename(s: Session, pid: ProjectId) -> None:
     """Имя файла без каталога (``secrets.md``) под llm-ignore — тоже источник находки."""
     seed = FindingSeed(
         fingerprint="fp-bare", source="routine", title="Файл", severity="minor",
@@ -139,7 +142,7 @@ def test_finding_without_path_gates_bare_ignored_filename(s: Session, pid: int) 
 
 @pytest.mark.parametrize("name", ["config/.env", ".env.local", "../secrets/x"])
 def test_finding_without_path_gates_dotfiles_and_parent_segments(
-    s: Session, pid: int, name: str
+    s: Session, pid: ProjectId, name: str
 ) -> None:
     """Файлы с точкой в начале и путь с ``..`` (is_ignored закрывает его всегда) — источники."""
     seed = FindingSeed(
@@ -166,7 +169,9 @@ def test_finding_without_path_gates_dotfiles_and_parent_segments(
         "дубль docs/vault.md!",
     ],
 )
-def test_finding_names_glued_to_punctuation_are_gated(s: Session, pid: int, body: str) -> None:
+def test_finding_names_glued_to_punctuation_are_gated(
+    s: Session, pid: ProjectId, body: str
+) -> None:
     """Имя файла или ключ закрытого документа вплотную к знакам препинания — тоже источник."""
     doc_service.create(
         s, project_id=pid, doc_key="vault", title="Vault", type=DocumentType.GUIDE,
@@ -186,7 +191,9 @@ def test_finding_names_glued_to_punctuation_are_gated(s: Session, pid: int, body
 
 
 @pytest.mark.parametrize("name", ["docs/a+b.md", "notes/@private.md", "dir with space/secret.md"])
-def test_finding_names_outside_word_alphabet_are_gated(s: Session, pid: int, name: str) -> None:
+def test_finding_names_outside_word_alphabet_are_gated(
+    s: Session, pid: ProjectId, name: str
+) -> None:
     """Путь с ``+``, ``@`` или пробелом под правилом llm-ignore — тоже источник находки."""
     seed = FindingSeed(
         fingerprint="fp-alpha", source="routine", title="Т", severity="minor",
@@ -202,7 +209,7 @@ def test_finding_names_outside_word_alphabet_are_gated(s: Session, pid: int, nam
     lc.build(s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999))
 
 
-def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: int) -> None:
+def test_finding_without_path_gates_documents_named_in_body(s: Session, pid: ProjectId) -> None:
     """ASI-089: находка рутины без path называет закрытый документ в тексте или payload."""
     doc_service.create(
         s, project_id=pid, doc_key="vault", title="Vault", type=DocumentType.GUIDE,

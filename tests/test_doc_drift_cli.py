@@ -10,7 +10,7 @@ from click.testing import CliRunner
 
 from cod_doc.cli.doc import doc
 from cod_doc.config import Config, ProjectEntry
-from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.entities import DocumentStatus, DocumentType, saved_row_id
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service, projection_service
@@ -60,7 +60,7 @@ def _bootstrap_repo(tmp_path: Path) -> tuple[Config, ProjectEntry]:
             author="human:test",
         )
         projection_service.export_document(
-            session, synced.row_id, root_path=repo, author="human:test"
+            session, saved_row_id(synced), root_path=repo, author="human:test"
         )
 
         doc_service.create(

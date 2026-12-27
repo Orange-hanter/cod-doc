@@ -35,6 +35,7 @@ from cod_doc.services import doc_service
 from cod_doc.services.sync_service import conflicts, digest, pull, push
 from cod_doc.services.sync_service.changeset import decode
 from cod_doc.services.sync_service.errors import ConflictResolveError
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -263,8 +264,10 @@ def test_new_child_under_a_deleted_parent_goes_into_the_snapshot(pair: tuple) ->
     (uid,) = _pull(b, store).conflicts
     (conflict,) = _open(b)
     anchors = [
-        row["fields"]["anchor"] for row in _snapshot_rows(conflict) if row["table"] == "section"
-    ]  # type: ignore[index]
+        row["fields"]["anchor"]
+        for row in as_json(_snapshot_rows(conflict))
+        if row["table"] == "section"
+    ]
     assert "new" in anchors
     assert r.pending(b) == 0
 
@@ -395,12 +398,13 @@ def test_partial_snapshot_row_is_refused_before_any_write(pair: tuple) -> None:
         field=None,
         kind="delete_edit",
         ours={"delete_op": "01JDELETE", "edited": [["section", "0192-s"]]},
-        theirs={"root": {"table": "document", "uid": "0192-root"}, "rows": [row]},
+        theirs={"root": {"table": "document", "uid": "0192-root"}, "rows": [as_json(row)]},
         base=None,
         theirs_op="01JTHEIRSOP0000000000000000",
     )
     with transactional(a.sf) as s:
         uid = conflicts.open_conflict(s, a.project_id, spec, author="system:sync")
+        assert uid is not None
     before = r.pending(a)
     with pytest.raises(ConflictResolveError) as err:
         _resolve(a, uid, "theirs")

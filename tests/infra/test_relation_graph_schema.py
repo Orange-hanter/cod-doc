@@ -79,13 +79,13 @@ def test_edge_uid_is_deterministic() -> None:
     assert reg.edge_uid("relation", row) != reg.edge_uid("relation", {**row, "to_uid": "c"})
 
 
-def _inspect(url: str) -> tuple[set[str], dict[str, set[str]]]:
+def _inspect(url: str) -> tuple[set[str], dict[str, set[str | None]]]:
     """Таблицы и индексы по свежему движку: пул не держит снимок до миграции."""
     engine = create_engine(url)
     try:
         insp = inspect(engine)
         tables = set(insp.get_table_names())
-        idx = {
+        idx: dict[str, set[str | None]] = {
             t: {i["name"] for i in insp.get_indexes(t)}
             for t in ("relation", "relation_type")
             if t in tables

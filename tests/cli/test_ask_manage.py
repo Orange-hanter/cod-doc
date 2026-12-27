@@ -18,6 +18,8 @@ from tests._scripted_adapter import ScriptedAdapter, raise_status, text
 if TYPE_CHECKING:
     import pytest
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _json(*args: str, adapter: ScriptedAdapter | None = None) -> Any:
     res = ask(*args, "-p", "demo", "--json", adapter=adapter)
@@ -58,7 +60,7 @@ def test_context_add_remove(demo: None) -> None:
     assert ask("context", "AS-001", "--remove", "question:Q-002", "-p", "demo").exit_code == 1
 
 
-def _policy() -> tuple[tuple[str, int | None], list[str]]:
+def _policy() -> tuple[tuple[str, int | None], list[str | None]]:
     """(уровень, суточный лимит проекта) и авторы событий ``assist.policy_changed``."""
     entry = Config.load().get_project("demo")
     assert entry is not None
@@ -143,7 +145,7 @@ def test_ctrl_c_finishes_turn_so_next_turn_works(
 
     start = assist_service.turn_start
 
-    async def interrupted(factory: Any, project_id: int, **kw: Any) -> None:
+    async def interrupted(factory: Any, project_id: ProjectId, **kw: Any) -> None:
         with transactional(factory) as s:  # ход поставлен, исполнитель умирает
             start(
                 s, project_id, text=kw["text"], mode=kw["mode"], caller=kw["caller"],

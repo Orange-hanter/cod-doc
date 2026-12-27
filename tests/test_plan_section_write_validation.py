@@ -16,7 +16,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 
-from cod_doc.domain.entities import Plan
+from cod_doc.domain.entities import Plan, saved_row_id
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import PlanSectionModel
@@ -57,7 +57,7 @@ def tools(
         proj.updated = now
         s.flush()
         plan = PlanRepository(s).add(
-            Plan(project_id=proj.row_id, scope=_PLAN_SCOPE, principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope=_PLAN_SCOPE, principle="test-first")
         )
         plan.created = now
         plan.last_updated = now

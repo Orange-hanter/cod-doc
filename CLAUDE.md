@@ -51,7 +51,7 @@ scripts/gate.sh                          # все четыре шага; зел�
 ```bash
 .venv/bin/ruff check cod_doc/ tests/
 .venv/bin/ruff format --check cod_doc/ tests/
-.venv/bin/mypy cod_doc/                  # strict
+.venv/bin/mypy cod_doc/ tests/           # cod_doc — strict, tests — без требования аннотаций
 .venv/bin/pytest tests/ -n auto --dist loadfile --tb=short --timeout=120
 ```
 
@@ -263,6 +263,11 @@ cli/ tui/ api/ mcp/   → services/   → domain/   ← infra/
   сравнивай `==`, а не `is`, и в JSON отдавай `str(x)`, а не `.value`.
   Параметр тула со своей подсказкой или алиасом — `Annotated[str, one_of(Enum)]`
   (`mcp/tools/_params.py`).
+- **Тесты тоже под mypy** (DEBT-084): аннотации в них не обязательны, но тела
+  функций проверяются. Номер строки сохранённой сущности — `saved_row_id(entity)`
+  (`domain/entities.py`), а не `assert x.row_id is not None` и не `cast`; id проекта
+  в хелпере — `ProjectId`, а не `int`; JSON-ответ с известной тесту формой читается
+  через `tests/_json.py::as_json`.
 - **Write-path обязан оставлять след (ADO-040).** Мутирующие сервисы пишут
   revision и activity event одним атомарным вызовом
   `activity_service.write_revision_and_emit_event` (или `emit_for_write` там,

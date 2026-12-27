@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -12,8 +13,11 @@ from cod_doc.infra.models import ProjectModel
 from cod_doc.services import revert_service
 from cod_doc.services import revision_service as rev
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session, slug: str = "p") -> int:
+
+def _add_project(session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -23,7 +27,7 @@ def _add_project(session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def test_write_first_revision_has_no_parent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_write_first_revision_has_no_parent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -43,7 +47,7 @@ def test_write_first_revision_has_no_parent(engine_with_schema) -> None:  # type
         assert r.entity_kind == EntityKind.TASK
 
 
-def test_second_revision_chains_to_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_second_revision_chains_to_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -66,10 +70,12 @@ def test_second_revision_chains_to_first(engine_with_schema) -> None:  # type: i
         )
         assert second.parent_revision_id == first.revision_id
         assert second.revision_id != first.revision_id
+        assert first.at is not None
+        assert second.at is not None
         assert second.at >= first.at
 
 
-def test_list_for_entity_oldest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_entity_oldest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -102,7 +108,7 @@ def test_list_for_entity_oldest_first(engine_with_schema) -> None:  # type: igno
         assert [h.revision_id for h in history] == [a.revision_id, b.revision_id, c.revision_id]
 
 
-def test_list_filters_by_entity(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_filters_by_entity(engine_with_schema) -> None:
     """Revisions of one entity must not leak into another entity's history."""
     factory = make_session_factory(engine_with_schema)
 
@@ -138,7 +144,7 @@ def test_list_filters_by_entity(engine_with_schema) -> None:  # type: ignore[no-
         assert len(rev.list_for_entity(session, EntityKind.DOCUMENT, 1, project_id=proj_id)) == 1
 
 
-def test_expected_parent_match_succeeds(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_expected_parent_match_succeeds(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -163,7 +169,7 @@ def test_expected_parent_match_succeeds(engine_with_schema) -> None:  # type: ig
         assert second.parent_revision_id == first.revision_id
 
 
-def test_expected_parent_mismatch_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_expected_parent_mismatch_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -198,7 +204,7 @@ def test_expected_parent_mismatch_raises(engine_with_schema) -> None:  # type: i
             )
 
 
-def test_explicit_none_expected_parent_on_fresh_entity(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_none_expected_parent_on_fresh_entity(engine_with_schema) -> None:
     """`expected_parent_revision_id=None` is a valid 'I expect to be first' assertion."""
     factory = make_session_factory(engine_with_schema)
 
@@ -216,7 +222,7 @@ def test_explicit_none_expected_parent_on_fresh_entity(engine_with_schema) -> No
         assert r.parent_revision_id is None
 
 
-def test_explicit_none_expected_parent_on_existing_entity_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_none_expected_parent_on_existing_entity_raises(engine_with_schema) -> None:
     """If history already exists, asserting `None` as parent must fail."""
     factory = make_session_factory(engine_with_schema)
 
@@ -242,7 +248,7 @@ def test_explicit_none_expected_parent_on_existing_entity_raises(engine_with_sch
             )
 
 
-def test_revert_of_another_projects_revision_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_of_another_projects_revision_is_not_found(engine_with_schema) -> None:
     """AFT-022: ревизия проекта A под ``project_id`` проекта B ищется как отсутствующая."""
     factory = make_session_factory(engine_with_schema)
 
@@ -264,7 +270,7 @@ def test_revert_of_another_projects_revision_is_not_found(engine_with_schema) ->
         assert rev.get(session, r.revision_id, project_id=a) is not None
 
 
-def test_revert_raises_lookup_for_unknown_revision_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_raises_lookup_for_unknown_revision_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -275,7 +281,7 @@ def test_revert_raises_lookup_for_unknown_revision_id(engine_with_schema) -> Non
             )
 
 
-def test_reads_by_entity_are_scoped_by_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reads_by_entity_are_scoped_by_project(engine_with_schema) -> None:
     """AFT-023: entity_id — row_id на всю hub-БД; история, head и выборка по
     ULID ревизии проекта A под project_id проекта B пусты."""
     factory = make_session_factory(engine_with_schema)

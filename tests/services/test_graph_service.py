@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import Priority, TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 # -----------------------------------------------------------------------
 
 
-def _seed(session: Session) -> tuple[int, int, int]:
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     """Return (project_id, plan_id, section_id)."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -47,7 +48,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _task(session: Session, proj: int, plan: int, sec: int, tid: str) -> int:
+def _task(session: Session, proj: ProjectId, plan: int, sec: int, tid: str) -> int:
     t = tasks.create(
         session,
         project_id=proj,
@@ -74,7 +75,7 @@ def _dep(session: Session, blocked_id: int, blocker_id: int) -> None:
 # -----------------------------------------------------------------------
 
 
-def test_forward_chain_empty_for_source_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_empty_for_source_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -83,7 +84,7 @@ def test_forward_chain_empty_for_source_task(engine_with_schema) -> None:  # typ
         assert chain == []
 
 
-def test_forward_chain_returns_direct_prerequisite(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_returns_direct_prerequisite(engine_with_schema) -> None:
     """GR-002 blocked by GR-001 → forward_chain("GR-002") = [GR-001]."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -96,7 +97,7 @@ def test_forward_chain_returns_direct_prerequisite(engine_with_schema) -> None: 
         assert {e.task_id for e in chain} == {"GR-001"}
 
 
-def test_forward_chain_transitive(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_transitive(engine_with_schema) -> None:
     """A → B → C: forward_chain(C) should include both A and B."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -112,7 +113,7 @@ def test_forward_chain_transitive(engine_with_schema) -> None:  # type: ignore[n
         assert ids == {"GR-001", "GR-002"}
 
 
-def test_forward_chain_depth_ordering(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_depth_ordering(engine_with_schema) -> None:
     """Entries are ordered by depth (closest prerequisite first)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -128,13 +129,13 @@ def test_forward_chain_depth_ordering(engine_with_schema) -> None:  # type: igno
         assert depths == sorted(depths)  # depth-ascending
 
 
-def test_forward_chain_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session, pytest.raises(plans.TaskNotFoundInPlanError):
-        plans.forward_chain(session, "GHOST-001", project_id=1)  # пустая БД
+        plans.forward_chain(session, "GHOST-001", project_id=ProjectId(1))  # пустая БД
 
 
-def test_forward_chain_excludes_relates_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_forward_chain_excludes_relates_kind(engine_with_schema) -> None:
     """Only 'blocks' edges form the prerequisite chain."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -153,7 +154,7 @@ def test_forward_chain_excludes_relates_kind(engine_with_schema) -> None:  # typ
 # -----------------------------------------------------------------------
 
 
-def test_reverse_chain_empty_for_leaf_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reverse_chain_empty_for_leaf_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -162,7 +163,7 @@ def test_reverse_chain_empty_for_leaf_task(engine_with_schema) -> None:  # type:
         assert chain == []
 
 
-def test_reverse_chain_returns_direct_dependent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reverse_chain_returns_direct_dependent(engine_with_schema) -> None:
     """GR-002 blocked by GR-001 → reverse_chain("GR-001") = [GR-002]."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -175,7 +176,7 @@ def test_reverse_chain_returns_direct_dependent(engine_with_schema) -> None:  # 
         assert {e.task_id for e in chain} == {"GR-002"}
 
 
-def test_reverse_chain_transitive(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reverse_chain_transitive(engine_with_schema) -> None:
     """A → B → C: reverse_chain(A) = {B, C}."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -190,7 +191,7 @@ def test_reverse_chain_transitive(engine_with_schema) -> None:  # type: ignore[n
         assert {e.task_id for e in chain} == {"GR-002", "GR-003"}
 
 
-def test_reverse_chain_multiple_dependents(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_reverse_chain_multiple_dependents(engine_with_schema) -> None:
     """A → B, A → C: reverse_chain(A) = {B, C}."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -210,7 +211,7 @@ def test_reverse_chain_multiple_dependents(engine_with_schema) -> None:  # type:
 # -----------------------------------------------------------------------
 
 
-def test_critical_path_empty_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_empty_plan(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj, plan_id, _ = _seed(session)
@@ -219,7 +220,7 @@ def test_critical_path_empty_plan(engine_with_schema) -> None:  # type: ignore[n
         assert result.task_ids == []
 
 
-def test_critical_path_single_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_single_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -229,7 +230,7 @@ def test_critical_path_single_task(engine_with_schema) -> None:  # type: ignore[
         assert result.task_ids == ["GR-001"]
 
 
-def test_critical_path_linear_chain(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_linear_chain(engine_with_schema) -> None:
     """A → B → C: critical path length = 3, ordered A, B, C."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -245,7 +246,7 @@ def test_critical_path_linear_chain(engine_with_schema) -> None:  # type: ignore
         assert result.task_ids == ["GR-001", "GR-002", "GR-003"]
 
 
-def test_critical_path_picks_longest_branch(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_picks_longest_branch(engine_with_schema) -> None:
     """Diamond: A → B → D and A → C → D, plus extra E → D.
     Longest chain: E → D (depth-2), or A → B → D / A → C → D (depth-3).
     Critical path = 3 tasks."""
@@ -267,7 +268,7 @@ def test_critical_path_picks_longest_branch(engine_with_schema) -> None:  # type
         assert result.task_ids[-1] == "GR-004"  # end
 
 
-def test_critical_path_parallel_tasks_dont_inflate(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_parallel_tasks_dont_inflate(engine_with_schema) -> None:
     """Tasks with no deps run in parallel; critical path stays 1."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -279,7 +280,7 @@ def test_critical_path_parallel_tasks_dont_inflate(engine_with_schema) -> None: 
         assert result.length == 1  # all independent
 
 
-def test_critical_path_includes_status_info(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_includes_status_info(engine_with_schema) -> None:
     """ChainEntry items carry task status."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -297,7 +298,7 @@ def test_critical_path_includes_status_info(engine_with_schema) -> None:  # type
         assert ids_to_status["GR-002"] is TaskStatus.TODO
 
 
-def test_critical_path_unknown_plan_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_unknown_plan_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj, _plan, _sec = _seed(session)
@@ -305,7 +306,7 @@ def test_critical_path_unknown_plan_raises(engine_with_schema) -> None:  # type:
             plans.critical_path(session, 9999, project_id=proj)
 
 
-def _seed_cycle(session: Session) -> tuple[int, int]:
+def _seed_cycle(session: Session) -> tuple[ProjectId, int]:
     """GR-001 — исток; GR-002 ↔ GR-003 — цикл, достижимый из него; GR-004 ← GR-001."""
     p, pl, s = _seed(session)
     a = _task(session, p, pl, s, "GR-001")
@@ -321,7 +322,7 @@ def _seed_cycle(session: Session) -> tuple[int, int]:
 
 # thread: SIGALRM не прерывает зациклившийся sqlite3 внутри C-вызова.
 @pytest.mark.timeout(10, method="thread")
-def test_critical_path_terminates_on_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_critical_path_terminates_on_cycle(engine_with_schema) -> None:
     """Цикл зависимостей (его видит audit._find_cycles) не вешает critical_path."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -332,7 +333,7 @@ def test_critical_path_terminates_on_cycle(engine_with_schema) -> None:  # type:
 
 
 @pytest.mark.timeout(10, method="thread")
-def test_chains_terminate_on_cycle(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_chains_terminate_on_cycle(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _pl = _seed_cycle(session)

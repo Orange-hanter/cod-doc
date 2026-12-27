@@ -13,8 +13,10 @@ from cod_doc.services import persona_lookup, persona_service
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def role(session: Session, project_id: int, title: str) -> list[str]:
+
+def role(session: Session, project_id: ProjectId, title: str) -> list[str]:
     """``acted_by`` с ролью ``title``; роль заводится при первом обращении."""
     if persona_lookup.resolve(session, project_id, title) is None:
         n = len(persona_lookup.all_for_project(session, project_id))

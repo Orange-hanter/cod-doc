@@ -32,8 +32,10 @@ from tests._roles import role
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -43,7 +45,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _seed_plan_with_section(session: Session, project_id: int) -> tuple[int, int]:
+def _seed_plan_with_section(session: Session, project_id: ProjectId) -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope="p-plan", created=now, last_updated=now)
     session.add(plan)
@@ -56,7 +58,7 @@ def _seed_plan_with_section(session: Session, project_id: int) -> tuple[int, int
 
 def _make_story(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     story_id: str = "US-001",
     status: UserStoryStatus = UserStoryStatus.READY,
@@ -75,7 +77,7 @@ def _make_story(
     )
 
 
-def test_link_to_task_validates_target_exists(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_to_task_validates_target_exists(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -118,7 +120,7 @@ def test_link_to_task_validates_target_exists(engine_with_schema) -> None:  # ty
             )
 
 
-def test_link_to_document_validates_target(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_to_document_validates_target(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -146,7 +148,7 @@ def test_link_to_document_validates_target(engine_with_schema) -> None:  # type:
         assert link.to_ref == "modules/M1-auth/overview"
 
 
-def test_link_to_module_validates_target(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_to_module_validates_target(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -171,7 +173,7 @@ def test_link_to_module_validates_target(engine_with_schema) -> None:  # type: i
         assert link.to_ref == "M1-auth"
 
 
-def test_link_dedup_skips_existing_edge(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_dedup_skips_existing_edge(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)

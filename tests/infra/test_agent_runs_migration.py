@@ -39,14 +39,14 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
     engine.dispose()
 
 
-def _add_project(session) -> int:  # type: ignore[no-untyped-def]
+def _add_project(session) -> int:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -61,7 +61,7 @@ def _add_project(session) -> int:  # type: ignore[no-untyped-def]
 # --------------------------------------------------------------------------- #
 
 
-def test_agent_run_table_exists(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_run_table_exists(engine_with_schema) -> None:
     insp = inspect(engine_with_schema)
     assert "agent_run" in insp.get_table_names()
     cols = {c["name"] for c in insp.get_columns("agent_run")}
@@ -83,13 +83,13 @@ def test_agent_run_table_exists(engine_with_schema) -> None:  # type: ignore[no-
     assert expected <= cols, f"missing columns: {expected - cols}"
 
 
-def test_run_id_column_added_to_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_id_column_added_to_revision(engine_with_schema) -> None:
     insp = inspect(engine_with_schema)
     rev_cols = {c["name"] for c in insp.get_columns("revision")}
     assert "run_id" in rev_cols
 
 
-def test_run_id_unique_constraint_on_agent_run(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_run_id_unique_constraint_on_agent_run(engine_with_schema) -> None:
     """Two rows with same run_id violate UNIQUE; second tx aborts."""
     from sqlalchemy.exc import IntegrityError
 
@@ -107,7 +107,7 @@ def test_run_id_unique_constraint_on_agent_run(engine_with_schema) -> None:  # t
 # --------------------------------------------------------------------------- #
 
 
-def test_agent_run_round_trip(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_run_round_trip(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -135,7 +135,7 @@ def test_agent_run_round_trip(engine_with_schema) -> None:  # type: ignore[no-un
         assert loaded.status == "running"
 
 
-def test_revision_run_id_linkage(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_run_id_linkage(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _add_project(session)
@@ -162,7 +162,7 @@ def test_revision_run_id_linkage(engine_with_schema) -> None:  # type: ignore[no
         assert rev_loaded.revision_id == "01J0REV001"
 
 
-def test_revision_without_run_id_remains_supported(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_without_run_id_remains_supported(engine_with_schema) -> None:
     """Human / external mutations don't have a run_id — column is nullable."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

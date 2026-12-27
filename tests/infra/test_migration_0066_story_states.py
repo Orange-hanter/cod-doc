@@ -6,6 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests.infra.test_migration_0049_preserves_data import _down_revision, _insert, _now, _schema
 from tests.infra.test_migration_0064_story_section_boundaries import _run
 
@@ -82,7 +83,7 @@ def test_every_branch_up_and_down(tmp_path: Path) -> None:
     links = _run(db_path, "SELECT count(*) FROM story_link")
 
     def statuses() -> dict[str, str]:
-        return dict(_run(db_path, "SELECT story_id, status FROM user_story"))
+        return dict(as_json(_run(db_path, "SELECT story_id, status FROM user_story")))
 
     run_alembic("upgrade", _THIS, db_url=url)
     assert statuses() == {sid: new for sid, (_, _, new) in _CASES.items()}

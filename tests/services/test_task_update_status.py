@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType
+from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType, saved_row_id
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     PlanModel,
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -44,7 +45,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
 
 def _task(
     session: Session,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     sec_id: int,
     task_id: str = "PLN-001",
@@ -65,7 +66,7 @@ def _task(
     )
 
 
-def test_update_status_pending_to_in_progress_requires_checkout(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_pending_to_in_progress_requires_checkout(engine_with_schema) -> None:
     """ADO-039 (Phase-2 enforce): todo→in_progress без checkout — ошибка.
 
     Протокольное правило не смягчается strict=False; легальный путь —
@@ -106,14 +107,14 @@ def test_update_status_pending_to_in_progress_requires_checkout(engine_with_sche
         # ADO-156: легаси-член enum на входе принят, но записан канон.
         assert updated.status == TaskStatus.IN_PROGRESS_NEW
 
-        history = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)
+        history = rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)
         assert len(history) == 2
         diff = json.loads(history[1].diff)
         assert diff["op"] == "status"
         assert diff["new"] == "in_progress"
 
 
-def test_update_status_no_op_if_same(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_no_op_if_same(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -126,11 +127,11 @@ def test_update_status_no_op_if_same(engine_with_schema) -> None:  # type: ignor
             author="x",
             project_id=sole_project_id(session),
         )
-        history = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)
+        history = rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)
         assert len(history) == 1
 
 
-def test_update_status_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session, pytest.raises(tasks.TaskNotFoundError):
@@ -139,17 +140,17 @@ def test_update_status_unknown_task_raises(engine_with_schema) -> None:  # type:
             task_id="GHOST-001",
             new_status=TaskStatus.IN_PROGRESS,
             author="x",
-            project_id=1,  # пустая БД: проекта #1 нет — задачи тем более
+            project_id=ProjectId(1),  # пустая БД: проекта #1 нет — задачи тем более
         )
 
 
-def test_update_status_concurrency_conflict(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_concurrency_conflict(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
         task = _task(session, p, pl, s)
-        head = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)[
+        head = rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)[
             0
         ].revision_id
 

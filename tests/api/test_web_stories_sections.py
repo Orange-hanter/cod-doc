@@ -21,7 +21,7 @@ from tests._roles import role
 from .test_web_stories import stories_client  # noqa: F401 — переиспользуем фикстуру
 
 
-def _seed(entry, project_db_id, rows, sections=()):  # type: ignore[no-untyped-def]
+def _seed(entry, project_db_id, rows, sections=()):
     """rows: (story_id, роль исполнителя, narrative, priority, status, section_key|None).
 
     ADO-162: ``dispose`` в ``finally``. Падение внутри сидинга (а сидинг
@@ -36,7 +36,7 @@ def _seed(entry, project_db_id, rows, sections=()):  # type: ignore[no-untyped-d
         engine.dispose()
 
 
-def _seed_rows(engine, project_db_id, rows, sections):  # type: ignore[no-untyped-def]
+def _seed_rows(engine, project_db_id, rows, sections):
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         for key, title in sections:
@@ -223,7 +223,7 @@ def test_russian_narrative_now_renders_want_and_so_that(stories_client) -> None:
 # ── PER-009: группировка по рёбрам acted_by/concerns, порядок групп, теги ──
 
 
-def _seed_catalog(entry, project_db_id, personas, edges, tags=()):  # type: ignore[no-untyped-def]
+def _seed_catalog(entry, project_db_id, personas, edges, tags=()):
     """personas: (key, title, kind); edges: (story_id, acted_by, concerns); tags: (story_id, [tag])."""
     from cod_doc.services import persona_service
 
@@ -279,7 +279,7 @@ _PERSONAS = [
 ]
 
 
-def _seed_board(entry, pid) -> None:  # type: ignore[no-untyped-def]
+def _seed_board(entry, pid) -> None:
     rows = [(f"US-00{i}", "x", RU, Priority.LOW, UserStoryStatus.DRAFT, None) for i in range(1, 6)]
     _seed(entry, pid, rows)
     _seed_catalog(

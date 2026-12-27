@@ -23,6 +23,7 @@ from cod_doc.domain.entities import (
     StoryRelation,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
@@ -49,6 +50,7 @@ from cod_doc.services import (
 from cod_doc.services.link_service import resolver as link_resolver
 from cod_doc.services.story_service import crud as story_crud
 from cod_doc.services.story_service import links as story_links
+from tests._json import as_json
 from tests._roles import role
 from tests._task_scope import sole_project_id
 
@@ -57,8 +59,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str = "awp") -> int:
+
+def _seed_project(session: Session, slug: str = "awp") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -68,7 +72,7 @@ def _seed_project(session: Session, slug: str = "awp") -> int:
     return proj.row_id
 
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     proj_id = _seed_project(session)
     plan = PlanModel(
         project_id=proj_id,
@@ -84,7 +88,9 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
     return proj_id, plan.row_id, sec.row_id
 
 
-def _make_task(session: Session, proj_id: int, plan_id: int, sec_id: int, task_id: str) -> int:
+def _make_task(
+    session: Session, proj_id: ProjectId, plan_id: int, sec_id: int, task_id: str
+) -> int:
     t = task_service.create(
         session,
         project_id=proj_id,
@@ -97,7 +103,7 @@ def _make_task(session: Session, proj_id: int, plan_id: int, sec_id: int, task_i
         author="human:test",
     )
     assert t.task_id is not None
-    return t.row_id
+    return saved_row_id(t)
 
 
 # --------------------------------------------------------------------------- #
@@ -114,7 +120,7 @@ def test_actor_kind_for_author_derivation() -> None:
     assert activity_service._actor_kind_for_author("mcp") == "system"
 
 
-def test_emit_for_write_derives_actor_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_for_write_derives_actor_kind(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -123,7 +129,7 @@ def test_emit_for_write_derives_actor_kind(engine_with_schema) -> None:  # type:
         assert ev.actor_id == "agent:run-X"
 
 
-def test_write_revision_and_emit_event_writes_both(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_write_revision_and_emit_event_writes_both(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -145,7 +151,7 @@ def test_write_revision_and_emit_event_writes_both(engine_with_schema) -> None: 
         assert event.scope_id == "TEST"
 
 
-def test_emit_error_is_not_swallowed_in_task_update_status(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_error_is_not_swallowed_in_task_update_status(engine_with_schema) -> None:
     """An exception from activity_service.emit must bubble up (PCA-912)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -182,7 +188,7 @@ def test_emit_error_is_not_swallowed_in_task_update_status(engine_with_schema) -
 # --------------------------------------------------------------------------- #
 
 
-def test_task_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -205,7 +211,7 @@ def test_task_create_emits_event(engine_with_schema) -> None:  # type: ignore[no
         assert ev.scope_id == "TSK-001"
 
 
-def test_task_update_status_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_update_status_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -236,7 +242,7 @@ def test_task_update_status_emits_event(engine_with_schema) -> None:  # type: ig
         assert ev.payload["new_status"] in ("in_progress", "in-progress")
 
 
-def test_task_complete_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_complete_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -270,7 +276,7 @@ def test_task_complete_emits_event(engine_with_schema) -> None:  # type: ignore[
 # --------------------------------------------------------------------------- #
 
 
-def _new_doc(session: Session, project_id: int, doc_key: str) -> int:
+def _new_doc(session: Session, project_id: ProjectId, doc_key: str) -> int:
     d = doc_service.create(
         session,
         project_id=project_id,
@@ -285,7 +291,7 @@ def _new_doc(session: Session, project_id: int, doc_key: str) -> int:
     return d.row_id
 
 
-def test_doc_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -298,7 +304,7 @@ def test_doc_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-
         assert ev.scope_id == "doc-1"
 
 
-def test_doc_patch_section_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_patch_section_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -333,7 +339,7 @@ def test_doc_patch_section_emits_event(engine_with_schema) -> None:  # type: ign
         assert events[0].scope_id == "doc-1#intro"
 
 
-def test_doc_delete_section_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_delete_section_emits_event(engine_with_schema) -> None:
     """ADO-213: the section delete-path is a write-path like any other."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -366,7 +372,7 @@ def test_doc_delete_section_emits_event(engine_with_schema) -> None:  # type: ig
         assert ev.actor_kind == "agent"
 
 
-def test_doc_delete_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_doc_delete_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -387,7 +393,7 @@ def test_doc_delete_emits_event(engine_with_schema) -> None:  # type: ignore[no-
 # --------------------------------------------------------------------------- #
 
 
-def test_adr_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -400,7 +406,7 @@ def test_adr_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-
         assert ev.scope_id == "ADR-001"
 
 
-def test_question_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_question_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -416,7 +422,7 @@ def test_question_create_emits_event(engine_with_schema) -> None:  # type: ignor
         assert ev.actor_kind == "human"
 
 
-def test_approval_request_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_approval_request_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -434,7 +440,7 @@ def test_approval_request_emits_event(engine_with_schema) -> None:  # type: igno
         assert ev.actor_kind == "orchestrator"
 
 
-def test_task_doc_put_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_task_doc_put_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -456,7 +462,7 @@ def test_task_doc_put_emits_event(engine_with_schema) -> None:  # type: ignore[n
         assert ev.scope_id == f"{task_row}:plan"
 
 
-def test_story_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -477,7 +483,7 @@ def test_story_create_emits_event(engine_with_schema) -> None:  # type: ignore[n
         assert ev.scope_id == "US-001"
 
 
-def test_story_link_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_link_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -508,7 +514,7 @@ def test_story_link_emits_event(engine_with_schema) -> None:  # type: ignore[no-
         assert ev.payload["to_ref"] == "ST-001"
 
 
-def test_comment_create_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_comment_create_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -528,7 +534,7 @@ def test_comment_create_emits_event(engine_with_schema) -> None:  # type: ignore
         assert ev.actor_kind == "human"
 
 
-def test_checkout_emits_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_emits_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -554,7 +560,7 @@ def test_checkout_emits_event(engine_with_schema) -> None:  # type: ignore[no-un
         assert ev.actor_kind == "agent"
 
 
-def test_commit_link_import_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_commit_link_import_emits_event(engine_with_schema, tmp_path: Path) -> None:
     repo = tmp_path / "demo-repo"
     repo.mkdir()
 
@@ -596,7 +602,7 @@ def test_commit_link_import_emits_event(engine_with_schema, tmp_path: Path) -> N
         assert ev.payload["linked"] == 1
 
 
-def test_link_recalculation_emits_no_events(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_recalculation_emits_no_events(engine_with_schema) -> None:
     """DEBT-071: ``link`` выводится из тел секций — пересчёт журнал не пишет."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -613,17 +619,17 @@ def test_link_recalculation_emits_no_events(engine_with_schema) -> None:  # type
             body="See [[doc:doc-1]].",
             author="human:test",
         )
-        (link,) = link_resolver.sync_section(session, sec.row_id)
-        link_resolver.resolve_section(session, sec.row_id)
-        assert link_resolver.resolve(session, link.row_id).resolved
-        assert link_resolver.verify_section(session, sec.row_id).ok == 1
+        (link,) = link_resolver.sync_section(session, saved_row_id(sec))
+        link_resolver.resolve_section(session, saved_row_id(sec))
+        assert link_resolver.resolve(session, saved_row_id(link)).resolved
+        assert link_resolver.verify_section(session, saved_row_id(sec)).ok == 1
         kinds = session.execute(select(ActivityEventModel.kind)).scalars().all()
 
     assert "doc.section_added" in kinds
     assert not [k for k in kinds if k.startswith("link.")]
 
 
-def test_repair_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_repair_emits_event(engine_with_schema, tmp_path: Path) -> None:
     """ADO-192: одно сводное `project.repaired` на прогон — даже на пустом проекте.
 
     Точечные `doc.imported` / `task.released` эмитят вызываемые сервисы сами,
@@ -655,7 +661,7 @@ def test_repair_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type
         assert ev.payload["applied"] == 0
 
 
-def test_repo_index_scan_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_repo_index_scan_emits_event(engine_with_schema, tmp_path: Path) -> None:
     repo = tmp_path / "demo-repo"
     repo.mkdir()
     (repo / "a.py").write_text("def alpha(): pass\n")
@@ -669,12 +675,10 @@ def test_repo_index_scan_emits_event(engine_with_schema, tmp_path: Path) -> None
         ev = session.execute(
             select(ActivityEventModel).where(ActivityEventModel.kind == "repo_index.scanned")
         ).scalar_one()
-        assert ev.payload["files"] >= 1
+        assert as_json(ev.payload)["files"] >= 1
 
 
-def test_doc_export_emits_event_only_on_a_real_write(  # type: ignore[no-untyped-def]
-    engine_with_schema, tmp_path: Path
-) -> None:
+def test_doc_export_emits_event_only_on_a_real_write(engine_with_schema, tmp_path: Path) -> None:
     """ACU-002: запись файла проекции — мутация, её автор виден в журнале.
 
     Повторная выгрузка без изменений ничего не пишет на диск — и события нет.
@@ -715,7 +719,7 @@ def _master_with_wrong_hash(root: Path) -> Path:
     return master
 
 
-def test_master_hash_update_emits_event(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_master_hash_update_emits_event(engine_with_schema, tmp_path: Path) -> None:
     """ACU-002: реестр хэшей — файл, но пересчёт его — запись в проект."""
     from cod_doc.services import hash_service
 
@@ -734,7 +738,7 @@ def test_master_hash_update_emits_event(engine_with_schema, tmp_path: Path) -> N
         assert ev.payload["updated"] == updated
 
 
-def test_master_hash_update_without_changes_emits_nothing(  # type: ignore[no-untyped-def]
+def test_master_hash_update_without_changes_emits_nothing(
     engine_with_schema, tmp_path: Path
 ) -> None:
     from cod_doc.services import hash_service
@@ -758,7 +762,7 @@ def test_master_hash_update_without_changes_emits_nothing(  # type: ignore[no-un
         assert len(events) == 1
 
 
-def test_relation_writes_emit_events_atomically(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_relation_writes_emit_events_atomically(engine_with_schema, tmp_path: Path) -> None:
     """REL-006: relate/unrelate/define_type/deprecate_type оставляют след в той же транзакции."""
     from cod_doc.services import relation_service as rs
     from tests.services.test_relation_service import W
@@ -787,7 +791,7 @@ def test_relation_writes_emit_events_atomically(engine_with_schema, tmp_path: Pa
     } <= kinds
 
 
-def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
     """PER-002: create/update/merge/delete справочника ролей оставляют событие."""
     from cod_doc.services import persona_service as ps
     from tests.services.test_relation_service import W
@@ -804,7 +808,7 @@ def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
     assert {"persona.created", "persona.updated", "persona.merged", "persona.deleted"} <= kinds
 
 
-def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
     """COR-054: запись, правка и удаление релиза оставляют событие."""
     from datetime import UTC, datetime
 

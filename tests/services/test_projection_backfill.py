@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from cod_doc.domain.entities import DocumentStatus
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import import_service
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 RAW = "---\ntype: guide\nstatus: draft\nowner: docs\n---\n\n# Title\n\nBody.\n"
 
@@ -39,7 +42,7 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _seed_project(session: Session, root: Path) -> int:
+def _seed_project(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     model = ProjectModel(slug="p", title="P", root_path=str(root), config_json={})
     model.created = now
@@ -56,7 +59,7 @@ def _seed_legacy(
     rel_path: str = "d.md",
     raw: str = RAW,
     on_disk: bool = True,
-) -> tuple[int, int]:
+) -> tuple[ProjectId, int]:
     """Import `raw`, optionally put it on disk, then age the row to pre-0025."""
     project_id = _seed_project(session, root)
     doc = import_service.import_markdown(
@@ -84,7 +87,7 @@ def _seed_legacy(
 
 
 def test_backfill_recovers_both_columns_from_disk(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -104,7 +107,7 @@ def test_backfill_recovers_both_columns_from_disk(
 
 
 def test_backfill_records_an_absent_frontmatter_as_empty_not_null(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """`''` is what tells the renderer "this file had none — invent nothing"."""
@@ -121,7 +124,7 @@ def test_backfill_records_an_absent_frontmatter_as_empty_not_null(
 
 
 def test_backfill_does_not_revert_db_side_metadata(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """The reason the cure is not `doc import`.
@@ -137,7 +140,7 @@ def test_backfill_does_not_revert_db_side_metadata(
         project_id, doc_id = _seed_legacy(session, root_path)
         model = session.get(DocumentModel, doc_id)
         assert model is not None
-        model.status = "active"
+        model.status = DocumentStatus.ACTIVE
         session.flush()
 
         proj.backfill_projection_fidelity(session, project_id, root_path=root_path)
@@ -152,7 +155,7 @@ def test_backfill_does_not_revert_db_side_metadata(
 
 
 def test_backfill_leaves_a_row_with_no_file_alone(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -172,7 +175,7 @@ def test_backfill_leaves_a_row_with_no_file_alone(
 
 
 def test_backfill_skips_a_file_that_is_our_own_last_export(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """A rendered file has no authored shape to recover — leave the row alone."""
@@ -196,7 +199,7 @@ def test_backfill_skips_a_file_that_is_our_own_last_export(
 
 
 def test_backfill_is_idempotent(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
@@ -213,7 +216,7 @@ def test_backfill_is_idempotent(
 
 
 def test_backfill_dry_run_writes_nothing(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)

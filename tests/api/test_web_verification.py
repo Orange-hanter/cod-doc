@@ -31,11 +31,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 HUMAN = "human:dakh"
 
 
 class Web:
-    def __init__(self, client: TestClient, factory: Any, pid: int) -> None:
+    def __init__(self, client: TestClient, factory: Any, pid: ProjectId) -> None:
         self.c, self.factory, self.pid = client, factory, pid
 
     def get(self, path: str = "") -> str:
@@ -68,7 +70,7 @@ class Web:
         return unquote(self.c.cookies.get("flash_message") or "")
 
 
-def _story(s: Session, pid: int, sid: str, *criteria: str) -> None:
+def _story(s: Session, pid: ProjectId, sid: str, *criteria: str) -> None:
     story_service.create(
         s, project_id=pid, story_id=sid, acted_by=role(s, pid, "user"), narrative=f"Хочу {sid}",
         priority=Priority.MEDIUM, status=UserStoryStatus.READY, author=HUMAN,
@@ -76,7 +78,7 @@ def _story(s: Session, pid: int, sid: str, *criteria: str) -> None:
     )  # fmt: skip
 
 
-def _scenario(s: Session, pid: int, ref: str, kind: ScenarioLinkKind) -> None:
+def _scenario(s: Session, pid: ProjectId, ref: str, kind: ScenarioLinkKind) -> None:
     made = scenario_service.create(
         s, project_id=pid, title=f"Проверка <b>{ref}</b>", kind=ScenarioKind.ERROR_PATH,
         preconditions="Задача в todo", expected="Отказ", steps=["Раз", "Два"], group_key="g",

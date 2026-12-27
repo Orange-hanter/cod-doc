@@ -19,7 +19,13 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, Priority, Sensitivity
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    Priority,
+    Sensitivity,
+    saved_row_id,
+)
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_epochs
 from cod_doc.infra.db import transactional
@@ -424,7 +430,7 @@ def _restricted_doc(b: r.Replica) -> int:
         )
         s.get_one(DocumentModel, doc.row_id).uid = str(uuid.uuid7())
         s.commit()
-        return doc.row_id
+        return saved_row_id(doc)
 
 
 def _delete_on_a(a: r.Replica, model: Any, **where: object) -> None:
@@ -454,7 +460,7 @@ def test_delete_cascading_into_a_restricted_row_is_refused(pair: tuple) -> None:
 
     assert err.value.code == "SYNC-102"
     with Session(b.engine) as s:
-        assert s.scalars(select(TagModel).where(TagModel.name == "shared")).one()
+        s.scalars(select(TagModel).where(TagModel.name == "shared")).one()
         assert len(s.scalars(select(DocumentTagModel)).all()) == 2
 
 

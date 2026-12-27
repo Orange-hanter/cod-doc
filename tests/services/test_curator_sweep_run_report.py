@@ -20,12 +20,15 @@ from cod_doc.services import (
     curator_sweep_service,
     question_service,
 )
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "runrep"
 _FM = "---\ntype: standard\nstatus: active\nowner: dakh\n---\n"
@@ -51,7 +54,7 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[tuple[sessi
         engine.dispose()
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id
@@ -111,13 +114,15 @@ def test_a_dry_run_leaves_no_run_row(project) -> None:
 
 
 def _next(session: Session, root: Path) -> dict[str, Any]:
-    return curator_service.next(
-        session,
-        project_id=_pid(session),
-        root_path=root,
-        master_path=root / "MASTER.md",
-        limit=50,
-        project_slug=_PROJECT,
+    return as_json(
+        curator_service.next(
+            session,
+            project_id=_pid(session),
+            root_path=root,
+            master_path=root / "MASTER.md",
+            limit=50,
+            project_slug=_PROJECT,
+        )
     )
 
 

@@ -43,7 +43,7 @@ def _stub(monkeypatch, factory) -> None:
     monkeypatch.setattr(task_tools, "require_project_id", lambda session, project: 1)
 
 
-def test_create_many_happy_path(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_create_many_happy_path(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -78,7 +78,7 @@ def test_create_many_happy_path(engine_with_schema, monkeypatch) -> None:  # typ
     assert len(rows) == 3
 
 
-def test_create_many_rollback_on_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_create_many_rollback_on_error(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -116,7 +116,7 @@ def test_create_many_rollback_on_error(engine_with_schema, monkeypatch) -> None:
 
 def test_create_many_continue_on_error_commits_good_ones(
     engine_with_schema,
-    monkeypatch,  # type: ignore[no-untyped-def]
+    monkeypatch,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -153,7 +153,7 @@ def test_create_many_continue_on_error_commits_good_ones(
     assert len(rows) == 2
 
 
-def test_create_many_internal_error_hides_exception_text(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_create_many_internal_error_hides_exception_text(engine_with_schema, monkeypatch) -> None:
     """Не-доменный сбой батча: клиенту тип, а не str() с SQL и параметрами."""
     from sqlalchemy.exc import OperationalError
 

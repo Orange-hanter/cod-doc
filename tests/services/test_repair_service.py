@@ -35,8 +35,10 @@ from cod_doc.infra.models import (
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import (
     checkout_service,
+    curator_service,
     doc_service,
     drift_gate_service,
+    hash_service,
     projection_service,
     repair_service,
 )
@@ -49,6 +51,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "repsvc"
 
@@ -87,7 +91,7 @@ def _import_docs() -> None:
     assert result.exit_code == 0, result.output
 
 
-def _project_id(session: Session) -> int:
+def _project_id(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id
@@ -301,14 +305,14 @@ def test_file_gone_after_the_card_is_one_failed_action(
     """Файл исчез между сбором карточки и чтением — падает его импорт, а не весь отчёт."""
     factory, root = project
     _older_export(factory, root, _change_section)
-    collect = repair_service.curator_service.next
+    collect = curator_service.next
 
     def collect_then_delete(*args: Any, **kwargs: Any) -> Any:
         payload = collect(*args, **kwargs)
         (root / "alpha.md").unlink(missing_ok=True)
         return payload
 
-    monkeypatch.setattr(repair_service.curator_service, "next", collect_then_delete)
+    monkeypatch.setattr(curator_service, "next", collect_then_delete)
     with transactional(factory) as session:
         result = _apply(session, root)
     (action,) = [a for a in result.actions if a.ref == "alpha.md"]
@@ -770,7 +774,7 @@ def test_one_broken_repairer_does_not_stop_the_rest(
         raise RuntimeError("реестр не переписался")
 
     # ACU-002: чинилка ходит в реестр через hash_service, а не в core напрямую.
-    monkeypatch.setattr(repair_service.hash_service, "update_master_hashes", _boom)
+    monkeypatch.setattr(hash_service, "update_master_hashes", _boom)
 
     with transactional(factory) as session:
         result = _apply(session, root)

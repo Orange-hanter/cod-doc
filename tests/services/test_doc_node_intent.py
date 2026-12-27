@@ -22,17 +22,20 @@ from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_node_intent as intent
 from cod_doc.services import doc_tree_service as tree
 from cod_doc.services.ai_text import AIBackendError
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -43,7 +46,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _doc(session: Session, project_id: int, doc_key: str, node_key: str) -> None:
+def _doc(session: Session, project_id: ProjectId, doc_key: str, node_key: str) -> None:
     now = datetime.now(UTC)
     session.add(
         DocumentModel(
@@ -109,7 +112,7 @@ def test_uncovered_section_becomes_an_issue() -> None:
 # ------------------------------------------------------------------ #
 
 
-def test_inbox_is_not_offered_to_the_model(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_inbox_is_not_offered_to_the_model(session_factory) -> None:
     """У Инбокса нет назначения — он очередь разбора, а не раздел."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -122,7 +125,7 @@ def test_inbox_is_not_offered_to_the_model(session_factory) -> None:  # type: ig
         assert "vision" in keys
 
 
-def test_empty_section_is_not_offered_to_the_model(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_empty_section_is_not_offered_to_the_model(session_factory) -> None:
     """Вердикт о пустом разделе — пересказ счётчика, а не наблюдение.
 
     Пустоту уже видят детерминированные правила, и действие у находок одно:
@@ -139,7 +142,7 @@ def test_empty_section_is_not_offered_to_the_model(session_factory) -> None:  # 
         assert keys == {"vision"}, "спрашивать имеет смысл только о наполненных разделах"
 
 
-def test_prompt_carries_intent_and_contents(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_prompt_carries_intent_and_contents(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -157,17 +160,17 @@ def test_prompt_carries_intent_and_contents(session_factory) -> None:  # type: i
 # ------------------------------------------------------------------ #
 
 
-def _open_ai_findings(session: Session, project_id: int) -> list[dict]:
+def _open_ai_findings(session: Session, project_id: ProjectId) -> list[dict]:
     from cod_doc.services import finding_service
 
     return [
-        f
+        as_json(f)
         for f in finding_service.list_findings(session, project_id, status="open")
         if f["source_ref"] == intent.FINDING_SOURCE_REF
     ]
 
 
-def test_analyze_writes_findings(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_analyze_writes_findings(session_factory, monkeypatch) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -188,7 +191,7 @@ def test_analyze_writes_findings(session_factory, monkeypatch) -> None:  # type:
         assert len(_open_ai_findings(session, pid)) == 1
 
 
-def test_llm_failure_does_not_close_the_partition(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_llm_failure_does_not_close_the_partition(session_factory, monkeypatch) -> None:
     """Ошибка модели обязана дойти до вызывающего.
 
     Проглоти её — и сверка получит пустой список вердиктов, решит, что все
@@ -223,7 +226,7 @@ def test_llm_failure_does_not_close_the_partition(session_factory, monkeypatch) 
         )
 
 
-def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypatch) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -265,7 +268,7 @@ def test_healed_section_closes_on_the_second_clean_run(session_factory, monkeypa
         assert _open_ai_findings(session, pid) == []
 
 
-def test_nothing_to_ask_still_returns_the_full_shape(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_nothing_to_ask_still_returns_the_full_shape(session_factory) -> None:
     """Спрашивать не о чем — но ключи те же: CLI и веб печатают `resolved`.
 
     Партиция при этом НЕ сверяется: пустой набор отпечатков закрыл бы все
@@ -291,7 +294,7 @@ def test_nothing_to_ask_still_returns_the_full_shape(session_factory) -> None:  
         }
 
 
-def test_flapping_verdict_does_not_churn_events(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_flapping_verdict_does_not_churn_events(session_factory, monkeypatch) -> None:
     """Хвостовой вердикт мигает — журнал обязан молчать.
 
     Замер на живом корпусе: три прогона подряд одним промптом дали
@@ -349,7 +352,7 @@ def test_answered_nodes_counts_verdicts_not_findings() -> None:
     assert answered == {"vision", "architecture"}, "придуманный ключ и молчание не считаются"
 
 
-def test_silence_about_a_section_does_not_close_its_finding(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_silence_about_a_section_does_not_close_its_finding(session_factory, monkeypatch) -> None:
     """Раздел, о котором модель промолчала, не закрывается и не копит промахи.
 
     Негативная проверка: убери `unjudged_fingerprints` из `analyze` — и
@@ -388,9 +391,10 @@ def test_silence_about_a_section_does_not_close_its_finding(session_factory, mon
                 {"verdicts": [{"node_key": "vision", "covers_intent": False, "missing": ["X"]}]}
             ),
         )
-        for _ in range(2):
-            result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
-            session.flush()
+        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        session.flush()
+        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        session.flush()
 
         assert result["unanswered"] == 1, "неполный ответ обязан быть виден снаружи"
         assert result["skipped"] == 1
@@ -400,7 +404,7 @@ def test_silence_about_a_section_does_not_close_its_finding(session_factory, mon
         )
 
 
-def test_verdict_covered_still_closes(session_factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_verdict_covered_still_closes(session_factory, monkeypatch) -> None:
     """Обратная сторона: явное «покрыто» закрывает, как и раньше.
 
     Без этого кейса правка выродилась бы в «никогда ничего не закрываем».
@@ -427,9 +431,10 @@ def test_verdict_covered_still_closes(session_factory, monkeypatch) -> None:  # 
                 {"verdicts": [{"node_key": "vision", "covers_intent": True, "missing": []}]}
             ),
         )
-        for _ in range(2):
-            result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
-            session.flush()
+        intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        session.flush()
+        result = intent.analyze(session, project_id=pid, cfg=object())  # type: ignore[arg-type]
+        session.flush()
 
         assert result["unanswered"] == 0
         assert _open_ai_findings(session, pid) == []

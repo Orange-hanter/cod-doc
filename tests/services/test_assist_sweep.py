@@ -9,14 +9,19 @@ import pytest
 from sqlalchemy import select, text
 
 import tests.services.test_assist_turn_start as base
+from cod_doc.domain.entities import AssistRequesterRole, AssistSessionStatus
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import search_service
 from cod_doc.services.assist_service import store
 from cod_doc.services.assist_service.sessions import SweepResult, sweep
+from tests._json import as_json
 from tests.services.test_assist_turn_start import NOW, _cfg
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+
 
 factory, pid, s = base.factory, base.pid, base.s
 DAY = timedelta(days=1)
@@ -27,7 +32,7 @@ EVIDENCE = [
 
 def _session(
     s: Session,
-    pid: int,
+    pid: ProjectId,
     ref: str,
     *,
     status: str = "open",
@@ -41,17 +46,17 @@ def _session(
         s, pid, kind=kind, ref=ref, uid=None, lens=lens, author="human:alice", title=ref,
         context=[], now=updated or NOW,
     )  # fmt: skip
-    row.status, row.closed_at, row.summary = status, closed, summary
+    row.status, row.closed_at, row.summary = AssistSessionStatus(status), closed, summary
     s.flush()
     return row
 
 
 def _turn(s: Session, row: AssistSessionModel, status: str, stopped: str | None) -> AssistTurnModel:
     t = store.create_turn(
-        s, row, mode="discuss", requested_by="human:alice", spend_actor="human:alice", requester_role="writer",
+        s, row, mode="discuss", requested_by="human:alice", spend_actor="human:alice", requester_role=AssistRequesterRole.WRITER,
         protocol="json", model="m", lite_model="m", now=NOW,
     )  # fmt: skip
-    t.status, t.stopped = status, stopped
+    t.status, t.stopped = as_json((status, stopped))
     s.flush()
     return t
 
@@ -63,11 +68,11 @@ def _msg(s: Session, row: AssistSessionModel, kind: str, payload: Any = None) ->
     )  # fmt: skip
 
 
-def _run(s: Session, pid: int) -> SweepResult:
+def _run(s: Session, pid: ProjectId) -> SweepResult:
     return sweep(s, pid, cfg=_cfg(), now=NOW)
 
 
-def test_idle_sessions_are_closed_or_abandoned(s: Session, pid: int) -> None:
+def test_idle_sessions_are_closed_or_abandoned(s: Session, pid: ProjectId) -> None:
     old = NOW - timedelta(hours=25)
     done = _session(s, pid, "Q-001", updated=old)
     _turn(s, done, "done", "answered")
@@ -97,7 +102,7 @@ def test_idle_sessions_are_closed_or_abandoned(s: Session, pid: int) -> None:
     ],
 )
 def test_retention_rules(
-    s: Session, pid: int, status: str, lens: str, age_days: int, deleted: bool
+    s: Session, pid: ProjectId, status: str, lens: str, age_days: int, deleted: bool
 ) -> None:
     kind = "project" if lens == "project" else "question"
     row = _session(
@@ -134,7 +139,7 @@ def test_retention_rules(
     assert (result.deleted_steps, result.trimmed_evidence) == ((1, 1) if trimmed else (0, 0))
 
 
-def test_sweep_recovers_interrupted_turns(s: Session, pid: int) -> None:
+def test_sweep_recovers_interrupted_turns(s: Session, pid: ProjectId) -> None:
     row = _session(s, pid, "Q-001", updated=NOW - timedelta(minutes=10))
     turn = _turn(s, row, "running", None)
     turn.created_at = turn.started_at = NOW - timedelta(minutes=10)
@@ -143,7 +148,7 @@ def test_sweep_recovers_interrupted_turns(s: Session, pid: int) -> None:
     assert (turn.status, turn.stopped) == ("done", "interrupted")
 
 
-def test_sweep_result_counts(s: Session, pid: int) -> None:
+def test_sweep_result_counts(s: Session, pid: ProjectId) -> None:
     old = NOW - timedelta(hours=25)
     _turn(s, _session(s, pid, "Q-001", updated=old), "done", "clarify")
     _session(s, pid, "Q-002", updated=old)

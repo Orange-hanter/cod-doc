@@ -15,8 +15,10 @@ from cod_doc.services.run_context import set_current_run_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str = "ap") -> int:
+
+def _seed_project(session: Session, slug: str = "ap") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -26,7 +28,7 @@ def _seed_project(session: Session, slug: str = "ap") -> int:
     return proj.row_id
 
 
-def test_emit_creates_event_with_defaults(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_creates_event_with_defaults(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -45,7 +47,7 @@ def test_emit_creates_event_with_defaults(engine_with_schema) -> None:  # type: 
         assert ev.payload == {}
 
 
-def test_emit_picks_up_run_id_from_contextvar(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_picks_up_run_id_from_contextvar(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -57,7 +59,7 @@ def test_emit_picks_up_run_id_from_contextvar(engine_with_schema) -> None:  # ty
             set_current_run_id(None)
 
 
-def test_emit_explicit_run_id_overrides_contextvar(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_explicit_run_id_overrides_contextvar(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -69,7 +71,7 @@ def test_emit_explicit_run_id_overrides_contextvar(engine_with_schema) -> None: 
             set_current_run_id(None)
 
 
-def test_list_events_returns_newest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_returns_newest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -83,7 +85,7 @@ def test_list_events_returns_newest_first(engine_with_schema) -> None:  # type: 
         assert kinds == ["e.2", "e.1", "e.0"]
 
 
-def test_list_events_filters_by_scope(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_filters_by_scope(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -98,7 +100,7 @@ def test_list_events_filters_by_scope(engine_with_schema) -> None:  # type: igno
         assert only_t001["total"] == 2
 
 
-def test_list_events_filters_by_kind_and_actor(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_filters_by_kind_and_actor(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -113,7 +115,7 @@ def test_list_events_filters_by_kind_and_actor(engine_with_schema) -> None:  # t
         assert by_actor["total"] == 2
 
 
-def test_list_events_filters_by_time_range(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_filters_by_time_range(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     base = datetime(2026, 5, 1, tzinfo=UTC)
     with transactional(factory) as session:
@@ -131,7 +133,7 @@ def test_list_events_filters_by_time_range(engine_with_schema) -> None:  # type:
         assert result["total"] == 3
 
 
-def test_list_events_pagination(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_pagination(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -146,7 +148,7 @@ def test_list_events_pagination(engine_with_schema) -> None:  # type: ignore[no-
         assert len(page["items"]) == 3
 
 
-def test_events_for_run_returns_oldest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_events_for_run_returns_oldest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -163,7 +165,7 @@ def test_events_for_run_returns_oldest_first(engine_with_schema) -> None:  # typ
         assert [e["kind"] for e in events] == ["step.1", "step.2"]
 
 
-def test_events_for_run_excludes_other_projects(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_events_for_run_excludes_other_projects(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p1 = _seed_project(session, "p1")
@@ -176,7 +178,7 @@ def test_events_for_run_excludes_other_projects(engine_with_schema) -> None:  # 
         assert [e["kind"] for e in ev1] == ["k1"]
 
 
-def test_emit_persists_payload_and_summary(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_persists_payload_and_summary(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -194,7 +196,7 @@ def test_emit_persists_payload_and_summary(engine_with_schema) -> None:  # type:
         assert ev.summary == "T-001 → in-progress"
 
 
-def test_emit_event_id_is_unique(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_emit_event_id_is_unique(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)

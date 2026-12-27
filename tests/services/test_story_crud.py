@@ -18,8 +18,10 @@ from tests._roles import role
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -31,7 +33,7 @@ def _seed_project(session: Session) -> int:
 
 def _make_story(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     *,
     story_id: str = "US-001",
     status: UserStoryStatus = UserStoryStatus.READY,
@@ -55,7 +57,7 @@ def _make_story(
 # ============================================================================ #
 
 
-def test_create_without_catalog_points_to_persona_create(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_without_catalog_points_to_persona_create(engine_with_schema) -> None:
     """PER-015: роли свободным текстом нет; пустой справочник — отказ с командой, не история."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -83,7 +85,7 @@ def test_create_without_catalog_points_to_persona_create(engine_with_schema) -> 
         assert stories.list_for_project(session, proj) == []
 
 
-def test_create_persists_story_and_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_persists_story_and_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -100,7 +102,7 @@ def test_create_persists_story_and_writes_revision(engine_with_schema) -> None: 
         assert payload["op"] == "create"
 
 
-def test_create_with_initial_acceptance(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_initial_acceptance(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -118,7 +120,7 @@ def test_create_with_initial_acceptance(engine_with_schema) -> None:  # type: ig
         assert [a.position for a in items] == [0, 1]
 
 
-def test_create_duplicate_story_id_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_duplicate_story_id_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -127,7 +129,7 @@ def test_create_duplicate_story_id_raises(engine_with_schema) -> None:  # type: 
             _make_story(session, proj, story_id="US-001")
 
 
-def test_create_race_on_unique_maps_to_already_exists(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_race_on_unique_maps_to_already_exists(engine_with_schema) -> None:
     """Гонка мимо проверки: UNIQUE(project_id, story_id) из 0047 → StoryAlreadyExistsError.
 
     Конкурента изображает строка, добавленная в сессию без flush: под
@@ -163,7 +165,7 @@ def test_create_race_on_unique_maps_to_already_exists(engine_with_schema) -> Non
         session.rollback()
 
 
-def test_create_rejects_invalid_story_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_rejects_invalid_story_id(engine_with_schema) -> None:
     from cod_doc.services import validation as v
 
     factory = make_session_factory(engine_with_schema)
@@ -174,14 +176,14 @@ def test_create_rejects_invalid_story_id(engine_with_schema) -> None:  # type: i
         assert exc.value.code == "US-001"
 
 
-def test_get_returns_none_for_unknown(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_returns_none_for_unknown(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
         assert stories.get(session, "GHOST-001", project_id=proj) is None
 
 
-def test_list_for_project_orders_by_story_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_project_orders_by_story_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -196,7 +198,7 @@ def test_list_for_project_orders_by_story_id(engine_with_schema) -> None:  # typ
 # ============================================================================ #
 
 
-def test_update_status_writes_revision_and_chains(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_writes_revision_and_chains(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -219,7 +221,7 @@ def test_update_status_writes_revision_and_chains(engine_with_schema) -> None:  
         assert history[2].parent_revision_id == history[1].revision_id
 
 
-def test_update_status_no_op_writes_no_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_no_op_writes_no_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -236,7 +238,7 @@ def test_update_status_no_op_writes_no_revision(engine_with_schema) -> None:  # 
         )
 
 
-def test_update_status_concurrency_conflict(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_concurrency_conflict(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -269,7 +271,7 @@ def test_update_status_concurrency_conflict(engine_with_schema) -> None:  # type
 # ============================================================================ #
 
 
-def test_add_criterion_appends_at_next_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_add_criterion_appends_at_next_position(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -293,7 +295,7 @@ def test_add_criterion_appends_at_next_position(engine_with_schema) -> None:  # 
         assert a3.position == 2
 
 
-def test_set_criterion_met_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_criterion_met_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -316,7 +318,7 @@ def test_set_criterion_met_writes_revision(engine_with_schema) -> None:  # type:
         assert any(json.loads(r.diff)["op"] == "criterion_met" for r in history)
 
 
-def test_set_criterion_met_unknown_position_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_criterion_met_unknown_position_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -332,7 +334,7 @@ def test_set_criterion_met_unknown_position_raises(engine_with_schema) -> None: 
             )
 
 
-def test_update_criterion_rewords_in_place_and_keeps_met(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_criterion_rewords_in_place_and_keeps_met(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -361,7 +363,7 @@ def test_update_criterion_rewords_in_place_and_keeps_met(engine_with_schema) -> 
         )
 
 
-def test_update_criterion_same_text_writes_no_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_criterion_same_text_writes_no_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -374,7 +376,7 @@ def test_update_criterion_same_text_writes_no_revision(engine_with_schema) -> No
         assert after == before
 
 
-def test_update_criterion_rejects_blank_and_unknown_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_criterion_rejects_blank_and_unknown_position(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -389,7 +391,7 @@ def test_update_criterion_rejects_blank_and_unknown_position(engine_with_schema)
             )
 
 
-def test_remove_criterion_keeps_neighbour_positions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_remove_criterion_keeps_neighbour_positions(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -414,7 +416,7 @@ def test_remove_criterion_keeps_neighbour_positions(engine_with_schema) -> None:
             )
 
 
-def test_removed_last_position_is_not_reissued(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_removed_last_position_is_not_reissued(engine_with_schema) -> None:
     """Ссылка сценария ``US-001#2`` на удалённый критерий не должна перевеситься на новый."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

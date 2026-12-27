@@ -73,7 +73,7 @@ def _create_many(
     mcp = FastMCP("test")
     task_tools.register(mcp)
     fn = mcp._tool_manager._tools["task_create_many"].fn
-    return fn(project="ado", plan_scope="adoption-2026-08", section_letter="A", items=items, **kw)  # type: ignore[no-any-return]
+    return fn(project="ado", plan_scope="adoption-2026-08", section_letter="A", items=items, **kw)
 
 
 def _task_ids(factory: sessionmaker[Session]) -> set[str]:

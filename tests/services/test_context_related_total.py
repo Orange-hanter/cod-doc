@@ -18,12 +18,15 @@ from cod_doc.services import (
     relation_service,
     story_service,
 )
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:test"
 TOTAL = 25
@@ -122,9 +125,11 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
 
 
 @pytest.mark.parametrize(("kind", "key"), TARGETS)
-def test_all_relations_fit_default_budget(seeded: tuple[Session, int], kind: str, key: str) -> None:
+def test_all_relations_fit_default_budget(
+    seeded: tuple[Session, ProjectId], kind: str, key: str
+) -> None:
     session, pid = seeded
-    out = context_service.context_get(session, pid, kind, key)
+    out = as_json(context_service.context_get(session, pid, kind, key))
     tasks = out["related"]["tasks"]
     assert len(tasks) == TOTAL
     assert [t["task_id"] for t in tasks[:2]] == OPEN
@@ -135,11 +140,11 @@ def test_all_relations_fit_default_budget(seeded: tuple[Session, int], kind: str
 
 @pytest.mark.parametrize(("kind", "key"), TARGETS)
 def test_cut_slot_reports_total_and_keeps_open_tasks(
-    seeded: tuple[Session, int], kind: str, key: str
+    seeded: tuple[Session, ProjectId], kind: str, key: str
 ) -> None:
     session, pid = seeded
     budget = 200
-    out = context_service.context_get(session, pid, kind, key, token_budget=budget)
+    out = as_json(context_service.context_get(session, pid, kind, key, token_budget=budget))
     tasks = out["related"]["tasks"]
     assert len(OPEN) <= len(tasks) < TOTAL
     assert [t["task_id"] for t in tasks[:2]] == OPEN
@@ -156,8 +161,8 @@ def test_cut_slot_reports_total_and_keeps_open_tasks(
     ],
 )
 def test_long_task_list_does_not_push_out_other_slots(
-    seeded: tuple[Session, int], kind: str, key: str, slot: str, ref: str
+    seeded: tuple[Session, ProjectId], kind: str, key: str, slot: str, ref: str
 ) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, kind, key, token_budget=200)
-    assert [e["ref"] for e in out["related"][slot]] == [ref]
+    assert [e["ref"] for e in as_json(out["related"])[slot]] == [ref]

@@ -45,17 +45,20 @@ from cod_doc.domain.entities import (
     TaskStatus,
     TaskType,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.services import checkout_service as checkout
 from cod_doc.services import revert_service
 from cod_doc.services import revision_service as rev
 from cod_doc.services import task_service as tasks
+from tests._json import as_json
 from tests._scope import only_project_id
 from tests._task_scope import sole_project_id
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
 
 #: Сканируем весь пакет, а не только `services/`: статус пишут и
 #: поверхности — `api/`, `cli/`, `mcp/` — и репозитории в `infra/`.
@@ -67,7 +70,7 @@ COD_DOC_DIR = Path(__file__).resolve().parents[2] / "cod_doc"
 # --------------------------------------------------------------------------- #
 
 
-def _seed_project(session: Session) -> tuple[int, int, int]:
+def _seed_project(session: Session) -> tuple[ProjectId, int, int]:
     """Проект / план / секция — один набор на тест, сколько бы задач ни было."""
     existing = session.execute(
         text(
@@ -77,7 +80,7 @@ def _seed_project(session: Session) -> tuple[int, int, int]:
         )
     ).first()
     if existing is not None:
-        return int(existing[0]), int(existing[1]), int(existing[2])
+        return ProjectId(int(existing[0])), int(existing[1]), int(existing[2])
 
     now = datetime.now(UTC)
     proj = ProjectModel(slug="ca", title="CA", root_path="/tmp/ca", config_json={})
@@ -118,7 +121,7 @@ def _make_task(session: Session, task_id: str, *, raw_status: str | None = None)
     if raw_status is not None:
         model = session.get(TaskModel, task.row_id)
         assert model is not None
-        model.status = raw_status
+        model.status = as_json(raw_status)
         session.flush()
     assert task.row_id is not None
     return task.row_id
@@ -142,7 +145,7 @@ def _stored_statuses(session: Session) -> set[str]:
 # --------------------------------------------------------------------------- #
 
 
-def test_create_writes_the_canonical_spelling(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_writes_the_canonical_spelling(engine_with_schema) -> None:
     """Новая задача рождается в `todo`, а не в легаси `pending`."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -150,7 +153,7 @@ def test_create_writes_the_canonical_spelling(engine_with_schema) -> None:  # ty
         assert _raw_status(session, "CA-001") == TaskStatus.TODO.value
 
 
-def test_create_revision_records_the_status_it_actually_wrote(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_revision_records_the_status_it_actually_wrote(engine_with_schema) -> None:
     """Ревизия create не должна рассказывать про строку, которой в колонке нет."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -173,7 +176,7 @@ def test_create_revision_records_the_status_it_actually_wrote(engine_with_schema
     ],
     ids=["pending→todo", "in-progress→in_progress"],
 )
-def test_update_status_canonicalises_a_legacy_enum_member(  # type: ignore[no-untyped-def]
+def test_update_status_canonicalises_a_legacy_enum_member(
     engine_with_schema,
     start_raw: str,
     legacy_target: TaskStatus,
@@ -193,7 +196,7 @@ def test_update_status_canonicalises_a_legacy_enum_member(  # type: ignore[no-un
         assert _raw_status(session, "CA-003") == expected
 
 
-def test_update_status_to_the_same_bucket_is_not_a_transition(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_status_to_the_same_bucket_is_not_a_transition(engine_with_schema) -> None:
     """`todo → pending` — смена написания, а не статуса: ни записи, ни ревизии.
 
     Без канонизации раннего возврата этот вызов прошёл бы как настоящий
@@ -225,7 +228,7 @@ def test_update_status_to_the_same_bucket_is_not_a_transition(engine_with_schema
         )
 
 
-def test_checkout_of_a_legacy_row_lands_canonical(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_checkout_of_a_legacy_row_lands_canonical(engine_with_schema) -> None:
     """Задача из немигрированного `pending` уходит в `in_progress`, не в `in-progress`."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -239,7 +242,7 @@ def test_checkout_of_a_legacy_row_lands_canonical(engine_with_schema) -> None:  
         assert result.expected_status_at_checkout == "pending"
 
 
-def test_complete_from_a_legacy_row_leaves_no_legacy_behind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_from_a_legacy_row_leaves_no_legacy_behind(engine_with_schema) -> None:
     """Авточекаут-нога `complete()` тоже идёт через канонизирующий write-путь."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -259,7 +262,7 @@ def test_complete_from_a_legacy_row_leaves_no_legacy_behind(engine_with_schema) 
         assert all(d["new"] not in TASK_STATUS_ALIASES for d in status_diffs)
 
 
-def test_revert_of_a_historical_legacy_revision_lands_canonical(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_of_a_historical_legacy_revision_lands_canonical(engine_with_schema) -> None:
     """`revision.diff` полон исторических `"pending"` — реверт обязан их канонизировать.
 
     Историю не переписываем: ревизия и дальше говорит `"old": "pending"`.
@@ -296,7 +299,7 @@ def test_revert_of_a_historical_legacy_revision_lands_canonical(engine_with_sche
 # --------------------------------------------------------------------------- #
 
 
-def test_no_write_path_leaves_a_legacy_spelling_in_the_column(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_no_write_path_leaves_a_legacy_spelling_in_the_column(engine_with_schema) -> None:
     """Прогнать все пути подряд и посмотреть на колонку целиком.
 
     Множество запрещённых строк берётся из `TASK_STATUS_ALIASES`, поэтому

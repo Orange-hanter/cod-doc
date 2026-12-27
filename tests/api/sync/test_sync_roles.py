@@ -22,6 +22,7 @@ from cod_doc.infra.remote.http import HttpRemote
 from cod_doc.services import access_service
 from cod_doc.services.sync_service import changeset, push
 from cod_doc.services.sync_service.changeset import Changeset, Op
+from tests._json import as_json
 from tests.infra.remote._https_server import base_url, snapshot_bytes
 from tests.services.sync import _replicas as r
 
@@ -167,7 +168,7 @@ def test_admin_routes_members_and_own_tokens() -> None:
     writer = _remote(_token("alice", "writer"))
     row = admin.admin("PUT", PROJECT, "members", "carol", body={"role": "reader"})
     assert row == {"handle": "carol", "kind": "human", "role": "reader"}
-    handles = {m["handle"] for m in admin.admin("GET", PROJECT, "members")}  # type: ignore[union-attr]
+    handles = {m["handle"] for m in as_json(admin.admin("GET", PROJECT, "members"))}
     assert {"root", "alice", "carol"} <= handles
     with pytest.raises(RemoteAuthError):
         writer.admin("GET", PROJECT, "members")

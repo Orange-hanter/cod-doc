@@ -20,10 +20,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _seed_plan_with_sections(
     session: Session, sections: list[tuple[str, str, str]] | None = None
-) -> tuple[int, int, dict[str, int]]:
+) -> tuple[ProjectId, int, dict[str, int]]:
     sections = sections or [("A", "Data Core", "A-Data-Core")]
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -54,13 +56,13 @@ def _seed_plan_with_sections(
 def _seed_task(
     session: Session,
     *,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     section_id: int,
     task_id: str,
     status: TaskStatus = TaskStatus.PENDING,
     priority: Priority = Priority.MEDIUM,
-):  # type: ignore[no-untyped-def]
+):
     t = tasks.create(
         session,
         project_id=proj_id,
@@ -84,7 +86,7 @@ def _seed_task(
     return t
 
 
-def test_export_progress_overview_has_section_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_export_progress_overview_has_section_rows(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -105,7 +107,7 @@ def test_export_progress_overview_has_section_rows(engine_with_schema) -> None: 
         assert "pending" in po
 
 
-def test_export_next_batch_lists_ready_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_export_next_batch_lists_ready_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -133,7 +135,7 @@ def test_export_next_batch_lists_ready_tasks(engine_with_schema) -> None:  # typ
         assert nb.index("PLN-001") < nb.index("PLN-002")
 
 
-def test_export_dependency_graph_is_mermaid(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_export_dependency_graph_is_mermaid(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -152,7 +154,7 @@ def test_export_dependency_graph_is_mermaid(engine_with_schema) -> None:  # type
         assert "PLN_001 --> PLN_002" in dg
 
 
-def test_export_empty_plan_renders_placeholders(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_export_empty_plan_renders_placeholders(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:

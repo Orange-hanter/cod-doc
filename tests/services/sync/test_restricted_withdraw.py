@@ -702,7 +702,7 @@ def test_own_unpushed_marker_about_the_document_body_is_purged(trio: tuple) -> N
 # --- поверхности --------------------------------------------------------------------------
 
 
-def test_mcp_doc_update_warns_about_remote_history(trio: tuple, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_doc_update_warns_about_remote_history(trio: tuple, monkeypatch) -> None:
     from cod_doc.mcp.tools import doc_tools
 
     a, *_ = trio
@@ -717,7 +717,7 @@ def test_mcp_doc_update_warns_about_remote_history(trio: tuple, monkeypatch) -> 
     assert any(WARNING in w for w in out["warnings"]), out
 
 
-def test_cli_doc_update_warns_about_remote_history(trio: tuple, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_cli_doc_update_warns_about_remote_history(trio: tuple, monkeypatch) -> None:
     from cod_doc.cli.doc import cmd_update, doc
 
     a, *_ = trio

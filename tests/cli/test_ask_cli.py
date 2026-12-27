@@ -26,8 +26,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(fill: Callable[[Session, int], None]) -> None:
+
+def _seed(fill: Callable[[Session, ProjectId], None]) -> None:
     entry = Config.load().get_project("demo")
     assert entry is not None
     factory, engine = db_for_entry(entry)
@@ -38,7 +40,7 @@ def _seed(fill: Callable[[Session, int], None]) -> None:
     engine.dispose()
 
 
-def _guide(s: Session, pid: int) -> None:
+def _guide(s: Session, pid: ProjectId) -> None:
     doc = doc_service.create(
         s, project_id=pid, doc_key="guide", title="Guide", type=DocumentType.GUIDE,
         status=DocumentStatus.ACTIVE, author="human:alice", owner="human:alice", reindex=False,
@@ -60,7 +62,7 @@ def test_gaps_for_section(demo: None) -> None:
     assert {g["rule"] for g in card["gaps"]} == {"section.too_short", "section.no_outgoing_links"}
 
 
-def _task(s: Session, pid: int) -> None:
+def _task(s: Session, pid: ProjectId) -> None:
     plan = plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author=ALICE)
     sec = plan_service.create_section(
         s, project_id=pid, plan_scope="pl", letter="A", title="A", author=ALICE
@@ -81,7 +83,7 @@ def test_gaps_for_task(demo: None) -> None:
     assert [g["rule"] for g in card["gaps"]] == ["task.no_acceptance"]
 
 
-def _story(s: Session, pid: int) -> None:
+def _story(s: Session, pid: ProjectId) -> None:
     story_service.create(
         s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "p"), narrative="n", priority=Priority.LOW,
         author=ALICE, status=UserStoryStatus.READY,
@@ -97,7 +99,7 @@ def test_gaps_for_story(demo: None) -> None:
     assert [g["rule"] for g in card["gaps"]] == ["story.no_criteria", "story.coverage_incomplete"]
 
 
-def _adr(s: Session, pid: int) -> None:
+def _adr(s: Session, pid: ProjectId) -> None:
     adr_service.create(s, project_id=pid, adr_id="ADR-001", title="БД", author=ALICE)
 
 
@@ -125,7 +127,7 @@ def test_gaps_for_curator_item(demo: None) -> None:
     assert "пункт очереди закрыт" in gone.output
 
 
-def _draft(s: Session, pid: int) -> None:
+def _draft(s: Session, pid: ProjectId) -> None:
     doc = doc_service.create(
         s, project_id=pid, doc_key="draft", title="Draft", type=DocumentType.JOURNAL,
         status=DocumentStatus.DRAFT, author=ALICE, owner=ALICE, reindex=False,

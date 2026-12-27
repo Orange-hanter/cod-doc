@@ -11,6 +11,7 @@ from cod_doc.agent.adapters.mock import MockAdapter
 from cod_doc.agent.orchestrator import Orchestrator
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project, Task, TaskStatus
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,7 +142,7 @@ async def test_async_on_ask_human(project: Project, config: Config) -> None:
 
     blocked = [e for e in events if e.type == "blocked"]
     assert len(blocked) == 1
-    assert "Какой цвет?" in blocked[0].data
+    assert "Какой цвет?" in str(blocked[0].data)
 
 
 @pytest.mark.asyncio
@@ -166,9 +167,9 @@ async def test_run_autonomous_no_tasks_is_idle(project: Project, config: Config)
 # --------------------------------------------------------------------------- #
 
 
-def _get_sent_messages(adapter: MockAdapter) -> list[dict]:  # type: ignore[no-untyped-def]
+def _get_sent_messages(adapter: MockAdapter) -> list[dict]:
     """Return messages sent on the first LLM call."""
-    return adapter.calls[0]["messages"]
+    return as_json(adapter.calls[0]["messages"])
 
 
 @pytest.mark.asyncio
@@ -202,7 +203,7 @@ async def test_run_task_scoped_wake_skips_master_and_prepends_payload(
     project: Project,
     config: Config,
     reason: str,
-    extra_kw: dict,  # type: ignore[type-arg]
+    extra_kw: dict,
 ) -> None:
     """Scoped wake_reason → MASTER.md (L0) НЕ грузится; WAKE PAYLOAD идёт первым."""
     from cod_doc.agent.wake_context import WakeContext, WakeReason
@@ -258,9 +259,7 @@ async def test_run_task_sets_run_id_during_heartbeat(project: Project, config: C
 
     captured: list[str | None] = []
 
-    async def _capture_then_complete(  # type: ignore[no-untyped-def]
-        messages, tools, *, model, max_tokens, temperature=None
-    ):
+    async def _capture_then_complete(messages, tools, *, model, max_tokens, temperature=None):
         captured.append(get_current_run_id())
         return MockAdapter.text_response("ack")
 
@@ -268,7 +267,7 @@ async def test_run_task_sets_run_id_during_heartbeat(project: Project, config: C
     project.add_task(task)
 
     adapter = MockAdapter()
-    adapter.chat = _capture_then_complete  # type: ignore[method-assign]
+    adapter.chat = _capture_then_complete  # type: ignore[method-assign, assignment]
     orch = Orchestrator(project, config, adapter=adapter)
     async for _ in orch.run_task(task):
         pass

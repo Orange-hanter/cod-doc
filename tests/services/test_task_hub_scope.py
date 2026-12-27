@@ -34,8 +34,10 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
+
+def _seed_project(session: Session, slug: str) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -53,7 +55,7 @@ def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
 
 def _make(
     session: Session,
-    ids: tuple[int, int, int],
+    ids: tuple[ProjectId, int, int],
     tid: str,
     *,
     blocked_by: list[str] | None = None,
@@ -73,7 +75,7 @@ def _make(
     )
 
 
-def _row_id(session: Session, project_id: int, task_id: str) -> int:
+def _row_id(session: Session, project_id: ProjectId, task_id: str) -> int:
     return session.execute(
         select(TaskModel.row_id).where(
             TaskModel.project_id == project_id, TaskModel.task_id == task_id
@@ -95,7 +97,7 @@ def _edge_count(session: Session, from_row: int, to_row: int) -> int:
 
 def _seed_hub_with_edges(
     session: Session,
-) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+) -> tuple[tuple[ProjectId, int, int], tuple[ProjectId, int, int]]:
     """Два проекта, в каждом TA-001 и TA-002 с ребром TA-002 → TA-001."""
     alpha = _seed_project(session, "alpha")
     beta = _seed_project(session, "beta")

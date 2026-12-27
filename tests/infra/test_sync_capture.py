@@ -23,6 +23,7 @@ from cod_doc.domain.entities import (
     ScenarioKind,
     Sensitivity,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_registry as reg
@@ -50,6 +51,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:dakh"
 
@@ -91,7 +94,7 @@ def ops(session: Session, **where: Any) -> list[dict[str, Any]]:
     return out
 
 
-def seed_plan(session: Session, slug: str = "p") -> tuple[int, int, int]:
+def seed_plan(session: Session, slug: str = "p") -> tuple[ProjectId, int, int]:
     """Проект, план и секция плана — ORM, как в tests/services/test_task_create.py."""
     cap.set_author(session, AUTHOR)
     now = datetime.now(UTC)
@@ -109,7 +112,9 @@ def seed_plan(session: Session, slug: str = "p") -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def make_task(session: Session, ids: tuple[int, int, int], task_id: str = "PLN-001") -> TaskModel:
+def make_task(
+    session: Session, ids: tuple[ProjectId, int, int], task_id: str = "PLN-001"
+) -> TaskModel:
     p, pl, s = ids
     task_service.create(
         session,
@@ -130,7 +135,7 @@ def make_task(session: Session, ids: tuple[int, int, int], task_id: str = "PLN-0
 
 def make_doc(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     sensitivity: Sensitivity = Sensitivity.INTERNAL,
 ) -> DocumentModel:
@@ -149,7 +154,7 @@ def make_doc(
     doc_service.add_section(
         session,
         project_id=project_id,
-        document_id=doc.row_id,
+        document_id=saved_row_id(doc),
         anchor="intro",
         heading="Intro",
         level=2,
@@ -352,7 +357,7 @@ def test_declassified_document_ships_whole_row(factory: sessionmaker[Session]) -
         doc = make_doc(session, ids[0], "secret", Sensitivity.RESTRICTED)
         session.commit()
 
-        doc.sensitivity = Sensitivity.INTERNAL.value
+        doc.sensitivity = Sensitivity.INTERNAL
         session.commit()
         [op] = ops(session, entity_uid=doc.uid)
         assert op["base"] == {}, "первый upsert уехавшего документа — целиком"
@@ -369,7 +374,7 @@ def test_raising_to_restricted_writes_nothing_and_warns(
         session.commit()
         count = len(ops(session, entity_uid=doc.uid))
 
-        doc.sensitivity = Sensitivity.RESTRICTED.value
+        doc.sensitivity = Sensitivity.RESTRICTED
         with caplog.at_level(logging.WARNING, logger="cod_doc.infra.sync_capture"):
             session.commit()
         assert len(ops(session, entity_uid=doc.uid)) == count
@@ -718,7 +723,7 @@ def test_document_restricted_later_in_same_transaction_ships_nothing(
             select(SectionModel).where(SectionModel.document_id == doc.row_id)
         ).one()
         session.flush()
-        doc.sensitivity = Sensitivity.RESTRICTED.value
+        doc.sensitivity = Sensitivity.RESTRICTED
         with caplog.at_level(logging.DEBUG, logger="cod_doc.infra.sync_capture"):
             session.commit()
         leaked = {o["entity_uid"] for o in ops(session)}
@@ -751,7 +756,7 @@ def test_scenario_withheld_after_ref_turns_restricted_in_same_transaction(
             steps=["one"],
         )
         session.flush()
-        doc.sensitivity = Sensitivity.RESTRICTED.value
+        doc.sensitivity = Sensitivity.RESTRICTED
         session.commit()
         [op] = ops(session, entity_kind="scenario")
         withheld = {"document_id", "doc_key", "section_anchor", "doc_content_hash"}
@@ -765,7 +770,7 @@ def test_log_messages_name_columns_not_values(
         ids = seed_plan(session)
         doc = make_doc(session, ids[0], "spec-a")
         session.commit()
-        doc.sensitivity = Sensitivity.RESTRICTED.value
+        doc.sensitivity = Sensitivity.RESTRICTED
         with caplog.at_level(logging.DEBUG, logger="cod_doc.infra.sync_capture"):
             session.commit()
         assert "на remote осталась история" in caplog.text

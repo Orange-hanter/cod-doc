@@ -27,6 +27,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Priority,
+    saved_row_id,
 )
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import (
@@ -62,6 +63,7 @@ from cod_doc.services.assist_service import (
 from cod_doc.services.assist_service.lenses import LENSES
 from tests._ask_cli import ANSWER, READ, READY, script
 from tests._assist_mcp import LOCAL, assist_demo, open_session, say, with_db  # noqa: F401
+from tests._json import as_json
 from tests._roles import role
 from tests._scripted_adapter import ScriptedAdapter, json_action, scripted_registered
 
@@ -69,6 +71,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from cod_doc.agent.adapters.base import ChatResponse
+    from cod_doc.domain.ids import ProjectId
 
 HX = {"HX-Request": "true"}
 ADMIN = "human:root"
@@ -79,7 +82,7 @@ SUB = "sub-alice-1"
 def demo(assist_demo: None) -> None:  # noqa: F811
     """``demo`` из ``assist_demo`` плюс Q-003 без владельца (пробел ``question.no_owner``)."""
 
-    def add(s: Any, pid: int) -> None:
+    def add(s: Any, pid: ProjectId) -> None:
         question_service.create(
             s, project_id=pid, title="Q-003", question="?", author="human:alice",
             question_id="Q-003",
@@ -507,7 +510,7 @@ def _section_add(heading: str) -> dict[str, Any]:
 def test_expand_action_creates_section_add_proposals(client: TestClient) -> None:
     """ASI-062: «Развернуть документ» — ход generate; секции пишет только применение."""
 
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         doc_service.create(
             s, project_id=pid, doc_key="empty-doc", type=DocumentType.GUIDE,
             status=DocumentStatus.DRAFT, title="Empty", author="human:a", preamble="О чём он.",
@@ -517,7 +520,7 @@ def test_expand_action_creates_section_add_proposals(client: TestClient) -> None
         return len(
             with_db(
                 lambda s, pid: doc_service.get_sections(
-                    s, doc_service.get(s, pid, "empty-doc").row_id, project_id=pid
+                    s, as_json(doc_service.get(s, pid, "empty-doc")).row_id, project_id=pid
                 )
             )
         )
@@ -550,28 +553,30 @@ def test_expand_action_creates_section_add_proposals(client: TestClient) -> None
 def test_apply_comments_action_creates_section_patch(client: TestClient) -> None:
     """ASI-063: «Применить комментарии» — предложение section_patch с comment_ids."""
 
-    def corpus(s: Any, pid: int) -> int:
+    def corpus(s: Any, pid: ProjectId) -> int:
         doc = doc_service.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.ACTIVE, title="Guide", author="human:a", owner="human:a",
         )  # fmt: skip
         doc_service.add_section(
-            s, project_id=pid, document_id=doc.row_id, anchor="formats", heading="Форматы",
+            s, project_id=pid, document_id=saved_row_id(doc), anchor="formats", heading="Форматы",
             level=2, position=0, body="CSV.", author="human:a",
         )  # fmt: skip
         return comment_service.create(
-            s, project_id=pid, document_id=doc.row_id, body="Добавить JSON", anchor="formats"
+            s, project_id=pid, document_id=saved_row_id(doc), body="Добавить JSON", anchor="formats"
         ).row_id
 
     def state() -> tuple[str, list[str]]:
-        def read(s: Any, pid: int) -> tuple[str, list[str]]:
+        def read(s: Any, pid: ProjectId) -> tuple[str, list[str]]:
             doc = doc_service.get(s, pid, "guide")
-            body = doc_service.get_sections(s, doc.row_id, project_id=pid)[0].body
+            assert doc is not None
+            body = doc_service.get_sections(s, saved_row_id(doc), project_id=pid)[0].body
             return body, [
-                c.status for c in comment_service.list_for_document(s, doc.row_id, project_id=pid)
+                c.status
+                for c in comment_service.list_for_document(s, saved_row_id(doc), project_id=pid)
             ]
 
-        return with_db(read)  # type: ignore[no-any-return]
+        return with_db(read)
 
     cid = with_db(corpus)
     _set_level(AssistAccessLevel.DRAFT)
@@ -612,7 +617,7 @@ def _task_create(title: str) -> dict[str, Any]:
 def test_story_tasks_action_creates_proposals(client: TestClient) -> None:
     """ASI-071: «Задачи по истории» — ход generate; задачи пишет только применение."""
 
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         story_service.create(
             s, project_id=pid, story_id="US-001", acted_by=role(s, pid, "аналитик"),
             narrative="Хочу выгружать отчёт", priority=Priority.MEDIUM, author="human:a",
@@ -672,7 +677,7 @@ def test_level_change_to_off_cancels_active_turn_ui(client: TestClient) -> None:
 
 # --- ASI-080: замечания check в ленте и «Сгенерировать правку» --------------------------
 
-_REMARKS = (
+_REMARKS: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("error", "Нарушен инвариант.", {"rule": "document.cycle", "cites": ["E1"], "sources": []}),
     ("warn", "Секция <b>пуста</b>.", {"rule": "document.empty", "cites": [], "sources": []}),
     ("info", "Похоже на противоречие.", {"cites": []}),  # модель, без цитаты
@@ -777,7 +782,7 @@ def test_generate_from_remark_carries_reference(client: TestClient) -> None:
     assert "Секция <b>пуста</b>." in sent  # текст замечания — в реплике хода
 
 
-def _guide(s: Any, pid: int) -> None:
+def _guide(s: Any, pid: ProjectId) -> None:
     doc_service.create(
         s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
         status=DocumentStatus.DRAFT, title="Guide", author="human:a",
@@ -839,7 +844,7 @@ def test_generate_from_legacy_remark_hides_text(client: TestClient) -> None:
 
 
 def _project_session(author: str) -> str:
-    def add(s: Any, pid: int) -> str:
+    def add(s: Any, pid: ProjectId) -> str:
         row = store.create_session(
             s, pid, kind="project", ref="", uid=None, lens="project", author=author,
             title="обзор", context=[], now=datetime.now(UTC),

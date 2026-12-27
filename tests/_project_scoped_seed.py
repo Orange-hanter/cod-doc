@@ -25,16 +25,18 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 SCOPE = "cod-doc-bootstrap"
 STORY = "US-001"
 MODULE = "M1-auth"
 SLUGS = ("alpha", "beta")
 
 
-def seed_two_projects(engine: Engine) -> tuple[sessionmaker[Session], dict[str, int]]:
+def seed_two_projects(engine: Engine) -> tuple[sessionmaker[Session], dict[str, ProjectId]]:
     """Два проекта с одинаковыми scope, story_id и module_id."""
     factory = make_session_factory(engine)
-    pids: dict[str, int] = {}
+    pids: dict[str, ProjectId] = {}
     with transactional(factory) as session:
         for slug in SLUGS:
             now = datetime.now(UTC)

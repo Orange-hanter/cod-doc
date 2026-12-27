@@ -18,6 +18,7 @@ from cod_doc.services import (
     story_service,
 )
 from cod_doc.services import story_verification_service as verification
+from tests._json import as_json
 from tests._roles import role
 from tests.services.sync import _replicas as r
 from tests.services.sync.test_restricted_withdraw import _pull, _push
@@ -55,8 +56,8 @@ def _mark(rep: r.Replica, verdict: ScenarioRunVerdict, seen: str | None = None) 
 def _view(rep: r.Replica) -> dict[str, Any]:
     with transactional(rep.sf, commit=False) as s:
         at: dict[str, Any] = {"project_id": rep.project_id, "story_id": "US-001"}
-        return verification.verification_to_dict(
-            verification.get(s, **at), verification.runs(s, **at)
+        return as_json(
+            verification.verification_to_dict(verification.get(s, **at), verification.runs(s, **at))
         )
 
 

@@ -15,6 +15,7 @@ from cod_doc.domain.entities import (
     TaskType,
     UserStoryStatus,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.roadmap import QueueItem, TransferHint
 from cod_doc.infra.models import PersonaModel
 from cod_doc.mcp.tools import persona_tools, story_tools, task_tools
@@ -22,11 +23,12 @@ from cod_doc.services import queue_service, serializers
 from cod_doc.services.metrics_service import RebuildPayload, RebuildReport
 from cod_doc.services.scenario_service import ScenarioCoverage, ScenarioCoveragePayload
 from cod_doc.services.story_service import StoryCoveragePayload
+from tests._json import as_json
 
 
 def test_serializer_keys_match_typed_dicts() -> None:
     task = Task(
-        project_id=1,
+        project_id=ProjectId(1),
         task_id="T-1",
         plan_id=1,
         section_id=1,
@@ -36,7 +38,7 @@ def test_serializer_keys_match_typed_dicts() -> None:
         priority=Priority.LOW,
     )
     persona = PersonaModel(key="k", title="t", kind=PersonaKind.SYSTEM, aliases=[])
-    section = StorySection(project_id=1, key="k", title="t", position=0)
+    section = StorySection(project_id=ProjectId(1), key="k", title="t", position=0)
 
     assert set(serializers.task_to_dict(task)) == set(serializers.TaskPayload.__annotations__)
     assert set(serializers.persona_to_dict(persona)) == set(
@@ -48,7 +50,7 @@ def test_serializer_keys_match_typed_dicts() -> None:
 
 
 def test_payload_converters_cover_every_field() -> None:
-    item = QueueItem(**{f.name: None for f in fields(QueueItem)})
+    item = QueueItem(**as_json({f.name: None for f in fields(QueueItem)}))
     hint = TransferHint(task="t", owner="o", waiting="w", text="x")
     report = RebuildReport(**{f.name: 0 for f in fields(RebuildReport)})
     coverage = ScenarioCoverage(group_key="g", total=0)

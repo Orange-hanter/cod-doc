@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
 from cod_doc.infra.models import ProjectModel
-from cod_doc.services import llm_privacy
+from cod_doc.services import llm_privacy, project_root
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -21,12 +20,10 @@ __all__ = ["policy_for"]
 
 def policy_for(session: Session, project_id: ProjectId, cfg: Config) -> llm_privacy.PrivacyPolicy:
     """``llm-ignore`` проекта (файл в корне + ``cfg.privacy.ignore[slug]``) и маски узла."""
-    row = session.execute(
-        select(ProjectModel.slug, ProjectModel.root_path).where(ProjectModel.row_id == project_id)
-    ).one_or_none()
-    slug, root = (row[0], row[1]) if row is not None else ("", None)
+    slug = session.scalar(select(ProjectModel.slug).where(ProjectModel.row_id == project_id))
     return llm_privacy.load_policy(
-        Path(root) if root else None,
-        extra_ignore=cfg.privacy.ignore.get(slug, ()),
+        # Тот же корень, из которого ассистент читает код: иначе файл правил не найден (DEBT-094).
+        project_root.of(session, project_id),
+        extra_ignore=cfg.privacy.ignore.get(slug or "", ()),
         extra_mask=cfg.privacy.mask,
     )

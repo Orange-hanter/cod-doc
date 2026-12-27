@@ -10,6 +10,7 @@ from cod_doc.domain.entities import (
     PlanSection,
     Priority,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_session_factory, transactional
@@ -24,8 +25,10 @@ from cod_doc.services.ready_service import ready_batch_for_project
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_two_plans(session: Session) -> tuple[int, int, int]:
+
+def _seed_two_plans(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectRepository(session).add(
         ProjectEntity(slug="bulk", title="Bulk", root_path="/tmp/b", config={})
@@ -33,7 +36,7 @@ def _seed_two_plans(session: Session) -> tuple[int, int, int]:
     proj.created = now
     proj.updated = now
     session.flush()
-    p_id = proj.row_id
+    p_id = saved_row_id(proj)
 
     plan_a = PlanRepository(session).add(
         Plan(project_id=p_id, scope="bulk-a", principle="test-first")
@@ -50,7 +53,7 @@ def _seed_two_plans(session: Session) -> tuple[int, int, int]:
     for plan, prefix in ((plan_a, "BLA"), (plan_b, "BLB")):
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Core",
                 slug=f"A-Core-{plan.scope}",
@@ -69,11 +72,11 @@ def _seed_two_plans(session: Session) -> tuple[int, int, int]:
                 author="human:test",
                 id_prefix=prefix,
             )
-    return p_id, plan_a.row_id, plan_b.row_id
+    return p_id, saved_row_id(plan_a), saved_row_id(plan_b)
 
 
 def test_recalc_for_project_returns_one_entry_per_plan(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -85,7 +88,7 @@ def test_recalc_for_project_returns_one_entry_per_plan(
 
 
 def test_ready_batch_for_project_aggregates_across_plans(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -97,7 +100,7 @@ def test_ready_batch_for_project_aggregates_across_plans(
 
 
 def test_ready_batch_for_project_queue_before_priority(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -109,7 +112,7 @@ def test_ready_batch_for_project_queue_before_priority(
 
 
 def test_recalc_for_project_handles_empty_plan(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -121,13 +124,13 @@ def test_recalc_for_project_handles_empty_plan(
         proj.updated = now
         session.flush()
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="empty-plan", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="empty-plan", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
         session.flush()
 
-        out = plan_service.recalc_for_project(session, proj.row_id)
+        out = plan_service.recalc_for_project(session, saved_row_id(proj))
     # Plan with no tasks may or may not appear depending on view definition;
     # if it does, totals must be 0.
     if plan.row_id in out:

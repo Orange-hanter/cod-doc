@@ -20,10 +20,12 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _seed_plan_with_sections(
     session: Session, sections: list[tuple[str, str, str]] | None = None
-) -> tuple[int, int, dict[str, int]]:
+) -> tuple[ProjectId, int, dict[str, int]]:
     sections = sections or [("A", "Data Core", "A-Data-Core")]
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
@@ -54,13 +56,13 @@ def _seed_plan_with_sections(
 def _seed_task(
     session: Session,
     *,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     section_id: int,
     task_id: str,
     status: TaskStatus = TaskStatus.PENDING,
     priority: Priority = Priority.MEDIUM,
-):  # type: ignore[no-untyped-def]
+):
     t = tasks.create(
         session,
         project_id=proj_id,
@@ -84,7 +86,7 @@ def _seed_task(
     return t
 
 
-def test_ready_returns_pending_tasks_with_done_deps(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_returns_pending_tasks_with_done_deps(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -102,7 +104,7 @@ def test_ready_returns_pending_tasks_with_done_deps(engine_with_schema) -> None:
         assert {t.task_id for t in ready} == {"PLN-002"}
 
 
-def test_ready_excludes_in_progress_and_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_excludes_in_progress_and_done(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -123,7 +125,7 @@ def test_ready_excludes_in_progress_and_done(engine_with_schema) -> None:  # typ
         assert {t.task_id for t in ready} == {"PLN-003"}
 
 
-def test_ready_scoped_to_plan(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_scoped_to_plan(engine_with_schema) -> None:
     """ready() must not leak tasks from other plans."""
     factory = make_session_factory(engine_with_schema)
 
@@ -146,7 +148,7 @@ def test_ready_scoped_to_plan(engine_with_schema) -> None:  # type: ignore[no-un
         assert {t.task_id for t in ready} == {"PLN-001"}
 
 
-def test_ready_priority_order(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_priority_order(engine_with_schema) -> None:
     """ready() returns tasks priority-sorted: critical > high > medium > low, then by task_id."""
     factory = make_session_factory(engine_with_schema)
 
@@ -181,7 +183,7 @@ def test_ready_priority_order(engine_with_schema) -> None:  # type: ignore[no-un
         assert [t.task_id for t in ready] == ["PLN-002", "PLN-003", "PLN-001"]
 
 
-def test_ready_respects_limit(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_ready_respects_limit(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:

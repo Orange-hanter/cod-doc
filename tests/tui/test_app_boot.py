@@ -18,7 +18,7 @@ from cod_doc.tui.screens.dashboard import DashboardScreen
 from cod_doc.tui.screens.wizard import WizardScreen
 
 
-def _make_config(*, configured: bool, tmp_path) -> Config:  # type: ignore[no-untyped-def]
+def _make_config(*, configured: bool, tmp_path) -> Config:
     """Build a Config with an isolated config directory."""
     return Config(
         api_key="sk-test-1234567890" if configured else "",
@@ -27,7 +27,7 @@ def _make_config(*, configured: bool, tmp_path) -> Config:  # type: ignore[no-un
 
 
 @pytest.mark.asyncio
-async def test_app_boots_into_wizard_when_unconfigured(tmp_path) -> None:  # type: ignore[no-untyped-def]
+async def test_app_boots_into_wizard_when_unconfigured(tmp_path) -> None:
     """No API key → wizard screen is the active one after on_mount."""
     cfg = _make_config(configured=False, tmp_path=tmp_path)
     app = CodDocApp(cfg)
@@ -37,7 +37,7 @@ async def test_app_boots_into_wizard_when_unconfigured(tmp_path) -> None:  # typ
 
 
 @pytest.mark.asyncio
-async def test_app_boots_into_dashboard_when_configured(tmp_path) -> None:  # type: ignore[no-untyped-def]
+async def test_app_boots_into_dashboard_when_configured(tmp_path) -> None:
     """API key present → dashboard screen is the active one."""
     cfg = _make_config(configured=True, tmp_path=tmp_path)
     app = CodDocApp(cfg)
@@ -47,7 +47,7 @@ async def test_app_boots_into_dashboard_when_configured(tmp_path) -> None:  # ty
 
 
 @pytest.mark.asyncio
-async def test_app_quits_on_q_binding(tmp_path) -> None:  # type: ignore[no-untyped-def]
+async def test_app_quits_on_q_binding(tmp_path) -> None:
     """Pressing 'q' from any screen triggers App.action_quit."""
     cfg = _make_config(configured=True, tmp_path=tmp_path)
     app = CodDocApp(cfg)

@@ -15,6 +15,8 @@ from cod_doc.services import search_service
 from cod_doc.services.activity_service import _uuid7
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy import Table
     from sqlalchemy.orm import Session
 
@@ -39,7 +41,7 @@ class FindingSeed:
     path: str | None = None
     line: int | None = None
     confidence: float | None = None
-    payload: dict[str, object] | None = None
+    payload: Mapping[str, object] | None = None
     raw: dict[str, object] | None = None
 
 

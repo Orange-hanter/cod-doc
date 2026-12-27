@@ -147,7 +147,7 @@ def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         sizes.append(len(chunk))
         return chunk
 
-    monkeypatch.setattr(file_mod.os, "read", counting_read)
+    monkeypatch.setattr(os, "read", counting_read)
     return sizes
 
 
@@ -191,7 +191,7 @@ def test_read_never_exceeds_cap_plus_one(root: Path, monkeypatch: pytest.MonkeyP
         return info
 
     monkeypatch.setattr(file_mod, "MAX_OBJECT_BYTES", 100)
-    monkeypatch.setattr(file_mod.os, "fstat", fstat_then_grow)
+    monkeypatch.setattr(os, "fstat", fstat_then_grow)
     sizes = _count_reads(monkeypatch)
     with pytest.raises(ObjectMissingError):
         remote.get_object(PROJECT, sha)

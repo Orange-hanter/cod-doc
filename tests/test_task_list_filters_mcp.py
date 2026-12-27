@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.fastmcp import FastMCP
 
-from cod_doc.domain.entities import Plan, PlanSection
+from cod_doc.domain.entities import Plan, PlanSection, saved_row_id
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import TaskModel
@@ -60,25 +60,31 @@ def _seed(session: Session) -> int:
     proj.updated = now
     session.flush()
     plan_x = PlanRepository(session).add(
-        Plan(project_id=proj.row_id, scope="plan-x", principle="test-first")
+        Plan(project_id=saved_row_id(proj), scope="plan-x", principle="test-first")
     )
     plan_x.created = now
     plan_x.last_updated = now
     session.flush()
     plan_y = PlanRepository(session).add(
-        Plan(project_id=proj.row_id, scope="plan-y", principle="test-first")
+        Plan(project_id=saved_row_id(proj), scope="plan-y", principle="test-first")
     )
     plan_y.created = now
     plan_y.last_updated = now
     session.flush()
     sec_x_a = PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan_x.row_id, letter="A", title="Core", slug="A-Core", position=0)
+        PlanSection(
+            plan_id=saved_row_id(plan_x), letter="A", title="Core", slug="A-Core", position=0
+        )
     )
     sec_x_c = PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan_x.row_id, letter="C", title="Close", slug="C-Close", position=1)
+        PlanSection(
+            plan_id=saved_row_id(plan_x), letter="C", title="Close", slug="C-Close", position=1
+        )
     )
     sec_y_c = PlanSectionRepository(session).add(
-        PlanSection(plan_id=plan_y.row_id, letter="C", title="Close", slug="C-Close", position=0)
+        PlanSection(
+            plan_id=saved_row_id(plan_y), letter="C", title="Close", slug="C-Close", position=0
+        )
     )
     session.flush()
     tasks = [
@@ -169,7 +175,7 @@ def _seed(session: Session) -> int:
     ]
     session.add_all(tasks)
     session.flush()
-    return proj.row_id
+    return saved_row_id(proj)
 
 
 def _task_list(monkeypatch: pytest.MonkeyPatch, engine: Engine) -> Any:

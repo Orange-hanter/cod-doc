@@ -19,6 +19,7 @@ from cod_doc.services.ingest_service.zairgrush_findings import (
 from cod_doc.services.ingest_service.zairgrush_tasks import (
     ZairgrushTasksAdapter,
 )
+from tests._json import as_json
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ingest"
 
@@ -80,7 +81,7 @@ class TestAiReviewAdapter:
 
         seed = finding.to_seed()
         assert len(seed.fingerprint) == 64
-        assert seed.payload["fp_basis"] == "title"
+        assert as_json(seed.payload)["fp_basis"] == "title"
         assert seed.raw is not None
         assert seed.raw.get("ruleId") == "raw-x-forwarded-for"
 
@@ -145,7 +146,7 @@ class TestAiReviewAdapter:
         assert finding.payload["verifier_status"] == "verified"
         assert finding.payload["actionability_score"] == 3.5
         seed = finding.to_seed()
-        assert seed.payload["fp_basis"] == "fp"
+        assert as_json(seed.payload)["fp_basis"] == "fp"
 
     def test_nit_severity_normalizes_to_info(self) -> None:
         adapter = AiReviewAdapter()
@@ -190,7 +191,7 @@ class TestZairgrushFindingsAdapter:
         assert defect.body is not None
         seed = defect.to_seed()
         assert len(seed.fingerprint) == 64
-        assert seed.payload["fp_basis"] == "exp_variant_kind"
+        assert as_json(seed.payload)["fp_basis"] == "exp_variant_kind"
 
         surprise = next(f for f in findings if f.kind == "surprise")
         assert surprise.severity == "minor"
@@ -228,7 +229,7 @@ class TestZairgrushTasksAdapter:
         assert first.title == "load: номер листа больше 999 обязан диагностироваться при загрузке"
         seed = first.to_seed()
         assert len(seed.fingerprint) == 64
-        assert seed.payload["fp_basis"] == "exp_variant_kind"
+        assert as_json(seed.payload)["fp_basis"] == "exp_variant_kind"
 
     def test_task_body_includes_context_fields(self) -> None:
         adapter = ZairgrushTasksAdapter()

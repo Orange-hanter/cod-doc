@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +18,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -34,6 +35,9 @@ from tests._assist_mcp import (  # noqa: F401
     with_db,
 )
 from tests._scope import only_project_id
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 
 @pytest.fixture
@@ -68,7 +72,7 @@ def docs_client(tmp_path: Path, migrate_db):
 
         doc = docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="modules/M1-auth/overview",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -81,7 +85,7 @@ def docs_client(tmp_path: Path, migrate_db):
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="data-model",
             heading="Data Model",
             level=2,
@@ -92,7 +96,7 @@ def docs_client(tmp_path: Path, migrate_db):
         docs.add_section(
             session,
             project_id=only_project_id(session),
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="api",
             heading="API",
             level=2,
@@ -262,9 +266,10 @@ def test_docs_list_status_filter_only_active(docs_client) -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="drafts/extra",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.DRAFT,
@@ -444,9 +449,10 @@ def test_doc_show_renders_accept_button_when_draft(docs_client) -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="drafts/spec",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.DRAFT,
@@ -473,9 +479,10 @@ def test_doc_accept_endpoint_promotes_status(docs_client) -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="drafts/another",
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.DRAFT,
@@ -515,7 +522,7 @@ def test_doc_accept_endpoint_404_on_unknown_doc(docs_client) -> None:
     assert r.status_code == 404
 
 
-def _add_doc(entry, doc_key: str, status: DocumentStatus) -> None:  # type: ignore[no-untyped-def]
+def _add_doc(entry, doc_key: str, status: DocumentStatus) -> None:
     """Дописать документ в БД проекта из фикстуры."""
     from pathlib import Path as _Path
 
@@ -597,16 +604,17 @@ def _seed_doc_tree(entry, doc_key: str = "modules/M1-auth/overview") -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         doc_tree.create_node(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             node_key="modules",
             title="Modules",
             author="human:test",
         )
         doc_tree.create_node(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             node_key="modules-m1",
             title="M1 Auth",
             author="human:test",
@@ -614,7 +622,7 @@ def _seed_doc_tree(entry, doc_key: str = "modules/M1-auth/overview") -> None:
         )
         doc_tree.assign(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key=doc_key,
             node_key="modules-m1",
             author="human:test",
@@ -725,9 +733,10 @@ def _seed_doc(entry, doc_key: str, preamble: str) -> None:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         proj = ProjectRepository(session).get_by_slug(entry.name)
+        assert proj is not None
         docs.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key=doc_key,
             type=DocumentType.MODULE_SPEC,
             status=DocumentStatus.ACTIVE,
@@ -876,7 +885,7 @@ def test_doc_show_back_bar_returns_to_referring_task(docs_client) -> None:
 def test_doc_page_shows_sessions_block(assist_demo: None) -> None:  # noqa: F811
     from cod_doc.api.server import app
 
-    def corpus(s: Any, pid: int) -> None:
+    def corpus(s: Any, pid: ProjectId) -> None:
         docs.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.DRAFT, title="Guide", author="human:a",
@@ -918,7 +927,7 @@ def test_expand_route_is_gone(docs_client) -> None:
     assert hits == []
 
 
-def _empty_doc(s: Any, pid: int) -> None:
+def _empty_doc(s: Any, pid: ProjectId) -> None:
     docs.create(
         s, project_id=pid, doc_key="empty-doc", type=DocumentType.GUIDE,
         status=DocumentStatus.DRAFT, title="Empty", author="human:a", preamble="О чём документ.",

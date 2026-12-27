@@ -35,7 +35,7 @@ def _tool(name: str) -> Any:
 
 
 @pytest.fixture
-def root(tmp_path):  # type: ignore[no-untyped-def]
+def root(tmp_path):
     root = tmp_path / "p"
     root.mkdir()
     (root / "app.py").write_text("def pay():\n    return 1\n", encoding="utf-8")
@@ -54,7 +54,7 @@ def test_all_question_tools_registered_standard_and_full_only() -> None:
         assert not keep_tool(name, "agent"), name
 
 
-def test_create_with_options_and_links_then_get(root) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_options_and_links_then_get(root) -> None:
     created = _tool("question_create")(
         project="p",
         title="Провайдер",
@@ -72,7 +72,7 @@ def test_create_with_options_and_links_then_get(root) -> None:  # type: ignore[n
     assert _tool("question_get")(project="p", question_id="Q-404") is None
 
 
-def test_lifecycle_through_tools(root) -> None:  # type: ignore[no-untyped-def]
+def test_lifecycle_through_tools(root) -> None:
     _tool("question_create")(project="p", title="T", question="Q?")
     _tool("question_option_add")(project="p", question_id="Q-001", title="A")
     _tool("question_option_update")(project="p", question_id="Q-001", position=1, body="b")
@@ -95,7 +95,7 @@ def test_lifecycle_through_tools(root) -> None:  # type: ignore[no-untyped-def]
     assert dropped["options"] == []
 
 
-def test_delete_removes_question_in_any_status(root) -> None:  # type: ignore[no-untyped-def]
+def test_delete_removes_question_in_any_status(root) -> None:
     _tool("question_create")(
         project="p",
         title="Дубль",
@@ -120,7 +120,7 @@ def test_delete_removes_question_in_any_status(root) -> None:  # type: ignore[no
         _tool("question_delete")(project="p", question_id="Q-001")
 
 
-def test_link_reports_target_existence_and_verify(root) -> None:  # type: ignore[no-untyped-def]
+def test_link_reports_target_existence_and_verify(root) -> None:
     _tool("question_create")(project="p", title="T", question="Q?")
     ok = _tool("question_link")(
         project="p", question_id="Q-001", to_kind="code", to_ref="app.py#L1-L2"
@@ -142,13 +142,13 @@ def test_link_reports_target_existence_and_verify(root) -> None:  # type: ignore
     assert [q["question_id"] for q in listed] == ["Q-001"]
 
 
-def test_update_clears_owner(root) -> None:  # type: ignore[no-untyped-def]
+def test_update_clears_owner(root) -> None:
     _tool("question_create")(project="p", title="T", question="Q?", owner="alice")
     updated = _tool("question_update")(project="p", question_id="Q-001", owner="")
     assert updated["owner"] is None
 
 
-def test_task_create_addresses_links_question(root) -> None:  # type: ignore[no-untyped-def]
+def test_task_create_addresses_links_question(root) -> None:
     _tool("question_create")(project="p", title="T", question="Q?")
     _tool("plan_create")(project="p", scope="p-plan", sections=[{"letter": "A", "title": "S"}])
     common = {

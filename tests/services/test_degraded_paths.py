@@ -27,8 +27,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session, slug: str = "deg") -> int:
+
+def _seed_project(session: Session, slug: str = "deg") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -41,7 +43,7 @@ def _seed_project(session: Session, slug: str = "deg") -> int:
 # ── event_bus: deferred-event flush / drop ───────────────────────────────────
 
 
-def test_flush_pending_events_publishes_on_commit(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_flush_pending_events_publishes_on_commit(engine_with_schema, monkeypatch) -> None:
     published: list[tuple[str, str, dict | None]] = []
     monkeypatch.setattr(
         event_bus,
@@ -65,11 +67,11 @@ def test_flush_pending_events_noop_without_pending(monkeypatch) -> None:
     called: list = []
     monkeypatch.setattr(event_bus, "publish_sync", lambda *a, **k: called.append(a))
     fake = types.SimpleNamespace(info={})
-    event_bus._flush_pending_events(fake)  # type: ignore[arg-type]  # no pending → early return
+    event_bus._flush_pending_events(fake)  # no pending → early return
     assert called == []
 
 
-def test_drop_pending_events_discards_on_rollback(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_drop_pending_events_discards_on_rollback(engine_with_schema, monkeypatch) -> None:
     monkeypatch.setattr(event_bus, "publish_sync", lambda *a, **k: pytest.fail("must not publish"))
     factory = make_session_factory(engine_with_schema)
     session = factory()
@@ -115,7 +117,7 @@ def test_orchestrator_run_lifecycle_survives_db_failure(monkeypatch) -> None:
 # ── routine_service: defensive guard when a check raises ──────────────────────
 
 
-def test_run_now_marks_failed_and_reraises_on_check_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_run_now_marks_failed_and_reraises_on_check_error(engine_with_schema, monkeypatch) -> None:
     check_name = next(iter(routine_service.CHECK_CATALOG))
 
     def boom(session, project_id, **kw):

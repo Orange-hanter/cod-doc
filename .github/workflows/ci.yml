@@ -71,7 +71,7 @@ jobs:
           python-version: "3.14"
           activate-environment: true
       - run: uv sync --frozen --extra dev
-      - run: mypy cod_doc/
+      - run: mypy cod_doc/ tests/
 
   # ── Tests (matrix: Python version × shard) ────────────────────────────────
   # Набор разложен по файлам на три раннера (`COD_DOC_TEST_SHARD`, хук в

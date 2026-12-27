@@ -6,6 +6,7 @@ import copy
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import select
@@ -29,6 +30,10 @@ from cod_doc.services.structure_service import (
     replay_snapshot,
     require_pinned_snapshot,
 )
+from tests._json import as_json
+
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "fixtures" / "structure"
@@ -94,7 +99,7 @@ def _assessment() -> dict:
     return payload
 
 
-def _project(session) -> int:  # type: ignore[no-untyped-def]
+def _project(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="demo", title="Demo", root_path="/tmp", config_json={})
     proj.created = now
@@ -109,21 +114,25 @@ def test_ingest_is_idempotent_and_untrusted_does_not_publish(engine_with_schema)
     facts = _facts()
     with transactional(factory) as session:
         project_id = _project(session)
-        first = ingest_structure(
-            session,
-            project_id,
-            facts=facts,
-            assessment=_assessment(),
-            trust_tier="untrusted",
-            project_slug="demo",
+        first = as_json(
+            ingest_structure(
+                session,
+                project_id,
+                facts=facts,
+                assessment=_assessment(),
+                trust_tier="untrusted",
+                project_slug="demo",
+            )
         )
-        second = ingest_structure(
-            session,
-            project_id,
-            facts=facts,
-            assessment=_assessment(),
-            trust_tier="untrusted",
-            project_slug="demo",
+        second = as_json(
+            ingest_structure(
+                session,
+                project_id,
+                facts=facts,
+                assessment=_assessment(),
+                trust_tier="untrusted",
+                project_slug="demo",
+            )
         )
         findings = list(
             session.execute(
@@ -190,7 +199,7 @@ def test_structure_drift_is_not_projection_drift(engine_with_schema) -> None:
             obligations_export=obligations,
         )
         assert drift["kind"] == "structure_drift"
-        assert detect_projection_drift is not compute_structure_drift
+        assert as_json(detect_projection_drift) is not compute_structure_drift
         findings = list(
             session.execute(
                 select(StructureFindingModel).where(StructureFindingModel.project_id == project_id)
@@ -264,12 +273,14 @@ def test_context_requires_pin_and_stays_bounded(engine_with_schema) -> None:
         )
         with pytest.raises(StructureProtocolError, match="headSha or snapshotFingerprint"):
             require_pinned_snapshot(session, project_id)
-        context = build_structure_context(
-            session,
-            project_id,
-            project_slug="demo",
-            head_sha="abcdef1",
-            scope_refs=["entity:src/auth.ts#validate"],
+        context = as_json(
+            build_structure_context(
+                session,
+                project_id,
+                project_slug="demo",
+                head_sha="abcdef1",
+                scope_refs=["entity:src/auth.ts#validate"],
+            )
         )
         assert context["pinned"]["headSha"] == "abcdef1"
         assert context["bytes"] <= 32 * 1024
@@ -298,23 +309,25 @@ def test_obligations_export_and_property_drafts(engine_with_schema) -> None:
         payload = export_obligations(session, project_id, project_slug="demo", head_sha="abcdef1")
         assert payload["kind"] == "obligations_export"
         assert payload["version"] == 1
-        drafts = generate_property_drafts(
-            [
-                {
-                    "id": "obl:range",
-                    "status": "confirmed",
-                    "kind": "boundary_value",
-                    "statement": "MUST accept values from 0 through 10",
-                    "contentHash": sha256_text("range"),
-                },
-                {
-                    "id": "obl:draft",
-                    "status": "draft",
-                    "kind": "invariant",
-                    "statement": "draft",
-                    "contentHash": sha256_text("draft"),
-                },
-            ]
+        drafts = as_json(
+            generate_property_drafts(
+                [
+                    {
+                        "id": "obl:range",
+                        "status": "confirmed",
+                        "kind": "boundary_value",
+                        "statement": "MUST accept values from 0 through 10",
+                        "contentHash": sha256_text("range"),
+                    },
+                    {
+                        "id": "obl:draft",
+                        "status": "draft",
+                        "kind": "invariant",
+                        "statement": "draft",
+                        "contentHash": sha256_text("draft"),
+                    },
+                ]
+            )
         )
         assert len(drafts) == 1
         assert "below_minimum" in drafts[0]["generators"]
@@ -335,7 +348,7 @@ def test_link_suggest_confirm_and_bootstrap_drafts(engine_with_schema) -> None:
         result = ingest_structure(
             session, project_id, facts=facts, trust_tier="trusted_local", project_slug="demo"
         )
-        assert int(result["draftClaims"]) >= 1
+        assert int(as_json(result)["draftClaims"]) >= 1
         suggestions = suggest_obligation_links(
             [
                 {
@@ -358,7 +371,9 @@ def test_link_suggest_confirm_and_bootstrap_drafts(engine_with_schema) -> None:
             contract_ref="contract:src/auth.ts#validate",
             author="human",
         )
-        exported = export_obligations(session, project_id, project_slug="demo", head_sha="abcdef1")
+        exported = as_json(
+            export_obligations(session, project_id, project_slug="demo", head_sha="abcdef1")
+        )
     assert confirmed["status"] == "confirmed"
     assert any(item["id"] == confirmed["claimId"] for item in exported["obligations"])
 
@@ -372,12 +387,14 @@ def test_replay_rebuilds_indexes_from_stored_blob(engine_with_schema) -> None:
     facts = _facts()
     with transactional(factory) as session:
         project_id = _project(session)
-        result = ingest_structure(
-            session, project_id, facts=facts, trust_tier="trusted_local", project_slug="demo"
+        result = as_json(
+            ingest_structure(
+                session, project_id, facts=facts, trust_tier="trusted_local", project_slug="demo"
+            )
         )
         snapshot_id = int(result["snapshot"]["snapshotId"])
         first = dict(result["indexes"])
-        replayed = replay_snapshot(session, project_id, snapshot_id)
+        replayed = as_json(replay_snapshot(session, project_id, snapshot_id))
     assert replayed["indexes"] == first
     assert int(replayed["indexes"]["entities"]) >= 1
 

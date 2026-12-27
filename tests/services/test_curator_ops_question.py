@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _CTX = ApplyContext()
 
 
@@ -33,7 +35,7 @@ def ctx(engine_with_schema: Engine) -> Iterator[tuple[Session, int]]:
         yield session, project.row_id
 
 
-def _open(session: Session, pid: int) -> str:
+def _open(session: Session, pid: ProjectId) -> str:
     return question_service.create(
         session,
         project_id=pid,
@@ -44,7 +46,7 @@ def _open(session: Session, pid: int) -> str:
     ).question_id
 
 
-def test_question_create_links_subject(ctx: tuple[Session, int]) -> None:
+def test_question_create_links_subject(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     args = {"title": "Куда?", "question": "Куда?", "about": ["document:guide"]}
     op = CURATOR_OPS["question_create"]
@@ -58,7 +60,7 @@ def test_question_create_links_subject(ctx: tuple[Session, int]) -> None:
     assert [q["question_id"] for q in linked] == [result["question_id"]]
 
 
-def test_question_create_rejects_unknown_ref_kind(ctx: tuple[Session, int]) -> None:
+def test_question_create_rejects_unknown_ref_kind(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     args = {"title": "T", "question": "Q", "about": ["plan:x"]}
     with pytest.raises(CuratorOpError):
@@ -67,7 +69,7 @@ def test_question_create_rejects_unknown_ref_kind(ctx: tuple[Session, int]) -> N
 
 @pytest.mark.parametrize("field", ["priority", "title"])
 def test_question_update_rejects_field_outside_allowlist(
-    ctx: tuple[Session, int], field: str
+    ctx: tuple[Session, ProjectId], field: str
 ) -> None:
     session, pid = ctx
     args = {"question_id": _open(session, pid), field: "high"}
@@ -75,14 +77,14 @@ def test_question_update_rejects_field_outside_allowlist(
         CURATOR_OPS["question_update"].preview(session, pid, args)
 
 
-def test_question_update_needs_a_change(ctx: tuple[Session, int]) -> None:
+def test_question_update_needs_a_change(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     args = {"question_id": _open(session, pid), "question": "Q?"}
     with pytest.raises(CuratorOpError):
         CURATOR_OPS["question_update"].preview(session, pid, args)
 
 
-def test_question_answer_requires_open_question(ctx: tuple[Session, int]) -> None:
+def test_question_answer_requires_open_question(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     qid = _open(session, pid)
     question_service.resolve(
@@ -96,13 +98,13 @@ def test_question_answer_requires_open_question(ctx: tuple[Session, int]) -> Non
         op.apply(session, pid, args, "human:dakh", _CTX)
 
 
-def test_question_answer_needs_resolution_or_option(ctx: tuple[Session, int]) -> None:
+def test_question_answer_needs_resolution_or_option(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     with pytest.raises(CuratorOpError):
         CURATOR_OPS["question_answer"].preview(session, pid, {"question_id": _open(session, pid)})
 
 
-def test_question_answer_resolves_with_option(ctx: tuple[Session, int]) -> None:
+def test_question_answer_resolves_with_option(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     qid = _open(session, pid)
     CURATOR_OPS["question_answer"].apply(
@@ -112,7 +114,7 @@ def test_question_answer_resolves_with_option(ctx: tuple[Session, int]) -> None:
     assert got is not None and got.status is QuestionStatus.RESOLVED
 
 
-def test_question_option_update_unknown_position(ctx: tuple[Session, int]) -> None:
+def test_question_option_update_unknown_position(ctx: tuple[Session, ProjectId]) -> None:
     session, pid = ctx
     args = {"question_id": _open(session, pid), "position": 9, "title": "X"}
     with pytest.raises(CuratorOpError):

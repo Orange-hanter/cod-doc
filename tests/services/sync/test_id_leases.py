@@ -41,6 +41,7 @@ from cod_doc.services.story_service import crud as story_crud
 from cod_doc.services.sync_service import digest, leases, pull, push
 from cod_doc.services.sync_service.changeset import decode
 from cod_doc.services.sync_service.errors import ProvisionalIdWarning
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -172,7 +173,7 @@ def test_generator_takes_the_number_from_the_lease(lab: tuple) -> None:
     assert end - start + 1 == leases.LEASE_BLOCK
     assert _auto_task(a, "leased") == f"{PREFIX}-{start:03d}"
     assert _lease(a, PREFIX) == (start + 1, end)
-    body, _etag = store.get_json(_project_uid(a), f"leases/{PREFIX}") or ({}, "")
+    body, _etag = as_json(store.get_json(_project_uid(a), f"leases/{PREFIX}") or ({}, ""))
     assert body["next"] == end + 1
 
 

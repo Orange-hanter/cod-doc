@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
 POLICY = llm_privacy.load_policy(None)
@@ -46,14 +48,14 @@ READY = {"action": "ready"}
 ANSWER = {"action": "answer", "blocks": [{"text": "Ок.", "cites": []}]}
 
 
-def _task(s: Session, pid: int, plan_id: int, sec: int, tid: str, **kw: Any) -> None:
+def _task(s: Session, pid: ProjectId, plan_id: int, sec: int, tid: str, **kw: Any) -> None:
     task_service.create(
         s, project_id=pid, plan_id=plan_id, section_id=sec, task_id=tid, title=f"Задача {tid}",
         type=TaskType.FEATURE, priority=Priority.MEDIUM, author=AUTHOR, **kw,
     )  # fmt: skip
 
 
-def _question(s: Session, pid: int, qid: str, task_id: str) -> None:
+def _question(s: Session, pid: ProjectId, qid: str, task_id: str) -> None:
     question_service.create(
         s, project_id=pid, title=f"Вопрос {qid}", question="?", author=AUTHOR, question_id=qid
     )
@@ -101,19 +103,19 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _packet(s: Session, pid: int, budget: int = 50_000) -> lc.PacketResult:
+def _packet(s: Session, pid: ProjectId, budget: int = 50_000) -> lc.PacketResult:
     lens, info = lenses.resolve_target(s, pid, T1)
     return lc.build(
         s, pid, lens, info, T1, chips=(), policy=POLICY, budget=lc.ContextBudget(budget)
     )
 
 
-def test_context_packet(s: Session, pid: int) -> None:
+def test_context_packet(s: Session, pid: ProjectId) -> None:
     lens, info = lenses.resolve_target(s, pid, T1)
     assert (lens.name, info.ref, info.graph_ref, info.state) == (
         "task", "TSK-001", "task:TSK-001", "todo",
@@ -134,11 +136,11 @@ def test_context_packet(s: Session, pid: int) -> None:
         assert small.items[0].ref == "task:TSK-001"
 
 
-def _rules(s: Session, pid: int, task_id: str) -> list[str]:
+def _rules(s: Session, pid: ProjectId, task_id: str) -> list[str]:
     return [g.rule for g in gap_card(s, pid, TargetRef("task", task_id)).gaps]
 
 
-def test_gaps(s: Session, pid: int) -> None:
+def test_gaps(s: Session, pid: ProjectId) -> None:
     assert _rules(s, pid, "TSK-003") == ["task.no_acceptance"]
     assert _rules(s, pid, "TSK-004") == ["task.acceptance_not_checkable"]
     assert _rules(s, pid, "TSK-001") == []  # вопрос открыт
@@ -161,7 +163,7 @@ def _cfg() -> Config:
     return Config(api_key="k", model="main-m", lite_model="lite-m")
 
 
-async def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
+async def test_generate_ops(factory: sessionmaker[Session], pid: ProjectId) -> None:
     assert lenses.LENSES["task"].ops["generate"] == (
         "task_update", "task_add_dependency", "question_create",
     )  # fmt: skip
@@ -191,7 +193,7 @@ async def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
 
 
 @pytest.mark.parametrize("closed", [TaskStatus.DONE, TaskStatus.CANCELLED])
-def test_done_task_has_no_generate_actions(s: Session, pid: int, closed: TaskStatus) -> None:
+def test_done_task_has_no_generate_actions(s: Session, pid: ProjectId, closed: TaskStatus) -> None:
     if closed is TaskStatus.DONE:
         task_service.complete(s, project_id=pid, task_id="TSK-003", author=AUTHOR)
     else:

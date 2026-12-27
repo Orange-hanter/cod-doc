@@ -21,8 +21,10 @@ from cod_doc.services import doc_tree_service as tree
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -35,7 +37,7 @@ def _seed_project(session: Session) -> int:
 
 def _doc(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     doc_type: DocumentType = DocumentType.MODULE_SPEC,
 ) -> DocumentModel:
@@ -56,7 +58,7 @@ def _doc(
 
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -72,7 +74,7 @@ def _revisions(session: Session) -> int:
     return int(session.query(RevisionModel).count())
 
 
-def test_init_tree_seeds_default_nodes_and_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_init_tree_seeds_default_nodes_and_is_idempotent(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         created = tree.init_tree(session, project_id=pid, author="human:test")
@@ -88,7 +90,7 @@ def test_init_tree_seeds_default_nodes_and_is_idempotent(session_factory) -> Non
         assert inbox.is_inbox is True
 
 
-def test_every_node_carries_intent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_every_node_carries_intent(session_factory) -> None:
     """Раздел без намерения — голый ярлык: «что сюда класть» приходится гадать."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -97,7 +99,7 @@ def test_every_node_carries_intent(session_factory) -> None:  # type: ignore[no-
         assert not empty, f"разделы без intent: {empty}"
 
 
-def test_assign_moves_document_and_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assign_moves_document_and_is_idempotent(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -126,7 +128,7 @@ def test_assign_moves_document_and_is_idempotent(session_factory) -> None:  # ty
         )
 
 
-def test_assign_none_returns_document_to_inbox(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assign_none_returns_document_to_inbox(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -150,7 +152,7 @@ def test_assign_none_returns_document_to_inbox(session_factory) -> None:  # type
         assert tree.unplaced_count(session, pid) == 1
 
 
-def test_assign_rejects_unknown_node(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assign_rejects_unknown_node(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -159,7 +161,7 @@ def test_assign_rejects_unknown_node(session_factory) -> None:  # type: ignore[n
             tree.assign(session, project_id=pid, doc_key="a", node_key="nope", author="human:test")
 
 
-def test_classify_dry_run_writes_nothing(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_classify_dry_run_writes_nothing(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -171,7 +173,7 @@ def test_classify_dry_run_writes_nothing(session_factory) -> None:  # type: igno
         assert tree.unplaced_count(session, pid) == 2, "dry-run не должен ничего перекладывать"
 
 
-def test_classify_applies_and_leaves_the_rest_unplaced(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_classify_applies_and_leaves_the_rest_unplaced(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -183,7 +185,7 @@ def test_classify_applies_and_leaves_the_rest_unplaced(session_factory) -> None:
         assert tree.unplaced(session, pid) == ["session-log"]
 
 
-def test_classify_does_not_move_what_a_human_placed(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_classify_does_not_move_what_a_human_placed(session_factory) -> None:
     """``only_unplaced`` по умолчанию: повторный прогон не спорит с человеком."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -206,7 +208,7 @@ def test_classify_does_not_move_what_a_human_placed(session_factory) -> None:  #
         assert doc.node_id == placed.row_id, "ручная раскладка не должна переписываться"
 
 
-def test_classify_skips_a_node_the_project_never_created(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_classify_skips_a_node_the_project_never_created(session_factory) -> None:
     """Правило указывает на раздел, которого нет — документ остаётся в Инбоксе."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -226,7 +228,7 @@ def test_classify_skips_a_node_the_project_never_created(session_factory) -> Non
         assert "не заведён" in report.unplaced[0].reason
 
 
-def test_delete_node_refuses_to_silently_drop_documents(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_delete_node_refuses_to_silently_drop_documents(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -254,7 +256,7 @@ def test_delete_node_refuses_to_silently_drop_documents(session_factory) -> None
         assert doc.node_id == audit.row_id
 
 
-def test_delete_node_force_sends_documents_to_inbox(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_delete_node_force_sends_documents_to_inbox(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -276,7 +278,7 @@ def test_delete_node_force_sends_documents_to_inbox(session_factory) -> None:  #
         assert tree.unplaced(session, pid) == ["docs/system/VISION"]
 
 
-def test_update_node_is_idempotent(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_update_node_is_idempotent(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -290,7 +292,7 @@ def test_update_node_is_idempotent(session_factory) -> None:  # type: ignore[no-
         assert _revisions(session) == before
 
 
-def test_node_stats_flag_an_under_filled_node(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_node_stats_flag_an_under_filled_node(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -325,7 +327,7 @@ def test_mutations_leave_a_trail(session_factory) -> None:
         assert {"doc.node_created", "doc.node_changed"} <= events
 
 
-def test_inbox_is_one_state_not_two(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_inbox_is_one_state_not_two(session_factory) -> None:
     """Явная привязка к Инбоксу — это тот же ``node_id IS NULL``.
 
     Иначе документ попадал бы в Инбокс двумя способами, и счётчик рельса
@@ -361,7 +363,7 @@ def test_inbox_is_one_state_not_two(session_factory) -> None:  # type: ignore[no
         assert stats["vision"] == 0
 
 
-def test_assign_does_not_touch_content_freshness(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_assign_does_not_touch_content_freshness(session_factory) -> None:
     """``last_updated`` — отметка о свежести содержимого, не о раскладке.
 
     По ней человек читает колонку «обновлён», а правила FM-004/FM-005 — когда
@@ -385,7 +387,7 @@ def test_assign_does_not_touch_content_freshness(session_factory) -> None:  # ty
         assert refreshed.last_updated == stamp
 
 
-def test_delete_node_reassigning_to_inbox_lands_in_null(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_delete_node_reassigning_to_inbox_lands_in_null(session_factory) -> None:
     """``--reassign-to inbox`` обязан нормализоваться в ``node_id IS NULL``.
 
     Иначе документы уезжают на строку Инбокса и пропадают из всех счётчиков
@@ -422,7 +424,7 @@ def test_delete_node_reassigning_to_inbox_lands_in_null(session_factory) -> None
         assert stats["inbox"] == 1
 
 
-def test_every_document_is_counted_exactly_once(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_every_document_is_counted_exactly_once(session_factory) -> None:
     """Сумма по рельсу равна корпусу: документ не может выпасть из счёта."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -439,7 +441,7 @@ def test_every_document_is_counted_exactly_once(session_factory) -> None:  # typ
         assert total == 3
 
 
-def test_node_ancestors_unknown_key_returns_empty(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_node_ancestors_unknown_key_returns_empty(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_project(session)
         tree.init_tree(session, project_id=pid, author="human:test")
@@ -447,7 +449,7 @@ def test_node_ancestors_unknown_key_returns_empty(session_factory) -> None:  # t
         assert tree.node_ancestors(tree.list_nodes(session, pid), "nope") == []
 
 
-def test_node_ancestors_breaks_parent_cycles(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_node_ancestors_breaks_parent_cycles(session_factory) -> None:
     """Цикл в ``parent_id`` обрывается по ``seen``, а не зависает в обходе.
 
     ``create_node`` цикл не соберёт (родитель обязан существовать), поэтому
@@ -469,7 +471,7 @@ def test_node_ancestors_breaks_parent_cycles(session_factory) -> None:  # type: 
         assert [n.node_key for n in chain] == ["b", "a"]
 
 
-def test_node_ancestors_depth_is_capped_from_root(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_node_ancestors_depth_is_capped_from_root(session_factory) -> None:
     """Глубина сверх лимита обрезается со стороны корня, хвост цепочки цел."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)
@@ -492,7 +494,7 @@ def test_node_ancestors_depth_is_capped_from_root(session_factory) -> None:  # t
         assert [n.node_key for n in chain] == [f"n{i}" for i in range(4, 12)]
 
 
-def test_doc_keys_in_node_lists_one_section_or_the_inbox(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_doc_keys_in_node_lists_one_section_or_the_inbox(session_factory) -> None:
     """ADO-149: соседи документа — ключи одного раздела, Инбокс — node_id=None."""
     with transactional(session_factory) as session:
         pid = _seed_project(session)

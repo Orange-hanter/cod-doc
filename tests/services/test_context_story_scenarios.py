@@ -23,6 +23,7 @@ from cod_doc.services import (
     scenario_service,
     story_service,
 )
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
@@ -30,12 +31,15 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
+
 AUTHOR = "human:test"
 
 
 def _scenario(
     session: Session,
-    pid: int,
+    pid: ProjectId,
     scenario_id: str,
     *,
     title: str | None = None,
@@ -57,7 +61,7 @@ def _scenario(
     )
 
 
-def _verifies(session: Session, pid: int, scenario_id: str, to_ref: str) -> None:
+def _verifies(session: Session, pid: ProjectId, scenario_id: str, to_ref: str) -> None:
     relation_service.relate(
         session,
         project_id=pid,
@@ -105,11 +109,11 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
         yield session, pid
 
 
-def _story(session: Session, pid: int, **kw: Any) -> dict[str, Any]:
-    return context_service.context_get(session, pid, "story", "US-001", **kw)
+def _story(session: Session, pid: ProjectId, **kw: Any) -> dict[str, Any]:
+    return as_json(context_service.context_get(session, pid, "story", "US-001", **kw))
 
 
-def test_scenarios_are_laid_out_by_criterion_and_story(seeded: tuple[Session, int]) -> None:
+def test_scenarios_are_laid_out_by_criterion_and_story(seeded: tuple[Session, ProjectId]) -> None:
     out = _story(*seeded)
     first, second = out["core"]["criteria"]
     assert first["scenarios"] == []
@@ -143,7 +147,7 @@ def test_scenarios_are_laid_out_by_criterion_and_story(seeded: tuple[Session, in
     ]
 
 
-def test_retired_scenarios_are_absent(seeded: tuple[Session, int]) -> None:
+def test_retired_scenarios_are_absent(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     for scenario_id in ("SCN-001", "SCN-003"):
         scenario_service.retire(session, project_id=pid, scenario_id=scenario_id, author=AUTHOR)
@@ -152,7 +156,7 @@ def test_retired_scenarios_are_absent(seeded: tuple[Session, int]) -> None:
     assert out["related"]["scenarios"] == []
 
 
-def test_other_edges_of_criterion_are_not_scenarios(seeded: tuple[Session, int]) -> None:
+def test_other_edges_of_criterion_are_not_scenarios(seeded: tuple[Session, ProjectId]) -> None:
     """В критерий идут только сценарии с ребром verifies."""
     session, pid = seeded
     _scenario(session, pid, "SCN-004")
@@ -167,7 +171,7 @@ def test_other_edges_of_criterion_are_not_scenarios(seeded: tuple[Session, int])
     assert _story(session, pid)["core"]["criteria"][0]["scenarios"] == []
 
 
-def test_small_budget_keeps_criteria_and_drops_scenarios(seeded: tuple[Session, int]) -> None:
+def test_small_budget_keeps_criteria_and_drops_scenarios(seeded: tuple[Session, ProjectId]) -> None:
     """Текст критериев важнее сценариев: сначала он, сценарии — на остаток."""
     session, pid = seeded
     for n in range(10, 20):
@@ -181,7 +185,7 @@ def test_small_budget_keeps_criteria_and_drops_scenarios(seeded: tuple[Session, 
     assert 0 < len(out["core"]["criteria"][0]["scenarios"]) < 10
 
 
-def test_dangling_scenario_ref_keeps_entry_shape(seeded: tuple[Session, int]) -> None:
+def test_dangling_scenario_ref_keeps_entry_shape(seeded: tuple[Session, ProjectId]) -> None:
     """Ссылка на несуществующий сценарий видна, поля карточки есть и пусты."""
     session, pid = seeded
     row_id = session.scalar(select(UserStoryModel.row_id).where(UserStoryModel.project_id == pid))

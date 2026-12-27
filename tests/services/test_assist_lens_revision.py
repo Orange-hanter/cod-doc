@@ -45,6 +45,7 @@ from cod_doc.services.assist_service.errors import AssistPrivacyError, AssistTar
 from cod_doc.services.assist_service.lenses import LENSES, resolve_target
 from cod_doc.services.assist_service.lenses import TargetInfo as lenses_TargetInfo
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter, json_action
 
 if TYPE_CHECKING:
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from cod_doc.domain.entities import Revision
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:alice"
 BOB = "human:bob"
@@ -62,7 +64,7 @@ READY = {"action": "ready"}
 ANSWER = {"action": "answer", "blocks": [{"text": "Ок.", "cites": []}]}
 
 
-def _doc(s: Session, pid: int, key: str, anchor: str, body: str) -> int:
+def _doc(s: Session, pid: ProjectId, key: str, anchor: str, body: str) -> int:
     doc = doc_service.create(
         s, project_id=pid, doc_key=key, title=f"Doc {key}", type=DocumentType.GUIDE,
         status=DocumentStatus.ACTIVE, author=AUTHOR, path=f"docs/{key}.md", owner=AUTHOR,
@@ -76,7 +78,7 @@ def _doc(s: Session, pid: int, key: str, anchor: str, body: str) -> int:
     return doc.row_id
 
 
-def _patch(s: Session, pid: int, doc_id: int, body: str, author: str) -> None:
+def _patch(s: Session, pid: ProjectId, doc_id: int, body: str, author: str) -> None:
     doc_service.patch_section(
         s, project_id=pid, document_id=doc_id, anchor="setup", new_body=body, author=author,
         reason="уточнение", reindex=False,
@@ -107,7 +109,7 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
@@ -127,16 +129,18 @@ def _link_id(s: Session) -> int:
     return s.scalars(select(LinkModel.row_id)).first() or 0
 
 
-def _packet(s: Session, pid: int, rid: str, budget: int = 50_000) -> dict[str, lc.ContextItem]:
+def _packet(
+    s: Session, pid: ProjectId, rid: str, budget: int = 50_000
+) -> dict[str, lc.ContextItem]:
     target = TargetRef("revision", rid)
     lens, info = resolve_target(s, pid, target)
     packet = lc.build(
         s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(budget)
     )
-    return {i.ref: i for i in packet.items}
+    return {str(i.ref): i for i in packet.items}
 
 
-def test_resolve_revision(s: Session, pid: int) -> None:
+def test_resolve_revision(s: Session, pid: ProjectId) -> None:
     head = _section_revs(s)[-1]
     lens, info = resolve_target(s, pid, TargetRef.parse(f"revision:{head.revision_id}"))
     assert lens.name == "revision"
@@ -151,7 +155,7 @@ def test_resolve_revision(s: Session, pid: int) -> None:
         resolve_target(s, pid, TargetRef.parse(f"revision:{alien.revision_id}..{head.revision_id}"))
 
 
-def test_context_packet_for_section_revision(s: Session, pid: int) -> None:
+def test_context_packet_for_section_revision(s: Session, pid: ProjectId) -> None:
     revs = _section_revs(s)
     prev, head = revs[-2], revs[-1]
     assert prev.at is not None and head.at is not None
@@ -181,7 +185,7 @@ def test_context_packet_for_section_revision(s: Session, pid: int) -> None:
     assert "обрезано" in body and len(body) < len(long.diff)
 
 
-def test_section_revision_gated_by_document(s: Session, pid: int) -> None:
+def test_section_revision_gated_by_document(s: Session, pid: ProjectId) -> None:
     """Дифф секции — текст документа: llm-ignore на документ или его файл закрывает ход."""
     target = TargetRef("revision", _section_revs(s)[-1].revision_id)
     lens, info = resolve_target(s, pid, target)
@@ -193,7 +197,7 @@ def test_section_revision_gated_by_document(s: Session, pid: int) -> None:
             )
 
 
-def _task(s: Session, pid: int) -> int:
+def _task(s: Session, pid: ProjectId) -> int:
     plan = plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author=AUTHOR)
     sec = plan_service.create_section(
         s, project_id=pid, plan_scope="pl", letter="A", title="A", author=AUTHOR
@@ -217,7 +221,7 @@ def _task(s: Session, pid: int) -> int:
     ],
 )
 def test_non_document_revision_mentioning_ignored_doc_refused(
-    s: Session, pid: int, diff: dict[str, Any], rule: str
+    s: Session, pid: ProjectId, diff: dict[str, Any], rule: str
 ) -> None:
     """Дифф задачи упоминает закрытый документ (ключом или путём, где угодно в JSON)."""
     rev = revision_service.write(
@@ -232,7 +236,7 @@ def test_non_document_revision_mentioning_ignored_doc_refused(
     lc.build(s, pid, lens, info, target, chips=(), policy=POLICY, budget=lc.ContextBudget(999))
 
 
-def test_unestablished_source_fails_closed(s: Session, pid: int) -> None:
+def test_unestablished_source_fails_closed(s: Session, pid: ProjectId) -> None:
     """Источник ревизии не установить (ссылки нет) — отказ; пустой предмет гейтится сам."""
     rev = revision_service.write(
         s, project_id=pid, entity_kind=EntityKind.LINK, entity_id=424242, author=AUTHOR,
@@ -246,7 +250,7 @@ def test_unestablished_source_fails_closed(s: Session, pid: int) -> None:
     assert lc.gate_refs(bare) == ("x:y",)
 
 
-def test_context_packet_for_task_revision(s: Session, pid: int) -> None:
+def test_context_packet_for_task_revision(s: Session, pid: ProjectId) -> None:
     plan = plan_service.create_plan(s, project_id=pid, scope="pl", principle=None, author=AUTHOR)
     sec = plan_service.create_section(
         s, project_id=pid, plan_scope="pl", letter="A", title="A", author=AUTHOR
@@ -265,7 +269,7 @@ def test_context_packet_for_task_revision(s: Session, pid: int) -> None:
 
 
 @pytest.mark.parametrize("kind", ["link", "task_doc"])
-def test_unknown_entity_kind_degrades(s: Session, pid: int, kind: str) -> None:
+def test_unknown_entity_kind_degrades(s: Session, pid: ProjectId, kind: str) -> None:
     if kind == "task_doc":
         plan = plan_service.create_plan(
             s, project_id=pid, scope="pl", principle=None, author=AUTHOR
@@ -296,7 +300,7 @@ def test_unknown_entity_kind_degrades(s: Session, pid: int, kind: str) -> None:
     assert "Схема модулей." in body and AUTHOR in body
 
 
-def test_legacy_unicode_escapes_are_readable(s: Session, pid: int) -> None:
+def test_legacy_unicode_escapes_are_readable(s: Session, pid: ProjectId) -> None:
     rev = revision_service.write(
         s, project_id=pid, entity_kind=EntityKind.LINK, entity_id=_link_id(s), author=AUTHOR,
         diff=json.dumps({"title": "Хранение"}),  # старые ревизии: ensure_ascii=True
@@ -311,7 +315,7 @@ def _cfg() -> Config:
     return Config(api_key="k", model="main-m", lite_model="lite-m")
 
 
-async def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
+async def test_generate_ops(factory: sessionmaker[Session], pid: ProjectId) -> None:
     assert LENSES["revision"].ops["generate"] == ("revision_annotate", "question_create")
     with transactional(factory, commit=False) as s:
         rid = _section_revs(s)[-1].revision_id
@@ -343,11 +347,11 @@ async def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
     assert "предмет" in repair and rid in repair
     with transactional(factory, commit=False) as s:
         assert s.scalars(select(AssistTurnModel)).one().repairs == 1
-        (approval,) = approval_service.list_approvals(s, pid)["items"]
+        (approval,) = as_json(approval_service.list_approvals(s, pid))["items"]
         assert approval["payload"]["args"]["revision_id"] == rid
 
 
-def test_revision_of_deleted_restricted_document_refused(s: Session, pid: int) -> None:
+def test_revision_of_deleted_restricted_document_refused(s: Session, pid: ProjectId) -> None:
     """Документ был restricted и удалён: найти его нечем — дифф секции закрыт."""
     doc_id = _doc(s, pid, "secret", "setup", "Тайна.")
     doc_service.update_metadata(

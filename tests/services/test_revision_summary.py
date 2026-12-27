@@ -11,6 +11,7 @@ subject of acceptance criterion 2 (and a literal count is asserted too).
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import pytest
 from ulid import ULID
@@ -20,13 +21,16 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel, RevisionModel
 from cod_doc.services import revision_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed_project(session, slug: str) -> int:  # type: ignore[no-untyped-def]
+def _seed_project(session, slug: str) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -37,10 +41,10 @@ def _seed_project(session, slug: str) -> int:  # type: ignore[no-untyped-def]
     return proj.row_id
 
 
-def _add_revision(  # type: ignore[no-untyped-def]
+def _add_revision(
     session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -61,7 +65,7 @@ def _add_revision(  # type: ignore[no-untyped-def]
     )
 
 
-def _seed_summary(session) -> int:  # type: ignore[no-untyped-def]
+def _seed_summary(session) -> ProjectId:
     """Main project feed: 5 revisions spanning 2026-09-20 … 2026-09-26.
 
     Plus one revision of a second project in the same DB for isolation
@@ -126,7 +130,7 @@ def _seed_summary(session) -> int:  # type: ignore[no-untyped-def]
     return project_id
 
 
-def test_summary_by_entity_kind_today(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_summary_by_entity_kind_today(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:
@@ -143,7 +147,7 @@ def test_summary_by_entity_kind_today(session_factory) -> None:  # type: ignore[
     ]
 
 
-def test_summary_by_day_and_author(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_summary_by_day_and_author(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:
@@ -162,7 +166,7 @@ def test_summary_by_day_and_author(session_factory) -> None:  # type: ignore[no-
     ]
 
 
-def test_summary_until_bounds(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_summary_until_bounds(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:
@@ -176,7 +180,7 @@ def test_summary_until_bounds(session_factory) -> None:  # type: ignore[no-untyp
     assert rows == [{"day": "2026-09-25", "n": 2}]
 
 
-def test_summary_total_matches_feed(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_summary_total_matches_feed(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:
@@ -195,7 +199,7 @@ def test_summary_total_matches_feed(session_factory) -> None:  # type: ignore[no
     assert feed_len == 5
 
 
-def test_summary_invalid_group_by_lists_allowed(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_summary_invalid_group_by_lists_allowed(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:
@@ -213,7 +217,7 @@ def test_summary_invalid_group_by_lists_allowed(session_factory) -> None:  # typ
             assert "author" in message
 
 
-def test_list_for_project_until(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_project_until(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_summary(session)
     with transactional(session_factory) as session:

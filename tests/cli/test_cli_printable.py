@@ -13,7 +13,7 @@ def test_printable_escapes_control_chars_and_keeps_cyrillic() -> None:
     assert printable("cod-doc") == "cod-doc"
 
 
-def test_plan_not_found_message_escapes_ansi(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_plan_not_found_message_escapes_ansi(tmp_path) -> None:
     root = tmp_path / "pr"
     root.mkdir()
     runner = CliRunner()

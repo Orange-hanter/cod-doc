@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Engine
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
 def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
@@ -39,7 +41,7 @@ def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
 
 @pytest.mark.parametrize("bad", [None, "1", True])
 def test_scoped_repo_lookups_reject_non_int_project_id(
-    engine_with_schema: Engine, bad: object
+    engine_with_schema: Engine, bad: Any
 ) -> None:
     factory, _ = _seed(engine_with_schema)
     with transactional(factory) as session:
@@ -53,7 +55,7 @@ def test_scoped_repo_lookups_reject_non_int_project_id(
 
 @pytest.mark.parametrize("bad", [0, -1])
 def test_scoped_repo_lookups_reject_non_positive_project_id(
-    engine_with_schema: Engine, bad: int
+    engine_with_schema: Engine, bad: ProjectId
 ) -> None:
     factory, _ = _seed(engine_with_schema)
     with transactional(factory) as session:
@@ -67,7 +69,7 @@ def test_scoped_repo_lookups_reject_non_positive_project_id(
 
 @pytest.mark.parametrize("bad", [None, "", 1])
 def test_scoped_repo_lookups_reject_empty_or_non_str_key(
-    engine_with_schema: Engine, bad: object
+    engine_with_schema: Engine, bad: Any
 ) -> None:
     factory, pids = _seed(engine_with_schema)
     pid = next(iter(pids.values()))

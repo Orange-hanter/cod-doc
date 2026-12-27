@@ -34,21 +34,24 @@ from cod_doc.services import (
     routine_service,
     task_service,
 )
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed(session: Session, root: Path) -> int:
+def _seed(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="oq", title="P", root_path=str(root), config_json={})
     proj.created = now
@@ -99,13 +102,13 @@ def _seed(session: Session, root: Path) -> int:
     return pid
 
 
-def _q(session: Session, pid: int, title: str, **kw: Any) -> str:
+def _q(session: Session, pid: ProjectId, title: str, **kw: Any) -> str:
     return question_service.create(
         session, project_id=pid, title=title, question="?", author=AUTHOR, **kw
     ).question_id
 
 
-def _link(session: Session, pid: int, qid: str, kind: QuestionLinkKind, ref: str) -> None:
+def _link(session: Session, pid: ProjectId, qid: str, kind: QuestionLinkKind, ref: str) -> None:
     question_service.link(
         session,
         project_id=pid,
@@ -122,7 +125,7 @@ def _link(session: Session, pid: int, qid: str, kind: QuestionLinkKind, ref: str
 # --------------------------------------------------------------------------- #
 
 
-def test_context_hints_linked_first_then_urgent_capped(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_context_hints_linked_first_then_urgent_capped(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         on_section = _q(session, pid, "про секцию")
@@ -157,7 +160,7 @@ def test_context_hints_linked_first_then_urgent_capped(factory, tmp_path: Path) 
 # --------------------------------------------------------------------------- #
 
 
-def test_curator_card_lists_broken_links_and_stale_questions(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_curator_card_lists_broken_links_and_stale_questions(factory, tmp_path: Path) -> None:
     master = tmp_path / "MASTER.md"
     master.write_text("# M\n", encoding="utf-8")
     with transactional(factory) as session:
@@ -202,7 +205,7 @@ def test_curator_card_lists_broken_links_and_stale_questions(factory, tmp_path: 
 # --------------------------------------------------------------------------- #
 
 
-def test_linked_questions_include_sections_and_all_statuses(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_linked_questions_include_sections_and_all_statuses(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         a = _q(session, pid, "A")
@@ -223,7 +226,7 @@ def test_linked_questions_include_sections_and_all_statuses(factory, tmp_path: P
     assert other == []
 
 
-def _relate(session: Session, pid: int, qid: str, type_: str, to_ref: str) -> None:
+def _relate(session: Session, pid: ProjectId, qid: str, type_: str, to_ref: str) -> None:
     relation_service.relate(
         session,
         project_id=pid,
@@ -234,12 +237,12 @@ def _relate(session: Session, pid: int, qid: str, type_: str, to_ref: str) -> No
     )
 
 
-def _hints(session: Session, pid: int, kind: str, key: str) -> list[tuple[str, str | None]]:
+def _hints(session: Session, pid: ProjectId, kind: str, key: str) -> list[tuple[str, str | None]]:
     out = context_service.context_get(session, pid, kind, key)
     return [(q["question_id"], q["relation"]) for q in out["hints"]["open_questions"]]
 
 
-def test_graph_edges_reach_context_hints(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_graph_edges_reach_context_hints(factory, tmp_path: Path) -> None:
     """REL-019: вопрос, связанный через ``relate``, виден у задачи, документа и по секции."""
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
@@ -256,7 +259,7 @@ def test_graph_edges_reach_context_hints(factory, tmp_path: Path) -> None:  # ty
         assert _hints(session, pid, "document", "docs/billing") == [(b, "about"), (c, "about")]
 
 
-def test_question_linked_both_ways_is_listed_once(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_question_linked_both_ways_is_listed_once(factory, tmp_path: Path) -> None:
     """Из нескольких рёбер остаётся сильнейшее: блокировка не прячется за ``about``."""
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
@@ -267,7 +270,7 @@ def test_question_linked_both_ways_is_listed_once(factory, tmp_path: Path) -> No
         assert _hints(session, pid, "task", "PAY-001") == [(a, "blocks")]
 
 
-def test_symmetric_graph_edge_reads_as_see_also(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_symmetric_graph_edge_reads_as_see_also(factory, tmp_path: Path) -> None:
     """``relates_to`` хранит концы в порядке uid: вопрос бывает и источником, и целью."""
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
@@ -285,21 +288,23 @@ def test_symmetric_graph_edge_reads_as_see_also(factory, tmp_path: Path) -> None
 # --------------------------------------------------------------------------- #
 
 
-def _curator(session: Session, pid: int, root: Path) -> dict[str, Any]:
+def _curator(session: Session, pid: ProjectId, root: Path) -> dict[str, Any]:
     master = root / "MASTER.md"
     master.write_text("# M\n", encoding="utf-8")
-    return curator_service.next(
-        session,
-        project_id=pid,
-        root_path=root,
-        master_path=master,
-        project_slug="oq",
-        skip_links=True,
-        limit=50,
+    return as_json(
+        curator_service.next(
+            session,
+            project_id=pid,
+            root_path=root,
+            master_path=master,
+            project_slug="oq",
+            skip_links=True,
+            limit=50,
+        )
     )
 
 
-def test_question_links_routine_stamps_broken_links_for_the_curator(  # type: ignore[no-untyped-def]
+def test_question_links_routine_stamps_broken_links_for_the_curator(
     factory, tmp_path: Path
 ) -> None:
     with transactional(factory) as session:
@@ -321,7 +326,7 @@ def test_question_links_routine_stamps_broken_links_for_the_curator(  # type: ig
 
 
 @pytest.mark.parametrize("on_finding", ["create_task", "update_existing_task"])
-def test_question_links_routine_writes_plain_kinds_into_the_task(  # type: ignore[no-untyped-def]
+def test_question_links_routine_writes_plain_kinds_into_the_task(
     factory, tmp_path: Path, on_finding: str
 ) -> None:
     with transactional(factory) as session:
@@ -344,7 +349,7 @@ def test_question_links_routine_writes_plain_kinds_into_the_task(  # type: ignor
     assert "QuestionLinkKind" not in description
 
 
-def test_curator_suggests_resolving_when_every_addressing_task_is_done(  # type: ignore[no-untyped-def]
+def test_curator_suggests_resolving_when_every_addressing_task_is_done(
     factory, tmp_path: Path
 ) -> None:
     with transactional(factory) as session:
@@ -388,7 +393,7 @@ def test_curator_suggests_resolving_when_every_addressing_task_is_done(  # type:
     assert card["meta"]["counts"]["questions_answered"] == 2
 
 
-def test_answered_by_tasks_counts_graph_edges(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_answered_by_tasks_counts_graph_edges(factory, tmp_path: Path) -> None:
     """REL-020: ``addressed_by`` через ``relate`` — и для ответа, и против него."""
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
@@ -418,7 +423,7 @@ def test_answered_by_tasks_counts_graph_edges(factory, tmp_path: Path) -> None: 
     ]
 
 
-def test_list_linked_to_sees_graph_edges(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_list_linked_to_sees_graph_edges(factory, tmp_path: Path) -> None:
     with transactional(factory) as session:
         pid = _seed(session, tmp_path)
         a = _q(session, pid, "граф")

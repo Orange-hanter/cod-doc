@@ -15,8 +15,10 @@ from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def seed_project(session: Session) -> int:
+
+def seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -26,7 +28,7 @@ def seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def seed_plan_with_section(session: Session, project_id: int) -> tuple[int, int]:
+def seed_plan_with_section(session: Session, project_id: ProjectId) -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope="p-plan", created=now, last_updated=now)
     session.add(plan)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, Protocol, TypedDict
 
 # Рантайм-импорт: pydantic разворачивает ``AssistPayload`` в ответах тулов.
 from cod_doc.domain.json_types import JsonObject, JsonValue
@@ -701,6 +701,24 @@ def actor_kind_for_author(author: str | None) -> ActorKind:
     if head in {"system", "mcp"}:
         return ActorKind.SYSTEM
     return ActorKind.HUMAN
+
+
+class HasRowId[RowIdT](Protocol):
+    """Сущность, у которой номер строки появляется при сохранении."""
+
+    @property
+    def row_id(self) -> RowIdT | None: ...
+
+
+def saved_row_id[RowIdT](entity: HasRowId[RowIdT]) -> RowIdT:
+    """Номер строки сохранённой сущности; у несохранённой — ошибка, а не ``None`` дальше по коду.
+
+    ``row_id`` объявлен как ``… | None``, потому что сущность создают до записи. После
+    ``Repository.add``/``get`` номер есть всегда — это место и снимает ``None`` с типа.
+    """
+    if entity.row_id is None:
+        raise ValueError(f"{type(entity).__name__} ещё не сохранена: row_id нет")
+    return entity.row_id
 
 
 @dataclass(slots=True)

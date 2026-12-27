@@ -34,7 +34,7 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
@@ -51,7 +51,7 @@ def _add_project(session, slug: str = "p") -> int:
     return proj.row_id
 
 
-def test_migration_creates_tables_and_indexes(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_tables_and_indexes(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         tables = {
             r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
@@ -68,7 +68,7 @@ def test_migration_creates_tables_and_indexes(engine_with_schema) -> None:  # ty
     } <= indexes
 
 
-def test_revision_chain_for_one_entity(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_chain_for_one_entity(engine_with_schema) -> None:
     """Two revisions for the same task: ULIDs sort by time; parent_revision_id chains them."""
     factory = make_session_factory(engine_with_schema)
 
@@ -123,7 +123,7 @@ def test_revision_chain_for_one_entity(engine_with_schema) -> None:  # type: ign
         assert history[1].commit_sha == "deadbeef"
 
 
-def test_revision_id_is_unique(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revision_id_is_unique(engine_with_schema) -> None:
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)
@@ -159,7 +159,7 @@ def test_revision_id_is_unique(engine_with_schema) -> None:  # type: ignore[no-u
         )
 
 
-def test_cascade_delete_project_drops_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_cascade_delete_project_drops_revisions(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 

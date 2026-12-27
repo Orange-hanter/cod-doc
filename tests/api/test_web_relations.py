@@ -42,7 +42,7 @@ LONELY = [
 
 
 @pytest.fixture
-def client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def client(tmp_path: Path, migrate_db):
     repo = tmp_path / SLUG
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"
@@ -88,7 +88,7 @@ def client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
 
 
 @pytest.mark.parametrize(("path", "ref"), LINKED)
-def test_panel_lists_relations_grouped_with_badge(client, path: str, ref: str) -> None:  # type: ignore[no-untyped-def]
+def test_panel_lists_relations_grouped_with_badge(client, path: str, ref: str) -> None:
     r = client.get(path)
     assert r.status_code == 200
     assert 'id="relations"' in r.text
@@ -103,7 +103,7 @@ def test_panel_lists_relations_grouped_with_badge(client, path: str, ref: str) -
 
 
 @pytest.mark.parametrize("path", LONELY)
-def test_panel_without_relations_shows_empty_state_and_form(client, path: str) -> None:  # type: ignore[no-untyped-def]
+def test_panel_without_relations_shows_empty_state_and_form(client, path: str) -> None:
     r = client.get(path)
     assert r.status_code == 200
     assert "Связей пока нет." in r.text
@@ -111,7 +111,7 @@ def test_panel_without_relations_shows_empty_state_and_form(client, path: str) -
     assert "Добавить связь" in r.text
 
 
-def test_add_relation_form_writes_edge_and_redirects_back(client) -> None:  # type: ignore[no-untyped-def]
+def test_add_relation_form_writes_edge_and_redirects_back(client) -> None:
     r = client.post(
         f"/p/{SLUG}/relations",
         data={
@@ -129,7 +129,7 @@ def test_add_relation_form_writes_edge_and_redirects_back(client) -> None:  # ty
     assert 'title="depends_on">Зависит от' in page
 
 
-def test_add_relation_reports_hint_and_rejects_foreign_back(client) -> None:  # type: ignore[no-untyped-def]
+def test_add_relation_reports_hint_and_rejects_foreign_back(client) -> None:
     bad = client.post(
         f"/p/{SLUG}/relations",
         data={
@@ -159,15 +159,13 @@ def test_add_relation_reports_hint_and_rejects_foreign_back(client) -> None:  # 
     assert evil.status_code == 400
 
 
-def test_sections_of_one_document_collapse_into_one_row(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_sections_of_one_document_collapse_into_one_row(monkeypatch) -> None:
     """Упоминания в разделах одного документа — одна строка документа со списком разделов."""
     from types import SimpleNamespace
 
     from cod_doc.api.web import relations as rel
 
-    monkeypatch.setattr(
-        rel.doc_service, "get", lambda _s, _p, key: SimpleNamespace(title=f"Док {key}")
-    )
+    monkeypatch.setattr(doc_service, "get", lambda _s, _p, key: SimpleNamespace(title=f"Док {key}"))
 
     def row(ref: str, title: str) -> dict[str, object]:
         kind, _, key = ref.partition(":")

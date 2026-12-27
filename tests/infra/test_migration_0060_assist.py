@@ -11,6 +11,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateIndex
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import (
     AssistMessageModel,
     AssistPolicyModel,
@@ -19,6 +20,7 @@ from cod_doc.infra.models import (
 )
 from cod_doc.infra.sql_helpers import is_unique_violation
 from tests._alembic import run_alembic
+from tests._json import as_json
 from tests.infra.test_migration_0049_preserves_data import (
     _counts,
     _down_revision,
@@ -29,6 +31,7 @@ from tests.infra.test_migration_0049_preserves_data import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
 
 _THIS = "0060_assist"
 _PREVIOUS = _down_revision(_THIS)
@@ -55,7 +58,9 @@ def _tables(db_path: Path) -> set[str]:
         engine.dispose()
 
 
-def _session(conn: sqlite3.Connection, pid: int, sid: str, kind: str, ref: str, status: str) -> int:
+def _session(
+    conn: sqlite3.Connection, pid: ProjectId, sid: str, kind: str, ref: str, status: str
+) -> int:
     cur = conn.execute(
         "INSERT INTO assist_session (project_id, session_id, target_kind, target_ref, lens, "
         "status, author, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -81,8 +86,8 @@ def _conn(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def _project_id(conn: sqlite3.Connection) -> int:
-    return int(conn.execute("SELECT row_id FROM project LIMIT 1").fetchone()[0])
+def _project_id(conn: sqlite3.Connection) -> ProjectId:
+    return ProjectId(conn.execute("SELECT row_id FROM project LIMIT 1").fetchone()[0])
 
 
 def _violation(exc: IntegrityError, constraint: str, table: str, cols: tuple[str, ...]) -> bool:
@@ -194,7 +199,7 @@ def test_models_match_migration(upgraded: tuple[Path, dict[str, int]]) -> None:
     try:
         insp = inspect(engine)
         for model in _MODELS:
-            table = model.__table__  # type: ignore[attr-defined]
+            table = as_json(model.__table__)
             cols = {c["name"]: c for c in insp.get_columns(table.name)}
             assert cols.keys() == {c.name for c in table.columns}, table.name
             for col in table.columns:

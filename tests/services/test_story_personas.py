@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Engine
 
+    from cod_doc.services.story_service.personas import SetPersonasPayload
+
 AUTHOR = "human:tester"
 
 
@@ -54,7 +56,7 @@ def w(engine_with_schema: Engine, tmp_path: Path) -> Iterator[W]:
 
 def _set(
     w: W, acted_by: Sequence[str], concerns: Sequence[str] = (), story: str = "US-064"
-) -> dict[str, object]:
+) -> SetPersonasPayload:
     return story_service.set_personas(
         w.s,
         project_id=w.pid,

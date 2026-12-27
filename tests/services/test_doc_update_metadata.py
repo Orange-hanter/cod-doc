@@ -31,8 +31,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session: Session, slug: str = "p", root: str = "/tmp/p") -> int:
+
+def _add_project(session: Session, slug: str = "p", root: str = "/tmp/p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=root, config_json={})
     proj.created = now
@@ -43,7 +45,7 @@ def _add_project(session: Session, slug: str = "p", root: str = "/tmp/p") -> int
 
 
 def _new_doc(
-    session: Session, project_id: int, *, status: DocumentStatus = DocumentStatus.ACTIVE
+    session: Session, project_id: ProjectId, *, status: DocumentStatus = DocumentStatus.ACTIVE
 ) -> Document:
     return docs.create(
         session,
@@ -59,7 +61,7 @@ def _new_doc(
     )
 
 
-def test_update_changes_only_passed_fields_and_leaves_trace(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_changes_only_passed_fields_and_leaves_trace(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -96,7 +98,7 @@ def test_update_changes_only_passed_fields_and_leaves_trace(engine_with_schema) 
         assert len(events) == 1
 
 
-def test_update_without_difference_writes_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_without_difference_writes_nothing(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -113,7 +115,7 @@ def test_update_without_difference_writes_nothing(engine_with_schema) -> None:  
         assert after == before
 
 
-def test_clearing_owner_of_active_document_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_clearing_owner_of_active_document_is_refused(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -126,7 +128,7 @@ def test_clearing_owner_of_active_document_is_refused(engine_with_schema) -> Non
         assert exc.value.code == "FM-002"
 
 
-def test_clearing_owner_of_draft_document_sets_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_clearing_owner_of_draft_document_sets_none(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -138,7 +140,7 @@ def test_clearing_owner_of_draft_document_sets_none(engine_with_schema) -> None:
         assert result.document.owner is None
 
 
-def test_empty_title_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_empty_title_is_refused(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -151,7 +153,7 @@ def test_empty_title_is_refused(engine_with_schema) -> None:  # type: ignore[no-
         assert exc.value.code == "DM-001"
 
 
-def _mcp_tool(monkeypatch, factory, proj_id: int) -> Any:  # type: ignore[no-untyped-def]
+def _mcp_tool(monkeypatch, factory, proj_id: ProjectId) -> Any:
     from cod_doc.mcp.tools import doc_tools
 
     monkeypatch.setattr(doc_tools, "session_factory", lambda project: (factory, None))
@@ -161,7 +163,7 @@ def _mcp_tool(monkeypatch, factory, proj_id: int) -> Any:  # type: ignore[no-unt
     return mcp._tool_manager._tools["doc_update"].fn
 
 
-def test_mcp_doc_update_dry_run_reports_without_writing(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_doc_update_dry_run_reports_without_writing(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -178,7 +180,7 @@ def test_mcp_doc_update_dry_run_reports_without_writing(engine_with_schema, monk
         assert d.title == "Old title"
 
 
-def test_mcp_doc_update_writes_and_maps_validation(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_doc_update_writes_and_maps_validation(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -233,7 +235,7 @@ def test_cli_doc_update_requires_a_field(tmp_path: Path) -> None:
     assert result.exit_code == 1
 
 
-def test_document_of_another_project_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_of_another_project_is_not_found(engine_with_schema) -> None:
     """AFT-024: document_id — row_id на всю hub-БД; чужой проект его не правит."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
@@ -245,7 +247,7 @@ def test_document_of_another_project_is_not_found(engine_with_schema) -> None:  
             docs.update_metadata(s, project_id=other, document_id=doc.row_id, author="t", title="X")
 
 
-def test_lowering_sensitivity_needs_explicit_declassify(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_lowering_sensitivity_needs_explicit_declassify(engine_with_schema) -> None:
     """Понижение грифа снимает редакцию проекций — только с allow_declassify (CLI)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
@@ -280,7 +282,7 @@ def test_lowering_sensitivity_needs_explicit_declassify(engine_with_schema) -> N
         assert lowered.document.sensitivity == Sensitivity.PUBLIC
 
 
-def test_mcp_cannot_lower_sensitivity(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_cannot_lower_sensitivity(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _add_project(s)
@@ -290,7 +292,7 @@ def test_mcp_cannot_lower_sensitivity(engine_with_schema, monkeypatch) -> None: 
         tool(project="p", doc_key="arch/overview", sensitivity="public")
 
 
-def test_preamble_edit_ignores_preexisting_frontmatter_debt(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_preamble_edit_ignores_preexisting_frontmatter_debt(engine_with_schema) -> None:
     """ACTIVE без owner (заведён до гейта) — правка преамбулы не падает на FM-002."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:

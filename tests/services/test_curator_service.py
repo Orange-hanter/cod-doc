@@ -21,6 +21,7 @@ from cod_doc.config import Config
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import curator_service
+from tests._json import as_json
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "curnext"
 
@@ -91,21 +94,23 @@ def curator_session(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[tup
         engine.dispose()
 
 
-def _project_id(session: Session) -> int:
+def _project_id(session: Session) -> ProjectId:
     project = ProjectRepository(session).get_by_slug(_PROJECT)
     assert project is not None and project.row_id is not None
     return project.row_id
 
 
 def _call(session: Session, root: Path, *, limit: int = 10, **kwargs: bool) -> dict:
-    return curator_service.next(
-        session,
-        project_id=_project_id(session),
-        root_path=root,
-        master_path=root / "MASTER.md",
-        limit=limit,
-        project_slug=_PROJECT,
-        **kwargs,
+    return as_json(
+        curator_service.next(
+            session,
+            project_id=_project_id(session),
+            root_path=root,
+            master_path=root / "MASTER.md",
+            limit=limit,
+            project_slug=_PROJECT,
+            **kwargs,
+        )
     )
 
 

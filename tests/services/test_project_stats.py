@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from cod_doc.cli.cmd_project import project as project_group
 from cod_doc.config import Config
 from cod_doc.core.project import Project, Task, TaskStatus
-from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType
+from cod_doc.domain.entities import Plan, PlanSection, Priority, TaskType, saved_row_id
 from cod_doc.infra.db import db_for_entry, transactional
 from cod_doc.infra.models import AgentRunModel
 from cod_doc.infra.repositories import (
@@ -57,7 +57,7 @@ def _seed_db_tasks(entry, *, n_todo: int, n_done: int) -> None:
             session.flush()
             section = PlanSectionRepository(session).add(
                 PlanSection(
-                    plan_id=plan.row_id,
+                    plan_id=saved_row_id(plan),
                     letter="A",
                     title="Stats",
                     slug="stats",
