@@ -94,7 +94,12 @@ _BUILTIN_AFTER: Final[tuple[tuple[str, str, int], ...]] = (
         rf"|[^\s,;\"']{{{_MIN_SECRET_LEN},}}))",
         re.IGNORECASE,
     ),
-    ("dsn_password", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:(?P<secret>[^\s/]+)@", re.IGNORECASE),
+    # Имя схемы ограничено по той же причине: `a.a.a…` без `://` перебиралось квадратично.
+    (
+        "dsn_password",
+        r"\b[a-z][a-z0-9+.-]{0,30}://[^\s:/@]+:(?P<secret>[^\s/]+)@",
+        re.IGNORECASE,
+    ),
 )
 _PLACEHOLDER_RE: Final = re.compile(
     r"<.*>|\$\{.*\}|\{\{.*\}\}|none|null|true|false", re.IGNORECASE | re.DOTALL
