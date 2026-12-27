@@ -277,6 +277,19 @@ def mask(policy: PrivacyPolicy, text: str) -> MaskResult:
     return MaskResult(text, hits)
 
 
+def cut(policy: PrivacyPolicy, text: str, limit: int) -> str:
+    """Начало текста для промпта. Маска — до обрезки: разрезанный секрет выражение не узнает.
+
+    Текст, который входит целиком, не меняется: его замаскирует отправка.
+    """
+    return text if len(text) <= limit else mask(policy, text).text[:limit]
+
+
+def count_masked(text: str) -> int:
+    """Сколько мест в тексте закрыто маской, в том числе ещё до обрезки (``cut``)."""
+    return text.count(_MASKED_PREFIX)
+
+
 def _mask_any(policy: PrivacyPolicy, value: object) -> tuple[object, int]:
     if isinstance(value, str):
         res = mask(policy, value)

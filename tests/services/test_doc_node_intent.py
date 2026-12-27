@@ -55,6 +55,7 @@ def _doc(
     doc_key: str,
     node_key: str,
     sensitivity: str = "internal",
+    preamble: str = "тело документа",
 ) -> None:
     now = datetime.now(UTC)
     session.add(
@@ -65,7 +66,7 @@ def _doc(
             type=DocumentType.GUIDE.value,
             status=DocumentStatus.ACTIVE.value,
             title=doc_key,
-            preamble="тело документа",
+            preamble=preamble,
             created=now,
             last_updated=now,
         )
@@ -527,3 +528,18 @@ def test_section_of_closed_documents_is_neither_asked_nor_healed(
 
 def _payloads(session: Session, project_id: ProjectId) -> list[dict]:
     return [f["payload"] for f in _open_ai_findings(session, project_id)]
+
+
+def test_secret_on_the_cut_does_not_reach_the_prompt(session_factory) -> None:
+    """DEBT-101: преамбула обрезается после маски, начало секрета не остаётся."""
+    head = "аб " * 60 + "ключ "
+    assert len(head) < 200 < len(head) + 20
+    with transactional(session_factory) as session:
+        pid = _seed_project(session)
+        tree.init_tree(session, project_id=pid, author="human:test")
+        _doc(session, pid, "docs/OPEN", "vision", preamble=f"{head}{'AKIA' + 'Q' * 16} хвост")
+
+        prompt = intent.build_prompt(intent.collect_sections(session, pid, load_policy(None)))
+
+    assert "ключ [masked:" in prompt
+    assert "AKIA" not in prompt

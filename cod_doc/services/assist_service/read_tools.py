@@ -363,7 +363,7 @@ def _shape(ctx: ReadContext, tool: str, args: JsonMapping, d: _Draft) -> ReadRes
         refs,
         max(1, len(text) // _CHARS_PER_TOKEN) if text else 0,
         truncated=truncated,
-        masked=m.hits,
+        masked=llm_privacy.count_masked(m.text),
         refused_count=d.refused_count,
         sources=tuple(
             dict.fromkeys(d.sources if d.sources is not None else (r for _, r in d.refs))
@@ -425,6 +425,7 @@ def _ctx_search(ctx: ReadContext, a: _CtxSearchArgs) -> _Draft:
         query=a.query,
         scope=a.scope,
         limit=a.limit,
+        clean=lens_context.masker(ctx.policy),
     )
     hits = [(kind, h) for kind, hs in res["by_kind"].items() for h in hs]
     blocked = _blocked_docs(ctx, [h["ref"] for kind, h in hits if kind == "doc"])

@@ -39,7 +39,7 @@ from cod_doc.domain.entities import (
     Priority,
     UserStoryStatus,
 )
-from cod_doc.services import ai_generate, doc_privacy, persona_lookup, trace_service
+from cod_doc.services import ai_generate, doc_privacy, llm_privacy, persona_lookup, trace_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
 from cod_doc.services.ai_text import AIBackendError
@@ -1028,7 +1028,7 @@ def stories_coverage_analyze(
     for d in docs_svc.list_for_project(session, project_db_id):
         if doc_privacy.refusal(d.doc_key, d.sensitivity, policy):
             continue
-        preamble = (d.preamble or "")[:120].replace("\n", " ")
+        preamble = llm_privacy.cut(policy, d.preamble or "", 120).replace("\n", " ")
         inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")
     inventory = "\n".join(inventory_lines) or "(no documents)"
 

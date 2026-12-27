@@ -234,10 +234,19 @@ def test_masks_stay_linear_on_a_whole_file(unit: str) -> None:
     import time
 
     policy = lp.load_policy(None)
-    text = unit * (100_000 // len(unit))
-    start = time.perf_counter()
-    lp.mask(policy, text)
-    assert time.perf_counter() - start < 3.0
+
+    def cost(size: int) -> float:
+        text = unit * (size // len(unit))
+        runs = []
+        for _ in range(3):
+            start = time.process_time()
+            lp.mask(policy, text)
+            runs.append(time.process_time() - start)
+        return min(runs)
+
+    # Рост, а не секунды: предел по часам падал на загруженной машине. Текст длиннее вчетверо:
+    # линейный перебор — ×4, квадратичный — ×16.
+    assert cost(40_000) < 8 * cost(10_000)
 
 
 def test_dsn_password_is_masked_for_a_compound_scheme() -> None:

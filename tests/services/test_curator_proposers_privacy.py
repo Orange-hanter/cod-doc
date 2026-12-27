@@ -146,3 +146,21 @@ def test_restricted_candidate_is_not_offered(project, label) -> None:
 
     assert model.prompts == []
     assert stats.reported == [{"kind": "link", "ref": "alpha#setup", "reason": "нет кандидатов"}]
+
+
+@pytest.mark.parametrize("ignore", [None, ()])
+def test_secret_on_the_cut_does_not_reach_the_prompt(project, ignore) -> None:
+    """DEBT-101: секция обрезается после маски, начало секрета не остаётся."""
+    wall = f"{'AKIA' + 'Q' * 16} " * 200
+    with transactional(project) as session:
+        done = session.execute(
+            text("UPDATE section SET body = body || :w WHERE anchor = 'setup'"), {"w": f" {wall}"}
+        )
+        assert as_json(done).rowcount == 1
+    model = FakeModel()
+
+    _run(project, model, ignore)
+
+    (prompt,) = model.prompts
+    assert "[masked:" in prompt
+    assert "AKIA" not in prompt
