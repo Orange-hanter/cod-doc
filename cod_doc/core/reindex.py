@@ -21,6 +21,7 @@ from cod_doc.core.embeddings.settings import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from chromadb import Collection
@@ -44,6 +45,8 @@ class ReindexResult(TypedDict):
     """Итог переиндексации: сколько записали, что сломалось, сколько стоило."""
 
     indexed: int
+    closed: int
+    removed: int
     errors: list[str]
     cost_usd: str
 
@@ -220,34 +223,53 @@ def reindex_project(
     chroma_path: str,
     settings: EmbeddingSettings,
     *,
-    single_file: Path | None = None,
+    refuse: Callable[[Path], str | None],
+    clean: Callable[[str], str],
 ) -> ReindexResult:
     """
     Проиндексировать файлы проекта в ChromaDB.
 
     В отличие от поиска, здесь ошибки эмбеддера **не глушатся**: явная
     переиндексация, молча записавшая ноль документов, — худший исход.
+
+    ``refuse`` — почему файл нельзя отдать модели (``None`` — можно), ``clean`` — маска
+    секретов. Оба обязательны и действуют при любом бэкенде: эмбеддер бывает внешним, а
+    начало текста индекс отдаёт в выдачу поиска (DEBT-103).
+
+    Записи проекта, которых в этом прогоне нет, удаляются до отправки новых: так из уже
+    построенного индекса уходят файлы, закрытые позже, а с ними — удалённые с диска. Файл,
+    который не удалось проверить или прочитать, тоже: закрыт ли он, неизвестно, а прежняя
+    запись могла быть без маски. Он назван в ``errors`` и вернётся следующим прогоном.
     """
     collection = get_collection(chroma_path, settings)
-    files = [single_file] if single_file else _collect_files(repo_root)
     indexed = 0
+    closed = 0
     errors: list[str] = []
 
     batch_ids: list[str] = []
     batch_docs: list[str] = []
     batch_metas: list[Metadata] = []
 
-    for f in files:
+    for f in _collect_files(repo_root):
+        vid = _sanitize_id(f, repo_root)
         try:
-            content = f.read_text(encoding="utf-8", errors="replace")[:CHUNK_SIZE]
+            if refuse(f) is not None:
+                closed += 1
+                continue
+            # Маска до обрезки: начало разрезанного секрета выражение не узнает.
+            content = clean(f.read_text(encoding="utf-8", errors="replace"))[:CHUNK_SIZE]
             h = _calc_hash(f)
-            vid = _sanitize_id(f, repo_root)
             rel = str(f.relative_to(repo_root))
             batch_ids.append(vid)
             batch_docs.append(content)
             batch_metas.append({"path": rel, "hash": h, "project": str(repo_root)})
         except Exception as e:
             errors.append(f"{f}: {e}")
+
+    known = collection.get(where={"project": str(repo_root)}, include=[])["ids"]
+    stale = sorted(set(known) - set(batch_ids))
+    for i in range(0, len(stale), UPSERT_BATCH_SIZE):
+        collection.delete(ids=stale[i : i + UPSERT_BATCH_SIZE])
 
     for i in range(0, len(batch_ids), UPSERT_BATCH_SIZE):
         try:
@@ -262,7 +284,13 @@ def reindex_project(
         logger.debug(f"Upserted {indexed}/{len(batch_ids)}")
 
     cost = getattr(collection._embedding_function, "consumed_cost_usd", Decimal(0))
-    return {"indexed": indexed, "errors": errors, "cost_usd": str(cost)}
+    return {
+        "indexed": indexed,
+        "closed": closed,
+        "removed": len(stale),
+        "errors": errors,
+        "cost_usd": str(cost),
+    }
 
 
 def search_documents(

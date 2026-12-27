@@ -23,7 +23,15 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.ids import ProjectId
 
-__all__ = ["OPEN_SENSITIVITIES", "DocRefusal", "closed_keys", "file_gate", "policy_for", "refusal"]
+__all__ = [
+    "OPEN_SENSITIVITIES",
+    "DocRefusal",
+    "closed_keys",
+    "embed_refusal",
+    "file_gate",
+    "policy_for",
+    "refusal",
+]
 
 #: Метки, с которыми документ можно отдать модели; незнакомая — закрыта, как restricted.
 #: Перечень, а не «все, кроме restricted»: новая метка закрыта, пока её сюда не впишут.
@@ -52,6 +60,34 @@ def refusal(
     if policy is not None and llm_privacy.is_ignored(policy, f"document:{doc_key}"):
         return "llm-ignore"
     return None if sensitivity in OPEN_SENSITIVITIES else "restricted"
+
+
+def _names(root: Path, file: Path) -> list[str] | None:
+    """Пути файла от корня: свой и конца символьной ссылки; ``None`` — файл вне корня."""
+    target = file.resolve()
+    if not (file.is_relative_to(root) and target.is_relative_to(root)):
+        return None
+    return sorted({p.relative_to(root).as_posix() for p in (file, target)})
+
+
+def embed_refusal(
+    session: Session, doc: DocumentModel, policy: llm_privacy.PrivacyPolicy
+) -> DocRefusal | None:
+    """Почему текст документа не идёт эмбеддеру: ``refusal`` и правило на путь его файла.
+
+    Файл под таким правилом не индексируется (``file_gate``); без этой проверки тот же
+    текст ушёл бы эмбеддеру запросом — из базы. Метка берётся из базы, а не из файла:
+    отправляется текст базы, и правка файла до импорта к нему не относится.
+    """
+    if why := refusal(doc.doc_key, doc.sensitivity, policy):
+        return why
+    if not doc.path:
+        return None  # документ без файла: правила путей к нему не относятся
+    root = project_root.of(session, doc.project_id)
+    names = [doc.path] if root is None else _names(root, root / doc.path)
+    if names is None or any(llm_privacy.is_path_ignored(policy, n) for n in names):
+        return "llm-ignore"
+    return None
 
 
 def closed_keys(
@@ -98,10 +134,10 @@ def file_gate(
     files = import_service.ProjectFiles(session, project_id, root)
 
     def _refusal(file: Path) -> DocRefusal | None:
-        target = file.resolve()
-        if not (file.is_relative_to(root) and target.is_relative_to(root)):
+        names = _names(root, file)
+        if names is None:
             return "llm-ignore"  # вне корня правила не проверить — тот же отказ, что у is_ignored
-        for name in sorted({p.relative_to(root).as_posix() for p in (file, target)}):
+        for name in names:
             if llm_privacy.is_path_ignored(policy, name):
                 return "llm-ignore"
             # Файл ещё не импортирован — правило `doc:` сверяется с его будущим ключом.
@@ -112,6 +148,6 @@ def file_gate(
                 if why := refusal(key, label, policy):
                     return why
         # Метка в самом файле: он не импортирован или правлен после импорта.
-        return None if _frontmatter_label(target) in OPEN_SENSITIVITIES else "restricted"
+        return None if _frontmatter_label(file) in OPEN_SENSITIVITIES else "restricted"
 
     return _refusal

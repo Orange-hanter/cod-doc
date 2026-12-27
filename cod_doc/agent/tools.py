@@ -383,8 +383,12 @@ class ToolExecutor:
         if not self.chroma_path:
             return {"error": "ChromaDB не настроен. Укажите chroma_path в конфиге."}
         try:
+            from cod_doc.config import Config
+            from cod_doc.services import llm_privacy
+
+            masks = llm_privacy.load_policy(None, extra_mask=Config.load().privacy.mask)
             hits = _search_docs(
-                query=query,
+                query=llm_privacy.mask(masks, query).text,  # запрос уходит эмбеддеру
                 chroma_path=self.chroma_path,
                 settings=self.embedding,
                 project_root=str(self.root),
@@ -400,7 +404,21 @@ class ToolExecutor:
         if not self.chroma_path:
             return {"error": "ChromaDB не настроен. Укажите chroma_path в конфиге."}
         try:
-            return reindex_project(self.root, self.chroma_path, settings=self.embedding)
+            from cod_doc.config import Config
+            from cod_doc.infra.db import transactional
+            from cod_doc.services import doc_privacy, llm_privacy
+
+            # Без проекта в БД метки документов не узнать: ошибка, а не индексация без правил.
+            with transactional(self._make_db_session(), commit=False) as session:
+                project_id = self._project_db_id(session)
+                policy = doc_privacy.policy_for(session, project_id, Config.load())
+                return reindex_project(
+                    self.root,
+                    self.chroma_path,
+                    settings=self.embedding,
+                    refuse=doc_privacy.file_gate(session, project_id, self.root, policy),
+                    clean=llm_privacy.masker(policy),
+                )
         except ImportError as e:
             return {"error": str(e)}
         except Exception as e:

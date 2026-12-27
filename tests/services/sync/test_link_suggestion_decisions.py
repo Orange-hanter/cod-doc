@@ -12,12 +12,12 @@ Acceptance: «link_suggestion.state ≠ pending уезжает по ключу (
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import select
 
+from cod_doc.config import Config
 from cod_doc.infra import sync_registry as reg
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import SectionModel, SyncOpModel
@@ -30,7 +30,6 @@ from tests.services.sync import _replicas as r
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cod_doc.config import Config
     from cod_doc.infra.remote.file import FileRemote
 
 SOURCE = "source"
@@ -57,8 +56,7 @@ def chroma(monkeypatch: pytest.MonkeyPatch) -> Config:
 
     monkeypatch.setattr(reindex, "get_collection", lambda *_a, **_k: _Collection())
     monkeypatch.setattr(embeddings, "settings_from_config", lambda _cfg: None)
-    config: Any = SimpleNamespace(chroma_path="unused")
-    return config
+    return Config(chroma_path="unused")
 
 
 @pytest.fixture

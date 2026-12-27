@@ -40,6 +40,7 @@ log = logging.getLogger("cod_doc.services.link_service.semantic")
 
 DEFAULT_THRESHOLD = 0.78
 DEFAULT_K = 20  # candidates from ChromaDB
+_QUERY_CHARS = 4096  # section text sent to the embedder
 DEFAULT_TOP_N = 5  # suggestions stored per section
 #: Автор автопринятия ``apply_above``: решение принимает порог, а не человек.
 AUTO_ACCEPT_AUTHOR = "system:link-suggest"
@@ -226,7 +227,8 @@ def suggest_for_section(
     """Generate semantic link suggestions for one section.
 
     Секция документа чужого проекта — пустой результат, ничего не пишется
-    (AFT-024): ``section_id`` сквозной на всю hub-БД.
+    (AFT-024): ``section_id`` сквозной на всю hub-БД. Секция документа, закрытого от
+    модели, — тоже: искать по ней значит отдать её текст эмбеддеру.
 
     Returns a list of suggestion dicts (regardless of *dry_run*).
     When *dry_run* is False, suggestions are upserted into ``link_suggestion``.
@@ -235,6 +237,7 @@ def suggest_for_section(
     from cod_doc.core import reindex as _reindex
     from cod_doc.core.embeddings import settings_from_config
     from cod_doc.infra.models.documents import DocumentModel, SectionModel
+    from cod_doc.services import doc_privacy, llm_privacy
 
     # 1. Load section body
     sec = session.get(SectionModel, section_id)
@@ -245,6 +248,13 @@ def suggest_for_section(
     doc = session.get(DocumentModel, sec.document_id)
     if doc is None or doc.project_id != project_id:
         return []
+
+    # Текст секции уходит эмбеддеру: закрытый документ не идёт, секреты — под маской,
+    # и маска до обрезки (DEBT-103).
+    policy = doc_privacy.policy_for(session, project_id, config)
+    if doc_privacy.embed_refusal(session, doc, policy):
+        return []
+    query = llm_privacy.mask(policy, sec.body).text[:_QUERY_CHARS]
 
     # 2. Query ChromaDB
     try:
@@ -258,7 +268,7 @@ def suggest_for_section(
             )
             return []
         results = collection.query(
-            query_texts=[sec.body[:4096]],
+            query_texts=[query],
             n_results=min(k, max(1, collection.count())),
             include=["documents", "metadatas", "distances"],
         )

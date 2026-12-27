@@ -325,7 +325,7 @@ def gated_context_get(
     """
     data = context_service.context_get(
         session, project_id, kind, key, depth=depth, token_budget=token_budget,
-        clean=masker(policy),
+        clean=llm_privacy.masker(policy),
     )  # fmt: skip
     if kind == "module" and "spec_sections" in data["core"]:
         spec = session.scalar(
@@ -1163,11 +1163,6 @@ def _queue_cand(
     )  # fmt: skip
 
 
-def masker(policy: llm_privacy.PrivacyPolicy) -> Callable[[str], str]:
-    """Маска для сервисов, которые режут текст сами: ``context_get`` и ``search``."""
-    return lambda text: llm_privacy.mask(policy, text).text
-
-
 def _search_cand(
     session: Session, project_id: ProjectId, policy: llm_privacy.PrivacyPolicy, utterance: str
 ) -> _Cand | None:
@@ -1178,7 +1173,7 @@ def _search_cand(
             project_id=project_id,
             query=utterance,
             limit=PROJECT_HITS,
-            clean=masker(policy),
+            clean=llm_privacy.masker(policy),
         )
     except search_service.SearchIndexMissing:
         return None
