@@ -84,6 +84,7 @@ READER_TOOLS: Final = frozenset(
         "queue_list",
         "relation_types",
         "relations",
+        "release_list",
         "revision_get",
         "revision_list",
         "revision_summary",

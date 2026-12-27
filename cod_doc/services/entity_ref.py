@@ -22,6 +22,7 @@
 | finding | `finding_uid` (отпечаток не годится: уникален только внутри источника) |
 | module | `module_id` |
 | persona | `key` |
+| release | `version` |
 | code, url | не строки БД: `ValueError` |
 
 Закреплённый провизорный ID ищется только по текущему ключу: алиасы
@@ -46,6 +47,7 @@ from cod_doc.infra.models import (
     PersonaModel,
     PlanModel,
     PlanSectionModel,
+    ReleaseModel,
     ScenarioModel,
     SectionModel,
     StoryAcceptanceModel,
@@ -91,6 +93,7 @@ def _plain(
         | ModuleModel
         | DocumentModel
         | PersonaModel
+        | ReleaseModel
     ],
     key: InstrumentedAttribute[str],
     title: InstrumentedAttribute[str],
@@ -112,6 +115,7 @@ _PLAIN: dict[RefKind, _PlainKind] = {
     RefKind.MODULE: _plain(ModuleModel, ModuleModel.module_id, ModuleModel.name),
     RefKind.DOCUMENT: _plain(DocumentModel, DocumentModel.doc_key, DocumentModel.title),
     RefKind.PERSONA: _plain(PersonaModel, PersonaModel.key, PersonaModel.title),
+    RefKind.RELEASE: _plain(ReleaseModel, ReleaseModel.version, ReleaseModel.version),
 }
 
 
