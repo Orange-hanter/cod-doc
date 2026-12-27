@@ -14,7 +14,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy import or_, select
@@ -37,7 +36,6 @@ from cod_doc.infra.models import (
     DependencyModel,
     DocumentModel,
     FindingModel,
-    ProjectModel,
     SectionModel,
     TaskModel,
 )
@@ -45,6 +43,7 @@ from cod_doc.services import (
     adr_service,
     link_service,
     plan_service,
+    project_root,
     projection_service,
     question_service,
     relation_service,
@@ -249,13 +248,11 @@ class _DocumentFacts:
 
 
 def is_drifted(session: Session, doc: DocumentModel) -> bool:
-    project = session.get(ProjectModel, doc.project_id)
-    if project is None:
+    root = project_root.of(session, doc.project_id)
+    if root is None:
         return False
     try:
-        report = projection_service.detect_drift(
-            session, doc.row_id, root_path=Path(project.root_path)
-        )
+        report = projection_service.detect_drift(session, doc.row_id, root_path=root)
     except ValueError, OSError:  # нет корня или небезопасный путь — судить не о чем
         return False
     return report.status in _DRIFTED

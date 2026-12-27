@@ -15,7 +15,6 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, TypedDict, cast
 from urllib.parse import parse_qsl
 
@@ -52,6 +51,7 @@ from cod_doc.services import (
     link_service,
     llm_privacy,
     plan_service,
+    project_root,
     question_service,
     relation_service,
     revision_service,
@@ -66,6 +66,7 @@ from .gaps import find_section, is_drifted, plan_facts, story_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -1103,7 +1104,10 @@ def _master_cand(
     if not path.is_relative_to(root.resolve()):
         return None
     # Симлинк: гейтится и файл, который прочтётся, и документ по его пути.
-    refs += file_refs(session, project_id, path.relative_to(root.resolve()).as_posix())
+    real = path.relative_to(root.resolve())
+    if project_root.is_service_file(real):
+        return None
+    refs += file_refs(session, project_id, real.as_posix())
     if not _open(session, project_id, refs, policy):
         return None
     try:
@@ -1182,10 +1186,9 @@ def _project_cands(
     policy: llm_privacy.PrivacyPolicy,
     utterance: str | None,
 ) -> list[_Cand]:
-    project = session.get(ProjectModel, project_id)
-    assert project is not None
+    root = project_root.of(session, project_id)
     found = [
-        _master_cand(session, project_id, Path(project.root_path).expanduser(), policy),
+        _master_cand(session, project_id, root, policy) if root is not None else None,
         _queue_cand(session, project_id, policy),
         _search_cand(session, project_id, policy, utterance)
         if utterance and utterance.strip()

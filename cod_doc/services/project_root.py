@@ -51,6 +51,14 @@ def has_checkout(root: Path) -> bool:
     return (root / ".git").exists()
 
 
+def is_service_file(rel: Path) -> bool:
+    """Не исходник: внутренности git и cod-doc, файлы окружения с секретами (не образцы)."""
+    parts = [p.casefold() for p in rel.parts]
+    return any(p in {".git", ".cod-doc"} for p in parts) or any(
+        p.startswith(".env") and not p.endswith((".example", ".sample", ".template")) for p in parts
+    )
+
+
 def file_state(project: ProjectModel, rel_path: str) -> bool | None:
     """Есть ли файл в проекте; ``None`` — его не видно, но и рабочей копии нет (COR-013).
 
