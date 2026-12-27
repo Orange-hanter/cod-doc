@@ -69,9 +69,12 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 __all__ = [
+    "NOWHERE",
+    "Place",
     "RoadmapCycleError",
     "build",
     "forecast",
+    "places",
     "sequence",
     "task_order",
     "throughput",
@@ -658,6 +661,33 @@ def forecast(
         seed=seed,
         unit=queue.unit,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """Место открытой задачи в очереди и её прогноз; без даты — обе ``None``."""
+
+    position: int
+    queue_from: date | None
+    p50: date | None
+    p85: date | None
+
+
+#: Задача вне очереди: закрыта, или очередь не построилась.
+NOWHERE: Final = Place(position=-1, queue_from=None, p50=None, p85=None)
+
+
+def places(roadmap: Roadmap) -> dict[str, Place]:
+    """Очередь доходит до задачи тогда, когда закрыта предыдущая."""
+    out: dict[str, Place] = {}
+    reached = roadmap.forecast.asof
+    dates = {row.task_id: row for row in roadmap.forecast.rows}
+    for row in roadmap.queue.rows:
+        when = dates[row.task_id]
+        begins = reached if when.p50 is not None else None
+        out[row.task_id] = Place(row.position, begins, when.p50, when.p85)
+        reached = when.p50 or reached
+    return out
 
 
 def build(

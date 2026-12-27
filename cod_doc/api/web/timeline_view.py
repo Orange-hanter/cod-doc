@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.api.web.relations import safe_url
-from cod_doc.services.timeline_service import latest_forecast
+from cod_doc.services.timeline_service import against_plan, latest_forecast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -31,6 +31,7 @@ class TaskView(TypedDict):
     w: list[list[int]]  # отрезки работы, секунды эпохи
     e: int | None  # закрыта
     p: list[int | None] | None  # прогноз: очередь дошла, p50, p85 (None — за горизонтом)
+    b: list[int] | None  # план из снимка прогноза: начало, p50
 
 
 class GroupView(TypedDict):
@@ -46,6 +47,9 @@ class GroupView(TypedDict):
     started: str | None
     closed: str | None
     p50: str | None
+    #: План из снимка прогноза и сдвиг от него в днях.
+    planned: str | None
+    shift: int | None
     tasks: list[TaskView]
 
 
@@ -78,6 +82,8 @@ class TimelineView(TypedDict):
     #: По возрастанию даты — в порядке шкалы.
     releases: list[ReleaseView]
     milestones: list[MilestoneView]
+    #: Есть хоть один план из снимка: без него экран о плане молчит.
+    planned: bool
 
 
 _SECONDS_PER_HOUR = 3600
@@ -100,6 +106,7 @@ def _day_end(value: str) -> int:
 
 def _task(task: TimelineTaskPayload, now: int) -> TaskView:
     begins, p50, p85 = task["queue_from"], task["p50"], task["p85"]
+    planned = task["planned"]
     forecast: list[int | None] | None = None
     if begins is not None and p50 is not None:
         end = _day_end(p50)
@@ -111,6 +118,7 @@ def _task(task: TimelineTaskPayload, now: int) -> TaskView:
         "w": [[_epoch(span["start"]), _epoch(span["end"])] for span in task["work"]],
         "e": _epoch(task["completed_at"]) if task["completed_at"] else None,
         "p": forecast,
+        "b": [_day_start(planned["start"]), _day_end(planned["p50"])] if planned else None,
     }
 
 
@@ -130,6 +138,7 @@ def _group(
     views = [_task(task, now) for task in tasks]
     spans = [span for view in views for span in view["w"]]
     done = sum(task["status"] == "done" for task in tasks)
+    planned, shift = against_plan(tasks)
     return {
         "key": key,
         "label": label,
@@ -142,8 +151,14 @@ def _group(
         "started": _date(min((start for start, _end in spans), default=None)),
         "closed": _date(max((v["e"] for v in views if v["e"] is not None), default=None)),
         "p50": latest_forecast(tasks, "p50"),
+        "planned": planned["p50"] if planned else None,
+        "shift": shift,
         "tasks": views,
     }
+
+
+def _has_plan(timeline: TimelinePayload) -> bool:
+    return any(task["planned"] for plan in timeline["plans"] for task in plan.get("tasks", []))
 
 
 def _milestones(timeline: TimelinePayload) -> list[MilestoneView]:
@@ -202,6 +217,7 @@ def plan_groups(
         ],
         "releases": _releases(timeline),
         "milestones": _milestones(timeline),
+        "planned": _has_plan(timeline),
     }
 
 
@@ -222,4 +238,5 @@ def section_groups(
         "groups": groups,
         "releases": _releases(timeline),
         "milestones": _milestones(timeline),
+        "planned": _has_plan(timeline),
     }

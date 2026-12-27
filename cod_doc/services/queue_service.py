@@ -43,7 +43,9 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.services import activity_service
+from cod_doc.services.doc_events import publish
 from cod_doc.services.plan_service import STREAM_SCOPE
+from cod_doc.services.queue_events import QueueReordered
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -471,6 +473,7 @@ def move(
         activity_payload=fields,
         activity_summary=f"Queue: {kind}:{ref} {old_index + 1} → {moved + 1}",
     )
+    publish(QueueReordered(session, project_id))
     return _item(entries, moved)
 
 
