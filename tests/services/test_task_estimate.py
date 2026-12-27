@@ -17,6 +17,7 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 
 from cod_doc.cli import main
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, RevisionModel, TaskModel
 from cod_doc.services import task_service
@@ -28,11 +29,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "agent:dakh/claude-code"
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -63,7 +66,7 @@ def _state(sf: sessionmaker[Session]) -> tuple[float | None, int, int]:
         )
 
 
-def _set(sf: sessionmaker[Session], pid: int, hours: float | None) -> float | None:
+def _set(sf: sessionmaker[Session], pid: ProjectId, hours: float | None) -> float | None:
     with transactional(sf) as s:
         t = task_service.set_estimate(
             s, project_id=pid, task_id="CO-001", person_hours=hours, author=AUTHOR
@@ -71,18 +74,18 @@ def _set(sf: sessionmaker[Session], pid: int, hours: float | None) -> float | No
         return t.estimate_person_hours
 
 
-def test_set_writes_revision_and_event(sf: sessionmaker[Session], pid: int) -> None:
+def test_set_writes_revision_and_event(sf: sessionmaker[Session], pid: ProjectId) -> None:
     assert _set(sf, pid, 6.0) == 6.0
     assert _state(sf) == (6.0, 1, 1)
 
 
-def test_same_value_is_noop(sf: sessionmaker[Session], pid: int) -> None:
+def test_same_value_is_noop(sf: sessionmaker[Session], pid: ProjectId) -> None:
     _set(sf, pid, 6.0)
     _set(sf, pid, 6.0)
     assert _state(sf) == (6.0, 1, 1)
 
 
-def test_none_clears(sf: sessionmaker[Session], pid: int) -> None:
+def test_none_clears(sf: sessionmaker[Session], pid: ProjectId) -> None:
     _set(sf, pid, 6.0)
     assert _set(sf, pid, None) is None
     assert _state(sf) == (None, 2, 2)
@@ -90,7 +93,7 @@ def test_none_clears(sf: sessionmaker[Session], pid: int) -> None:
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, math.inf, math.nan, True, "5"])
 def test_non_positive_is_refused_without_write(
-    sf: sessionmaker[Session], pid: int, bad: float
+    sf: sessionmaker[Session], pid: ProjectId, bad: float
 ) -> None:
     """C-20: ≤ 0 (и не число) — ошибка без записи."""
     with pytest.raises(ValueError, match="positive"):
@@ -99,7 +102,7 @@ def test_non_positive_is_refused_without_write(
 
 
 def test_mcp_task_set_estimate(
-    monkeypatch: pytest.MonkeyPatch, sf: sessionmaker[Session], pid: int
+    monkeypatch: pytest.MonkeyPatch, sf: sessionmaker[Session], pid: ProjectId
 ) -> None:
     from cod_doc.mcp.tools import task_tools
 

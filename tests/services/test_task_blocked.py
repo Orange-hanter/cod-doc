@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cod_doc.domain.entities import EntityKind, Priority, TaskStatus, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import revision_service as rev
@@ -21,9 +22,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.entities import Task
+    from cod_doc.domain.ids import ProjectId
 
 
-def _seed(session: Session) -> tuple[int, int, int]:
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -39,7 +41,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
     return proj.row_id, plan.row_id, sec.row_id
 
 
-def _make(session: Session, p: int, pl: int, s: int, tid: str) -> None:
+def _make(session: Session, p: ProjectId, pl: int, s: int, tid: str) -> None:
     task_service.create(
         session,
         project_id=p,
@@ -53,7 +55,7 @@ def _make(session: Session, p: int, pl: int, s: int, tid: str) -> None:
     )
 
 
-def test_create_with_blocked_reason_persists_field(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_with_blocked_reason_persists_field(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -74,7 +76,7 @@ def test_create_with_blocked_reason_persists_field(engine_with_schema) -> None: 
         assert t.blocked_reason == "waiting on legal review"
 
 
-def test_create_default_blocked_reason_is_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_default_blocked_reason_is_none(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -84,7 +86,7 @@ def test_create_default_blocked_reason_is_none(engine_with_schema) -> None:  # t
         assert t.blocked_reason is None
 
 
-def test_set_blocker_stores_reason_and_writes_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_blocker_stores_reason_and_writes_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -111,7 +113,7 @@ def test_set_blocker_stores_reason_and_writes_revision(engine_with_schema) -> No
         assert "waiting on stakeholder X" in last.diff
 
 
-def test_set_blocker_rejects_empty_reason(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_set_blocker_rejects_empty_reason(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -127,7 +129,7 @@ def test_set_blocker_rejects_empty_reason(engine_with_schema) -> None:  # type: 
             )
 
 
-def test_clear_blocker_removes_reason(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_clear_blocker_removes_reason(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -149,7 +151,7 @@ def test_clear_blocker_removes_reason(engine_with_schema) -> None:  # type: igno
         assert t.blocked_reason is None
 
 
-def test_clear_blocker_noop_when_already_clear(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_clear_blocker_noop_when_already_clear(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -167,7 +169,7 @@ def test_clear_blocker_noop_when_already_clear(engine_with_schema) -> None:  # t
         assert after == baseline
 
 
-def test_list_blocked_returns_tasks_with_blocker(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_blocked_returns_tasks_with_blocker(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -192,7 +194,7 @@ def test_list_blocked_returns_tasks_with_blocker(engine_with_schema) -> None:  #
         assert {t.task_id for t in blocked} == {"PR-001", "PR-003"}
 
 
-def test_list_blocked_excludes_done_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_blocked_excludes_done_tasks(engine_with_schema) -> None:
     """Once a task is DONE its old blocker is historical noise."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -220,14 +222,14 @@ def test_list_blocked_excludes_done_tasks(engine_with_schema) -> None:  # type: 
 # ── WRK-004: перевод в blocked требует причину ──────────────────────────────
 
 
-def _status(session: Session, p: int, tid: str, status: TaskStatus, **kwargs: Any) -> Task:
+def _status(session: Session, p: ProjectId, tid: str, status: TaskStatus, **kwargs: Any) -> Task:
     return task_service.update_status(
         session, project_id=p, task_id=tid, new_status=status, author="human:test", **kwargs
     )
 
 
 @pytest.fixture
-def two_tasks(engine_with_schema) -> Iterator[tuple[Session, int]]:  # type: ignore[no-untyped-def]
+def two_tasks(engine_with_schema) -> Iterator[tuple[Session, int]]:
     with transactional(make_session_factory(engine_with_schema)) as session:
         p, pl, s = _seed(session)
         _make(session, p, pl, s, "PR-001")
@@ -247,7 +249,7 @@ def two_tasks(engine_with_schema) -> Iterator[tuple[Session, int]]:  # type: ign
     ],
 )
 def test_blocked_is_refused_without_a_full_cause(
-    two_tasks: tuple[Session, int], cause: dict[str, Any], message: str
+    two_tasks: tuple[Session, ProjectId], cause: dict[str, Any], message: str
 ) -> None:
     session, p = two_tasks
     for strict in (True, False):
@@ -259,7 +261,7 @@ def test_blocked_is_refused_without_a_full_cause(
     assert task.blocked_reason is None
 
 
-def test_blocked_by_a_task_becomes_an_edge(two_tasks: tuple[Session, int]) -> None:
+def test_blocked_by_a_task_becomes_an_edge(two_tasks: tuple[Session, ProjectId]) -> None:
     session, p = two_tasks
     task = _status(session, p, "PR-001", TaskStatus.BLOCKED, blocked_by=["PR-002"], reason="API")
     assert task.status is TaskStatus.BLOCKED
@@ -267,7 +269,7 @@ def test_blocked_by_a_task_becomes_an_edge(two_tasks: tuple[Session, int]) -> No
     assert task_service.open_blockers(session, task.row_id) == ["PR-002"]
 
 
-def test_closed_task_cannot_hold_another(two_tasks: tuple[Session, int]) -> None:
+def test_closed_task_cannot_hold_another(two_tasks: tuple[Session, ProjectId]) -> None:
     session, p = two_tasks
     task_service.complete(session, project_id=p, task_id="PR-002", author="human:test")
     with pytest.raises(BlockReasonRequiredError, match="уже закрыта"):
@@ -275,7 +277,7 @@ def test_closed_task_cannot_hold_another(two_tasks: tuple[Session, int]) -> None
 
 
 def test_external_cause_is_stored_and_lifted_with_the_status(
-    two_tasks: tuple[Session, int],
+    two_tasks: tuple[Session, ProjectId],
 ) -> None:
     session, p = two_tasks
     blocked = _status(
@@ -286,7 +288,7 @@ def test_external_cause_is_stored_and_lifted_with_the_status(
     assert _status(session, p, "PR-001", TaskStatus.TODO).blocked_reason is None
 
 
-def test_cause_recorded_earlier_is_enough(two_tasks: tuple[Session, int]) -> None:
+def test_cause_recorded_earlier_is_enough(two_tasks: tuple[Session, ProjectId]) -> None:
     session, p = two_tasks
     task_service.set_blocker(
         session, project_id=p, task_id="PR-001", reason="ждём Данила", author="human:test"
@@ -295,7 +297,7 @@ def test_cause_recorded_earlier_is_enough(two_tasks: tuple[Session, int]) -> Non
     assert (task.status, task.blocked_reason) == (TaskStatus.BLOCKED, "ждём Данила")
 
 
-def test_task_blocked_before_the_rule_keeps_working(two_tasks: tuple[Session, int]) -> None:
+def test_task_blocked_before_the_rule_keeps_working(two_tasks: tuple[Session, ProjectId]) -> None:
     """Старую задачу без причины можно оставить, дополнить причиной и вернуть в работу."""
     session, p = two_tasks
     _status(session, p, "PR-001", TaskStatus.BLOCKED, force=True)
@@ -305,7 +307,7 @@ def test_task_blocked_before_the_rule_keeps_working(two_tasks: tuple[Session, in
     assert _status(session, p, "PR-001", TaskStatus.TODO).status is TaskStatus.TODO
 
 
-def test_cause_belongs_to_blocked_only(two_tasks: tuple[Session, int]) -> None:
+def test_cause_belongs_to_blocked_only(two_tasks: tuple[Session, ProjectId]) -> None:
     session, p = two_tasks
     with pytest.raises(ValueError, match="только при переводе в blocked"):
         _status(session, p, "PR-001", TaskStatus.BACKLOG, waiting_for="Данил", reason="ключ")

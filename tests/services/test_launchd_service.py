@@ -14,9 +14,14 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import sys
+import time
+import urllib
 import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -105,7 +110,7 @@ def launchctl(monkeypatch):
     fake = FakeLaunchctl()
     monkeypatch.setattr(launchd, "is_supported", lambda: True)
     monkeypatch.setattr(launchd, "_run_launchctl", fake)
-    monkeypatch.setattr(launchd.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     return fake
 
 
@@ -393,14 +398,14 @@ class _FakeResponse:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_exc: object) -> bool:
-        return False
+    def __exit__(self, *_exc: object) -> None:
+        return None
 
 
 @pytest.mark.parametrize(("status_code", "expected"), [(200, True), (204, True), (302, False)])
 def test_http_ok_accepts_only_2xx(status_code, expected, monkeypatch):
     monkeypatch.setattr(
-        launchd.urllib.request, "urlopen", lambda _req, timeout=None: _FakeResponse(status_code)
+        urllib.request, "urlopen", lambda _req, timeout=None: _FakeResponse(status_code)
     )
     request = urllib.request.Request("http://127.0.0.1:1/x")
 
@@ -411,7 +416,7 @@ def test_http_ok_accepts_only_2xx(status_code, expected, monkeypatch):
     "exc",
     [
         urllib.error.URLError("connection refused"),
-        urllib.error.HTTPError("http://x", 500, "boom", {}, None),
+        urllib.error.HTTPError("http://x", 500, "boom", Message(), None),
         OSError("broken pipe"),
     ],
 )
@@ -419,20 +424,20 @@ def test_http_ok_swallows_transport_errors(exc, monkeypatch):
     def boom(_req, timeout=None):
         raise exc
 
-    monkeypatch.setattr(launchd.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
 
     assert launchd._http_ok(urllib.request.Request("http://127.0.0.1:1/x")) is False
 
 
 # ── не-macOS ────────────────────────────────────────────────────────────────
 def test_is_supported_false_off_darwin(monkeypatch):
-    monkeypatch.setattr(launchd.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
     assert launchd.is_supported() is False
 
 
 def test_is_supported_false_without_launchctl(monkeypatch):
-    monkeypatch.setattr(launchd.sys, "platform", "darwin")
-    monkeypatch.setattr(launchd.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
     assert launchd.is_supported() is False
 
 

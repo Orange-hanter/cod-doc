@@ -114,7 +114,9 @@ def _task(rep: r.Replica) -> TaskModel:
 def _checkout(
     rep: r.Replica, agent: str, *, offline: bool = False
 ) -> checkout_service.CheckoutResult:
-    extra = {"offline": True} if offline else {}  # без флага — вызов, как до CLO-031
+    extra: dict[str, Any] = (
+        {"offline": True} if offline else {}
+    )  # без флага — вызов, как до CLO-031
     with transactional(rep.sf) as s:
         return checkout_service.checkout(s, TASK, project_id=rep.project_id, agent=agent, **extra)
 
@@ -717,7 +719,7 @@ def test_sweep_survives_one_failing_key(tmp_path: Path, caplog: pytest.LogCaptur
     for uid in (first, second):
         assert store.cas_json(_P, checkout_lease.lease_key(uid), None, _body(old))
     flaky = _FlakyKey(store, checkout_lease.lease_key(first))
-    assert checkout_lease.sweep(flaky, _P) == [second]  # type: ignore[arg-type]
+    assert checkout_lease.sweep(flaky, _P) == [second]
     assert checkout_lease.lease_key(first) in caplog.text
     assert "SYNC-101" in caplog.text
     assert "agent:ghost" not in caplog.text

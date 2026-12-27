@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import activity_service as activity
@@ -14,11 +15,13 @@ from cod_doc.services import activity_service as activity
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 SINCE = datetime(2026, 9, 7, tzinfo=UTC)
 UNTIL = datetime(2026, 9, 20, 23, 59, 59, tzinfo=UTC)
 
 
-def _seed_project(session: Session, slug: str = "ap") -> int:
+def _seed_project(session: Session, slug: str = "ap") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -30,7 +33,7 @@ def _seed_project(session: Session, slug: str = "ap") -> int:
 
 def _put(
     session: Session,
-    proj_id: int,
+    proj_id: ProjectId,
     kind: str,
     *,
     actor_kind: str,
@@ -49,7 +52,7 @@ def _put(
     ev.ts = ts
 
 
-def _seed_events(session: Session, proj_id: int) -> None:
+def _seed_events(session: Session, proj_id: ProjectId) -> None:
     # Внутри окна [SINCE, UNTIL]: 6 событий, 3 дня, 3 actor_kind,
     # 3 kind, 2 scope_kind, 3 actor_id.
     _put(
@@ -127,7 +130,7 @@ def _seed_events(session: Session, proj_id: int) -> None:
     )
 
 
-def test_summary_by_day_and_actor_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_by_day_and_actor_kind(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -145,7 +148,7 @@ def test_summary_by_day_and_actor_kind(engine_with_schema) -> None:  # type: ign
         ]
 
 
-def test_summary_single_keys(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_single_keys(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -167,7 +170,7 @@ def test_summary_single_keys(engine_with_schema) -> None:  # type: ignore[no-unt
         ]
 
 
-def test_summary_until_bounds(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_until_bounds(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -187,7 +190,7 @@ def test_summary_until_bounds(engine_with_schema) -> None:  # type: ignore[no-un
         ]
 
 
-def test_summary_total_matches_list_events(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_total_matches_list_events(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -201,7 +204,7 @@ def test_summary_total_matches_list_events(engine_with_schema) -> None:  # type:
             assert sum(row["n"] for row in rows) == listed["total"]
 
 
-def test_summary_invalid_group_by_lists_allowed(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summary_invalid_group_by_lists_allowed(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)
@@ -216,7 +219,7 @@ def test_summary_invalid_group_by_lists_allowed(engine_with_schema) -> None:  # 
                 assert key in message
 
 
-def test_list_events_actor_id_filter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_events_actor_id_filter(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj_id = _seed_project(session)

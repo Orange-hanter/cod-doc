@@ -27,12 +27,15 @@ from cod_doc.services import (
     task_service,
 )
 from cod_doc.services import story_service as stories
+from tests._json import as_json
 from tests._project_scoped_seed import MODULE, SCOPE, SLUGS, STORY
 from tests._project_scoped_seed import seed_two_projects as _seed
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 
 @pytest.mark.parametrize("slug", SLUGS)
@@ -79,7 +82,7 @@ def test_story_lookups_return_own_project_story(engine_with_schema: Engine, slug
 TASK = "ADO-001"
 
 
-def _seed_same_task_id(engine: Engine) -> tuple[sessionmaker[Session], dict[str, int]]:
+def _seed_same_task_id(engine: Engine) -> tuple[sessionmaker[Session], dict[str, ProjectId]]:
     """Поверх общего сида — задача ``ADO-001`` в каждом проекте (STO-029)."""
     factory, pids = _seed(engine)
     with transactional(factory) as session:
@@ -120,8 +123,10 @@ def test_agent_get_related_task_returns_own_project_task(
     """Ветка ``related_task`` не отдаёт карточку задачи чужого проекта."""
     factory, pids = _seed_same_task_id(engine_with_schema)
     with transactional(factory) as session:
-        out = agent_service.get(
-            session, project_id=pids[slug], task_id=TASK, what="related_task", ref=TASK
+        out = as_json(
+            agent_service.get(
+                session, project_id=pids[slug], task_id=TASK, what="related_task", ref=TASK
+            )
         )
     assert out["found"] is True
     assert out["payload"]["title"] == f"Task of {slug}"
@@ -132,7 +137,7 @@ def test_agent_get_related_task_returns_own_project_task(
 # --------------------------------------------------------------------------- #
 
 
-def _task_row(session: Session, pid: int) -> tuple[str, str | None, str | None]:
+def _task_row(session: Session, pid: ProjectId) -> tuple[str, str | None, str | None]:
     task = task_service.get(session, TASK, project_id=pid)
     assert task is not None
     model = session.get(TaskModel, task.row_id)
@@ -230,7 +235,9 @@ def test_get_in_project_rejects_empty_task_id(engine_with_schema: Engine, bad: o
 _EXTRA = {"alpha": "ADO-010", "beta": "ADO-020"}
 
 
-def _seed_chain(engine: Engine, *, forward: bool) -> tuple[sessionmaker[Session], dict[str, int]]:
+def _seed_chain(
+    engine: Engine, *, forward: bool
+) -> tuple[sessionmaker[Session], dict[str, ProjectId]]:
     """В каждом проекте ADO-001 связан ребром со своей задачей из ``_EXTRA``.
 
     ``forward=True`` — своя задача блокирует ADO-001 (prerequisite);
@@ -284,7 +291,7 @@ def test_reverse_chain_walks_own_project_only(engine_with_schema: Engine, slug: 
 
 
 def _forge_cross_project_edge(
-    factory: sessionmaker[Session], pids: dict[str, int], *, forward: bool
+    factory: sessionmaker[Session], pids: dict[str, ProjectId], *, forward: bool
 ) -> None:
     """Ребро из своей задачи alpha в задачу beta — сервис такое не создаёт.
 

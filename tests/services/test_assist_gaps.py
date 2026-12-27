@@ -29,23 +29,25 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 LONG = "x" * (MIN_CONTEXT_CHARS + 1)
 
 
 @pytest.fixture
-def factory(engine_with_schema: Engine):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema: Engine):
     return make_session_factory(engine_with_schema)
 
 
-def _project(s: Session) -> int:
+def _project(s: Session) -> ProjectId:
     p = ProjectModel(slug="g", title="G", root_path="/nonexistent-root", config_json={})
     s.add(p)
     s.flush()
     return p.row_id
 
 
-def _doc(s: Session, pid: int, key: str = "docs/billing", body: str = "x" * 200) -> None:
+def _doc(s: Session, pid: ProjectId, key: str = "docs/billing", body: str = "x" * 200) -> None:
     doc = doc_service.create(
         s,
         project_id=pid,
@@ -71,9 +73,9 @@ def _doc(s: Session, pid: int, key: str = "docs/billing", body: str = "x" * 200)
     )
 
 
-def _question(  # type: ignore[no-untyped-def]
+def _question(
     s: Session,
-    pid: int,
+    pid: ProjectId,
     *,
     owner: str | None = "dakh",
     options: tuple[tuple[str, str | None], ...] = (("A", "a"), ("B", "b")),
@@ -103,11 +105,11 @@ def _question(  # type: ignore[no-untyped-def]
     return q
 
 
-def _rules(s: Session, pid: int, ref: str, kind: str = "question") -> list[str]:
+def _rules(s: Session, pid: ProjectId, ref: str, kind: str = "question") -> list[str]:
     return [g.rule for g in gaps(s, pid, TargetRef(kind=kind, ref=ref)).gaps]
 
 
-def test_question_without_owner_and_options_has_both_gaps(factory) -> None:  # type: ignore[no-untyped-def]
+def test_question_without_owner_and_options_has_both_gaps(factory) -> None:
     with transactional(factory) as s:
         pid = _project(s)
         _doc(s, pid)
@@ -117,7 +119,7 @@ def test_question_without_owner_and_options_has_both_gaps(factory) -> None:  # t
     assert {"question.no_owner", "question.no_options"} <= {g.rule for g in card.gaps}
 
 
-def test_question_gap_rules(factory) -> None:  # type: ignore[no-untyped-def]
+def test_question_gap_rules(factory) -> None:
     with transactional(factory) as s:
         pid = _project(s)
         _doc(s, pid)
@@ -151,7 +153,7 @@ def test_question_gap_rules(factory) -> None:  # type: ignore[no-untyped-def]
         assert _rules(s, pid, old.question_id) == ["question.stale"]
 
 
-def test_document_gap_rules(factory, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+def test_document_gap_rules(factory, monkeypatch: pytest.MonkeyPatch) -> None:
     def drift(status: projection_service.DriftStatus) -> None:
         monkeypatch.setattr(
             projection_service, "detect_drift", lambda *_a, **_k: SimpleNamespace(status=status)
@@ -197,7 +199,7 @@ def test_document_gap_rules(factory, monkeypatch: pytest.MonkeyPatch) -> None:  
         assert "document.drift" not in _rules(s, pid, "docs/ok", "document")
 
 
-def test_gaps_makes_no_llm_calls_and_no_writes(factory) -> None:  # type: ignore[no-untyped-def]
+def test_gaps_makes_no_llm_calls_and_no_writes(factory) -> None:
     def counts(s: Session) -> dict[str, int]:
         return {
             t.name: s.scalar(select(func.count()).select_from(t)) or 0

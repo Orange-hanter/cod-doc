@@ -44,6 +44,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 _SCOPE = "alpha-plan"
 _NEW_TOOLS = ("plan_section_update", "plan_section_move", "plan_section_delete")
 
@@ -63,9 +65,9 @@ def factory(engine_with_schema: Engine) -> sessionmaker[Session]:
 
 
 @pytest.fixture
-def pids(factory: sessionmaker[Session]) -> dict[str, int]:
+def pids(factory: sessionmaker[Session]) -> dict[str, ProjectId]:
     now = datetime.now(UTC)
-    out: dict[str, int] = {}
+    out: dict[str, ProjectId] = {}
     with transactional(factory) as session:
         for slug in ("alpha", "beta"):
             proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
@@ -80,7 +82,7 @@ def pids(factory: sessionmaker[Session]) -> dict[str, int]:
 
 @pytest.fixture
 def tools(
-    monkeypatch: pytest.MonkeyPatch, factory: sessionmaker[Session], pids: dict[str, int]
+    monkeypatch: pytest.MonkeyPatch, factory: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> dict[str, Callable[..., Any]]:
     from cod_doc.mcp.tools import plan_tools
 
@@ -242,7 +244,7 @@ def test_move_argument_error(
 
 
 def test_delete_requires_reassign_then_moves(
-    tools: dict[str, Callable[..., Any]], factory: sessionmaker[Session], pids: dict[str, int]
+    tools: dict[str, Callable[..., Any]], factory: sessionmaker[Session], pids: dict[str, ProjectId]
 ) -> None:
     b_id = _section_id(factory, "B")
     c_id = _section_id(factory, "C")

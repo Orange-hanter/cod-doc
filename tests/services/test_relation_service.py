@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -26,6 +26,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import activity_service
 from cod_doc.services import relation_service as rs
 from cod_doc.services.relation_service import RelationError, RelationTypeSpec
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -122,7 +123,7 @@ class W:
         )
         self.s.flush()
 
-    def relate(self, a: str, t: str, b: str, **kw: object):  # type: ignore[no-untyped-def]
+    def relate(self, a: str, t: str, b: str, **kw: Any):
         return rs.relate(
             self.s, project_id=self.pid, from_ref=a, type=t, to_ref=b, author=AUTHOR, **kw
         )
@@ -142,7 +143,7 @@ class W:
 
 
 @pytest.fixture
-def w(engine_with_schema: Engine, tmp_path: Path):  # type: ignore[no-untyped-def]
+def w(engine_with_schema: Engine, tmp_path: Path):
     with Session(engine_with_schema) as s:
         yield W(s, tmp_path)
 
@@ -158,7 +159,7 @@ def test_trigger_see_also_is_relates_to_with_event_and_revision(w: W) -> None:
     ).one()
     rev = w.s.scalars(select(RevisionModel).where(RevisionModel.entity_id == story.row_id)).all()
     assert any("relation.added" in r.diff for r in rev)
-    payload = (
+    payload = as_json(
         w.s.scalars(select(ActivityEventModel).where(ActivityEventModel.kind == "relation.added"))
         .one()
         .payload
@@ -320,7 +321,7 @@ def test_relations_labels_and_counts(w: W) -> None:
 def test_define_type_flow(w: W) -> None:
     spec = RelationTypeSpec("mitigates", "mitigated_by", ["story"], ["adr"])
     rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)
-    assert rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)  # повтор — no-op
+    rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)  # повтор — no-op
     w.s.add(ADRModel(project_id=w.pid, adr_id="ADR-001", title="a", uid=_uid()))
     w.s.flush()
     edge = w.relate("adr:ADR-001", "mitigated_by", "story:US-007")

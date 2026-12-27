@@ -11,6 +11,7 @@ from cod_doc.services.assist_service.citations import (
     validate_blocks,
     validate_ids,
 )
+from tests._json import as_json
 
 REV = "a1b2c3d4e5f6a7b8"
 
@@ -35,7 +36,7 @@ def test_registry_survives_between_turns() -> None:
         {"id": e.id, "kind": e.kind, "ref": e.ref, "revision": e.revision, "tokens": e.tokens}
         for e in first.new_since(0)
     ]
-    restored = EvidenceRegistry.from_payloads([payload[:1], payload[1:]])
+    restored = EvidenceRegistry.from_payloads(as_json([payload[:1], payload[1:]]))
     assert restored.known("E2")
     assert restored.register("task", "task:T-1", "r", 5).id == "E3"
     assert restored.register("adr", "adr:ADR-1", None, 20).id == "E2"  # дедупликация сохранилась

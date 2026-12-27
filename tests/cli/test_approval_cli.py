@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 _PROJECT = "appr"
 _DOC = "---\ntype: standard\nstatus: active\nowner: dakh\n---\n# Guide\n\n## Setup\n\nСм. [гайд](old.md).\n"
 
@@ -43,7 +45,7 @@ def factory(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[sessionmake
         engine.dispose()
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id

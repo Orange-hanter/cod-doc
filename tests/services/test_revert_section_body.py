@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind
+from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import doc_service, revert_service, revision_service
@@ -80,7 +80,7 @@ def test_ambiguous_place_is_refused() -> None:
     assert restore_section_body(f"x\n{new}\n{new}\n", _diff(LONG, new)) is None
 
 
-def test_revert_keeps_whole_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_revert_keeps_whole_section(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         now = datetime.now(UTC)
@@ -102,7 +102,7 @@ def test_revert_keeps_whole_section(engine_with_schema) -> None:  # type: ignore
         doc_service.add_section(
             session,
             project_id=pid,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="a",
             heading="A",
             level=2,
@@ -115,19 +115,19 @@ def test_revert_keeps_whole_section(engine_with_schema) -> None:  # type: ignore
             section = doc_service.patch_section(
                 session,
                 project_id=pid,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor="a",
                 new_body=body,
                 author="human:t",
             )
             head = revision_service.head_for_entity(
-                session, EntityKind.SECTION, section.row_id, project_id=pid
+                session, EntityKind.SECTION, saved_row_id(section), project_id=pid
             )
             assert head is not None
             return head
 
         def body() -> str:
-            return doc_service.get_sections(session, doc.row_id, project_id=pid)[0].body
+            return doc_service.get_sections(session, saved_row_id(doc), project_id=pid)[0].body
 
         first = patch(LONG.replace("строка 20", "правка"))
         revert_service.revert(session, first, author="human:t", project_id=pid)

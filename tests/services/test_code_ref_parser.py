@@ -148,7 +148,7 @@ def test_parse_ignores_code_inside_fenced_block() -> None:
 # ----------------------------------------------------------------- #
 
 
-def _seed(session, root: Path) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+def _seed(session, root: Path) -> tuple[int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(
         slug="cref",
@@ -187,12 +187,12 @@ def _seed(session, root: Path) -> tuple[int, int]:  # type: ignore[no-untyped-de
     return proj.row_id, sec.row_id
 
 
-def test_resolver_resolves_existing_file(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_resolves_existing_file(engine_with_schema, tmp_path) -> None:
     (tmp_path / "real.py").write_text("def hi(): pass\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [hi](real.py)"
     # sync_section will parse, create a CODE link row.
     with transactional(factory) as session:
@@ -208,13 +208,13 @@ def test_resolver_resolves_existing_file(engine_with_schema, tmp_path) -> None: 
     assert code_link.resolved is True
 
 
-def test_resolver_fails_fast_on_missing_file(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_fails_fast_on_missing_file(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     # Рабочая копия: без неё ссылку на код не проверить и битой не считать.
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [ghost](no_such.py)"
     with transactional(factory) as session:
         sync_section(session, sec_id)
@@ -231,12 +231,12 @@ def test_resolver_fails_fast_on_missing_file(engine_with_schema, tmp_path) -> No
     assert "not found" in (row.broken_reason or "")
 
 
-def test_resolver_resolves_when_symbol_present_in_file(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_resolves_when_symbol_present_in_file(engine_with_schema, tmp_path) -> None:
     (tmp_path / "sym.py").write_text("def magic_function(): pass\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [m](sym.py#magic_function)"
     with transactional(factory) as session:
         sync_section(session, sec_id)
@@ -247,12 +247,12 @@ def test_resolver_resolves_when_symbol_present_in_file(engine_with_schema, tmp_p
     assert resolved[0].resolved is True
 
 
-def test_resolver_resolves_line_fragment_when_in_range(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_resolves_line_fragment_when_in_range(engine_with_schema, tmp_path) -> None:
     (tmp_path / "lines.py").write_text("a\nb\nc\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [m](lines.py#L2-L3)"
     with transactional(factory) as session:
         sync_section(session, sec_id)
@@ -263,14 +263,14 @@ def test_resolver_resolves_line_fragment_when_in_range(engine_with_schema, tmp_p
     assert resolved[0].resolved is True
 
 
-def test_resolver_maps_python_module_file_to_package_init(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_maps_python_module_file_to_package_init(engine_with_schema, tmp_path) -> None:
     package = tmp_path / "cod_doc" / "services" / "story_service"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("def create(): pass\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [story](cod_doc/services/story_service.py#create)"
     with transactional(factory) as session:
         sync_section(session, sec_id)
@@ -285,15 +285,15 @@ def test_resolver_maps_python_module_file_to_package_init(engine_with_schema, tm
     assert row.to_file_path == "cod_doc/services/story_service/__init__.py"
 
 
-def test_resolver_resolves_code_ref_relative_to_source_doc(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_resolves_code_ref_relative_to_source_doc(engine_with_schema, tmp_path) -> None:
     target = tmp_path / "docs" / "system" / "adr-vision.html"
     target.parent.mkdir(parents=True)
     target.write_text("<html></html>\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
-        doc = session.get(DocumentModel, sec.document_id)
+        sec = session.get_one(SectionModel, sec_id)
+        doc = session.get_one(DocumentModel, sec.document_id)
         doc.doc_key = "docs/system/audit/report"
         doc.path = "docs/system/audit/report.md"
         sec.body = "see [vision](../adr-vision.html)"
@@ -310,12 +310,12 @@ def test_resolver_resolves_code_ref_relative_to_source_doc(engine_with_schema, t
     assert row.to_file_path == "docs/system/adr-vision.html"
 
 
-def test_resolver_fails_fast_on_missing_symbol(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_resolver_fails_fast_on_missing_symbol(engine_with_schema, tmp_path) -> None:
     (tmp_path / "sym2.py").write_text("def other(): pass\n")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [m](sym2.py#missing_fn)"
     with transactional(factory) as session:
         sync_section(session, sec_id)
@@ -330,12 +330,12 @@ def test_resolver_fails_fast_on_missing_symbol(engine_with_schema, tmp_path) -> 
     assert "missing_fn" in (row.broken_reason or "")
 
 
-def test_sync_persists_file_path_and_symbol(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_sync_persists_file_path_and_symbol(engine_with_schema, tmp_path) -> None:
     (tmp_path / "a.py").write_text("# nothing")
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _proj_id, sec_id = _seed(session, tmp_path)
-        sec = session.get(SectionModel, sec_id)
+        sec = session.get_one(SectionModel, sec_id)
         sec.body = "see [x](a.py#foo)"
     with transactional(factory) as session:
         sync_section(session, sec_id)

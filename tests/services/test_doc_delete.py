@@ -13,6 +13,7 @@ from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
     Sensitivity,
+    saved_row_id,
 )
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
@@ -29,8 +30,10 @@ from cod_doc.services.link_service import sync_section
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session: Session, slug: str = "p") -> int:
+
+def _add_project(session: Session, slug: str = "p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -42,7 +45,7 @@ def _add_project(session: Session, slug: str = "p") -> int:
 
 def _new_doc(
     session: Session,
-    project_id: int,
+    project_id: ProjectId,
     doc_key: str,
     *,
     path: str | None = None,
@@ -65,7 +68,7 @@ def _new_doc(
 
 
 def test_delete_removes_doc_sections_links_and_fts_emits_event(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
 
@@ -76,7 +79,7 @@ def test_delete_removes_doc_sections_links_and_fts_emits_event(
         section = docs.add_section(
             session,
             project_id=proj_id,
-            document_id=doc.row_id,
+            document_id=saved_row_id(doc),
             anchor="intro",
             heading="Intro",
             level=1,
@@ -84,7 +87,7 @@ def test_delete_removes_doc_sections_links_and_fts_emits_event(
             body="See [[target-doc]] for context.",
             author="human:dakh",
         )
-        sync_section(session, section.row_id)
+        sync_section(session, saved_row_id(section))
         search_service.upsert_doc(session, project_id=proj_id, doc_key=doc.doc_key)
         search_service.upsert_doc(session, project_id=proj_id, doc_key=target.doc_key)
 
@@ -141,7 +144,7 @@ def test_delete_removes_doc_sections_links_and_fts_emits_event(
         assert event.payload["section_count"] == 1
 
 
-def test_delete_unknown_document_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_unknown_document_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -152,7 +155,7 @@ def test_delete_unknown_document_raises(engine_with_schema) -> None:  # type: ig
 
 
 def test_list_delete_candidates_by_path_glob_and_type(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
 

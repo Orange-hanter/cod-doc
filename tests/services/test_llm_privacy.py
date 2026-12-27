@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from cod_doc.services import llm_privacy as lp
+from tests._json import as_json
 
 _SECRETS = {
     "pem_private_key": "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJB\n-----END RSA PRIVATE KEY-----",
@@ -158,7 +159,7 @@ def test_guard_messages_masks_content_and_tool_arguments() -> None:
         },
     ]
     snapshot = json.loads(json.dumps(messages))
-    out, n = lp.guard_messages(policy, messages)
+    out, n = lp.guard_messages(policy, as_json(messages))
     assert n == 3
     assert messages == snapshot
     assert gh not in json.dumps(out)

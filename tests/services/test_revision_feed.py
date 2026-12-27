@@ -9,22 +9,27 @@ Python.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import pytest
 from ulid import ULID
 
 from cod_doc.domain.entities import EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel, RevisionModel
 from cod_doc.services import revision_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
-def session_factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def session_factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _seed_project(session) -> int:  # type: ignore[no-untyped-def]
+def _seed_project(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -35,10 +40,10 @@ def _seed_project(session) -> int:  # type: ignore[no-untyped-def]
     return proj.row_id
 
 
-def _add_revision(  # type: ignore[no-untyped-def]
+def _add_revision(
     session,
     *,
-    project_id: int,
+    project_id: ProjectId,
     entity_kind: EntityKind,
     entity_id: int,
     author: str,
@@ -59,7 +64,7 @@ def _add_revision(  # type: ignore[no-untyped-def]
     )
 
 
-def _seed_feed(session) -> int:  # type: ignore[no-untyped-def]
+def _seed_feed(session) -> ProjectId:
     """Project feed: 4 revisions spanning 2026-09-20 … 2026-09-26."""
     project_id = _seed_project(session)
     _add_revision(
@@ -101,7 +106,7 @@ def _seed_feed(session) -> int:  # type: ignore[no-untyped-def]
     return project_id
 
 
-def test_feed_since_filters(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_feed_since_filters(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_feed(session)
     with transactional(session_factory) as session:
@@ -113,7 +118,7 @@ def test_feed_since_filters(session_factory) -> None:  # type: ignore[no-untyped
     assert [r.reason for r in feed] == ["doc-26", "section-25", "task-25"]
 
 
-def test_feed_author_filter(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_feed_author_filter(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_feed(session)
     with transactional(session_factory) as session:
@@ -121,7 +126,7 @@ def test_feed_author_filter(session_factory) -> None:  # type: ignore[no-untyped
     assert [r.reason for r in feed] == ["doc-26", "task-25", "old-task"]
 
 
-def test_feed_entity_kind_and_since_combined(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_feed_entity_kind_and_since_combined(session_factory) -> None:
     with transactional(session_factory) as session:
         project_id = _seed_feed(session)
     with transactional(session_factory) as session:
@@ -134,7 +139,7 @@ def test_feed_entity_kind_and_since_combined(session_factory) -> None:  # type: 
     assert [r.reason for r in feed] == ["task-25"]
 
 
-def _seed_entity_history(session) -> int:  # type: ignore[no-untyped-def]
+def _seed_entity_history(session) -> ProjectId:
     """One task with 5 revisions on consecutive days, 2026-09-20 … 2026-09-24.
 
     Возвращает ``project_id`` — скоуп для ``list_for_entity`` (AFT-023).
@@ -153,7 +158,7 @@ def _seed_entity_history(session) -> int:  # type: ignore[no-untyped-def]
     return project_id
 
 
-def test_list_for_entity_limit_returns_tail_oldest_first(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_entity_limit_returns_tail_oldest_first(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_entity_history(session)
     with transactional(session_factory) as session:
@@ -163,7 +168,7 @@ def test_list_for_entity_limit_returns_tail_oldest_first(session_factory) -> Non
     assert [r.reason for r in tail] == ["four", "five"]
 
 
-def test_list_for_entity_without_limit_unchanged(session_factory) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_entity_without_limit_unchanged(session_factory) -> None:
     with transactional(session_factory) as session:
         pid = _seed_entity_history(session)
     with transactional(session_factory) as session:

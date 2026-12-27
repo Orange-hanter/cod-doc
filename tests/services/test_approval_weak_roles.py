@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 UID = "proj-uid-1"
 HANDLE = "pavel"
 AUTHOR = f"human:{HANDLE}"
@@ -55,7 +57,9 @@ def _as_member(role: str) -> Iterator[None]:
         yield
 
 
-def _seed(session: Session, pid: int, op: str, owner: str | None) -> tuple[str, dict[str, Any]]:
+def _seed(
+    session: Session, pid: ProjectId, op: str, owner: str | None
+) -> tuple[str, dict[str, Any]]:
     """Предмет и предложение ``op`` от ассистента; вопрос — с заданным ``owner``."""
     case = CONTRACT_CASES[op]
     args = case.seed(session, pid)
@@ -70,7 +74,7 @@ def _seed(session: Session, pid: int, op: str, owner: str | None) -> tuple[str, 
     return _propose(session, pid, case, args, requested_by="agent:assist"), args
 
 
-def _status(session: Session, pid: int, approval_id: str) -> str:
+def _status(session: Session, pid: ProjectId, approval_id: str) -> str:
     approval = approval_service.get(session, pid, approval_id)
     assert approval is not None
     return approval.status

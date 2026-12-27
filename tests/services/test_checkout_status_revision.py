@@ -25,11 +25,13 @@ from tests.services.test_checkout_service import _seed_task
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AGENT = "agent:dakh/claude-code"
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -70,14 +72,18 @@ def _events(sf: sessionmaker[Session], kind: str) -> int:
         )
 
 
-def test_checkout_writes_status_revision_and_event(sf: sessionmaker[Session], pid: int) -> None:
+def test_checkout_writes_status_revision_and_event(
+    sf: sessionmaker[Session], pid: ProjectId
+) -> None:
     with transactional(sf) as s:
         checkout_service.checkout(s, "CO-001", project_id=pid, agent=AGENT)
     assert _status_revisions(sf) == [("todo", "in_progress")]
     assert _events(sf, "task.checked_out") == 1
 
 
-def test_idempotent_recheckout_writes_no_revision(sf: sessionmaker[Session], pid: int) -> None:
+def test_idempotent_recheckout_writes_no_revision(
+    sf: sessionmaker[Session], pid: ProjectId
+) -> None:
     with transactional(sf) as s:
         checkout_service.checkout(s, "CO-001", project_id=pid, agent=AGENT)
     with transactional(sf) as s:
@@ -88,7 +94,7 @@ def test_idempotent_recheckout_writes_no_revision(sf: sessionmaker[Session], pid
 
 
 def test_checkout_then_complete_one_revision_per_transition(
-    sf: sessionmaker[Session], pid: int
+    sf: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(sf) as s:
         checkout_service.checkout(s, "CO-001", project_id=pid, agent=AGENT)
@@ -98,7 +104,7 @@ def test_checkout_then_complete_one_revision_per_transition(
 
 
 def test_complete_from_todo_one_revision_per_transition(
-    sf: sessionmaker[Session], pid: int
+    sf: sessionmaker[Session], pid: ProjectId
 ) -> None:
     """ADO-038: checkout-нога complete() идёт через update_status — дубля нет.
 

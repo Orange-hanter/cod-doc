@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistSessionModel, DocumentModel, ProjectModel
 from cod_doc.services import doc_service, question_service
@@ -25,6 +26,8 @@ from tests._scripted_adapter import ScriptedAdapter, json_action, text
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 WRITER = Caller("human:alice", "writer", frozenset({"alice"}))
 Q1 = TargetRef("question", "Q-001")
@@ -72,7 +75,7 @@ def _script(*steps: dict[str, Any]) -> ScriptedAdapter:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, **kw: Any
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, **kw: Any
 ) -> TurnResult:
     kw.setdefault("text", "Что там?")
     kw.setdefault("mode", AssistMode.DISCUSS)
@@ -94,7 +97,7 @@ def _sent(adapter: ScriptedAdapter) -> str:
     return json.dumps([c["messages"] for c in adapter.calls], ensure_ascii=False)
 
 
-async def _quote_then_close_r(factory: sessionmaker[Session], pid: int) -> TurnResult:
+async def _quote_then_close_r(factory: sessionmaker[Session], pid: ProjectId) -> TurnResult:
     first = await _turn(factory, pid, _script(READ_R, READY, QUOTE))
     assert any(SECRET in m.body for m in first.messages if m.role.value == "agent")
     _restrict(factory)
@@ -102,7 +105,7 @@ async def _quote_then_close_r(factory: sessionmaker[Session], pid: int) -> TurnR
 
 
 async def test_history_hides_reply_whose_source_was_closed_since(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     await _quote_then_close_r(factory, pid)
     adapter = _script(READY, ANSWER)
@@ -114,7 +117,7 @@ async def test_history_hides_reply_whose_source_was_closed_since(
 
 
 async def test_history_keeps_reply_whose_sources_are_open(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     await _turn(factory, pid, _script(READ_R, READY, QUOTE))
     adapter = _script(READY, ANSWER)
@@ -123,7 +126,7 @@ async def test_history_keeps_reply_whose_sources_are_open(
 
 
 async def test_history_hides_agent_reply_without_recorded_sources(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     """Реплика, записанная до ASI-089 (нет ``sources``), в запрос модели не повторяется."""
     await _turn(factory, pid, _script(READY, ANSWER))
@@ -139,7 +142,7 @@ async def test_history_hides_agent_reply_without_recorded_sources(
 
 
 async def test_summarize_drops_reply_of_closed_source(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     first = await _quote_then_close_r(factory, pid)
     adapter = ScriptedAdapter([text("Итог.")])
@@ -150,7 +153,7 @@ async def test_summarize_drops_reply_of_closed_source(
     assert SECRET not in _sent(adapter) and "Что там?" in _sent(adapter)
 
 
-async def test_summarize_regates_subject(factory: sessionmaker[Session], pid: int) -> None:
+async def test_summarize_regates_subject(factory: sessionmaker[Session], pid: ProjectId) -> None:
     """Предмет стал закрыт после хода: итог моделью не строится вовсе."""
     res = await turn(
         factory, pid, adapter=_script(READY, ANSWER), caller=WRITER, cfg=_cfg(),
@@ -167,7 +170,7 @@ async def test_summarize_regates_subject(factory: sessionmaker[Session], pid: in
 
 
 async def test_past_session_tail_hides_reply_of_closed_source(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     first = await _quote_then_close_r(factory, pid)
     with transactional(factory) as s:
@@ -180,7 +183,7 @@ async def test_past_session_tail_hides_reply_of_closed_source(
 
 
 async def test_reply_to_model_remark_regates_its_sources(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     """Замечание модели названо по открытому предмету, но построено на закрытом R."""
     remark = {

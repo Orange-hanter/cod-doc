@@ -24,6 +24,7 @@ from cod_doc.infra.repositories import (
     ProjectRepository,
     SectionRepository,
 )
+from cod_doc.services.project_lookup import require_project_id
 from tests._alembic import run_alembic
 
 if TYPE_CHECKING:
@@ -41,14 +42,14 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
     engine.dispose()
 
 
-def test_migration_creates_all_tables(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_migration_creates_all_tables(engine_with_schema) -> None:
     with engine_with_schema.connect() as conn:
         names = {
             r[0]
@@ -59,7 +60,7 @@ def test_migration_creates_all_tables(engine_with_schema) -> None:  # type: igno
     assert {"project", "document", "section", "link", "alembic_version"} <= names
 
 
-def test_project_crud(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_project_crud(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -82,7 +83,7 @@ def test_project_crud(engine_with_schema) -> None:  # type: ignore[no-untyped-de
         assert fetched.config == {"profile": "embedded"}
 
 
-def test_document_with_sections_and_links(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_with_sections_and_links(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
@@ -148,18 +149,18 @@ def test_document_with_sections_and_links(engine_with_schema) -> None:  # type: 
 
     # Assert: read back through repos
     with transactional(factory) as session:
-        proj = ProjectRepository(session).get_by_slug("demo")
-        assert proj is not None and proj.row_id is not None
+        found = ProjectRepository(session).get_by_slug("demo")
+        assert found is not None and found.row_id is not None
 
-        doc = DocumentRepository(session).get_by_key(proj.row_id, "modules/M1-auth/overview")
-        assert doc is not None and doc.row_id is not None
-        assert doc.sensitivity == Sensitivity.INTERNAL
+        stored = DocumentRepository(session).get_by_key(found.row_id, "modules/M1-auth/overview")
+        assert stored is not None and stored.row_id is not None
+        assert stored.sensitivity == Sensitivity.INTERNAL
 
-        sections = SectionRepository(session).list_for_document(doc.row_id)
+        sections = SectionRepository(session).list_for_document(stored.row_id)
         assert [s.anchor for s in sections] == ["overview", "data-model"]
 
 
-def test_unique_constraint_doc_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unique_constraint_doc_key(engine_with_schema) -> None:
     """Same doc_key in same project must fail."""
     from sqlalchemy.exc import IntegrityError
 
@@ -185,7 +186,7 @@ def test_unique_constraint_doc_key(engine_with_schema) -> None:  # type: ignore[
         )
 
     with pytest.raises(IntegrityError), transactional(factory) as session:
-        proj_id = ProjectRepository(session).get_by_slug("dup").row_id  # type: ignore[union-attr]
+        proj_id = require_project_id(session, "dup")
         DocumentRepository(session).add(
             Document(
                 project_id=proj_id,
@@ -200,7 +201,7 @@ def test_unique_constraint_doc_key(engine_with_schema) -> None:  # type: ignore[
         )
 
 
-def test_cascade_delete_project_drops_documents(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_cascade_delete_project_drops_documents(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 

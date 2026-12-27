@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 UID = "proj-uid-1"
 SLUG = "oq"
 ASKER = "human:asker"
@@ -54,7 +56,7 @@ def _as_member(handle: str, role: str) -> Iterator[None]:
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -140,7 +142,7 @@ def test_check_question_answer_denies_unaddressed(
 
 @pytest.mark.parametrize("role", ["reader", "responder"])
 def test_local_write_unaffected_without_binding(
-    factory: sessionmaker[Session], project_id: int, role: str
+    factory: sessionmaker[Session], project_id: ProjectId, role: str
 ) -> None:
     """Без привязки (CLI/локальный MCP) ответы работают как раньше."""
     with transactional(factory) as session:
@@ -157,7 +159,7 @@ def test_local_write_unaffected_without_binding(
 
 
 def test_reader_answers_only_addressed_question(
-    factory: sessionmaker[Session], project_id: int
+    factory: sessionmaker[Session], project_id: ProjectId
 ) -> None:
     with (
         transactional(factory) as session,
@@ -192,7 +194,7 @@ def test_reader_answers_only_addressed_question(
 
 
 def test_reader_option_add_addressed_and_denied_otherwise(
-    factory: sessionmaker[Session], project_id: int
+    factory: sessionmaker[Session], project_id: ProjectId
 ) -> None:
     with (
         transactional(factory) as session,
@@ -215,7 +217,9 @@ def test_reader_option_add_addressed_and_denied_otherwise(
             )
 
 
-def test_responder_answers_any_question(factory: sessionmaker[Session], project_id: int) -> None:
+def test_responder_answers_any_question(
+    factory: sessionmaker[Session], project_id: ProjectId
+) -> None:
     with (
         transactional(factory) as session,
         _as_member("po", "responder"),
@@ -238,7 +242,7 @@ def test_responder_answers_any_question(factory: sessionmaker[Session], project_
 
 @pytest.mark.parametrize("role", ["reader", "responder"])
 def test_foreign_author_rejected_even_for_allowed_object(
-    factory: sessionmaker[Session], project_id: int, role: str
+    factory: sessionmaker[Session], project_id: ProjectId, role: str
 ) -> None:
     with (
         transactional(factory) as session,
@@ -254,7 +258,9 @@ def test_foreign_author_rejected_even_for_allowed_object(
         )
 
 
-def test_reader_still_cannot_write_docs(factory: sessionmaker[Session], project_id: int) -> None:
+def test_reader_still_cannot_write_docs(
+    factory: sessionmaker[Session], project_id: ProjectId
+) -> None:
     """Поблажка только для ответов: общий check_write для reader/responder жив."""
     from cod_doc.domain.entities import DocumentStatus, DocumentType
     from cod_doc.services import doc_service
@@ -275,7 +281,9 @@ def test_reader_still_cannot_write_docs(factory: sessionmaker[Session], project_
         )
 
 
-def test_preauthorized_still_checks_author(factory: sessionmaker[Session], project_id: int) -> None:
+def test_preauthorized_still_checks_author(
+    factory: sessionmaker[Session], project_id: ProjectId
+) -> None:
     """preauthorized снимает только требование к роли: чужой author отклонён."""
     from cod_doc.services import activity_service
 

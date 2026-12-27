@@ -30,6 +30,7 @@ from cod_doc.services import (
     update_service,
 )
 from cod_doc.services.update_service import SkipFlags, UpdatePlan
+from tests._json import as_json
 
 SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 PROJECTS = ["alpha", "beta"]
@@ -294,7 +295,7 @@ def test_migrate_failure_exits_failed_and_never_rolls_back(tmp_path, cfg, calls,
 
     assert report.exit_code == update_service.EXIT_FAILED
     assert calls.rollback == []
-    assert _phases(report)["migrate"].error and "boom" in _phases(report)["migrate"].error
+    assert _phases(report)["migrate"].error and "boom" in str(_phases(report)["migrate"].error)
     # Упавшая миграция не отменяет починку остальных фаз.
     assert calls.repair == PROJECTS
 
@@ -468,10 +469,10 @@ def test_to_dict_survives_json_dumps(tmp_path, cfg, calls, db):
     for report in (parent, child):
         dumped = json.loads(json.dumps(report.to_dict()))
         assert dumped["exit_code"] == report.exit_code
-    assert parent.to_dict()["install"]["build"]["version"] == "1.4.2"
+    assert as_json(parent.to_dict())["install"]["build"]["version"] == "1.4.2"
     # Дочерний отчёт дописывает в тот же словарь свои ключи.
-    assert child.to_dict()["install"]["services"][0]["label"] == "com.cod-doc.mcp"
-    assert child.to_dict()["install"]["path_tool"]["version"] == "1.4.2"
+    assert as_json(child.to_dict())["install"]["services"][0]["label"] == "com.cod-doc.mcp"
+    assert as_json(child.to_dict())["install"]["path_tool"]["version"] == "1.4.2"
     assert calls.path_tool == [str(tmp_path)]
 
 
@@ -485,15 +486,15 @@ def test_versions_are_reread_after_the_relay(tmp_path, cfg, calls, db):
     report = update_service.run(cfg, update_plan=_plan(tmp_path))
 
     assert calls.versions, "родитель не перечитал версии после relay"
-    rows = {entry.name: entry.version for entry in report.install.versions}
+    rows = {entry.name: entry.version for entry in as_json(report.install).versions}
     assert rows[update_service.PATH_TOOL_NAME] == "1.4.2"
 
 
 def test_human_readable_ref_replaces_sha_in_the_build_report(tmp_path, cfg, calls, db):
     """`build_staged` знает только sha — ревизию человека дописывает оркестратор."""
     report = update_service.run(cfg, update_plan=_plan(tmp_path))
-    assert report.install.build.ref == "origin/main"
-    assert report.install.build.sha == SHA
+    assert as_json(report.install).build.ref == "origin/main"
+    assert as_json(report.install).build.sha == SHA
 
 
 # ── план ────────────────────────────────────────────────────────────────────

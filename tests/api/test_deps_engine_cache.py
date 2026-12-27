@@ -13,6 +13,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from cod_doc.api import deps
+from cod_doc.infra.db import make_engine
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -191,7 +193,7 @@ def test_get_project_db_strict_yields(configured_project) -> None:
         assert session is not None
         assert isinstance(project_id, int)
     finally:
-        gen.close()
+        as_json(gen).close()
 
 
 def test_get_project_db_strict_raises_404_when_db_missing(tmp_path: Path) -> None:
@@ -247,7 +249,7 @@ def test_engine_cache_avoids_recreation_on_repeated_lookups(
     """100 lookups create the engine exactly once — proves the cache works."""
     entry, _ = configured_project
     create_count = 0
-    original_make_engine = deps.make_engine
+    original_make_engine = make_engine
 
     def counting_make_engine(*args, **kwargs):
         nonlocal create_count

@@ -24,6 +24,7 @@ from cod_doc.api.websocket import project_event_stream
 from cod_doc.services import event_bus
 
 if TYPE_CHECKING:
+    from collections.abc import MutableMapping
     from pathlib import Path
 
 #: Бюджет на завершение после разрыва. Обработчик должен укладываться в
@@ -43,7 +44,7 @@ class FakeSocket:
 
     def __init__(self) -> None:
         self.incoming: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self.sent: list[dict[str, Any]] = []
+        self.sent: list[MutableMapping[str, Any]] = []
         #: Пока событие не взведено, каждая отправка залипает. Так
         #: воспроизводится клиент, переставший читать: буфер переполнен, и
         #: `send` паркуется — ровно то состояние, в котором простой «флаг
@@ -54,7 +55,7 @@ class FakeSocket:
     async def receive(self) -> dict[str, Any]:
         return await self.incoming.get()
 
-    async def send(self, message: dict[str, Any]) -> None:
+    async def send(self, message: MutableMapping[str, Any]) -> None:
         await self.send_allowed.wait()
         self.sent.append(message)
 

@@ -21,6 +21,7 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -33,10 +34,12 @@ from cod_doc.services import task_service as tasks
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AGENT = "agent:test-runner"
 
 
-def _seed(session: Session) -> tuple[int, str]:
+def _seed(session: Session) -> tuple[ProjectId, str]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="ev", title="EV", root_path="/tmp/ev", config_json={})
     proj.created = now
@@ -68,7 +71,7 @@ def _tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _register(monkeypatch, factory, project_id: int) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, factory, project_id: ProjectId) -> FastMCP:
     from cod_doc.mcp.tools import checkout_tools
 
     monkeypatch.setattr(checkout_tools, "session_factory", lambda project: (factory, None))
@@ -93,7 +96,7 @@ def _kinds(factory, task_id: str) -> list[str]:
         ]
 
 
-def test_mcp_checkout_emits_exactly_one_event(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_checkout_emits_exactly_one_event(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, task_id = _seed(session)
@@ -105,7 +108,7 @@ def test_mcp_checkout_emits_exactly_one_event(engine_with_schema, monkeypatch) -
     assert kinds.count("task.checked_out") == 1, kinds
 
 
-def test_mcp_release_emits_exactly_one_event(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_release_emits_exactly_one_event(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id, task_id = _seed(session)
@@ -119,7 +122,7 @@ def test_mcp_release_emits_exactly_one_event(engine_with_schema, monkeypatch) ->
     assert kinds.count("task.released") == 1, kinds
 
 
-def test_idempotent_checkout_does_not_double_the_event(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_idempotent_checkout_does_not_double_the_event(engine_with_schema, monkeypatch) -> None:
     """Повторный checkout тем же агентом идемпотентен — значит и событие одно.
 
     Это тот кейс, на котором двойной emit был заметнее всего: сервис

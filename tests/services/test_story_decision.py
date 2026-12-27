@@ -247,7 +247,7 @@ def test_closed_bug_does_not_hide_a_new_failure(w: World) -> None:
     w.start()
     w.mark("SCN-001", FAILED, "раз")
     first = _bug(w)
-    w.s.scalars(select(TaskModel).where(TaskModel.task_id == first)).one().status = "done"
+    w.s.scalars(select(TaskModel).where(TaskModel.task_id == first)).one().status = TaskStatus.DONE
     w.s.flush()
     assert _bug(w) != first
 

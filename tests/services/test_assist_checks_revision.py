@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:alice"
 
 
@@ -36,7 +38,7 @@ def pid(s: Session, tmp_path: Any) -> int:
     return p.row_id
 
 
-def _doc(s: Session, pid: int, key: str, sections: dict[str, str]) -> int:
+def _doc(s: Session, pid: ProjectId, key: str, sections: dict[str, str]) -> int:
     doc = doc_service.create(
         s, project_id=pid, doc_key=key, title=f"Doc {key}", type=DocumentType.GUIDE,
         status=DocumentStatus.ACTIVE, author=AUTHOR, path=f"docs/{key}.md", owner=AUTHOR,
@@ -51,18 +53,18 @@ def _doc(s: Session, pid: int, key: str, sections: dict[str, str]) -> int:
     return doc.row_id
 
 
-def _last(s: Session, pid: int, kind: EntityKind, row_id: int) -> str:
+def _last(s: Session, pid: ProjectId, kind: EntityKind, row_id: int) -> str:
     return revision_service.list_for_entity(s, kind, row_id, limit=1, project_id=pid)[
         -1
     ].revision_id
 
 
-def _remarks(s: Session, pid: int, revision_id: str) -> list[Remark]:
+def _remarks(s: Session, pid: ProjectId, revision_id: str) -> list[Remark]:
     lens, info = resolve_target(s, pid, TargetRef("revision", revision_id))
     return list(run_checks(s, pid, lens, info))
 
 
-def _patch(s: Session, pid: int, doc_id: int, anchor: str) -> str:
+def _patch(s: Session, pid: ProjectId, doc_id: int, anchor: str) -> str:
     doc_service.patch_section(
         s, project_id=pid, document_id=doc_id, anchor=anchor, new_body="Новое тело.",
         author=AUTHOR, reindex=False,
@@ -71,7 +73,7 @@ def _patch(s: Session, pid: int, doc_id: int, anchor: str) -> str:
     return _last(s, pid, EntityKind.SECTION, sec.row_id)
 
 
-def test_changed_anchor_with_incoming_links(s: Session, pid: int) -> None:
+def test_changed_anchor_with_incoming_links(s: Session, pid: ProjectId) -> None:
     guide = _doc(s, pid, "guide", {"intro": "Вступление.", "setup": "Установка."})
     sources = {f"r{n}": "См. [[doc:guide#intro]] и [[doc:guide]]." for n in range(6)}
     _doc(s, pid, "other", sources)

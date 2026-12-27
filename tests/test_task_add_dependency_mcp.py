@@ -17,6 +17,7 @@ from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select, update
 
 from cod_doc.domain.entities import Priority, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 
 @pytest.fixture
 def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
@@ -45,7 +48,7 @@ def engine_with_schema(tmp_path: Path) -> Iterator[Engine]:
     engine.dispose()
 
 
-def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
+def _seed_project(session: Session, slug: str) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -63,7 +66,7 @@ def _seed_project(session: Session, slug: str) -> tuple[int, int, int]:
 
 def _make(
     session: Session,
-    ids: tuple[int, int, int],
+    ids: tuple[ProjectId, int, int],
     tid: str,
     *,
     blocked_by: list[str] | None = None,
@@ -83,7 +86,9 @@ def _make(
     )
 
 
-def _edges(factory: sessionmaker[Session], project_id: int) -> list[tuple[str, str, str | None]]:
+def _edges(
+    factory: sessionmaker[Session], project_id: ProjectId
+) -> list[tuple[str, str, str | None]]:
     """Все рёбра проекта как (from task_id, to task_id, note) прямым SELECT."""
     src = TaskModel.__table__.alias("src")
     dst = TaskModel.__table__.alias("dst")
@@ -101,7 +106,7 @@ def _edges(factory: sessionmaker[Session], project_id: int) -> list[tuple[str, s
 def _tool(
     monkeypatch: pytest.MonkeyPatch,
     factory: sessionmaker[Session],
-    pids: dict[str, int],
+    pids: dict[str, ProjectId],
 ) -> Any:
     from cod_doc.mcp.tools import task_tools
 
@@ -114,7 +119,7 @@ def _tool(
 
 def _seed(
     engine: Engine, tasks: list[tuple[str, list[str] | None]]
-) -> tuple[sessionmaker[Session], int]:
+) -> tuple[sessionmaker[Session], ProjectId]:
     factory = make_session_factory(engine)
     with transactional(factory) as session:
         ids = _seed_project(session, "alpha")

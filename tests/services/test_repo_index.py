@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ProjectModel,
@@ -15,7 +16,7 @@ from cod_doc.infra.models import (
 from cod_doc.services import repo_index_service
 
 
-def _seed(session) -> int:  # type: ignore[no-untyped-def]
+def _seed(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="rip", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -90,7 +91,7 @@ def _write_demo_repo(repo: Path) -> None:
 
 def test_scan_project_indexes_files_and_skips_gitignored(
     engine_with_schema,
-    tmp_path: Path,  # type: ignore[no-untyped-def]
+    tmp_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -102,7 +103,7 @@ def test_scan_project_indexes_files_and_skips_gitignored(
     with transactional(factory) as session:
         result = repo_index_service.scan_project(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             repo_path=repo,
         )
     assert result["files"] >= 4  # a.py + b.py + c.ts + data.json + .gitignore
@@ -124,7 +125,7 @@ def test_scan_project_indexes_files_and_skips_gitignored(
 
 def test_scan_extracts_python_symbols_and_imports(
     engine_with_schema,
-    tmp_path: Path,  # type: ignore[no-untyped-def]
+    tmp_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -133,16 +134,16 @@ def test_scan_extracts_python_symbols_and_imports(
     repo.mkdir()
     _write_demo_repo(repo)
     with transactional(factory) as session:
-        repo_index_service.scan_project(session, project_id=1, repo_path=repo)
+        repo_index_service.scan_project(session, project_id=ProjectId(1), repo_path=repo)
 
     with transactional(factory) as session:
-        hits = repo_index_service.find_symbol(session, 1, "alpha")
-        importers = repo_index_service.find_importers(session, 1, "a")
+        hits = repo_index_service.find_symbol(session, ProjectId(1), "alpha")
+        importers = repo_index_service.find_importers(session, ProjectId(1), "a")
     assert any(f.path == "a.py" for f, _ in hits)
     assert any(f.path == "b.py" for f in importers)
 
 
-def test_scan_is_idempotent(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_scan_is_idempotent(engine_with_schema, tmp_path: Path) -> None:
     """Re-running scan replaces previous rows without piling up duplicates."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -152,9 +153,9 @@ def test_scan_is_idempotent(engine_with_schema, tmp_path: Path) -> None:  # type
     _write_demo_repo(repo)
 
     with transactional(factory) as session:
-        repo_index_service.scan_project(session, project_id=1, repo_path=repo)
+        repo_index_service.scan_project(session, project_id=ProjectId(1), repo_path=repo)
     with transactional(factory) as session:
-        repo_index_service.scan_project(session, project_id=1, repo_path=repo)
+        repo_index_service.scan_project(session, project_id=ProjectId(1), repo_path=repo)
     with transactional(factory) as session:
         from sqlalchemy import func
 
@@ -174,7 +175,7 @@ def test_scan_is_idempotent(engine_with_schema, tmp_path: Path) -> None:  # type
     assert int(total_syms) == 3
 
 
-def test_scan_rejects_non_directory(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_scan_rejects_non_directory(engine_with_schema, tmp_path: Path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _seed(session)
@@ -183,7 +184,7 @@ def test_scan_rejects_non_directory(engine_with_schema, tmp_path: Path) -> None:
     with _pytest.raises(ValueError, match="not a directory"), transactional(factory) as session:
         repo_index_service.scan_project(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             repo_path=tmp_path / "no_such",
         )
 
@@ -195,7 +196,7 @@ def test_scan_rejects_non_directory(engine_with_schema, tmp_path: Path) -> None:
 
 def test_scan_under_5s_on_synthetic_thousand_files(
     engine_with_schema,
-    tmp_path: Path,  # type: ignore[no-untyped-def]
+    tmp_path: Path,
 ) -> None:
     """Acceptance asks ≤5s on 1000 files. Synthesise that many tiny files."""
     factory = make_session_factory(engine_with_schema)
@@ -212,7 +213,7 @@ def test_scan_under_5s_on_synthetic_thousand_files(
     with transactional(factory) as session:
         result = repo_index_service.scan_project(
             session,
-            project_id=1,
+            project_id=ProjectId(1),
             repo_path=repo,
             max_files=2000,
         )
@@ -221,7 +222,7 @@ def test_scan_under_5s_on_synthetic_thousand_files(
     assert elapsed < 5.0, f"scan took {elapsed:.2f}s, must be <5s for 1000 files"
 
 
-def test_indexed_paths_spans_chunks(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_indexed_paths_spans_chunks(engine_with_schema, monkeypatch) -> None:
     """ADO-142: набор путей режется на чанки, ответ — по всем."""
     monkeypatch.setattr(repo_index_service, "_IN_CHUNK", 2)
     factory = make_session_factory(engine_with_schema)

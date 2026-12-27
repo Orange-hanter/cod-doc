@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType, LinkKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ADRModel, LinkModel, ProjectModel
 from cod_doc.services import doc_service as docs
@@ -31,8 +32,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _project(session: Session, root: Path) -> int:
+
+def _project(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="orakul", title="O", root_path=str(root), config_json={})
     proj.created = now
@@ -42,7 +45,9 @@ def _project(session: Session, root: Path) -> int:
     return proj.row_id
 
 
-def _doc(session: Session, pid: int, key: str, *, body: str = "x", anchor: str = "intro") -> int:
+def _doc(
+    session: Session, pid: ProjectId, key: str, *, body: str = "x", anchor: str = "intro"
+) -> int:
     doc = docs.create(
         session,
         project_id=pid,
@@ -77,11 +82,11 @@ def _resolved(session: Session, section_id: int) -> dict[str, tuple[LinkKind, bo
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def test_web_route_links_resolve_to_entities(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_web_route_links_resolve_to_entities(factory, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
@@ -116,7 +121,7 @@ def test_web_route_links_resolve_to_entities(factory, tmp_path: Path) -> None:  
     )
 
 
-def test_stored_web_route_row_is_reclassified_on_verify(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_stored_web_route_row_is_reclassified_on_verify(factory, tmp_path: Path) -> None:
     """Строки, записанные старым парсером как markdown, чинит обычный verify."""
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
@@ -126,7 +131,7 @@ def test_stored_web_route_row_is_reclassified_on_verify(factory, tmp_path: Path)
         sid = _doc(session, pid, "MASTER", body="[c](/p/orakul/adr/ADR-019)")
         links.sync_section(session, sid)
         row = session.query(LinkModel).filter_by(from_section_id=sid).one()
-        row.kind = LinkKind.MARKDOWN.value
+        row.kind = LinkKind.MARKDOWN
         row.resolved = False
         session.flush()
 
@@ -135,7 +140,7 @@ def test_stored_web_route_row_is_reclassified_on_verify(factory, tmp_path: Path)
         assert (row.kind, row.resolved, row.to_adr_id) == ("adr", True, "ADR-019")
 
 
-def test_anchor_on_subheading_or_html_id(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_anchor_on_subheading_or_html_id(factory, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     body = (
         "### 3.6 Ступени ARAR и измеримость (2026-10-04)\n\n"
@@ -163,7 +168,7 @@ def test_anchor_on_subheading_or_html_id(factory, tmp_path: Path) -> None:  # ty
     assert got["[d](kpi.md#нет-такого)"][1:] == (False, "anchor not found: нет-такого")
 
 
-def test_intra_doc_anchor_on_html_id(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_intra_doc_anchor_on_html_id(factory, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
@@ -177,7 +182,7 @@ def test_intra_doc_anchor_on_html_id(factory, tmp_path: Path) -> None:  # type: 
     assert got["[x](#t-r-dish)"][1] is True
 
 
-def test_directory_link_resolves_by_docs_in_db(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_directory_link_resolves_by_docs_in_db(factory, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
@@ -194,7 +199,7 @@ def test_directory_link_resolves_by_docs_in_db(factory, tmp_path: Path) -> None:
     assert got["[c](../docs/)"][1] is True
 
 
-def test_file_refs_unverifiable_without_source_checkout(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_file_refs_unverifiable_without_source_checkout(factory, tmp_path: Path) -> None:
     """Снапшот документации без ``.git``: код и картинки не проверить — не битые."""
     with transactional(factory) as session:
         pid = _project(session, tmp_path)
@@ -215,7 +220,7 @@ def test_file_refs_unverifiable_without_source_checkout(factory, tmp_path: Path)
     assert got["[d](missing-doc.md)"][1] is False
 
 
-def test_file_refs_still_broken_in_a_checkout(factory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_file_refs_still_broken_in_a_checkout(factory, tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     with transactional(factory) as session:
         pid = _project(session, tmp_path)

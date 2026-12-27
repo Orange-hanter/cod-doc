@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.domain.relations import (
     ENTITY_KINDS,
     KEY_EXAMPLES,
@@ -43,14 +44,14 @@ def _uid() -> str:
     return str(uuid.uuid4())
 
 
-def _project(session: Session, slug: str) -> int:
+def _project(session: Session, slug: str) -> ProjectId:
     project = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", uid=_uid())
     session.add(project)
     session.flush()
     return project.row_id
 
 
-def _seed(session: Session, project_id: int) -> dict[RefKind, str]:
+def _seed(session: Session, project_id: ProjectId) -> dict[RefKind, str]:
     """По строке каждого вида; возвращает kind → публичный ключ."""
     plan = PlanModel(project_id=project_id, scope="plan-a", uid=_uid())
     story = UserStoryModel(
@@ -157,7 +158,7 @@ def _seed(session: Session, project_id: int) -> dict[RefKind, str]:
 
 
 @pytest.fixture
-def session(engine_with_schema: Engine):  # type: ignore[no-untyped-def]
+def session(engine_with_schema: Engine):
     with Session(engine_with_schema) as s:
         yield s
 
@@ -236,9 +237,9 @@ def test_missing_and_foreign_project_are_none(session: Session) -> None:
 @pytest.mark.parametrize("kind", [RefKind.CODE, RefKind.URL])
 def test_code_and_url_have_no_uid(session: Session, kind: RefKind) -> None:
     with pytest.raises(ValueError, match="uid"):
-        resolve(session, 1, EntityRef(kind, "x"))
+        resolve(session, ProjectId(1), EntityRef(kind, "x"))
     with pytest.raises(ValueError, match="uid"):
-        display_refs(session, 1, [(kind, "x")])
+        display_refs(session, ProjectId(1), [(kind, "x")])
 
 
 def test_row_without_uid_is_an_error(session: Session) -> None:

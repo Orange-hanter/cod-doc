@@ -13,29 +13,35 @@ from cod_doc.domain.entities import (
     AssistAccessLevel,
     AssistMessageKind,
     AssistMode,
+    AssistRequesterRole,
     AssistSessionStatus,
     AssistStopped,
     AssistTargetKind,
     AssistTurnStatus,
     actor_kind_for_author,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.models import AssistSessionModel, AssistTurnModel, ProjectModel
 from cod_doc.services.assist_service import ASSIST_AUTHOR, AssistBusyError, store
 
 if TYPE_CHECKING:
+    from enum import StrEnum
+
     from sqlalchemy.engine import Engine
+
+    from cod_doc.domain.ids import ProjectId
 
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
 
 
-def _project(s: Session, slug: str) -> int:
+def _project(s: Session, slug: str) -> ProjectId:
     proj = ProjectModel(slug=slug, title=slug, root_path="/tmp", config_json={})
     s.add(proj)
     s.flush()
     return proj.row_id
 
 
-def _create(s: Session, pid: int, ref: str, kind: str = "adr") -> AssistSessionModel:
+def _create(s: Session, pid: ProjectId, ref: str, kind: str = "adr") -> AssistSessionModel:
     return store.create_session(
         s,
         pid,
@@ -51,7 +57,7 @@ def _create(s: Session, pid: int, ref: str, kind: str = "adr") -> AssistSessionM
 
 
 def _open(
-    s: Session, pid: int, ref: str, kind: str, author: str = "human:a"
+    s: Session, pid: ProjectId, ref: str, kind: str, author: str = "human:a"
 ) -> tuple[AssistSessionModel, bool]:
     return store.get_or_create_open_session(
         s,
@@ -74,7 +80,7 @@ def _turn(s: Session, sess: AssistSessionModel) -> AssistTurnModel:
         mode="discuss",
         requested_by="human:a",
         spend_actor="human:a",
-        requester_role="writer",
+        requester_role=AssistRequesterRole.WRITER,
         protocol="tools",
         model=None,
         lite_model=None,
@@ -105,7 +111,7 @@ def test_get_or_create_returns_existing_open_session(
         calls: list[int] = []
 
         def racing(
-            session: Session, project_id: int, kind: str, ref: str
+            session: Session, project_id: ProjectId, kind: str, ref: str
         ) -> AssistSessionModel | None:
             calls.append(1)
             if len(calls) == 1:
@@ -140,7 +146,7 @@ def test_turn_busy_and_numbering(engine_with_schema: Engine) -> None:
         with pytest.raises(AssistBusyError) as raised:
             _turn(s, sess)
         assert (raised.value.turn_no, raised.value.requested_by) == (1, "human:a")
-        first.status = AssistTurnStatus.DONE.value
+        first.status = AssistTurnStatus.DONE
         s.flush()
         assert _turn(s, sess).turn_no == 2
         assert store.active_turn(s, sess) is not None
@@ -176,7 +182,7 @@ def test_append_message_assigns_seq(engine_with_schema: Engine) -> None:
         assert store.to_turn(turn).mode is AssistMode.DISCUSS
 
 
-def _values(enum: type[e.StrEnum]) -> set[str]:
+def _values(enum: type[StrEnum]) -> set[str]:
     return {m.value for m in enum}
 
 

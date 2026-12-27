@@ -28,6 +28,7 @@ from cod_doc.services import (
     projection_service,
 )
 from cod_doc.services.curator_sync_service import SyncReport
+from tests._json import as_json
 from tests._scope import only_project_id
 
 if TYPE_CHECKING:
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 _PROJECT = "sweep"
 _FM = "---\ntype: standard\nstatus: active\nowner: dakh\n---\n"
@@ -59,7 +62,7 @@ def project(tmp_path: Path, isolated_cod_doc_home: Path) -> Iterator[tuple[sessi
         engine.dispose()
 
 
-def _pid(session: Session) -> int:
+def _pid(session: Session) -> ProjectId:
     row = ProjectRepository(session).get_by_slug(_PROJECT)
     assert row is not None and row.row_id is not None
     return row.row_id
@@ -112,7 +115,7 @@ class FakeSync:
     calls: int = 0
     exported: list[str] = field(default_factory=list)
 
-    def __call__(self, session: Session, project_id: int) -> SyncReport:
+    def __call__(self, session: Session, project_id: ProjectId) -> SyncReport:
         del session, project_id
         self.calls += 1
         return SyncReport(branch="curator/sync", base="main", rebuilt=False, exported=self.exported)
@@ -286,11 +289,11 @@ def test_questions_and_unknown_kinds_are_reported_never_acted_on(
     def _with_extra(*args: Any, **kwargs: Any) -> dict[str, Any]:
         payload = real_next(*args, **kwargs)
         payload["priority"] += [
-            {"kind": "question_answered", "ref": "Q-001", "reason": "задачи сделаны"},
-            {"kind": "question", "ref": "Q-002", "reason": "открыт 40 дней"},
-            {"kind": "alien", "ref": "x", "reason": "новый вид"},
+            as_json({"kind": "question_answered", "ref": "Q-001", "reason": "задачи сделаны"}),
+            as_json({"kind": "question", "ref": "Q-002", "reason": "открыт 40 дней"}),
+            as_json({"kind": "alien", "ref": "x", "reason": "новый вид"}),
         ]
-        return payload
+        return as_json(payload)
 
     monkeypatch.setattr(curator_service, "next", _with_extra)
     with transactional(factory) as session:

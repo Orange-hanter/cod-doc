@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import func, select
 
 from cod_doc.domain.entities import DocumentStatus, DocumentType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -30,6 +31,8 @@ from cod_doc.services.validation import ValidationError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 
 def _project(session: Session, slug: str) -> int:
     now = datetime.now(UTC)
@@ -41,7 +44,7 @@ def _project(session: Session, slug: str) -> int:
     return proj.row_id
 
 
-def _document(session: Session, project_id: int, doc_key: str) -> int:
+def _document(session: Session, project_id: ProjectId, doc_key: str) -> int:
     now = datetime.now(UTC)
     model = DocumentModel(
         project_id=project_id,
@@ -59,7 +62,7 @@ def _document(session: Session, project_id: int, doc_key: str) -> int:
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -70,7 +73,7 @@ def projects(sf: sessionmaker[Session]) -> tuple[int, int]:
 
 
 @pytest.fixture
-def seeded(sf: sessionmaker[Session], projects: tuple[int, int]) -> tuple[int, int]:
+def seeded(sf: sessionmaker[Session], projects: tuple[ProjectId, int]) -> tuple[int, int]:
     """План plan-x в alpha с секцией A «Alpha title», слаг A-Alpha-slug."""
     alpha, _ = projects
     with transactional(sf) as s:
@@ -102,7 +105,7 @@ def _section_row(sf: sessionmaker[Session], letter: str = "A") -> tuple[object, 
         return row.title, row.slug, row.position, row.doc_id
 
 
-def _update(sf: sessionmaker[Session], project_id: int, **kwargs: object) -> None:
+def _update(sf: sessionmaker[Session], project_id: ProjectId, **kwargs: object) -> None:
     with transactional(sf) as s:
         svc.update_section(
             s,
@@ -114,7 +117,7 @@ def _update(sf: sessionmaker[Session], project_id: int, **kwargs: object) -> Non
 
 
 def test_update_title_writes_one_revision_and_event(
-    sf: sessionmaker[Session], seeded: tuple[int, int]
+    sf: sessionmaker[Session], seeded: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = seeded
     assert _counts(sf) == (2, 2)
@@ -142,14 +145,14 @@ def test_update_title_writes_one_revision_and_event(
     assert _counts(sf) == (3, 3)
 
 
-def test_none_means_untouched(sf: sessionmaker[Session], seeded: tuple[int, int]) -> None:
+def test_none_means_untouched(sf: sessionmaker[Session], seeded: tuple[ProjectId, int]) -> None:
     alpha, _ = seeded
     _update(sf, alpha, slug="A-New-Slug")
     assert _section_row(sf) == ("Alpha title", "A-New-Slug", 0, None)
 
 
 def test_idempotent_update_writes_nothing(
-    sf: sessionmaker[Session], seeded: tuple[int, int]
+    sf: sessionmaker[Session], seeded: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = seeded
     _update(sf, alpha, title="Alpha title", slug="A-Alpha-slug")
@@ -161,7 +164,7 @@ def test_idempotent_update_writes_nothing(
 
 
 def test_adopt_writes_revision_without_changing_data(
-    sf: sessionmaker[Session], projects: tuple[int, int]
+    sf: sessionmaker[Session], projects: tuple[ProjectId, int]
 ) -> None:
     alpha, _ = projects
     with transactional(sf) as s:
@@ -198,7 +201,7 @@ def test_adopt_writes_revision_without_changing_data(
     assert _section_row(sf, "J") == ("Legacy J", "J-Legacy", 3, None)
 
 
-def test_reason_is_required(sf: sessionmaker[Session], seeded: tuple[int, int]) -> None:
+def test_reason_is_required(sf: sessionmaker[Session], seeded: tuple[ProjectId, int]) -> None:
     param = inspect.signature(svc.update_section).parameters["reason"]
     assert param.kind is inspect.Parameter.KEYWORD_ONLY
     assert param.default is inspect.Parameter.empty
@@ -211,7 +214,9 @@ def test_reason_is_required(sf: sessionmaker[Session], seeded: tuple[int, int]) 
     assert _section_row(sf) == ("Alpha title", "A-Alpha-slug", 0, None)
 
 
-def test_update_validates_input(sf: sessionmaker[Session], seeded: tuple[int, int]) -> None:
+def test_update_validates_input(
+    sf: sessionmaker[Session], seeded: tuple[ProjectId, ProjectId]
+) -> None:
     alpha, beta = seeded
     with transactional(sf) as s:
         foreign_doc = _document(s, beta, "beta-doc")
@@ -231,7 +236,9 @@ def test_update_validates_input(sf: sessionmaker[Session], seeded: tuple[int, in
     assert _section_row(sf) == ("Alpha title", "A-Alpha-slug", 0, None)
 
 
-def test_update_resolver_scoped(sf: sessionmaker[Session], seeded: tuple[int, int]) -> None:
+def test_update_resolver_scoped(
+    sf: sessionmaker[Session], seeded: tuple[ProjectId, ProjectId]
+) -> None:
     alpha, beta = seeded
     with pytest.raises(PlanNotFoundError):
         _update(sf, beta, title="Alien")
@@ -240,7 +247,7 @@ def test_update_resolver_scoped(sf: sessionmaker[Session], seeded: tuple[int, in
     assert _counts(sf) == (2, 2)
 
 
-def test_doc_id_set(sf: sessionmaker[Session], seeded: tuple[int, int]) -> None:
+def test_doc_id_set(sf: sessionmaker[Session], seeded: tuple[ProjectId, int]) -> None:
     alpha, _ = seeded
     with transactional(sf) as s:
         doc_row_id = _document(s, alpha, "alpha-doc")

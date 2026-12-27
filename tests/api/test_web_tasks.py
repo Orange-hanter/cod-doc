@@ -20,6 +20,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -64,7 +65,7 @@ def tasks_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="auth-bootstrap", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="auth-bootstrap", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -72,7 +73,7 @@ def tasks_client(tmp_path: Path, migrate_db):
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Test Coverage",
                 slug="test-coverage",
@@ -84,7 +85,7 @@ def tasks_client(tmp_path: Path, migrate_db):
         # Three tasks: one pending, one in-progress, one done.
         tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Test: getMyAgency returns profile",
@@ -95,7 +96,7 @@ def tasks_client(tmp_path: Path, migrate_db):
         )
         t2 = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Implement: account deactivation flow",
@@ -106,7 +107,7 @@ def tasks_client(tmp_path: Path, migrate_db):
         )
         t3 = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Refactor: token rotation",
@@ -609,6 +610,7 @@ def test_chain_cards_have_no_nested_anchors(tasks_client) -> None:
         anchor_task = tasks.get(
             session, task_id="AUTH-001", project_id=require_project_id(session, entry.name)
         )
+        assert anchor_task is not None
         tasks.create(
             session,
             project_id=anchor_task.project_id,
@@ -646,13 +648,14 @@ def _seed_todo(entry: ProjectEntry, extra: int, other_plan: int = 0) -> None:
         anchor = tasks.get(
             session, task_id="AUTH-001", project_id=require_project_id(session, entry.name)
         )
+        assert anchor is not None
         side_plan_id = side_section_id = None
         if other_plan:
             side = PlanRepository(session).add(
                 Plan(project_id=anchor.project_id, scope="side", principle="x")
             )
             session.flush()
-            side_plan_id = side.row_id
+            side_plan_id = saved_row_id(side)
             side_section = PlanSectionRepository(session).add(
                 PlanSection(plan_id=side_plan_id, letter="S", title="Side", slug="side", position=0)
             )

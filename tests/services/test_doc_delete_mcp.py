@@ -17,8 +17,10 @@ from cod_doc.services import doc_service as docs
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _create(session: Session, pid: int, doc_key: str) -> int:
+
+def _create(session: Session, pid: ProjectId, doc_key: str) -> int:
     d = docs.create(
         session,
         project_id=pid,
@@ -32,7 +34,7 @@ def _create(session: Session, pid: int, doc_key: str) -> int:
     return d.row_id
 
 
-def _seed(session: Session) -> int:
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -68,7 +70,7 @@ def _seed(session: Session) -> int:
     return pid
 
 
-def _tool(monkeypatch, factory, pid: int) -> Any:  # type: ignore[no-untyped-def]
+def _tool(monkeypatch, factory, pid: ProjectId) -> Any:
     from cod_doc.mcp.tools import doc_tools
 
     monkeypatch.setattr(doc_tools, "session_factory", lambda project: (factory, None))
@@ -78,7 +80,7 @@ def _tool(monkeypatch, factory, pid: int) -> Any:  # type: ignore[no-untyped-def
     return mcp._tool_manager._tools["doc_delete"].fn
 
 
-def test_default_call_is_dry_run_and_lists_incoming_links(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_default_call_is_dry_run_and_lists_incoming_links(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)
@@ -94,7 +96,7 @@ def test_default_call_is_dry_run_and_lists_incoming_links(engine_with_schema, mo
         assert docs.get(s, pid, "arch/target") is not None
 
 
-def test_explicit_call_deletes_and_emits_event(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_call_deletes_and_emits_event(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)
@@ -112,7 +114,7 @@ def test_explicit_call_deletes_and_emits_event(engine_with_schema, monkeypatch) 
         assert [e.scope_id for e in events] == ["arch/target"]
 
 
-def test_unknown_document_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_document_raises(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)

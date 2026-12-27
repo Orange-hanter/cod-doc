@@ -29,6 +29,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskStatus,
     TaskType,
+    saved_row_id,
 )
 from cod_doc.domain.entities import (
     Project as ProjectEntity,
@@ -50,6 +51,8 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from cod_doc.domain.ids import ProjectId
 
 
 @pytest.fixture
@@ -82,7 +85,7 @@ def revisions_client(tmp_path: Path, migrate_db):
         session.flush()
 
         plan = PlanRepository(session).add(
-            Plan(project_id=proj.row_id, scope="rev-bootstrap", principle="test-first")
+            Plan(project_id=saved_row_id(proj), scope="rev-bootstrap", principle="test-first")
         )
         plan.created = now
         plan.last_updated = now
@@ -90,7 +93,7 @@ def revisions_client(tmp_path: Path, migrate_db):
 
         section = PlanSectionRepository(session).add(
             PlanSection(
-                plan_id=plan.row_id,
+                plan_id=saved_row_id(plan),
                 letter="A",
                 title="Section A",
                 slug="section-a",
@@ -102,7 +105,7 @@ def revisions_client(tmp_path: Path, migrate_db):
         # Create + transition a task → produces several REVISIONS.
         t = tasks.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             plan_id=plan.row_id,
             section_id=section.row_id,
             title="Revision target",
@@ -266,7 +269,7 @@ def test_revisions_page_escapes_diff_preview(revisions_client) -> None:
 # ── ADO-124: сущность ревизии — публичный ключ и ссылка, не row_id ───────
 
 
-def _write_raw_revision(entry, kind: EntityKind, entity_id: int) -> None:  # type: ignore[no-untyped-def]
+def _write_raw_revision(entry, kind: EntityKind, entity_id: int) -> None:
     """Ревизия на произвольный row_id — как в журнале после удаления сущности."""
     from sqlalchemy import select
 
@@ -332,7 +335,7 @@ def test_revision_links_document_section_story_adr(revisions_client) -> None:
             docs.add_section(
                 session,
                 project_id=pid,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor="api",
                 heading="API",
                 level=2,
@@ -388,7 +391,7 @@ def test_revision_of_kind_without_page_stays_plain(revisions_client) -> None:
 def seed_guide_edit(body: str = "первая\nновый текст <b>жирный</b>\nконец") -> str:
     """Документ guide в проекте demo, секция intro переписана; ``revision_id`` правки."""
 
-    def run(s: Any, pid: int) -> str:
+    def run(s: Any, pid: ProjectId) -> str:
         doc = doc_service.create(
             s, project_id=pid, doc_key="guide", type=DocumentType.GUIDE,
             status=DocumentStatus.DRAFT, title="Guide", author="human:a",
@@ -490,7 +493,7 @@ def test_annotations_are_listed(demo_client: TestClient) -> None:
 
 
 def seed_other_revision() -> str:
-    def run(s: Any, pid: int) -> str:
+    def run(s: Any, pid: ProjectId) -> str:
         doc = doc_service.get(s, pid, "guide")
         assert doc is not None and doc.row_id is not None
         doc_service.patch_section(

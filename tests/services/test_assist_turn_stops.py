@@ -13,7 +13,8 @@ import pytest
 from sqlalchemy import select
 
 import tests.services.test_assist_turn_run as base
-from cod_doc.domain.entities import AssistMode
+from cod_doc.domain.entities import AssistMode, AssistTurnStatus
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import AssistMessageModel, AssistSessionModel, AssistTurnModel
 from cod_doc.services import llm_spend, question_service
@@ -26,6 +27,7 @@ from cod_doc.services.assist_service import (
     turn_start,
     turns,
 )
+from tests._json import as_json
 from tests._scripted_adapter import (
     ScriptedAdapter,
     cut,
@@ -66,7 +68,9 @@ def _budget_cfg() -> Config:
     return cfg
 
 
-def _start(factory: sessionmaker[Session], pid: int, target: TargetRef = Q1, **kw: Any) -> Any:
+def _start(
+    factory: sessionmaker[Session], pid: ProjectId, target: TargetRef = Q1, **kw: Any
+) -> Any:
     with transactional(factory) as s:
         return turn_start(
             s, pid, text="Что решено?", mode=AssistMode.DISCUSS, caller=WRITER, target=target,
@@ -86,7 +90,7 @@ async def _until(cond: Callable[[], bool], timeout: float = 5.0) -> None:
 
 
 def _spend_then(
-    factory: sessionmaker[Session], pid: int, actor: str, tokens: int, then: ChatResponse
+    factory: sessionmaker[Session], pid: ProjectId, actor: str, tokens: int, then: ChatResponse
 ) -> Callable[[], Awaitable[ChatResponse]]:
     """Шаг сценария: пока идёт вызов LLM, другой процесс записал расход в ``llm_spend``."""
 
@@ -98,7 +102,9 @@ def _spend_then(
     return _step
 
 
-async def test_turn_budget_stops_before_next_call(factory: sessionmaker[Session], pid: int) -> None:
+async def test_turn_budget_stops_before_next_call(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     adapter = _script(json_action(READ_Q2, usage=(700, 0)), READY, ANSWER)
     res = await _turn(factory, pid, adapter, cfg=_budget_cfg())
     assert (res.stopped, len(adapter.calls)) == ("budget", 1)
@@ -110,7 +116,7 @@ async def test_turn_budget_stops_before_next_call(factory: sessionmaker[Session]
 
 
 async def test_max_tokens_is_capped_by_turn_budget_left(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     adapter = _script(json_action(READ_Q2, usage=(500, 0)), READY, ANSWER)
     res = await _turn(factory, pid, adapter, cfg=_budget_cfg())
@@ -124,13 +130,13 @@ async def test_max_tokens_is_capped_by_turn_budget_left(
     [(ALICE, 1_000_000 - 300, "member"), ("human:bob", 2_000_000 - 300, "project")],
 )
 async def test_member_and_project_budget_stop_mid_turn(
-    factory: sessionmaker[Session], pid: int, actor: str, tokens: int, scope: str
+    factory: sessionmaker[Session], pid: ProjectId, actor: str, tokens: int, scope: str
 ) -> None:
     first = _spend_then(factory, pid, actor, tokens, json_action(READ_Q2))
     adapter = ScriptedAdapter([first, json_action(READY), json_action(ANSWER)])
     res = await _turn(factory, pid, adapter)
     assert (res.stopped, len(adapter.calls)) == ("budget", 1)
-    payload = dict(res.messages[-1].payload)
+    payload = as_json(dict(as_json(res.messages[-1].payload)))
     assert datetime.fromisoformat(payload.pop("resets_at")) == res.budget_left.resets_at
     assert payload == {"code": "budget", "scope": scope, "retryable": False}
     assert "step" in _kinds(res)
@@ -140,7 +146,7 @@ async def test_member_and_project_budget_stop_mid_turn(
     "stopped", ["answered", "clarify", "max_steps", "budget", "error", "cancelled", "interrupted"]
 )
 async def test_every_stopped_value_is_reachable(
-    factory: sessionmaker[Session], pid: int, stopped: str
+    factory: sessionmaker[Session], pid: ProjectId, stopped: str
 ) -> None:
     if stopped == "interrupted":
         _start(factory, pid, now=NOW - timedelta(seconds=500))
@@ -152,22 +158,23 @@ async def test_every_stopped_value_is_reachable(
             assert cancel(s, pid, ticket.session_id, 1, caller=WRITER, cfg=base._cfg())
         await turn_run(factory, pid, ticket.turn_id, adapter=_script(), cfg=base._cfg())
     else:
-        script, cfg = {
+        cases: dict[str, tuple[list[Any], Any]] = {
             "answered": ([READY, ANSWER], base._cfg()),
             "clarify": ([ASK], base._cfg()),
             "max_steps": ([READ_Q2, ANSWER], base._cfg(max_steps=1)),
             "budget": ([json_action(READ_Q2, usage=(700, 0))], _budget_cfg()),
             "error": ([raise_status(500)], base._cfg()),
-        }[stopped]
+        }
+        script, cfg = cases[stopped]
         await _turn(factory, pid, _script(*script), cfg=cfg)
     row = _row(factory)
     assert (row.status, row.stopped) == ("done", stopped)
-    assert [e.payload["returned"]["stopped"] for e in _events(factory)] == [stopped]
+    assert [as_json(e.payload)["returned"]["stopped"] for e in _events(factory)] == [stopped]
 
 
 @pytest.mark.parametrize("hung", [ANSWER, READ_Q2])  # отброшен и ответ, и шаг чтения
 async def test_cancel_between_llm_calls(
-    factory: sessionmaker[Session], pid: int, hung: dict[str, Any]
+    factory: sessionmaker[Session], pid: ProjectId, hung: dict[str, Any]
 ) -> None:
     release = asyncio.Event()
     first = READ_Q2 if hung is READ_Q2 else READY
@@ -189,7 +196,7 @@ async def test_cancel_between_llm_calls(
 
 
 async def test_heartbeat_advances_during_long_llm_call(
-    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+    factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns, "HEARTBEAT_EVERY_S", 0.01)
     release = asyncio.Event()
@@ -209,7 +216,7 @@ async def test_heartbeat_advances_during_long_llm_call(
 
 
 async def test_heartbeat_survives_unexpected_error(
-    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+    factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Сбой одной отметки (не OperationalError) не останавливает тикер."""
     del pid
@@ -234,7 +241,9 @@ async def test_heartbeat_survives_unexpected_error(
             await ticker
 
 
-def test_recover_interrupted_marks_stale_turns(factory: sessionmaker[Session], pid: int) -> None:
+def test_recover_interrupted_marks_stale_turns(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     cfg = base._cfg()
     with transactional(factory) as s:
         question_service.create(
@@ -247,10 +256,12 @@ def test_recover_interrupted_marks_stale_turns(factory: sessionmaker[Session], p
     with transactional(factory) as s:
         row = s.get(AssistTurnModel, running.turn_id)
         assert row is not None
-        row.status, row.started_at = "running", NOW - timedelta(seconds=400)
+        row.status, row.started_at = AssistTurnStatus.RUNNING, NOW - timedelta(seconds=400)
         row.heartbeat_at = NOW - timedelta(seconds=121)
     with transactional(factory) as s:
-        assert recover_interrupted(s, cfg=cfg, project_id=pid + 1, now=NOW) == 0  # чужой проект
+        assert (
+            recover_interrupted(s, cfg=cfg, project_id=ProjectId(pid + 1), now=NOW) == 0
+        )  # чужой проект
         assert recover_interrupted(s, cfg=cfg, project_id=pid, now=NOW) == 2
     with transactional(factory) as s:
         assert recover_interrupted(s, cfg=cfg, now=NOW) == 0
@@ -263,13 +274,17 @@ def test_recover_interrupted_marks_stale_turns(factory: sessionmaker[Session], p
         untouched = s.get(AssistTurnModel, fresh.turn_id)
         assert untouched is not None and (untouched.status, untouched.stopped) == ("queued", None)
         errors = s.scalars(select(AssistMessageModel).where(AssistMessageModel.kind == "error"))
-        assert sorted((m.turn_id, m.payload_json["code"], m.payload_json["retryable"]) for m in errors) == sorted(
+        assert sorted((m.turn_id, as_json(m.payload_json)["code"], as_json(m.payload_json)["retryable"]) for m in errors) == sorted(
             (t.turn_id, "interrupted", True) for t in (running, queued)
         )  # fmt: skip
-    assert [e.payload["returned"]["stopped"] for e in _events(factory)] == ["interrupted"] * 2
+    assert [as_json(e.payload)["returned"]["stopped"] for e in _events(factory)] == [
+        "interrupted"
+    ] * 2
 
 
-async def test_run_after_interrupt_writes_nothing(factory: sessionmaker[Session], pid: int) -> None:
+async def test_run_after_interrupt_writes_nothing(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     release = asyncio.Event()
     adapter = ScriptedAdapter([hang(release, json_action(READ_Q2)), json_action(ANSWER)])
     task = asyncio.create_task(_turn(factory, pid, adapter))
@@ -289,7 +304,7 @@ async def test_run_after_interrupt_writes_nothing(factory: sessionmaker[Session]
 
 
 async def test_spend_is_recorded_off_the_event_loop(
-    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+    factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     threads: list[int] = []
     record = llm_spend.record
@@ -309,7 +324,7 @@ async def test_spend_is_recorded_off_the_event_loop(
 
 
 async def test_deadline_waits_for_running_step_before_final_write(
-    factory: sessionmaker[Session], pid: int, monkeypatch: pytest.MonkeyPatch
+    factory: sessionmaker[Session], pid: ProjectId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     call = read_tools.call
 
@@ -327,10 +342,10 @@ async def test_deadline_waits_for_running_step_before_final_write(
 
 
 async def test_empty_reply_spend_is_counted_on_turn(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     res = await _turn(factory, pid, ScriptedAdapter([text("", usage=(50, 5))]))
-    assert (res.stopped, res.messages[-1].payload["code"]) == ("error", "empty")
+    assert (res.stopped, as_json(res.messages[-1].payload)["code"]) == ("error", "empty")
     row = _row(factory)
     assert (row.llm_calls, row.tokens_in, row.tokens_out) == (1, 50, 5)
     with transactional(factory) as s:
@@ -341,7 +356,7 @@ async def test_empty_reply_spend_is_counted_on_turn(
 
 
 async def test_tier_ceilings_are_config_keys_and_both_tiers_ask_reasoning_off(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     adapter = _script(READ_Q2, READY, ANSWER)
     await _turn(factory, pid, adapter)
@@ -361,7 +376,7 @@ async def test_tier_ceilings_are_config_keys_and_both_tiers_ask_reasoning_off(
 
 
 async def test_length_cut_empty_reply_is_retried_once_with_double_ceiling(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     cfg = base._cfg(lite_max_tokens=300, main_max_tokens=700)
     adapter = _script(READY, cut(usage=(100, 700)), ANSWER)
@@ -376,16 +391,16 @@ async def test_length_cut_empty_reply_is_retried_once_with_double_ceiling(
     # вторая обрезка того же вызова — ошибка хода, третьего вызова нет
     adapter = _script(READY, cut(), cut())
     res = await _turn(factory, pid, adapter, cfg=cfg)
-    assert (res.stopped, res.messages[-1].payload["code"]) == ("error", "empty")
+    assert (res.stopped, as_json(res.messages[-1].payload)["code"]) == ("error", "empty")
     assert [c["max_tokens"] for c in adapter.calls] == [300, 700, 1400]
     assert _row(factory, 2).llm_calls == 3
 
 
 async def test_length_cut_is_not_retried_when_turn_budget_cannot_double(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     # остаток хода после обрезки 880 < 1000: удвоить нечем
     adapter = _script(cut())
     res = await _turn(factory, pid, adapter, cfg=_budget_cfg())
-    assert (res.stopped, res.messages[-1].payload["code"]) == ("error", "empty")
+    assert (res.stopped, as_json(res.messages[-1].payload)["code"]) == ("error", "empty")
     assert [c["max_tokens"] for c in adapter.calls] == [1000]

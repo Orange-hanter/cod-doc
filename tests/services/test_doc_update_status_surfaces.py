@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.domain.entities import DocumentStatus, DocumentType, EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, ProjectModel
 from cod_doc.services import doc_service as docs
@@ -24,8 +25,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> int:
+
+def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=root, config_json={})
     proj.created = now
@@ -45,7 +48,7 @@ def _seed(session: Session, slug: str = "p", root: str = "/tmp/p") -> int:
     return proj.row_id
 
 
-def _status_and_revisions(factory: Any, pid: int) -> tuple[DocumentStatus, int]:
+def _status_and_revisions(factory: Any, pid: ProjectId) -> tuple[DocumentStatus, int]:
     with transactional(factory) as s:
         d = docs.get(s, pid, "arch/overview")
         assert d is not None
@@ -54,7 +57,7 @@ def _status_and_revisions(factory: Any, pid: int) -> tuple[DocumentStatus, int]:
         return d.status, n
 
 
-def _tool(monkeypatch, factory, pid: int) -> Any:  # type: ignore[no-untyped-def]
+def _tool(monkeypatch, factory, pid: ProjectId) -> Any:
     from cod_doc.mcp.tools import doc_tools
 
     monkeypatch.setattr(doc_tools, "session_factory", lambda project: (factory, None))
@@ -64,7 +67,7 @@ def _tool(monkeypatch, factory, pid: int) -> Any:  # type: ignore[no-untyped-def
     return mcp._tool_manager._tools["doc_update_status"].fn
 
 
-def test_mcp_deprecates_document_and_writes_revision(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_deprecates_document_and_writes_revision(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)
@@ -80,7 +83,7 @@ def test_mcp_deprecates_document_and_writes_revision(engine_with_schema, monkeyp
     assert after == before + 1
 
 
-def test_mcp_dry_run_and_same_status_write_nothing(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_dry_run_and_same_status_write_nothing(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)
@@ -96,7 +99,7 @@ def test_mcp_dry_run_and_same_status_write_nothing(engine_with_schema, monkeypat
     assert _status_and_revisions(factory, pid) == (DocumentStatus.ACTIVE, before)
 
 
-def test_mcp_rejects_unknown_status(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_rejects_unknown_status(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         pid = _seed(s)
@@ -104,7 +107,7 @@ def test_mcp_rejects_unknown_status(engine_with_schema, monkeypatch) -> None:  #
         _tool(monkeypatch, factory, pid)(project="p", doc_key="arch/overview", status="implemented")
 
 
-def _cli_bootstrap(tmp_path: Path) -> tuple[Config, Any, int]:
+def _cli_bootstrap(tmp_path: Path) -> tuple[Config, Any, ProjectId]:
     repo = tmp_path / "repo"
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"
@@ -145,7 +148,7 @@ def test_cli_doc_status_dry_run_leaves_status(tmp_path: Path) -> None:
     assert _status_and_revisions(factory, pid)[0] == DocumentStatus.ACTIVE
 
 
-def test_mcp_status_change_emits_one_event_with_actor(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_status_change_emits_one_event_with_actor(engine_with_schema, monkeypatch) -> None:
     """ADO-040: событие пишет сервис — ровно одно, с actor_kind из author (ADR-012)."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:

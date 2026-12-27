@@ -10,6 +10,7 @@ from starlette.requests import Request
 
 from cod_doc.api.web._author import web_author
 from cod_doc.api.web.assist_identity import identity_scope, web_role
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory
 from cod_doc.services import access_service, activity_service, request_identity
 from cod_doc.services.request_identity import AccessDeniedError, Identity
@@ -46,9 +47,9 @@ def test_identity_scope_binds_role_and_author(
             assert current is not None
             assert current.handle == "alice"
             assert request_identity.current_role() == "writer"
-            activity_service.emit(session, 1, "test.event", actor_id=web_author(request))
+            activity_service.emit(session, ProjectId(1), "test.event", actor_id=web_author(request))
             with pytest.raises(AccessDeniedError):
-                activity_service.emit(session, 1, "test.event", actor_id="human:other")
+                activity_service.emit(session, ProjectId(1), "test.event", actor_id="human:other")
         assert request_identity.current() is None
         assert web_role(request, "demo") == "writer"
     finally:

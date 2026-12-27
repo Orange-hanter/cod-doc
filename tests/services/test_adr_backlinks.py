@@ -15,8 +15,10 @@ from cod_doc.services import task_service as tasks
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> int:
+
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="bl", title="P", root_path="/tmp/bl", config_json={})
     proj.created = now
@@ -28,7 +30,7 @@ def _seed(session: Session) -> int:
     return proj.row_id
 
 
-def _task(session: Session, pid: int, task_id: str, description: str) -> None:
+def _task(session: Session, pid: ProjectId, task_id: str, description: str) -> None:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=pid, scope=f"{task_id}-plan", created=now, last_updated=now)
     session.add(plan)
@@ -50,7 +52,7 @@ def _task(session: Session, pid: int, task_id: str, description: str) -> None:
     )
 
 
-def test_backlinks_collects_docs_tasks_and_adrs(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_backlinks_collects_docs_tasks_and_adrs(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -90,7 +92,7 @@ def test_backlinks_collects_docs_tasks_and_adrs(engine_with_schema) -> None:  # 
     assert [a["adr_id"] for a in refs["adrs"]] == ["ADR-011"]
 
 
-def test_backlinks_excludes_self_and_is_opt_in(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_backlinks_excludes_self_and_is_opt_in(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)

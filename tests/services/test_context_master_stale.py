@@ -15,12 +15,15 @@ from cod_doc.domain.entities import DocumentStatus, DocumentType, Sensitivity
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import context_service, doc_service, import_service
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 MASTER = """---
 title: Master
@@ -40,7 +43,7 @@ Preamble.
 TARGET = "modules/x"
 
 
-def _project(session: Session, root: Path) -> int:
+def _project(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     project = ProjectModel(slug="ms", title="MS", root_path=str(root), config_json={})
     project.created = now
@@ -62,7 +65,7 @@ def _project(session: Session, root: Path) -> int:
     return project.row_id
 
 
-def _import_master(session: Session, project_id: int, root: Path) -> int:
+def _import_master(session: Session, project_id: ProjectId, root: Path) -> int:
     report = import_service.import_or_update_markdown(
         session,
         project_id=project_id,
@@ -79,15 +82,17 @@ def _import_master(session: Session, project_id: int, root: Path) -> int:
     return model.row_id
 
 
-def _get(session: Session, project_id: int, token_budget: int = 8000) -> dict[str, Any]:
-    return context_service.context_get(
-        session,
-        project_id,
-        "document",
-        TARGET,
-        depth="L0",
-        token_budget=token_budget,
-        master_content=MASTER,
+def _get(session: Session, project_id: ProjectId, token_budget: int = 8000) -> dict[str, Any]:
+    return as_json(
+        context_service.context_get(
+            session,
+            project_id,
+            "document",
+            TARGET,
+            depth="L0",
+            token_budget=token_budget,
+            master_content=MASTER,
+        )
     )
 
 

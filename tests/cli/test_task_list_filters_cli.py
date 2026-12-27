@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 _PROJECT = "lstf"
 
 # Канон: какая задача где лежит.
@@ -65,7 +67,7 @@ def _add_section(session: Session, plan_id: int, letter: str, position: int) -> 
 
 def _make(
     session: Session,
-    proj: int,
+    proj: ProjectId,
     plan: PlanModel,
     sec: PlanSectionModel,
     tid: str,
@@ -89,7 +91,7 @@ def _make(
     assert task.row_id is not None
     model = session.get(TaskModel, task.row_id)
     assert model is not None
-    model.status = status.value
+    model.status = status
     model.completed_at = completed_at
     model.completed_commit = completed_commit
     model.last_updated = _LAST_UPDATED[tid]

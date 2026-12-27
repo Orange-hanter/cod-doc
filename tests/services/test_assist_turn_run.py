@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -33,6 +34,7 @@ from cod_doc.services.assist_service import (
 )
 from cod_doc.services.assist_service.policy import Caller
 from cod_doc.services.request_identity import Identity
+from tests._json import as_json
 from tests._scripted_adapter import (
     ScriptedAdapter,
     json_action,
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 MAIN, LITE = "main-m", "lite-m"
 UID = "proj-uid-run"
@@ -106,14 +110,15 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, **kw: Any
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, **kw: Any
 ) -> TurnResult:
     kw.setdefault("text", "Что решено?")
     kw.setdefault("mode", AssistMode.DISCUSS)
     kw.setdefault("caller", WRITER)
     kw.setdefault("target", Q1)
     kw.setdefault("cfg", _cfg())
-    return await turn(factory, pid, adapter=adapter, **kw)
+    # с ``background=True`` ход отдаёт билет, но тесты ниже читают его как результат
+    return as_json(await turn(factory, pid, adapter=adapter, **kw))
 
 
 def _row(factory: sessionmaker[Session], turn_no: int = 1) -> AssistTurnModel:
@@ -142,16 +147,16 @@ def _events(factory: sessionmaker[Session]) -> list[ActivityEventModel]:
         return rows
 
 
-async def test_read_then_answer(factory: sessionmaker[Session], pid: int) -> None:
+async def test_read_then_answer(factory: sessionmaker[Session], pid: ProjectId) -> None:
     adapter = _script(READ_Q2, READY, ANSWER)
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "answered"
     # реплика пользователя, evidence пакета линзы (E1), затем шаг и его evidence (E2), ответ
     assert _kinds(res) == ["text", "evidence", "step", "evidence", "text"]
     step, evidence, answer = res.messages[2:]
-    assert (step.role, step.payload["tool"]) == ("tool", "question_get")
-    assert [(e["id"], e["ref"]) for e in evidence.payload] == [("E2", "question:Q-002")]
-    assert answer.payload["blocks"] == [
+    assert (step.role, as_json(step.payload)["tool"]) == ("tool", "question_get")
+    assert [(e["id"], e["ref"]) for e in as_json(evidence.payload)] == [("E2", "question:Q-002")]
+    assert as_json(answer.payload)["blocks"] == [
         {"text": "Решено [E2].", "cites": ["E2"], "confirmed": True}
     ]
     row = _row(factory)
@@ -161,7 +166,7 @@ async def test_read_then_answer(factory: sessionmaker[Session], pid: int) -> Non
 
 
 async def test_first_two_calls_use_lite_model_last_uses_main(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     adapter = _script(READ_Q2, READY, ANSWER)
     await _turn(factory, pid, adapter)
@@ -173,7 +178,7 @@ async def test_first_two_calls_use_lite_model_last_uses_main(
     ]
 
 
-async def test_clarify_stops_turn(factory: sessionmaker[Session], pid: int) -> None:
+async def test_clarify_stops_turn(factory: sessionmaker[Session], pid: ProjectId) -> None:
     res = await _turn(factory, pid, _script(ASK))
     assert res.stopped == "clarify"
     clarify = res.messages[-1]
@@ -190,7 +195,9 @@ async def test_clarify_stops_turn(factory: sessionmaker[Session], pid: int) -> N
     assert adapter.calls[0]["messages"][-1]["content"] == "Второй"
 
 
-async def test_second_clarify_in_turn_is_rejected(factory: sessionmaker[Session], pid: int) -> None:
+async def test_second_clarify_in_turn_is_rejected(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     first = _script(ASK, ASK)
     res = await _turn(factory, pid, first)
     # ход завершён на первом уточнении: второй шаг сценария не запрошен
@@ -201,7 +208,7 @@ async def test_second_clarify_in_turn_is_rejected(factory: sessionmaker[Session]
     assert again.stopped == "clarify"  # ход-ответ вправе уточнить снова
 
 
-async def test_max_steps_forces_answer_only(factory: sessionmaker[Session], pid: int) -> None:
+async def test_max_steps_forces_answer_only(factory: sessionmaker[Session], pid: ProjectId) -> None:
     adapter = _script(READ_Q2, READ_Q2, READ_Q2, ANSWER)
     res = await _turn(factory, pid, adapter, cfg=_cfg(max_steps=2))
     assert res.stopped == "max_steps"
@@ -211,7 +218,7 @@ async def test_max_steps_forces_answer_only(factory: sessionmaker[Session], pid:
     assert (row.steps, row.invalid_actions, row.repairs) == (2, 1, 1)
 
 
-async def test_invalid_action_repaired_once(factory: sessionmaker[Session], pid: int) -> None:
+async def test_invalid_action_repaired_once(factory: sessionmaker[Session], pid: ProjectId) -> None:
     adapter = _script(BAD_READ, READY, ANSWER)
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "answered"
@@ -249,28 +256,32 @@ async def test_invalid_action_repaired_once(factory: sessionmaker[Session], pid:
     ids=["schema-propose", "not-allowed-propose", "ready+answer", "prose"],
 )
 async def test_reading_step_draft_hands_over_to_main(
-    factory: sessionmaker[Session], pid: int, draft: Any
+    factory: sessionmaker[Session], pid: ProjectId, draft: Any
 ) -> None:
     adapter = _script(draft, ANSWER)
     res = await _turn(factory, pid, adapter)
     assert res.stopped == "answered"
     assert [c["model"] for c in adapter.calls] == [LITE, MAIN]
-    assert res.messages[-1].payload["blocks"][0]["text"] == "Решено [E2]."  # итог — от main
+    assert (
+        as_json(res.messages[-1].payload)["blocks"][0]["text"] == "Решено [E2]."
+    )  # итог — от main
     row = _row(factory)
     assert (row.invalid_actions, row.repairs) == (0, 0)
 
 
-async def test_plain_text_answer_is_unconfirmed(factory: sessionmaker[Session], pid: int) -> None:
+async def test_plain_text_answer_is_unconfirmed(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     res = await _turn(factory, pid, _script(READY, "Просто текст без действия."))
     assert res.stopped == "answered"
-    blocks = res.messages[-1].payload["blocks"]
+    blocks = as_json(res.messages[-1].payload)["blocks"]
     assert [b["confirmed"] for b in blocks] == [False]
     assert res.messages[-1].body == "Просто текст без действия. [не подтверждено]"
-    assert _events(factory)[0].payload["returned"]["unconfirmed"] == 1
+    assert as_json(_events(factory)[0].payload)["returned"]["unconfirmed"] == 1
 
 
 async def test_llm_failure_stops_with_error_and_keeps_spend(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     res = await _turn(factory, pid, _script(READ_Q2, raise_status(500)))
     assert res.stopped == "error"
@@ -284,7 +295,7 @@ async def test_llm_failure_stops_with_error_and_keeps_spend(
 
 
 async def test_background_spend_goes_to_member_not_author(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     agent = Caller("agent:alice/bot", "writer", frozenset({"alice"}), "member:u1")
     await _turn(factory, pid, _script(READ_Q2, raise_status(500)), caller=agent)
@@ -296,7 +307,7 @@ async def test_background_spend_goes_to_member_not_author(
 
 
 async def test_secret_from_fixture_never_reaches_adapter(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     read = {
         "action": "read",
@@ -309,11 +320,11 @@ async def test_secret_from_fixture_never_reaches_adapter(
     assert "token = " in sent and SECRET not in sent
     payload = _events(factory)[0].payload
     # секрет снял первый рубеж (результат чтения): второму рубежу шлюза снимать нечего
-    assert (payload["masked"] >= 1, payload["masked_guard"]) == (True, 0)
+    assert (as_json(payload)["masked"] >= 1, payload["masked_guard"]) == (True, 0)
 
 
 async def test_gateway_guard_masking_counted_separately(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     # реплика пользователя первым рубежом не маскируется: секрет снимает шлюз
     adapter = _script(READY, ANSWER)
@@ -324,7 +335,7 @@ async def test_gateway_guard_masking_counted_separately(
     assert payload["masked"] == payload["masked_guard"]  # masked — по-прежнему сумма
 
 
-async def test_prompt_order(factory: sessionmaker[Session], pid: int) -> None:
+async def test_prompt_order(factory: sessionmaker[Session], pid: ProjectId) -> None:
     cfg = _cfg(history_turns=2)
     await _turn(factory, pid, _script(READY, "Первый ответ."), text="Первый вопрос", cfg=cfg)
     await _turn(factory, pid, _script(READY, "Второй ответ."), text="Второй вопрос", cfg=cfg)
@@ -360,7 +371,9 @@ def _reader() -> Iterator[None]:
         yield
 
 
-async def test_assist_turn_event_once_per_turn(factory: sessionmaker[Session], pid: int) -> None:
+async def test_assist_turn_event_once_per_turn(
+    factory: sessionmaker[Session], pid: ProjectId
+) -> None:
     reader = Caller("human:alice", "reader", frozenset({"alice"}))
     with _reader():  # свой вопрос: reader вправе вести ход, событие пишет сервер
         res = await _turn(factory, pid, _script(READ_Q2, READY, ANSWER), caller=reader)
@@ -371,7 +384,7 @@ async def test_assist_turn_event_once_per_turn(factory: sessionmaker[Session], p
         "question",
         "Q-001",
     )
-    payload = dict(event.payload)
+    payload = as_json(dict(event.payload))
     assert payload.pop("node")
     assert {"ref": "question:Q-002", "revision": None} in [
         {"ref": r["ref"], "revision": None} for r in payload.pop("read")
@@ -426,7 +439,7 @@ class _SpyAdapter(ScriptedAdapter):
 
 
 async def test_no_transaction_open_during_llm_call(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     counting = _CountingFactory(factory)
     adapter = _SpyAdapter([json_action(READ_Q2), json_action(READY), json_action(ANSWER)], counting)
@@ -436,7 +449,7 @@ async def test_no_transaction_open_during_llm_call(
     assert counting.opened > 3 and counting.open == 0  # каждый шаг — своя закрытая транзакция
 
 
-async def test_turn_wraps_start_and_run(factory: sessionmaker[Session], pid: int) -> None:
+async def test_turn_wraps_start_and_run(factory: sessionmaker[Session], pid: ProjectId) -> None:
     whole = await _turn(factory, pid, _script(READY, "Ответ."))
     with transactional(factory) as s:
         ticket = turn_start(
@@ -460,7 +473,7 @@ async def test_turn_wraps_start_and_run(factory: sessionmaker[Session], pid: int
 
 
 async def test_cancel_requested_checked_before_llm_call(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         ticket = turn_start(
@@ -478,7 +491,7 @@ async def test_cancel_requested_checked_before_llm_call(
 
 
 async def test_generate_offers_propose_and_repairs_rejected_proposal(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     propose = {
         "action": "propose",
@@ -496,7 +509,7 @@ async def test_generate_offers_propose_and_repairs_rejected_proposal(
 
 
 async def test_generate_prompt_names_arguments_of_each_op(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     with transactional(factory) as s:
         s.add(AssistPolicyModel(project_id=pid, access_level="draft", changed_by="x"))
@@ -512,7 +525,7 @@ async def test_generate_prompt_names_arguments_of_each_op(
 
 @pytest.mark.parametrize("mode", list(AssistMode))
 async def test_every_action_example_in_prompt_is_valid_for_its_step(
-    factory: sessionmaker[Session], pid: int, mode: AssistMode
+    factory: sessionmaker[Session], pid: ProjectId, mode: AssistMode
 ) -> None:
     """Модель, повторившая любой пример из промпта шага, проходит разбор с первой попытки.
 
@@ -545,7 +558,7 @@ TOOL_MAIN, TOOL_LITE = "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-4.
 
 
 async def test_tools_transport_answers_each_call_with_tool_message(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     cfg = Config(api_key="k", model=TOOL_MAIN, lite_model=TOOL_LITE)
     adapter = ScriptedAdapter(
@@ -557,7 +570,7 @@ async def test_tools_transport_answers_each_call_with_tool_message(
     )
     res = await _turn(factory, pid, adapter, cfg=cfg)
     assert res.stopped == "answered"
-    assert res.messages[-1].payload["blocks"][0]["confirmed"] is True
+    assert as_json(res.messages[-1].payload)["blocks"][0]["confirmed"] is True
     names = [{t["function"]["name"] for t in c["tools"]} for c in adapter.calls]
     assert {"question_get", "ask_user", "ready"} <= names[0] and "answer" not in names[0]
     assert names[2] == {"ask_user", "answer"}
@@ -569,7 +582,7 @@ async def test_tools_transport_answers_each_call_with_tool_message(
 
 
 async def test_two_tools_failures_switch_session_to_json(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     cfg = Config(api_key="k", model=TOOL_MAIN, lite_model=TOOL_LITE)
     adapter = ScriptedAdapter(
@@ -601,7 +614,7 @@ async def test_two_tools_failures_switch_session_to_json(
 )
 async def test_error_reply_does_not_disclose_exception_text(
     factory: sessionmaker[Session],
-    pid: int,
+    pid: ProjectId,
     caplog: pytest.LogCaptureFixture,
     failure: BaseException,
     code: str,
@@ -610,7 +623,7 @@ async def test_error_reply_does_not_disclose_exception_text(
         res = await _turn(factory, pid, ScriptedAdapter([failure]))
     assert res.stopped == "error"
     error = res.messages[-1]
-    assert error.payload["code"] == code
+    assert as_json(error.payload)["code"] == code
     # пользователю — код и общая фраза: ни текста исключения, ни его типа
     for leaked in (SECRET, "/srv/app", "SELECT", "provider", "RuntimeError"):
         assert leaked not in error.body

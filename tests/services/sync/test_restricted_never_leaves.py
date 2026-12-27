@@ -26,7 +26,13 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from cod_doc.domain.entities import DocumentStatus, DocumentType, ScenarioKind, Sensitivity
+from cod_doc.domain.entities import (
+    DocumentStatus,
+    DocumentType,
+    ScenarioKind,
+    Sensitivity,
+    saved_row_id,
+)
 from cod_doc.infra import sync_capture as cap
 from cod_doc.infra import sync_withdraw
 from cod_doc.infra.db import transactional
@@ -193,7 +199,7 @@ def test_regate_strips_withheld_columns_of_referrers_in_the_tail(pair: tuple) ->
     # Повышение мимо захвата: ни отзыва, ни чистки хвоста — работает только
     # пересверка при упаковке.
     with transactional(a.sf) as s, cap.suspended(s):
-        s.get_one(DocumentModel, doc_id).sensitivity = Sensitivity.RESTRICTED.value
+        s.get_one(DocumentModel, doc_id).sensitivity = Sensitivity.RESTRICTED
 
     with transactional(a.sf) as s:
         dropped = sync_withdraw.hold_restricted(s, a.project_id)
@@ -249,7 +255,7 @@ def test_tripwire_stops_snapshot_with_a_restricted_row(
     section_uid = sorted(_doc_uids(a) - {_doc_uid(a)})[0]
     real = cap.shipped_rows
 
-    def leaky(session, project_id, tables):  # type: ignore[no-untyped-def]
+    def leaky(session, project_id, tables):
         yield from real(session, project_id, tables)
         yield "section", section_uid, '{"body": "x"}'
 
@@ -311,7 +317,7 @@ def _make_restricted(a: r.Replica) -> None:
             doc_service.add_section(
                 s,
                 project_id=a.project_id,
-                document_id=doc.row_id,
+                document_id=saved_row_id(doc),
                 anchor=anchor,
                 heading=anchor.title(),
                 level=2,

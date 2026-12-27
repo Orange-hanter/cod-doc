@@ -31,6 +31,7 @@ from cod_doc.infra.models import (
 from cod_doc.mcp.server import mcp
 from cod_doc.services import curator_service, doc_service
 from cod_doc.services.sync_service import pull, push
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -100,13 +101,15 @@ def _cli(*args: str) -> tuple[int, str]:
 
 def _curator(rep: r.Replica, tmp_path: Path) -> dict[str, Any]:
     with transactional(rep.sf, commit=False) as s:
-        return curator_service.next(
-            s,
-            project_id=rep.project_id,
-            root_path=tmp_path,
-            master_path=tmp_path / "MASTER.md",
-            project_slug=r.SLUG,
-            limit=50,
+        return as_json(
+            curator_service.next(
+                s,
+                project_id=rep.project_id,
+                root_path=tmp_path,
+                master_path=tmp_path / "MASTER.md",
+                project_slug=r.SLUG,
+                limit=50,
+            )
         )
 
 
@@ -210,7 +213,7 @@ def test_conflicts_rank_below_broken_links_and_above_inbox() -> None:
     kinds = [
         p["kind"]
         for p in curator_service._build_priority(
-            card, slug="demo", master_rel="MASTER.md", sync_conflicts=conflicts
+            as_json(card), slug="demo", master_rel="MASTER.md", sync_conflicts=as_json(conflicts)
         )
     ]
     assert kinds == ["link", "sync_conflict", "master", "unplaced", "finding"]

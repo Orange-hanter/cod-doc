@@ -28,7 +28,7 @@ def _seed_project(session) -> int:
     return proj.row_id
 
 
-def test_adr_create_and_read(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_create_and_read(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -51,10 +51,10 @@ def test_adr_create_and_read(engine_with_schema) -> None:  # type: ignore[no-unt
         row = session.execute(select(ADRModel).where(ADRModel.adr_id == "ADR-001")).scalar_one()
         assert row.status == "accepted"
         assert row.decided_at == date(2026, 4, 5)
-        assert "DIP" in row.decision
+        assert "DIP" in (row.decision or "")
 
 
-def test_adr_id_unique_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_id_unique_per_project(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -64,14 +64,14 @@ def test_adr_id_unique_per_project(engine_with_schema) -> None:  # type: ignore[
         session.add(ADRModel(project_id=pid, adr_id="ADR-007", title="B", status="proposed"))
 
 
-def test_adr_status_check_constraint(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_status_check_constraint(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with pytest.raises(IntegrityError), transactional(factory) as session:
         pid = _seed_project(session)
         session.add(ADRModel(project_id=pid, adr_id="ADR-010", title="X", status="weird"))
 
 
-def test_adr_diagram_position_no_longer_unique(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_diagram_position_no_longer_unique(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -91,7 +91,7 @@ def test_adr_diagram_position_no_longer_unique(engine_with_schema) -> None:  # t
         session.add(ADRDiagramModel(adr_id=adr.row_id, position=0, title="dup", mermaid="x"))
 
 
-def test_adr_supersede_no_self_loop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_supersede_no_self_loop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -103,7 +103,7 @@ def test_adr_supersede_no_self_loop(engine_with_schema) -> None:  # type: ignore
         session.add(ADRSupersedeModel(superseding_id=a.row_id, superseded_id=a.row_id))
 
 
-def test_adr_supersede_dag(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_supersede_dag(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -127,7 +127,7 @@ def test_adr_supersede_dag(engine_with_schema) -> None:  # type: ignore[no-untyp
         assert "local-first" in (e.reason or "")
 
 
-def test_adr_task_link_relation_check(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_adr_task_link_relation_check(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)

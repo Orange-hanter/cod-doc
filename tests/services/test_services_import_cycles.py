@@ -57,8 +57,8 @@ def _runtime_imports(tree: ast.AST) -> list[ast.Import | ast.ImportFrom]:
             return
         if isinstance(node, ast.Import | ast.ImportFrom):
             found.append(node)
-        for child in ast.iter_child_nodes(node):
-            visit(child)
+        for nested in ast.iter_child_nodes(node):
+            visit(nested)
 
     visit(tree)
     return found

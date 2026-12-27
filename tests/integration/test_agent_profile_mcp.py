@@ -25,7 +25,12 @@ from pathlib import Path
 
 import pytest
 
+from cod_doc.domain.ids import ProjectId
+from tests._json import as_json
+
 pytest.importorskip("mcp")
+from typing import TYPE_CHECKING
+
 from mcp import StdioServerParameters
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
@@ -42,6 +47,9 @@ from cod_doc.infra.models import (
 from cod_doc.mcp.profiles import AGENT_TOOLS
 from tests._alembic import run_alembic
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -55,7 +63,7 @@ def _run_alembic_upgrade(db_url: str) -> None:
     run_alembic("upgrade", "head", db_url=db_url)
 
 
-def _seed_project(session) -> int:
+def _seed_project(session) -> ProjectId:
     """Create a minimal project row and return its row_id."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="agn-test", title="AGN Test", root_path="/tmp/agn", config_json={})
@@ -66,7 +74,7 @@ def _seed_project(session) -> int:
     return proj.row_id
 
 
-def _seed_plan(session, project_id: int) -> tuple[int, int]:
+def _seed_plan(session, project_id: ProjectId) -> tuple[int, int]:
     """Create a plan + section and return (plan_row_id, section_row_id)."""
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope="agn-plan", created=now, last_updated=now)
@@ -78,7 +86,7 @@ def _seed_plan(session, project_id: int) -> tuple[int, int]:
     return plan.row_id, sec.row_id
 
 
-def _seed_task(session, project_id: int, plan_id: int, section_id: int, task_id: str, **kw):
+def _seed_task(session, project_id: ProjectId, plan_id: int, section_id: int, task_id: str, **kw):
     """Create a task row via raw model insert (avoids task_service dependency)."""
     now = datetime.now(UTC)
     task = TaskModel(
@@ -195,7 +203,7 @@ async def test_agn010_agent_capabilities_smoke(
 
         # Call agent_capabilities and verify L0 shape.
         result = await session.call_tool("agent_capabilities", {})
-        caps = result.content[0].text
+        caps = as_json(result.content)[0].text
 
     for key in (
         "server_version",
@@ -257,7 +265,7 @@ async def test_agn011_agent_pick_end_to_end(
             "agent_pick",
             {"project": "agn-test", "agent_id": "agn-011-agent"},
         )
-        card_text = result.content[0].text
+        card_text = as_json(result.content)[0].text
 
     # Task card shape.
     assert '"task"' in card_text
@@ -316,7 +324,7 @@ async def test_agn012_agent_complete_flow(
             "agent_pick",
             {"project": "agn-test", "agent_id": "agn-012-agent"},
         )
-        pick_text = pick_result.content[0].text
+        pick_text = as_json(pick_result.content)[0].text
         assert '"AGN-012A"' in pick_text
 
         # Complete the task.
@@ -329,7 +337,7 @@ async def test_agn012_agent_complete_flow(
                 "summary": "Done via integration test",
             },
         )
-        complete_text = complete_result.content[0].text
+        complete_text = as_json(complete_result.content)[0].text
 
     assert '"ok": true' in complete_text or '"ok": True' in complete_text
     assert '"AGN-012A"' in complete_text
@@ -382,7 +390,7 @@ async def test_agn012_agent_release_flow(
             "agent_pick",
             {"project": "agn-test", "agent_id": "agn-012-rel-agent"},
         )
-        pick_text = pick_result.content[0].text
+        pick_text = as_json(pick_result.content)[0].text
         assert '"AGN-012B"' in pick_text
 
         # Release the task (give up without done).
@@ -395,7 +403,7 @@ async def test_agn012_agent_release_flow(
                 "reason": "Not ready yet",
             },
         )
-        release_text = release_result.content[0].text
+        release_text = as_json(release_result.content)[0].text
 
     assert '"ok": true' in release_text or '"ok": True' in release_text
     assert '"AGN-012B"' in release_text
@@ -445,7 +453,7 @@ async def test_agn013_agent_get_unknown_what(
             "agent_get",
             {"project": "agn-test", "task_id": "AGN-013", "what": "weird"},
         )
-        text = result.content[0].text
+        text = as_json(result.content)[0].text
 
     assert '"found": false' in text or '"found": False' in text
     assert '"legal_what"' in text
@@ -489,7 +497,7 @@ async def test_agn013_agent_report_progress(
                 "agent_id": "agn-013-agent",
             },
         )
-        text = result.content[0].text
+        text = as_json(result.content)[0].text
 
     assert '"ok": true' in text or '"ok": True' in text
     assert '"progress"' in text

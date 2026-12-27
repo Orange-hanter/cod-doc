@@ -72,6 +72,7 @@ from cod_doc.domain.entities import (
     Priority,
     ScenarioKind,
     Sensitivity,
+    TaskStatus,
     TaskType,
 )
 from cod_doc.infra import sync_capture as cap
@@ -228,7 +229,7 @@ def _delete_doomed(rep: r.Replica, _rng: random.Random, _n: int) -> None:
 def _write_status(rep: r.Replica, task_id: str, status: str) -> None:
     with transactional(rep.sf) as s:
         cap.set_author(s, r.AUTHOR)
-        _task_row(s, task_id).status = status
+        _task_row(s, task_id).status = TaskStatus(status)
 
 
 def _set_status(rep: r.Replica, rng: random.Random, _n: int) -> None:
@@ -258,7 +259,7 @@ def _add_dependency(rep: r.Replica, rng: random.Random, n: int) -> None:
             project_id=rep.project_id,
             task_id=TASKS[0],
             blocker_task_id=TASKS[1],
-            note=f"{rep.name}-{n}" if rng.random() < 0.5 else None,
+            note=f"{rep.name}-{n}" if rng.random() < 0.5 else "",
             author=r.AUTHOR,
         )
 

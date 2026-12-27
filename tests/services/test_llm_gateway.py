@@ -6,7 +6,7 @@ import asyncio
 import subprocess
 import sys
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -16,13 +16,14 @@ from cod_doc.services import llm_gateway as gw
 from cod_doc.services import llm_privacy, request_identity
 from cod_doc.services.llm_spend import Usage
 from tests import _scripted_adapter as sa
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cod_doc.agent.adapters.base import ChatResponse
 
-_MSG = [{"role": "user", "content": "hi"}]
+_MSG: list[Any] = [{"role": "user", "content": "hi"}]
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +40,7 @@ def _ctx(
 async def test_secret_never_reaches_adapter() -> None:
     ad = sa.ScriptedAdapter([sa.text("ok")])
     msgs = [{"role": "user", "content": "token ghp_" + "a" * 36 + "\nDB_PASSWORD=hunter2hunter2"}]
-    reply = await gw.chat(ad, _ctx(), msgs, model="m", max_tokens=50)
+    reply = await gw.chat(ad, _ctx(), as_json(msgs), model="m", max_tokens=50)
     sent = ad.calls[0]["messages"][0]["content"]
     assert "ghp_" + "a" * 36 not in sent
     assert "hunter2hunter2" not in sent
@@ -137,8 +138,8 @@ async def test_old_signature_adapter_is_called_without_new_kwargs() -> None:
 
         async def chat(
             self,
-            messages: list[dict[str, object]],
-            tools: list[dict[str, object]],
+            messages: list[Any],
+            tools: list[Any],
             *,
             model: str,
             max_tokens: int,

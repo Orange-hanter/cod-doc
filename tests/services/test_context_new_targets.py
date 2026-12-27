@@ -23,6 +23,7 @@ from cod_doc.services import (
     relation_service,
     story_service,
 )
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
@@ -30,17 +31,19 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:test"
 LONG = "слово " * 400
 
 
-def _relate(session: Session, pid: int, frm: str, type_: str, to: str) -> None:
+def _relate(session: Session, pid: ProjectId, frm: str, type_: str, to: str) -> None:
     relation_service.relate(
         session, project_id=pid, from_ref=frm, type=type_, to_ref=to, author=AUTHOR
     )
 
 
-def _task(session: Session, pid: int, plan_id: int, sec_id: int, task_id: str) -> None:
+def _task(session: Session, pid: ProjectId, plan_id: int, sec_id: int, task_id: str) -> None:
     session.add(
         TaskModel(
             project_id=pid,
@@ -147,9 +150,9 @@ def _refs(entries: list[dict[str, Any]]) -> dict[str, str]:
     return {e["ref"]: e["why"] for e in entries}
 
 
-def test_question_l1_has_options_and_relations(seeded: tuple[Session, int]) -> None:
+def test_question_l1_has_options_and_relations(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
-    out = context_service.context_get(session, pid, "question", "Q-001")
+    out = as_json(context_service.context_get(session, pid, "question", "Q-001"))
     core = out["core"]
     assert {"question", "context", "options"} <= core.keys()
     assert [o["label"] for o in core["options"]] == ["SQLite", "Postgres"]
@@ -158,17 +161,17 @@ def test_question_l1_has_options_and_relations(seeded: tuple[Session, int]) -> N
     assert _refs(out["related"]["tasks"]) == {"task:T-001": "blocks"}
 
 
-def test_adr_l1_has_body_and_graph_neighbours(seeded: tuple[Session, int]) -> None:
+def test_adr_l1_has_body_and_graph_neighbours(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
-    out = context_service.context_get(session, pid, "adr", "ADR-001")
+    out = as_json(context_service.context_get(session, pid, "adr", "ADR-001"))
     assert {"context", "decision", "alternatives", "consequences"} <= out["core"].keys()
     assert set(_refs(out["related"]["adrs"])) == {"adr:ADR-002", "adr:ADR-003"}
     assert set(_refs(out["related"]["tasks"])) == {"task:T-002"}
 
 
-def test_story_l1_has_criteria_and_links(seeded: tuple[Session, int]) -> None:
+def test_story_l1_has_criteria_and_links(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
-    out = context_service.context_get(session, pid, "story", "US-001")
+    out = as_json(context_service.context_get(session, pid, "story", "US-001"))
     assert out["core"]["criteria"] == [
         {"position": 0, "text": "first", "met": False, "scenarios": []},
         {"position": 1, "text": "second", "met": True, "scenarios": []},
@@ -181,7 +184,9 @@ def test_story_l1_has_criteria_and_links(seeded: tuple[Session, int]) -> None:
 @pytest.mark.parametrize(
     ("kind", "tid"), [("question", "Q-001"), ("adr", "ADR-001"), ("story", "US-001")]
 )
-def test_budget_respected_for_new_targets(seeded: tuple[Session, int], kind: str, tid: str) -> None:
+def test_budget_respected_for_new_targets(
+    seeded: tuple[Session, ProjectId], kind: str, tid: str
+) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, kind, tid, token_budget=200)
     assert out["meta"]["tokens_used"] <= 200
@@ -191,20 +196,20 @@ def test_budget_respected_for_new_targets(seeded: tuple[Session, int], kind: str
 @pytest.mark.parametrize(
     ("kind", "tid"), [("question", "Q-001"), ("adr", "ADR-001"), ("story", "US-001")]
 )
-def test_l0_returns_only_summary(seeded: tuple[Session, int], kind: str, tid: str) -> None:
+def test_l0_returns_only_summary(seeded: tuple[Session, ProjectId], kind: str, tid: str) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, kind, tid, depth="L0")
     assert out["core"] == {}
     assert not any(out["related"].values())
 
 
-def test_l2_degrades_to_l1(seeded: tuple[Session, int]) -> None:
+def test_l2_degrades_to_l1(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     out = context_service.context_get(session, pid, "question", "Q-001", depth="L2")
     assert out["meta"]["effective_depth"] == "L1"
 
 
-def test_unknown_target_lists_all_kinds(seeded: tuple[Session, int]) -> None:
+def test_unknown_target_lists_all_kinds(seeded: tuple[Session, ProjectId]) -> None:
     session, pid = seeded
     with pytest.raises(ValueError, match="document, task, plan, module, question, adr, story"):
         context_service.context_get(session, pid, "alien", "x")

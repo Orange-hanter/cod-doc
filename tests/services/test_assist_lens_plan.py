@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     Priority,
     TaskType,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     AssistPolicyModel,
@@ -39,11 +40,14 @@ from cod_doc.services.assist_service import gaps as gap_card
 from cod_doc.services.assist_service import lens_context as lc
 from cod_doc.services.assist_service.errors import AssistTargetError
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:alice"
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
@@ -57,7 +61,7 @@ def factory(engine_with_schema: Any) -> sessionmaker[Session]:
     return make_session_factory(engine_with_schema)
 
 
-def _task(s: Session, pid: int, letter: str, tid: str, **kw: Any) -> None:
+def _task(s: Session, pid: ProjectId, letter: str, tid: str, **kw: Any) -> None:
     plan_id = plan_service.require_plan_in_project(s, pid, "pl")
     sec = plan_service.get_section_by_letter(s, plan_id, letter, project_id=pid)
     assert sec is not None and sec.row_id is not None
@@ -96,12 +100,12 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def test_resolve_by_scope(s: Session, pid: int) -> None:
+def test_resolve_by_scope(s: Session, pid: ProjectId) -> None:
     lens, info = lenses.resolve_target(s, pid, PLAN)
     row = s.scalars(select(PlanModel)).one()
     head = revision_service.head_for_entity(s, EntityKind.PLAN, row.row_id, project_id=pid)
@@ -116,7 +120,7 @@ def test_resolve_by_scope(s: Session, pid: int) -> None:
 
 
 def _packet(
-    s: Session, pid: int, budget: int = 50_000, policy: llm_privacy.PrivacyPolicy = POLICY
+    s: Session, pid: ProjectId, budget: int = 50_000, policy: llm_privacy.PrivacyPolicy = POLICY
 ) -> lc.PacketResult:
     lens, info = lenses.resolve_target(s, pid, PLAN)
     return lc.build(
@@ -124,7 +128,7 @@ def _packet(
     )
 
 
-def test_context_packet(s: Session, pid: int) -> None:
+def test_context_packet(s: Session, pid: ProjectId) -> None:
     items = {i.ref: i for i in _packet(s, pid).items}
     body = items["plan:pl"].body
     assert "A Секция A: всего 2, сделано 0" in body
@@ -133,7 +137,7 @@ def test_context_packet(s: Session, pid: int) -> None:
     assert "готовы: PL-001" in body and "PL-003" in body.split("готовы:")[1].splitlines()[0]
     assert "без критериев приёмки:\n- PL-003 Задача PL-003" in body
     assert "Зачем этот план." in items["document:pl-doc"].body
-    assert not any(i.ref.startswith("task:") for i in items.values())  # тел задач нет
+    assert not any(str(i.ref).startswith("task:") for i in items.values())  # тел задач нет
     closed = _packet(s, pid, policy=llm_privacy.load_policy(None, extra_ignore=["doc:pl-doc"]))
     assert "document:pl-doc" not in {i.ref for i in closed.items}
     assert ("document:pl-doc", "llm-ignore") in closed.refused
@@ -148,11 +152,11 @@ def test_context_packet(s: Session, pid: int) -> None:
     assert len(ready.split(", ")) == lc.READY_MAX
 
 
-def _gaps(s: Session, pid: int) -> dict[str, tuple[str, str | None]]:
+def _gaps(s: Session, pid: ProjectId) -> dict[str, tuple[str, str | None]]:
     return {g.rule: (g.text, g.ref) for g in gap_card(s, pid, PLAN).gaps}
 
 
-def test_gaps(s: Session, pid: int) -> None:
+def test_gaps(s: Session, pid: ProjectId) -> None:
     got = _gaps(s, pid)
     assert got["plan.empty_section"] == ("Секции без задач: 1 — B.", "plan_section:pl#B")
     assert got["plan.task_without_acceptance"][1] == "task:PL-003"
@@ -177,7 +181,7 @@ def test_gaps(s: Session, pid: int) -> None:
     assert _gaps(s, pid)["plan.cycle"][0].startswith("Циклы зависимостей: 1 — ")
 
 
-def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
+def test_generate_ops(factory: sessionmaker[Session], pid: ProjectId) -> None:
     lens = lenses.LENSES["plan"]
     assert lens.ops["generate"] == ("task_create", "task_add_dependency", "question_create")
     cfg = Config(api_key="k", model="main-m", lite_model="lite-m")
@@ -193,7 +197,7 @@ def test_generate_ops(factory: sessionmaker[Session], pid: int) -> None:
             turn=s.scalars(select(AssistTurnModel)).one(), target=info,
             allowed_ops=lens.ops["generate"], cfg=cfg.assist,
             policy=llm_privacy.load_policy(None),
-            drafts=[proposals.ProposalDraft("task_create", draft, "Нет задач", ("E1",))],
+            drafts=[proposals.ProposalDraft("task_create", as_json(draft), "Нет задач", ("E1",))],
         )  # fmt: skip
         assert out.outcome == "created", out.detail
         (approval,) = approval_service.list_approvals(s, pid)["items"]

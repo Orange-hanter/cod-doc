@@ -16,6 +16,7 @@ from cod_doc.domain.entities import (
     DocumentType,
     QuestionLinkKind,
     QuestionRelation,
+    saved_row_id,
 )
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
@@ -23,6 +24,7 @@ from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import doc_service, question_service, relation_service
 from cod_doc.services.project_lookup import require_project_id
 from tests._assist_mcp import assist_demo, close_session, open_session, say  # noqa: F401
+from tests._json import as_json
 from tests.api.test_web_assist_proposals import _propose
 
 if TYPE_CHECKING:
@@ -33,7 +35,7 @@ SLUG = "oq-demo"
 
 
 @pytest.fixture
-def q_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
+def q_client(tmp_path: Path, migrate_db):
     repo = tmp_path / SLUG
     (repo / ".cod-doc").mkdir(parents=True)
     (repo / "pay.py").write_text(
@@ -63,7 +65,7 @@ def q_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         session.flush()
         q = question_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Какой провайдер эквайринга?",
             question="**ЮKassa** или CloudPayments?",
             context="См. ADR-001",
@@ -72,7 +74,7 @@ def q_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         )
         doc_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             doc_key="docs/billing",
             title="Billing",
             type=DocumentType.MODULE_SPEC,
@@ -88,24 +90,24 @@ def q_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         ):
             question_service.link(
                 session,
-                project_id=proj.row_id,
+                project_id=saved_row_id(proj),
                 question_id=q.question_id,
                 to_kind=kind,
                 to_ref=ref,
                 relation=QuestionRelation.ABOUT,
                 author="human:test",
             )
-        question_service.verify_links(session, project_id=proj.row_id)
+        question_service.verify_links(session, project_id=saved_row_id(proj))
         question_service.create(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             title="Закрытый",
             question="?",
             author="human:test",
         )
         question_service.drop(
             session,
-            project_id=proj.row_id,
+            project_id=saved_row_id(proj),
             question_id="Q-002",
             resolution="неактуально",
             author="human:test",
@@ -118,7 +120,7 @@ def q_client(tmp_path: Path, migrate_db):  # type: ignore[no-untyped-def]
         yield client
 
 
-def test_list_shows_open_by_default_with_counters(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_shows_open_by_default_with_counters(q_client) -> None:
     r = q_client.get(f"/p/{SLUG}/questions")
     assert r.status_code == 200
     assert "Q-001" in r.text
@@ -134,7 +136,7 @@ def test_list_shows_open_by_default_with_counters(q_client) -> None:  # type: ig
     assert r.status_code == 200
 
 
-def test_card_renders_markdown_options_links_and_excerpt(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_card_renders_markdown_options_links_and_excerpt(q_client) -> None:
     r = q_client.get(f"/p/{SLUG}/questions/Q-001")
     assert r.status_code == 200
     assert "<strong>ЮKassa</strong>" in r.text  # markdown in the question body
@@ -146,7 +148,7 @@ def test_card_renders_markdown_options_links_and_excerpt(q_client) -> None:  # t
     assert q_client.get(f"/p/{SLUG}/questions/Q-404").status_code == 404
 
 
-def test_create_edit_resolve_reopen_via_forms(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_create_edit_resolve_reopen_via_forms(q_client) -> None:
     r = q_client.post(
         f"/p/{SLUG}/questions/new",
         data={"title": "Новый", "question": "Что?", "options": "A\n\nB\n", "priority": "high"},
@@ -176,7 +178,7 @@ def test_create_edit_resolve_reopen_via_forms(q_client) -> None:  # type: ignore
     assert "Закрыть с ответом" in r.text
 
 
-def test_service_error_comes_back_as_alert_not_500(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_service_error_comes_back_as_alert_not_500(q_client) -> None:
     r = q_client.post(
         f"/p/{SLUG}/questions/Q-001/resolve",
         data={"resolution": "", "by_adr": "", "chosen_option": ""},
@@ -197,7 +199,7 @@ def test_service_error_comes_back_as_alert_not_500(q_client) -> None:  # type: i
     assert r.status_code == 404
 
 
-def test_options_and_links_forms(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_options_and_links_forms(q_client) -> None:
     q_client.post(f"/p/{SLUG}/questions/Q-001/options", data={"title": "Stripe", "body": "нет RU"})
     q_client.post(f"/p/{SLUG}/questions/Q-001/options/1", data={"op": "update", "title": "ЮKassa+"})
     q_client.post(f"/p/{SLUG}/questions/Q-001/options/2", data={"op": "delete"})
@@ -219,7 +221,7 @@ def test_options_and_links_forms(q_client) -> None:  # type: ignore[no-untyped-d
     assert "pay.py#L3-L4" in r.text
 
 
-def test_new_form_and_tab(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_new_form_and_tab(q_client) -> None:
     r = q_client.get(f"/p/{SLUG}/questions/new")
     assert r.status_code == 200
     assert 'action="/p/oq-demo/questions/new"' in r.text
@@ -230,14 +232,14 @@ def test_new_form_and_tab(q_client) -> None:  # type: ignore[no-untyped-def]
     assert f'href="/p/{SLUG}/questions"' in q_client.get(f"/p/{SLUG}").text
 
 
-def test_document_page_lists_linked_questions(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_document_page_lists_linked_questions(q_client) -> None:
     r = q_client.get(f"/p/{SLUG}/docs/docs/billing")
     assert r.status_code == 200
     assert 'id="questions"' in r.text
     assert f'href="/p/{SLUG}/questions/Q-001"' in r.text
 
 
-def test_document_page_lists_question_linked_through_graph(q_client, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_document_page_lists_question_linked_through_graph(q_client, tmp_path: Path) -> None:
     """REL-019: связь, записанная ``relate``, видна в блоке «Вопросы», а не только в связях."""
     engine = make_engine(f"sqlite:///{tmp_path / SLUG / '.cod-doc' / 'state.db'}")
     with transactional(make_session_factory(engine)) as session:
@@ -263,7 +265,7 @@ def test_document_page_lists_question_linked_through_graph(q_client, tmp_path: P
     assert f'href="/p/{SLUG}/questions/Q-900"' in block.partition('id="relations"')[0]
 
 
-def test_list_tabs_count_every_status_and_keep_filters(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_list_tabs_count_every_status_and_keep_filters(q_client) -> None:
     r = q_client.get(f"/p/{SLUG}/questions?priority=medium")
     assert 'Открытые <span class="l-filter-count">1</span>' in r.text
     assert 'Снятые <span class="l-filter-count">1</span>' in r.text
@@ -275,7 +277,7 @@ def test_list_tabs_count_every_status_and_keep_filters(q_client) -> None:  # typ
     assert "**ЮKassa**" not in r.text
 
 
-def test_card_answer_form_only_while_open_and_edit_flag(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_card_answer_form_only_while_open_and_edit_flag(q_client) -> None:
     open_card = q_client.get(f"/p/{SLUG}/questions/Q-001").text
     assert 'id="answer"' in open_card
     assert '<details class="q-edit">' in open_card
@@ -288,7 +290,7 @@ def test_card_answer_form_only_while_open_and_edit_flag(q_client) -> None:  # ty
     assert "Переоткрыть" in dropped
 
 
-def test_delete_button_removes_question_and_returns_to_list(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_delete_button_removes_question_and_returns_to_list(q_client) -> None:
     card = q_client.get(f"/p/{SLUG}/questions/Q-001").text
     assert f'action="/p/{SLUG}/questions/Q-001/delete"' in card
     assert "return confirm(" in card
@@ -313,17 +315,17 @@ def test_open_questions_group_blocking_first() -> None:
         {"question_id": "Q-2", "blocks": 2, "owner": "human:dakh"},
         {"question_id": "Q-3", "blocks": 0, "owner": None},
     ]
-    groups = _question_groups(rows, "human:dakh")
+    groups = _question_groups(as_json(rows), "human:dakh")
     assert [(g["key"], [r["question_id"] for r in g["rows"]]) for g in groups] == [
         ("blocking", ["Q-2"]),
         ("mine", ["Q-1"]),
         ("rest", ["Q-3"]),
     ]
     # без входа по OIDC группы «вам» нет, пустые группы не показываются
-    assert [g["key"] for g in _question_groups(rows, None)] == ["blocking", "rest"]
+    assert [g["key"] for g in _question_groups(as_json(rows), None)] == ["blocking", "rest"]
 
 
-def test_long_title_steps_down_but_is_not_cut(q_client) -> None:  # type: ignore[no-untyped-def]
+def test_long_title_steps_down_but_is_not_cut(q_client) -> None:
     """Правило масштаба 7: заголовок длиннее 120 знаков — кегль на шаг ниже.
 
     На карточке текст не режется (в списке — line-clamp, здесь — целиком):
@@ -341,7 +343,7 @@ def test_long_title_steps_down_but_is_not_cut(q_client) -> None:  # type: ignore
 
 
 @pytest.mark.parametrize(("length", "long"), [(120, False), (121, True)])
-def test_long_title_threshold_is_120(q_client, length: int, long: bool) -> None:  # type: ignore[no-untyped-def]
+def test_long_title_threshold_is_120(q_client, length: int, long: bool) -> None:
     """ai-review #299: граница — ровно 120 знаков, иначе сдвиг порога не ловится."""
     title = ("Вопрос " * 30)[: length - 1] + "?"
     assert len(title) == length

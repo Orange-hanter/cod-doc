@@ -22,6 +22,8 @@ from cod_doc.services import commit_link_service, task_service
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from cod_doc.domain.ids import ProjectId
+
 # ----------------------------------------------------------------- #
 # parse_task_refs                                                    #
 # ----------------------------------------------------------------- #
@@ -58,7 +60,7 @@ def test_parse_empty_message_returns_empty_list() -> None:
 # ----------------------------------------------------------------- #
 
 
-def _seed(session) -> tuple[int, int, int]:  # type: ignore[no-untyped-def]
+def _seed(session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="cmtp", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -116,7 +118,7 @@ def git_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def test_import_links_commits_to_known_tasks(engine_with_schema, git_repo) -> None:  # type: ignore[no-untyped-def]
+def test_import_links_commits_to_known_tasks(engine_with_schema, git_repo) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -140,7 +142,7 @@ def test_import_links_commits_to_known_tasks(engine_with_schema, git_repo) -> No
     assert len(cmt2) == 1
 
 
-def test_import_idempotent(engine_with_schema, git_repo) -> None:  # type: ignore[no-untyped-def]
+def test_import_idempotent(engine_with_schema, git_repo) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -156,7 +158,7 @@ def test_import_idempotent(engine_with_schema, git_repo) -> None:  # type: ignor
     assert result["skipped_existing"] == 3
 
 
-def test_import_skips_unknown_task_ids(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_import_skips_unknown_task_ids(engine_with_schema, tmp_path) -> None:
     """Commit refs a task that's not in DB → not linked."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -187,7 +189,7 @@ def test_import_skips_unknown_task_ids(engine_with_schema, tmp_path) -> None:  #
     assert result["linked"] == 0
 
 
-def test_import_updates_commit_count_in_metrics(engine_with_schema, git_repo) -> None:  # type: ignore[no-untyped-def]
+def test_import_updates_commit_count_in_metrics(engine_with_schema, git_repo) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, plid, sid = _seed(session)
@@ -216,7 +218,7 @@ def test_import_updates_commit_count_in_metrics(engine_with_schema, git_repo) ->
     assert m.commit_count == 2  # CMT-001 referenced by 2 commits
 
 
-def test_import_rejects_non_git_path(engine_with_schema, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_import_rejects_non_git_path(engine_with_schema, tmp_path) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid, _plid, _sid = _seed(session)

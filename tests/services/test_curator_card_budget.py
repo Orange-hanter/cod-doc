@@ -30,6 +30,7 @@ from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import curator_service, import_service
 from tests._alembic import run_alembic
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -126,12 +127,14 @@ def budget_payload(tmp_path: Path) -> dict[str, Any]:
             project_id = project.row_id
 
         with transactional(factory, commit=False) as session:
-            return curator_service.next(
-                session,
-                project_id=project_id,
-                root_path=repo,
-                master_path=repo / "MASTER.md",
-                project_slug=SLUG,
+            return as_json(
+                curator_service.next(
+                    session,
+                    project_id=project_id,
+                    root_path=repo,
+                    master_path=repo / "MASTER.md",
+                    project_slug=SLUG,
+                )
             )
     finally:
         engine.dispose()

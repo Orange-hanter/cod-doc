@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 _REPLICA = "0192f0c1-0000-7000-8000-000000000001"
 #: RFC 29 §10.1: '<ms:013d>.<counter:04d>.<replica_uid>'.
 _FORMAT = re.compile(r"^\d{13}\.\d{4}\..+$")
@@ -99,7 +101,7 @@ def factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
     engine.dispose()
 
 
-def _project(session: Session, slug: str) -> int:
+def _project(session: Session, slug: str) -> ProjectId:
     row = ProjectModel(slug=slug, title=slug, root_path=f"/tmp/{slug}", config_json={})
     session.add(row)
     session.flush()

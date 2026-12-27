@@ -20,9 +20,12 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import doc_service, import_service
 from cod_doc.services import projection_service as proj
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,7 +57,7 @@ def root_path(tmp_path: Path) -> Path:
     return p
 
 
-def _seed_project(session: Session, root: Path) -> int:
+def _seed_project(session: Session, root: Path) -> ProjectId:
     now = datetime.now(UTC)
     model = ProjectModel(slug="p", title="P", root_path=str(root), config_json={})
     model.created = now
@@ -64,7 +67,7 @@ def _seed_project(session: Session, root: Path) -> int:
     return model.row_id
 
 
-def _import_file(session: Session, project_id: int, rel_path: str, raw: str) -> int:
+def _import_file(session: Session, project_id: ProjectId, rel_path: str, raw: str) -> int:
     """Import markdown as the document living at `rel_path`."""
     doc = import_service.import_markdown(
         session,
@@ -88,7 +91,7 @@ def _import_file(session: Session, project_id: int, rel_path: str, raw: str) -> 
 
 @pytest.mark.parametrize("rel_path", REPO_DOCS)
 def test_repo_doc_roundtrip_is_byte_identical(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
     rel_path: str,
 ) -> None:
@@ -109,7 +112,7 @@ def test_repo_doc_roundtrip_is_byte_identical(
 
 
 def test_export_is_a_fixed_point(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """Re-importing an exported file and exporting again changes nothing.
@@ -149,7 +152,7 @@ def test_export_is_a_fixed_point(
 
 
 def test_preamble_is_separated_from_first_heading(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """F7 defect 1: `…заранее.## 1. Зачем` — blockquote glued to an H2."""
@@ -166,7 +169,7 @@ def test_preamble_is_separated_from_first_heading(
 
 
 def test_h1_survives_the_round_trip(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """F7 defect 2: the H1 was parsed into `title` and never rendered back."""
@@ -182,7 +185,7 @@ def test_h1_survives_the_round_trip(
 
 
 def test_unknown_type_is_not_rewritten(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """F7 defect 3: an unstorable `type:` came back as `module-spec`.
@@ -204,7 +207,7 @@ def test_unknown_type_is_not_rewritten(
 
 
 def test_capability_is_stored_as_authored_and_round_trips(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """ADO-015: `capability` survives in the DB, not only in the file.
@@ -227,7 +230,7 @@ def test_capability_is_stored_as_authored_and_round_trips(
 
 
 def test_nothing_is_invented_for_a_bare_markdown_file(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """A file with neither frontmatter nor H1 gets neither back."""
@@ -243,7 +246,7 @@ def test_nothing_is_invented_for_a_bare_markdown_file(
 
 
 def test_frontmatter_is_reserialised_when_the_db_diverges(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """A DB-side status change reaches the file, keeping the source key order."""
@@ -255,7 +258,7 @@ def test_frontmatter_is_reserialised_when_the_db_diverges(
         doc_id = _import_file(session, project_id, "d.md", raw)
         model = session.get(DocumentModel, doc_id)
         assert model is not None
-        model.status = "active"
+        model.status = DocumentStatus.ACTIVE
         session.flush()
         rendered = proj.render_markdown(session, doc_id)
 
@@ -264,7 +267,7 @@ def test_frontmatter_is_reserialised_when_the_db_diverges(
 
 
 def test_unparseable_frontmatter_is_kept_verbatim(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """ADO-064: frontmatter that is not valid YAML must survive the round-trip.
@@ -301,7 +304,7 @@ def test_unparseable_frontmatter_is_kept_verbatim(
 
 
 def test_dry_run_reports_the_diff_and_writes_nothing(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     raw = "---\ntype: guide\nstatus: active\n---\n\n# T\n\nBody.\n"
@@ -324,7 +327,7 @@ def test_dry_run_reports_the_diff_and_writes_nothing(
 
 
 def test_export_refuses_to_overwrite_an_unknown_file(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """The file on disk matches neither the last export nor the last import."""
@@ -347,7 +350,7 @@ def test_export_refuses_to_overwrite_an_unknown_file(
 
 
 def test_export_refuses_a_foreign_checkout_when_asked_to(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """`own_checkout_only=True` (what CLI and MCP pass) blocks foreign roots."""
@@ -403,7 +406,9 @@ def _legacy_row(session: Session, doc_id: int, raw: str) -> None:
     session.flush()
 
 
-def _seed_legacy_doc(session: Session, root_path: Path, rel_path: str) -> tuple[int, int, str]:
+def _seed_legacy_doc(
+    session: Session, root_path: Path, rel_path: str
+) -> tuple[ProjectId, int, str]:
     """Import a real repo document, put it on disk, then age the row."""
     raw = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
     project_id = _seed_project(session, root_path)
@@ -416,7 +421,7 @@ def _seed_legacy_doc(session: Session, root_path: Path, rel_path: str) -> tuple[
 
 
 def test_export_refuses_when_projection_fidelity_is_unknown(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """The acceptance criterion: a legacy row does not lose its frontmatter."""
@@ -432,7 +437,7 @@ def test_export_refuses_when_projection_fidelity_is_unknown(
 
 
 def test_legacy_row_without_frontmatter_is_not_given_one(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """A file that never had frontmatter must not acquire an invented block.
@@ -455,7 +460,7 @@ def test_legacy_row_without_frontmatter_is_not_given_one(
 
 
 def test_export_after_backfill_is_byte_identical(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """The positive half: backfill teaches the row its shape, export is a no-op."""
@@ -473,7 +478,7 @@ def test_export_after_backfill_is_byte_identical(
 
 
 def test_fidelity_guard_does_not_fire_for_a_db_authored_document(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """NULL fidelity columns are also the honest state of `doc create`.
@@ -503,7 +508,7 @@ def test_fidelity_guard_does_not_fire_for_a_db_authored_document(
         model = session.get(DocumentModel, doc.row_id)
         assert model is not None
         assert model.frontmatter_raw is None and model.title_in_body is None
-        model.status = "active"
+        model.status = DocumentStatus.ACTIVE
         session.flush()
 
         second = proj.export_document(session, doc.row_id, root_path=root_path, author="human:test")
@@ -513,7 +518,7 @@ def test_fidelity_guard_does_not_fire_for_a_db_authored_document(
 
 
 def test_force_write_lifts_the_fidelity_guard(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     rel_path = "docs/system/standards/frontmatter.md"
@@ -530,7 +535,7 @@ def test_force_write_lifts_the_fidelity_guard(
 
 
 def test_dry_run_previews_when_fidelity_is_unknown(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     rel_path = "docs/system/standards/frontmatter.md"
@@ -576,14 +581,14 @@ def _seed_pre_0026_doc(
     target.write_text(raw, encoding="utf-8")
     model = session.get(DocumentModel, doc_id)
     assert model is not None
-    model.type = coerced_to
+    model.type = as_json(coerced_to)
     model.content_sha256_head = _sha256(raw)
     session.flush()
     return project_id, doc_id
 
 
 def test_export_refuses_a_row_migration_0026_has_not_repaired(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """Upgrading the package without the database must not cost the author's type.
@@ -604,7 +609,7 @@ def test_export_refuses_a_row_migration_0026_has_not_repaired(
 
 
 def test_export_is_byte_identical_once_the_type_is_recoerced(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """The positive half: with the migration applied, the export is a no-op."""
@@ -614,7 +619,7 @@ def test_export_is_byte_identical_once_the_type_is_recoerced(
         _project_id, doc_id = _seed_pre_0026_doc(session, root_path, "d.md", _CAPABILITY_DOC)
         model = session.get(DocumentModel, doc_id)
         assert model is not None
-        model.type = DocumentType.CAPABILITY.value  # what migration 0026 writes
+        model.type = DocumentType.CAPABILITY  # what migration 0026 writes
         session.flush()
         result = proj.export_document(session, doc_id, root_path=root_path, author="human:test")
 
@@ -623,7 +628,7 @@ def test_export_is_byte_identical_once_the_type_is_recoerced(
 
 
 def test_type_recoercion_guard_ignores_a_type_no_build_can_store(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     """`kickoff-brief` is not a pending migration — it is a permanent unknown.
@@ -643,7 +648,7 @@ def test_type_recoercion_guard_ignores_a_type_no_build_can_store(
 
 
 def test_force_write_lifts_the_type_recoercion_guard(
-    engine_with_schema,  # type: ignore[no-untyped-def]
+    engine_with_schema,
     root_path: Path,
 ) -> None:
     factory = make_session_factory(engine_with_schema)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
-from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType
+from cod_doc.domain.entities import EntityKind, Priority, Task, TaskStatus, TaskType, saved_row_id
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     DependencyModel,
@@ -25,8 +25,10 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_plan(session: Session) -> tuple[int, int, int]:
+
+def _seed_plan(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -46,7 +48,7 @@ def _seed_plan(session: Session) -> tuple[int, int, int]:
 
 def _task(
     session: Session,
-    proj_id: int,
+    proj_id: ProjectId,
     plan_id: int,
     sec_id: int,
     task_id: str = "PLN-001",
@@ -67,7 +69,7 @@ def _task(
     )
 
 
-def test_complete_task_with_no_deps(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_task_with_no_deps(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -85,13 +87,13 @@ def test_complete_task_with_no_deps(engine_with_schema) -> None:  # type: ignore
         assert done.completed_at is not None
         assert done.completed_commit == "abc1234"
 
-        history = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)
+        history = rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)
         diff = json.loads(history[-1].diff)
         assert diff["op"] == "complete"
         assert diff["commit_sha"] == "abc1234"
 
 
-def test_complete_raises_when_blocking_dep_pending(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_raises_when_blocking_dep_pending(engine_with_schema) -> None:
     """If A blocks B, completing B must fail while A is still pending."""
     factory = make_session_factory(engine_with_schema)
 
@@ -108,7 +110,7 @@ def test_complete_raises_when_blocking_dep_pending(engine_with_schema) -> None: 
             )
 
 
-def test_complete_succeeds_after_blocking_dep_done(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_succeeds_after_blocking_dep_done(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -124,7 +126,7 @@ def test_complete_succeeds_after_blocking_dep_done(engine_with_schema) -> None: 
         assert done_b.status == TaskStatus.DONE
 
 
-def test_complete_ignores_non_blocks_kind(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_ignores_non_blocks_kind(engine_with_schema) -> None:
     """A 'relates' dep to a pending task must NOT block completion."""
     factory = make_session_factory(engine_with_schema)
 
@@ -141,13 +143,15 @@ def test_complete_ignores_non_blocks_kind(engine_with_schema) -> None:  # type: 
         assert done.status == TaskStatus.DONE
 
 
-def test_complete_conflict_via_expected_parent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_conflict_via_expected_parent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
         task = _task(session, p, pl, s)
-        first_history = rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)
+        first_history = rev.list_for_entity(
+            session, EntityKind.TASK, saved_row_id(task), project_id=p
+        )
         original_head = first_history[0].revision_id
 
         tasks.update_status(
@@ -169,7 +173,7 @@ def test_complete_conflict_via_expected_parent(engine_with_schema) -> None:  # t
             )
 
 
-def test_complete_already_done_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_already_done_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -185,7 +189,7 @@ def test_complete_already_done_raises(engine_with_schema) -> None:  # type: igno
             )
 
 
-def test_list_for_plan_returns_all_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_for_plan_returns_all_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
 
     with transactional(factory) as session:
@@ -199,17 +203,19 @@ def test_list_for_plan_returns_all_tasks(engine_with_schema) -> None:  # type: i
 # ── ADO-038: complete() идёт через статус-машину ─────────────────────────────
 
 
-def _force_status(session: Session, task_id: str, status: TaskStatus, project_id: int) -> None:
+def _force_status(
+    session: Session, task_id: str, status: TaskStatus, project_id: ProjectId
+) -> None:
     """Прямая установка статуса в обход сервиса (подготовка состояния теста)."""
     model = session.execute(
         select(TaskModel).where(TaskModel.task_id == task_id, TaskModel.project_id == project_id)
     ).scalar_one()
-    model.status = status.value
+    model.status = status
     session.flush()
 
 
 @pytest.mark.parametrize("from_status", [TaskStatus.CANCELLED, TaskStatus.BACKLOG])
-def test_complete_rejects_terminal_sources(engine_with_schema, from_status) -> None:  # type: ignore[no-untyped-def]
+def test_complete_rejects_terminal_sources(engine_with_schema, from_status) -> None:
     """cancelled/backlog → done запрещены машиной — complete() должен резать."""
     from cod_doc.services.task_status_machine import StatusTransitionError
 
@@ -233,7 +239,7 @@ def test_complete_rejects_terminal_sources(engine_with_schema, from_status) -> N
     "from_status",
     [TaskStatus.IN_PROGRESS, TaskStatus.IN_PROGRESS_NEW, TaskStatus.IN_REVIEW],
 )
-def test_complete_allows_legal_sources(engine_with_schema, from_status) -> None:  # type: ignore[no-untyped-def]
+def test_complete_allows_legal_sources(engine_with_schema, from_status) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -249,7 +255,7 @@ def test_complete_allows_legal_sources(engine_with_schema, from_status) -> None:
 
 
 @pytest.mark.parametrize("from_status", [TaskStatus.PENDING, TaskStatus.TODO])
-def test_complete_from_todo_goes_via_checkout_leg(engine_with_schema, from_status) -> None:  # type: ignore[no-untyped-def]
+def test_complete_from_todo_goes_via_checkout_leg(engine_with_schema, from_status) -> None:
     """todo→done в машине нет — complete() делает явную ногу todo→in_progress."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -273,7 +279,7 @@ def test_complete_from_todo_goes_via_checkout_leg(engine_with_schema, from_statu
 # ── ADO-148: PR и итог закрытия — в закрывающей ревизии ─────────────────
 
 
-def test_complete_records_pr_and_summary_in_closing_revision(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_records_pr_and_summary_in_closing_revision(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -288,7 +294,7 @@ def test_complete_records_pr_and_summary_in_closing_revision(engine_with_schema)
             pr=261,
         )
         diff = json.loads(
-            rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)[-1].diff
+            rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)[-1].diff
         )
         assert diff["pr"] == 261
         record = tasks.completion_record(session, project_id=p, task_row_id=task.row_id)  # type: ignore[arg-type]
@@ -299,7 +305,7 @@ def test_complete_records_pr_and_summary_in_closing_revision(engine_with_schema)
         assert record.author == "human:dakh"
 
 
-def test_complete_without_pr_keeps_diff_shape(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_without_pr_keeps_diff_shape(engine_with_schema) -> None:
     """Без PR в diff нет ключа `pr`: ревизии до ADO-148 и после читаются одинаково."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -307,7 +313,7 @@ def test_complete_without_pr_keeps_diff_shape(engine_with_schema) -> None:  # ty
         task = _task(session, p, pl, s)
         tasks.complete(session, project_id=p, task_id=task.task_id, author="human:dakh")
         diff = json.loads(
-            rev.list_for_entity(session, EntityKind.TASK, task.row_id, project_id=p)[-1].diff
+            rev.list_for_entity(session, EntityKind.TASK, saved_row_id(task), project_id=p)[-1].diff
         )
         assert "pr" not in diff
         # Форма diff до ADO-148 целиком: итог живёт в reason, а не в diff.
@@ -319,7 +325,7 @@ def test_complete_without_pr_keeps_diff_shape(engine_with_schema) -> None:  # ty
         assert record.summary is None
 
 
-def test_complete_rejects_non_positive_pr(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_rejects_non_positive_pr(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory, commit=False) as session:
         p, pl, s = _seed_plan(session)
@@ -328,7 +334,7 @@ def test_complete_rejects_non_positive_pr(engine_with_schema) -> None:  # type: 
             tasks.complete(session, project_id=p, task_id=task.task_id, author="human:dakh", pr=0)
 
 
-def test_completion_record_takes_latest_close(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_completion_record_takes_latest_close(engine_with_schema) -> None:
     """Переоткрытая и снова закрытая задача показывает последний итог."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -354,7 +360,7 @@ def test_completion_record_takes_latest_close(engine_with_schema) -> None:  # ty
         assert (record.summary, record.pr) == ("второй", 2)
 
 
-def test_completion_record_none_for_open_task(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_completion_record_none_for_open_task(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -362,7 +368,7 @@ def test_completion_record_none_for_open_task(engine_with_schema) -> None:  # ty
         assert tasks.completion_record(session, project_id=p, task_row_id=task.row_id) is None  # type: ignore[arg-type]
 
 
-def test_affected_files_sorted(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_affected_files_sorted(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed_plan(session)
@@ -370,7 +376,7 @@ def test_affected_files_sorted(engine_with_schema) -> None:  # type: ignore[no-u
         assert tasks.affected_files(session, task.row_id) == ["docs/a.md", "src/b.py"]  # type: ignore[arg-type]
 
 
-def test_complete_missing_task_with_bad_pr_is_not_found(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_complete_missing_task_with_bad_pr_is_not_found(engine_with_schema) -> None:
     """Сначала поиск задачи: вызывающие ждут TaskNotFoundError, а не ошибку PR."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory, commit=False) as session:
@@ -379,7 +385,7 @@ def test_complete_missing_task_with_bad_pr_is_not_found(engine_with_schema) -> N
             tasks.complete(session, project_id=p, task_id="NOPE-1", author="human:dakh", pr=0)
 
 
-def test_agent_complete_bad_pr_is_ok_false(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_agent_complete_bad_pr_is_ok_false(engine_with_schema) -> None:
     from cod_doc.services import agent_service
 
     factory = make_session_factory(engine_with_schema)

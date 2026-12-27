@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from cod_doc.infra.db import make_session_factory
 from cod_doc.infra.models import FindingModel, UserStoryModel
@@ -14,6 +14,7 @@ from cod_doc.services import persona_service, relation_service, story_service
 from cod_doc.services import routine_service as routines
 from cod_doc.services import story_persona_missing as spm
 from cod_doc.services.finding_service import FindingSeed, fingerprint_routine, ingest_findings
+from tests._json import as_json
 from tests.services.test_relation_service import W
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ def _state(w: W) -> dict[tuple[str, str], str]:
     rows = w.s.scalars(
         select(FindingModel).where(FindingModel.source_ref == spm.FINDING_SOURCE_REF)
     )
-    return {(f.payload["story_id"], str(f.kind)): f.status for f in rows}
+    return {(str(as_json(f.payload)["story_id"]), str(f.kind)): f.status for f in rows}
 
 
 def _set(w: W, story: str, acted_by: list[str], concerns: tuple[str, ...] = ()) -> None:
@@ -88,9 +89,7 @@ def test_without_catalog_silent_and_closes_nothing(w: W) -> None:
 def test_missing_actor_found_then_resolved_by_set_personas(w: W) -> None:
     _catalog(w)
     w.s.execute(
-        UserStoryModel.__table__.update()
-        .where(UserStoryModel.story_id == "US-100")
-        .values(status="deferred")
+        update(UserStoryModel).where(UserStoryModel.story_id == "US-100").values(status="deferred")
     )
     _run(w)
     # deferred тоже считается: статус не о том, чья история.

@@ -28,6 +28,7 @@ related_docs:
 | **KISS (сложность)** | ruff `C901`: цель — 10, жёсткий потолок — **15**. Порог не поднимается никогда; существующие нарушители — в ratchet (§3) | `[tool.ruff.lint.mccabe]` |
 | **Мёртвый код — дефект** | mypy `warn_unreachable`. Ложные срабатывания (mypy сужает member-выражения через вызовы) и форвард-совместимые guard'ы глушатся **точечным** `# type: ignore[unreachable]` с комментарием-обоснованием — см. `agent/orchestrator.py:606`, `link_service/resolver.py:484` | `[tool.mypy]` |
 | **Проверки mypy сверх `strict`** (DEBT-080) | `possibly-undefined` — переменная, заданная не на всех путях; `truthy-bool`, `truthy-iterable` — условие, которое всегда истинно (`x.isoformat() if x else None` при не-Optional дате); `exhaustive-match` — `match` без ветки; `mutable-override` — подкласс сужает изменяемый атрибут; `ignore-without-code` — `type: ignore` без кода ошибки; `deprecated` — вызов устаревшего API. Лечится правкой кода; оставшийся `type: ignore` несёт код и причину | `[tool.mypy] enable_error_code` |
+| **Тесты под mypy** (DEBT-084) | `tests/` проверяются без требования аннотировать: `check_untyped_defs` включён, `disallow_untyped_*` и `disallow_any_generics` сняты. `None` у `row_id` сохранённой сущности снимает `domain.entities.saved_row_id`, а не `cast` | `[[tool.mypy.overrides]] module = ["tests.*"]` |
 | **Дисциплина return / перф-мелочи / pathlib** | ruff `RET`, `PERF`, `PTH` | `select` |
 | **DRY** | Не линтуется — ловится на ревью. Правило большого пальца: третья копия шейпа = вынос в общий модуль. Известный долг: `_make_session`/`_require_project_id` продублированы в 8 CLI-модулях (`cli/*/`_common.py`) — кандидат на консолидацию |
 | **SOLID (границы слоёв)** | Однонаправленность `cli/tui/api/mcp → services → domain ← infra` — контракт [ARCHITECTURE.md](../ARCHITECTURE.md); «новая функциональность = все четыре поверхности» — AGENTS.md §5. Автоматической проверки направлений импортов пока нет (кандидат: import-linter, отдельным решением) |
@@ -67,7 +68,7 @@ related_docs:
 ```bash
 .venv/bin/ruff check cod_doc/ tests/
 .venv/bin/ruff format --check cod_doc/ tests/
-.venv/bin/mypy cod_doc/
+.venv/bin/mypy cod_doc/ tests/
 .venv/bin/pytest tests/ --tb=short
 ```
 
@@ -87,5 +88,5 @@ related_docs:
 
 | Версия | Дата | Изменение |
 |---|---|---|
-| 1.1 | 2026-12-27 | DEBT-080: семь кодов mypy сверх `strict`, отказ от `redundant-expr` |
+| 1.1 | 2026-12-27 | DEBT-080: семь кодов mypy сверх `strict`, отказ от `redundant-expr`; DEBT-084: `tests/` под mypy |
 | 1.0 | 2026-08-25 | Первая редакция: ANN/C901/PLR2004/RET/PERF/PTH + mypy warn_unreachable/disallow_any_unimported, ratchet-механика |

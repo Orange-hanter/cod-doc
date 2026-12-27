@@ -22,6 +22,7 @@ from cod_doc.domain.entities import (
     QuestionRelation,
     TaskType,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, PlanModel, PlanSectionModel, ProjectModel
 from cod_doc.services import (
@@ -46,6 +47,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
+
 Args = dict[str, Any]
 _BODY = "См. [гайд](old.md).\n"
 
@@ -53,14 +56,14 @@ _BODY = "См. [гайд](old.md).\n"
 @dataclass(frozen=True)
 class Case:
     op: str
-    seed: Callable[[Session, int], Args]  # создаёт предмет, возвращает валидные args
+    seed: Callable[[Session, ProjectId], Args]  # создаёт предмет, возвращает валидные args
     # правка «человеком» после предложения; None у head_kind="none"
-    disturb: Callable[[Session, int, Args], None] | None
+    disturb: Callable[[Session, ProjectId, Args], object] | None
     owner_event: str  # kind события сервиса-владельца
     bad_args: Args  # preview обязан бросить CuratorOpError
 
 
-def _project(session: Session) -> int:
+def _project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     project = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     project.created = now
@@ -70,7 +73,7 @@ def _project(session: Session) -> int:
     return project.row_id
 
 
-def _doc(session: Session, pid: int) -> int:
+def _doc(session: Session, pid: ProjectId) -> int:
     doc = doc_service.create(
         session,
         project_id=pid,
@@ -97,7 +100,7 @@ def _doc(session: Session, pid: int) -> int:
     return doc.row_id
 
 
-def _patch(session: Session, pid: int, anchor: str, body: str) -> None:
+def _patch(session: Session, pid: ProjectId, anchor: str, body: str) -> None:
     doc = doc_service.get(session, pid, "guide")
     assert doc is not None and doc.row_id is not None
     doc_service.patch_section(
@@ -110,22 +113,22 @@ def _patch(session: Session, pid: int, anchor: str, body: str) -> None:
     )
 
 
-def _seed_link_retarget(session: Session, pid: int) -> Args:
+def _seed_link_retarget(session: Session, pid: ProjectId) -> Args:
     _doc(session, pid)
     return {"doc_key": "guide", "anchor": "setup", "old": "old.md", "new": "new.md"}
 
 
-def _seed_section_patch(session: Session, pid: int) -> Args:
+def _seed_section_patch(session: Session, pid: ProjectId) -> Args:
     _doc(session, pid)
     return {"doc_key": "guide", "anchor": "setup", "new_body": "Новое тело.\n"}
 
 
-def _seed_section_add(session: Session, pid: int) -> Args:
+def _seed_section_add(session: Session, pid: ProjectId) -> Args:
     _doc(session, pid)
     return {"doc_key": "guide", "heading": "Новая секция", "body": "Текст.\n"}
 
 
-def _add_section(session: Session, pid: int, anchor: str) -> None:
+def _add_section(session: Session, pid: ProjectId, anchor: str) -> None:
     doc = doc_service.get(session, pid, "guide")
     assert doc is not None and doc.row_id is not None
     doc_service.add_section(
@@ -141,17 +144,17 @@ def _add_section(session: Session, pid: int, anchor: str) -> None:
     )
 
 
-def _nodes(session: Session, pid: int) -> list[str]:
+def _nodes(session: Session, pid: ProjectId) -> list[str]:
     return [n.node_key for n in doc_tree_service.list_nodes(session, pid) if not n.is_inbox]
 
 
-def _seed_doc_set_node(session: Session, pid: int) -> Args:
+def _seed_doc_set_node(session: Session, pid: ProjectId) -> Args:
     _doc(session, pid)
     doc_tree_service.init_tree(session, project_id=pid, author="system:init")
     return {"doc_key": "guide", "node_key": _nodes(session, pid)[0]}
 
 
-def _disturb_doc_set_node(session: Session, pid: int, args: Args) -> None:
+def _disturb_doc_set_node(session: Session, pid: ProjectId, args: Args) -> None:
     doc_tree_service.assign(
         session,
         project_id=pid,
@@ -161,7 +164,7 @@ def _disturb_doc_set_node(session: Session, pid: int, args: Args) -> None:
     )
 
 
-def _link(session: Session, pid: int, question_id: str, ref: str) -> None:
+def _link(session: Session, pid: ProjectId, question_id: str, ref: str) -> None:
     question_service.link(
         session,
         project_id=pid,
@@ -173,7 +176,7 @@ def _link(session: Session, pid: int, question_id: str, ref: str) -> None:
     )
 
 
-def _seed_question_link_retarget(session: Session, pid: int) -> Args:
+def _seed_question_link_retarget(session: Session, pid: ProjectId) -> Args:
     question = question_service.create(
         session, project_id=pid, title="Где код?", question="Куда переехал?", author="human:t"
     )
@@ -187,7 +190,7 @@ def _seed_question_link_retarget(session: Session, pid: int) -> Args:
     }
 
 
-def _question(session: Session, pid: int, *, options: bool = False) -> str:
+def _question(session: Session, pid: ProjectId, *, options: bool = False) -> str:
     created = question_service.create(
         session,
         project_id=pid,
@@ -199,7 +202,7 @@ def _question(session: Session, pid: int, *, options: bool = False) -> str:
     return created.question_id
 
 
-def _touch_question(session: Session, pid: int, args: Args) -> None:
+def _touch_question(session: Session, pid: ProjectId, args: Args) -> None:
     question_service.update(
         session,
         project_id=pid,
@@ -209,39 +212,39 @@ def _touch_question(session: Session, pid: int, args: Args) -> None:
     )
 
 
-def _seed_question_update(session: Session, pid: int) -> Args:
+def _seed_question_update(session: Session, pid: ProjectId) -> Args:
     return {"question_id": _question(session, pid), "question": "Уточнённая формулировка?"}
 
 
-def _seed_question_option_add(session: Session, pid: int) -> Args:
+def _seed_question_option_add(session: Session, pid: ProjectId) -> Args:
     return {"question_id": _question(session, pid), "title": "B", "body": "второй"}
 
 
-def _seed_question_option_update(session: Session, pid: int) -> Args:
+def _seed_question_option_update(session: Session, pid: ProjectId) -> Args:
     return {"question_id": _question(session, pid, options=True), "position": 1, "title": "A2"}
 
 
-def _seed_question_answer(session: Session, pid: int) -> Args:
+def _seed_question_answer(session: Session, pid: ProjectId) -> Args:
     return {"question_id": _question(session, pid, options=True), "chosen_option": 1}
 
 
-def _adr(session: Session, pid: int) -> str:
+def _adr(session: Session, pid: ProjectId) -> str:
     return adr_service.create(
         session, project_id=pid, title="Решение", context="ctx", author="human:t"
     ).adr_id
 
 
-def _seed_adr_update(session: Session, pid: int) -> Args:
+def _seed_adr_update(session: Session, pid: ProjectId) -> Args:
     return {"adr_id": _adr(session, pid), "decision": "Берём A."}
 
 
-def _disturb_adr(session: Session, pid: int, args: Args) -> None:
+def _disturb_adr(session: Session, pid: ProjectId, args: Args) -> None:
     adr_service.update(
         session, project_id=pid, adr_id=args["adr_id"], context="правка", author="human:other"
     )
 
 
-def _seed_relate(session: Session, pid: int) -> Args:
+def _seed_relate(session: Session, pid: ProjectId) -> Args:
     _doc(session, pid)
     return {
         "from_ref": f"question:{_question(session, pid)}",
@@ -250,7 +253,7 @@ def _seed_relate(session: Session, pid: int) -> Args:
     }
 
 
-def _plan(session: Session, pid: int) -> tuple[int, int]:
+def _plan(session: Session, pid: ProjectId) -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=pid, scope="p-plan", created=now, last_updated=now)
     session.add(plan)
@@ -263,7 +266,7 @@ def _plan(session: Session, pid: int) -> tuple[int, int]:
     return plan.row_id, section.row_id
 
 
-def _task(session: Session, pid: int, task_id: str, title: str) -> str:
+def _task(session: Session, pid: ProjectId, task_id: str, title: str) -> str:
     plan_id, section_id = _plan_ids(session, pid)
     task_service.create(
         session,
@@ -281,7 +284,7 @@ def _task(session: Session, pid: int, task_id: str, title: str) -> str:
     return task_id
 
 
-def _plan_ids(session: Session, pid: int) -> tuple[int, int]:
+def _plan_ids(session: Session, pid: ProjectId) -> tuple[int, int]:
     plan = session.execute(
         select(PlanModel).where(PlanModel.project_id == pid)
     ).scalar_one_or_none()
@@ -293,7 +296,7 @@ def _plan_ids(session: Session, pid: int) -> tuple[int, int]:
     return plan.row_id, section.row_id
 
 
-def _seed_task_create(session: Session, pid: int) -> Args:
+def _seed_task_create(session: Session, pid: ProjectId) -> Args:
     _plan(session, pid)
     return {
         "plan_scope": "p-plan",
@@ -306,7 +309,7 @@ def _seed_task_create(session: Session, pid: int) -> Args:
     }
 
 
-def _seed_task_update(session: Session, pid: int) -> Args:
+def _seed_task_update(session: Session, pid: ProjectId) -> Args:
     return {
         "task_id": _task(session, pid, "PLN-001", "Первая"),
         "description": "новое описание",
@@ -314,13 +317,13 @@ def _seed_task_update(session: Session, pid: int) -> Args:
     }
 
 
-def _seed_task_add_dependency(session: Session, pid: int) -> Args:
+def _seed_task_add_dependency(session: Session, pid: ProjectId) -> Args:
     _task(session, pid, "PLN-001", "Первая")
     _task(session, pid, "PLN-002", "Вторая")
     return {"task_id": "PLN-002", "blocker_task_id": "PLN-001", "note": "нужен API первой"}
 
 
-def _finding(session: Session, pid: int) -> str:
+def _finding(session: Session, pid: ProjectId) -> str:
     finding_service.ingest_findings(
         session,
         project_id=pid,
@@ -339,7 +342,7 @@ def _finding(session: Session, pid: int) -> str:
     return str(finding_service.list_findings(session, pid)[0]["finding_uid"])
 
 
-def _task_revision(session: Session, pid: int) -> tuple[str, str]:
+def _task_revision(session: Session, pid: ProjectId) -> tuple[str, str]:
     plan_id, section_id = _plan(session, pid)
     created = task_service.create(
         session,
@@ -359,7 +362,7 @@ def _task_revision(session: Session, pid: int) -> tuple[str, str]:
     return head, created.task_id
 
 
-def _seed_story_add_criterion(session: Session, pid: int) -> Args:
+def _seed_story_add_criterion(session: Session, pid: ProjectId) -> Args:
     story_service.create(
         session,
         project_id=pid,
@@ -372,7 +375,7 @@ def _seed_story_add_criterion(session: Session, pid: int) -> Args:
     return {"story_id": "US-001", "criterion": "Вход занимает секунду"}
 
 
-def _seed_scenario_create(session: Session, pid: int) -> Args:
+def _seed_scenario_create(session: Session, pid: ProjectId) -> Args:
     return {
         "title": "Вход по паролю",
         "kind": "happy_path",
@@ -383,11 +386,11 @@ def _seed_scenario_create(session: Session, pid: int) -> Args:
     }
 
 
-def _seed_finding_dismiss(session: Session, pid: int) -> Args:
+def _seed_finding_dismiss(session: Session, pid: ProjectId) -> Args:
     return {"finding_uid": _finding(session, pid), "reason": "шум, не работа"}
 
 
-def _seed_revision_annotate(session: Session, pid: int) -> Args:
+def _seed_revision_annotate(session: Session, pid: ProjectId) -> Args:
     return {
         "revision_id": _task_revision(session, pid)[0],
         "summary": "Создана задача",
@@ -569,7 +572,7 @@ CONTRACT_CASES: dict[str, Case] = {
 _CASES = pytest.mark.parametrize("case", CONTRACT_CASES.values(), ids=list(CONTRACT_CASES))
 
 
-def _propose(session: Session, pid: int, case: Case, args: Args, **kwargs: Any) -> str:
+def _propose(session: Session, pid: ProjectId, case: Case, args: Args, **kwargs: Any) -> str:
     op = CURATOR_OPS[case.op]
     result = approval_service.request_doc_patch(
         session,
@@ -668,7 +671,7 @@ def test_a_stale_base_expires_the_approval(engine_with_schema: Engine, case: Cas
 
         assert result["approval"]["status"] == "expired"
         assert result["applied"] is None
-        assert result["approval"]["decision_comment"].startswith("stale_base")
+        assert str(result["approval"]["decision_comment"]).startswith("stale_base")
 
 
 def test_apply_reason_names_approval_and_proposer(engine_with_schema: Engine) -> None:
@@ -692,7 +695,7 @@ def test_apply_reason_names_approval_and_proposer(engine_with_schema: Engine) ->
         assert "curator" not in revision.reason
 
 
-def _comment(session: Session, pid: int, doc_key: str, anchor: str | None = "setup") -> int:
+def _comment(session: Session, pid: ProjectId, doc_key: str, anchor: str | None = "setup") -> int:
     doc = doc_service.get(session, pid, doc_key)
     assert doc is not None and doc.row_id is not None
     return comment_service.create(
@@ -701,7 +704,7 @@ def _comment(session: Session, pid: int, doc_key: str, anchor: str | None = "set
     ).row_id  # fmt: skip
 
 
-def _comment_status(session: Session, pid: int, cid: int) -> str:
+def _comment_status(session: Session, pid: ProjectId, cid: int) -> str:
     c = comment_service.get(session, cid, project_id=pid)
     assert c is not None
     return c.status

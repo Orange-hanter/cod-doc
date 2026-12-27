@@ -9,11 +9,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cod_doc.domain.entities import (
+    AssistSessionStatus,
     DocumentStatus,
     DocumentType,
     Priority,
     Sensitivity,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ProjectModel
 from cod_doc.services import (
@@ -31,12 +33,15 @@ from cod_doc.services.assist_service import store
 from cod_doc.services.assist_service.errors import AssistPrivacyError
 from cod_doc.services.assist_service.lens_context import ContextBudget, ContextItem
 from cod_doc.services.assist_service.lenses import TargetRef, resolve_target
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
 
 AUTHOR = "human:test"
 LONG = "слово " * 400  # 600 токенов
@@ -45,7 +50,9 @@ POLICY = llm_privacy.load_policy(None, extra_ignore=["doc:d/secret"])
 REF_GRAMMAR = ("question:", "document:", "section:", "adr:", "assist:")
 
 
-def _doc(s: Session, pid: int, key: str, sensitivity: Sensitivity = Sensitivity.INTERNAL) -> None:
+def _doc(
+    s: Session, pid: ProjectId, key: str, sensitivity: Sensitivity = Sensitivity.INTERNAL
+) -> None:
     doc = doc_service.create(
         s,
         project_id=pid,
@@ -74,7 +81,7 @@ def _doc(s: Session, pid: int, key: str, sensitivity: Sensitivity = Sensitivity.
 
 
 @pytest.fixture
-def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
+def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, ProjectId]]:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:
         p = ProjectModel(slug="p", title="P", root_path="/nonexistent-root", config_json={})
@@ -111,24 +118,26 @@ def seeded(engine_with_schema: Any) -> Iterator[tuple[Session, int]]:
 
 def _packet(
     s: Session,
-    pid: int,
+    pid: ProjectId,
     target: TargetRef,
     chips: Sequence[dict[str, Any]] = (),
     budget: ContextBudget = BIG,
 ) -> lc.PacketResult:
     lens, info = resolve_target(s, pid, target)
-    return lc.build(s, pid, lens, info, target, chips=chips, policy=POLICY, budget=budget)
+    return lc.build(s, pid, lens, info, target, chips=as_json(chips), policy=POLICY, budget=budget)
 
 
-def _q(s: Session, pid: int, chips: Sequence[dict[str, Any]] = (), **kw: Any) -> lc.PacketResult:
+def _q(
+    s: Session, pid: ProjectId, chips: Sequence[dict[str, Any]] = (), **kw: Any
+) -> lc.PacketResult:
     return _packet(s, pid, TargetRef("question", "Q-001"), chips, **kw)
 
 
 def _by_ref(packet: lc.PacketResult) -> dict[str, ContextItem]:
-    return {i.ref: i for i in packet.items}
+    return {str(i.ref): i for i in packet.items}
 
 
-def test_question_packet_has_target_and_relations(seeded: tuple[Session, int]) -> None:
+def test_question_packet_has_target_and_relations(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     packet = _q(s, pid)
     items = _by_ref(packet)
@@ -136,7 +145,7 @@ def test_question_packet_has_target_and_relations(seeded: tuple[Session, int]) -
     assert items["document:d/one"].source == "lens"
     assert items["adr:ADR-001"].source == "lens"
     for item in packet.items:
-        assert item.ref.startswith(REF_GRAMMAR)
+        assert str(item.ref).startswith(REF_GRAMMAR)
         assert item.tokens > 0
         assert item.body
     _, info = resolve_target(s, pid, TargetRef("question", "Q-001"))
@@ -146,7 +155,7 @@ def test_question_packet_has_target_and_relations(seeded: tuple[Session, int]) -
     assert "Какой провайдер?" in lc.render(packet)
 
 
-def test_excluded_chip_is_dropped(seeded: tuple[Session, int]) -> None:
+def test_excluded_chip_is_dropped(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     chips = [
         {"ref": "adr:ADR-001", "source": "lens", "by": "agent:assist", "excluded": True},
@@ -162,7 +171,7 @@ def test_excluded_chip_is_dropped(seeded: tuple[Session, int]) -> None:
     assert "body" not in stored["adr:ADR-001"]
 
 
-def test_attached_chip_is_added(seeded: tuple[Session, int]) -> None:
+def test_attached_chip_is_added(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     chips = [{"ref": "adr:ADR-002", "source": "attached", "by": AUTHOR}]
     item = _by_ref(_q(s, pid, chips))["adr:ADR-002"]
@@ -172,7 +181,7 @@ def test_attached_chip_is_added(seeded: tuple[Session, int]) -> None:
 
 
 def test_ignored_ref_is_refused_not_read(
-    seeded: tuple[Session, int], monkeypatch: pytest.MonkeyPatch
+    seeded: tuple[Session, ProjectId], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     s, pid = seeded
     relation_service.relate(
@@ -182,7 +191,7 @@ def test_ignored_ref_is_refused_not_read(
     read: list[str] = []
     real = context_service.context_get
 
-    def spy(session: Session, project_id: int, kind: str, key: str, *a: Any, **k: Any) -> Any:
+    def spy(session: Session, project_id: ProjectId, kind: str, key: str, *a: Any, **k: Any) -> Any:
         read.append(f"{kind}:{key}")
         return real(session, project_id, kind, key, *a, **k)
 
@@ -194,7 +203,7 @@ def test_ignored_ref_is_refused_not_read(
     assert "document:d/one" in read
 
 
-def test_restricted_document_is_refused(seeded: tuple[Session, int]) -> None:
+def test_restricted_document_is_refused(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     chips = [{"ref": "document:d/restricted", "source": "attached", "by": AUTHOR}]
     packet = _q(s, pid, chips)
@@ -202,7 +211,7 @@ def test_restricted_document_is_refused(seeded: tuple[Session, int]) -> None:
     assert "document:d/restricted" not in _by_ref(packet)
 
 
-def test_packet_fits_budget(seeded: tuple[Session, int]) -> None:
+def test_packet_fits_budget(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     packet = _q(s, pid, budget=ContextBudget(200))
     assert packet.truncated is True
@@ -211,7 +220,7 @@ def test_packet_fits_budget(seeded: tuple[Session, int]) -> None:
     assert sum(i.tokens for i in rest) <= 200
 
 
-def test_secret_in_body_is_masked(seeded: tuple[Session, int]) -> None:
+def test_secret_in_body_is_masked(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     adr_service.create(
         s, project_id=pid, title="Keys", adr_id="ADR-003", author=AUTHOR,
@@ -223,7 +232,7 @@ def test_secret_in_body_is_masked(seeded: tuple[Session, int]) -> None:
     assert "ghp_a1B2" not in lc.render(packet)
 
 
-def test_thread_tail_from_past_sessions(seeded: tuple[Session, int]) -> None:
+def test_thread_tail_from_past_sessions(seeded: tuple[Session, ProjectId]) -> None:
     s, pid = seeded
     now = datetime.now(UTC)
     past = store.create_session(
@@ -234,7 +243,7 @@ def test_thread_tail_from_past_sessions(seeded: tuple[Session, int]) -> None:
         s, past, turn=None, role="user", kind="text", author=AUTHOR,
         body="прошлый вопрос про провайдера", now=now,
     )  # fmt: skip
-    past.status = "closed"
+    past.status = AssistSessionStatus.CLOSED
     s.flush()
     packet = _q(s, pid)
     thread = _by_ref(packet)[f"assist:{past.session_id}"]
@@ -243,7 +252,7 @@ def test_thread_tail_from_past_sessions(seeded: tuple[Session, int]) -> None:
 
 
 def test_document_packet_includes_selection_and_drift(
-    seeded: tuple[Session, int], monkeypatch: pytest.MonkeyPatch
+    seeded: tuple[Session, ProjectId], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     s, pid = seeded
     target = TargetRef("document", "d/one", selection="выделенная фраза", anchor="intro")
@@ -273,7 +282,7 @@ def test_document_packet_includes_selection_and_drift(
     ("key", "reason"), [("d/secret", "llm-ignore"), ("d/restricted", "restricted")]
 )
 def test_closed_target_document_raises_privacy_error(
-    seeded: tuple[Session, int], key: str, reason: str
+    seeded: tuple[Session, ProjectId], key: str, reason: str
 ) -> None:
     s, pid = seeded
     target = TargetRef("document", key, selection="кусок", anchor="intro")
@@ -284,7 +293,7 @@ def test_closed_target_document_raises_privacy_error(
 
 @pytest.mark.parametrize("key", ["d/secret", "d/restricted"])
 def test_module_spec_of_closed_document_is_not_embedded(
-    seeded: tuple[Session, int], key: str
+    seeded: tuple[Session, ProjectId], key: str
 ) -> None:
     from sqlalchemy import select, update
 
@@ -306,7 +315,7 @@ def test_module_spec_of_closed_document_is_not_embedded(
     assert "Вводный текст" in _by_ref(_q(s, pid, chips))["module:M-1"].body
 
 
-def _story_in_module(s: Session, pid: int, spec_doc_key: str) -> None:
+def _story_in_module(s: Session, pid: ProjectId, spec_doc_key: str) -> None:
     story_service.create_section(
         s, project_id=pid, key="mod", title="Mod", responsibility="за склад",
         spec_doc_key=spec_doc_key, author=AUTHOR,
@@ -317,7 +326,7 @@ def _story_in_module(s: Session, pid: int, spec_doc_key: str) -> None:
     )  # fmt: skip
 
 
-def _story_items(s: Session, pid: int) -> list[ContextItem]:
+def _story_items(s: Session, pid: ProjectId) -> list[ContextItem]:
     """История чипом чужого предмета и самим предметом."""
     chips = [{"ref": "story:US-001", "source": "attached", "by": AUTHOR}]
     return [
@@ -327,7 +336,9 @@ def _story_items(s: Session, pid: int) -> list[ContextItem]:
 
 
 @pytest.mark.parametrize("key", ["d/secret", "d/restricted"])
-def test_story_does_not_name_closed_module_spec(seeded: tuple[Session, int], key: str) -> None:
+def test_story_does_not_name_closed_module_spec(
+    seeded: tuple[Session, ProjectId], key: str
+) -> None:
     s, pid = seeded
     _story_in_module(s, pid, key)
     for item in _story_items(s, pid):
@@ -335,7 +346,7 @@ def test_story_does_not_name_closed_module_spec(seeded: tuple[Session, int], key
         assert key not in item.body
 
 
-def test_story_records_its_module_spec_as_source(seeded: tuple[Session, int]) -> None:
+def test_story_records_its_module_spec_as_source(seeded: tuple[Session, ProjectId]) -> None:
     """Документ закроют позже — повтор реплики перепроверит его по ``sources``."""
     s, pid = seeded
     _story_in_module(s, pid, "d/one")
@@ -344,7 +355,7 @@ def test_story_records_its_module_spec_as_source(seeded: tuple[Session, int]) ->
         assert item.sources == ("story:US-001", "document:d/one")
 
 
-def test_module_records_embedded_spec_as_source(seeded: tuple[Session, int]) -> None:
+def test_module_records_embedded_spec_as_source(seeded: tuple[Session, ProjectId]) -> None:
     from sqlalchemy import select
 
     from cod_doc.infra.models import DocumentModel, ModuleModel
@@ -359,7 +370,7 @@ def test_module_records_embedded_spec_as_source(seeded: tuple[Session, int]) -> 
     assert _by_ref(_q(s, pid, chips))["module:M-1"].sources == ("module:M-1", "document:d/one")
 
 
-def test_ready_body_candidate_passes_llm_ignore(seeded: tuple[Session, int]) -> None:
+def test_ready_body_candidate_passes_llm_ignore(seeded: tuple[Session, ProjectId]) -> None:
     """ASI-089: готовое тело не обходит llm-ignore; составные элементы гейтятся при сборке."""
     s, pid = seeded
     closed = lc._Cand("document:d/secret", "lens", lc.AGENT, body="тело")

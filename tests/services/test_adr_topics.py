@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> int:
+
+def _seed(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="adrs", title="P", root_path="/tmp", config_json={})
     proj.created = now
@@ -36,7 +38,7 @@ def _seed(session: Session) -> int:
     return pid
 
 
-def _names(session: Session, pid: int) -> list[str]:
+def _names(session: Session, pid: ProjectId) -> list[str]:
     return [t.name for t in adr_topic_service.list_for_project(session, pid)]
 
 
@@ -165,7 +167,7 @@ def test_adr_counts(engine_with_schema: Engine) -> None:
         assert adr_topic_service.adr_counts(session, pid) == {t.row_id: 1}
 
 
-def _second_project(session: Session) -> int:
+def _second_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     other = ProjectModel(slug="other", title="O", root_path="/tmp/o", config_json={})
     other.created = now

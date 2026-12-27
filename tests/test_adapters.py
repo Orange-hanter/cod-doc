@@ -21,13 +21,14 @@ from cod_doc.agent.adapters.registry import (
     list_adapters,
     register_adapter,
 )
+from tests._json import as_json
 
 # --------------------------------------------------------------------------- #
 # Helpers                                                                       #
 # --------------------------------------------------------------------------- #
 
 
-def run(coro):  # type: ignore[no-untyped-def]
+def run(coro):
     return asyncio.run(coro)
 
 
@@ -50,7 +51,7 @@ class TestChatMessageModelDump:
             id="c1", type="function", function=FunctionCall(name="foo", arguments='{"x":1}')
         )
         msg = ChatMessage(content=None, tool_calls=[tc])
-        d = msg.model_dump()
+        d = as_json(msg.model_dump())
         assert d["tool_calls"][0]["id"] == "c1"
         assert d["tool_calls"][0]["function"]["name"] == "foo"
         assert "content" not in d  # excluded when None
@@ -76,7 +77,7 @@ class TestMockAdapter:
 
     def test_tool_call_response_helper(self) -> None:
         r = MockAdapter.tool_call_response("task_complete", {"project": "x", "task_id": "T1"})
-        tc = r.choices[0].message.tool_calls[0]
+        tc = as_json(r.choices[0].message.tool_calls)[0]
         assert tc.function.name == "task_complete"
         args = json.loads(tc.function.arguments)
         assert args["task_id"] == "T1"
@@ -240,7 +241,7 @@ class TestAnthropicFormatConversion:
                 },
             }
         ]
-        result = _to_anthropic_tools(oai_tools)
+        result = _to_anthropic_tools(as_json(oai_tools))
         assert result[0]["name"] == "task_complete"
         assert result[0]["input_schema"]["type"] == "object"
         assert "description" in result[0]
@@ -252,7 +253,7 @@ class TestAnthropicFormatConversion:
             {"role": "system", "content": "be helpful"},
             {"role": "user", "content": "hi"},
         ]
-        out = _to_anthropic_messages(msgs)
+        out = _to_anthropic_messages(as_json(msgs))
         assert len(out) == 1
         assert out[0]["role"] == "user"
         assert out[0]["content"] == "hi"
@@ -261,7 +262,7 @@ class TestAnthropicFormatConversion:
         from cod_doc.agent.adapters.anthropic import _to_anthropic_messages
 
         msgs = [{"role": "tool", "tool_call_id": "c1", "content": '{"ok":true}'}]
-        out = _to_anthropic_messages(msgs)
+        out = as_json(_to_anthropic_messages(as_json(msgs)))
         assert out[0]["role"] == "user"
         assert out[0]["content"][0]["type"] == "tool_result"
         assert out[0]["content"][0]["tool_use_id"] == "c1"
@@ -281,7 +282,7 @@ class TestAnthropicFormatConversion:
                 ],
             }
         ]
-        out = _to_anthropic_messages(msgs)
+        out = as_json(_to_anthropic_messages(as_json(msgs)))
         assert out[0]["content"][0]["type"] == "tool_use"
         assert out[0]["content"][0]["name"] == "fn"
         assert out[0]["content"][0]["input"] == {"x": 1}
@@ -327,7 +328,7 @@ class TestAnthropicFormatConversion:
 
         resp = _from_anthropic(raw)
         assert resp.choices[0].finish_reason == "tool_calls"
-        tc = resp.choices[0].message.tool_calls[0]
+        tc = as_json(resp.choices[0].message.tool_calls)[0]
         assert tc.id == "call_abc"
         assert tc.function.name == "task_complete"
         assert json.loads(tc.function.arguments)["task_id"] == "T1"
@@ -381,13 +382,13 @@ class TestOrchestratorAdapterDI:
 # --------------------------------------------------------------------------- #
 
 
-def _openai_adapter_with_fake_client():  # type: ignore[no-untyped-def]
+def _openai_adapter_with_fake_client():
 
     from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
 
     captured: dict[str, object] = {}
 
-    async def create(**kwargs):  # type: ignore[no-untyped-def]
+    async def create(**kwargs):
         captured.clear()
         captured.update(kwargs)
         msg = SimpleNamespace(content="ok", tool_calls=None, role="assistant")
@@ -395,7 +396,7 @@ def _openai_adapter_with_fake_client():  # type: ignore[no-untyped-def]
         return SimpleNamespace(choices=[ch], usage=None, model="m")
 
     adapter = OpenAICompatAdapter(api_key="k", base_url="http://localhost:1")
-    adapter._client = SimpleNamespace(
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
         chat=SimpleNamespace(completions=SimpleNamespace(create=create))
     )
     return adapter, captured
@@ -450,7 +451,7 @@ def test_anthropic_adapter_accepts_reasoning_kwarg() -> None:
 
     captured: dict[str, object] = {}
 
-    async def create(**kwargs):  # type: ignore[no-untyped-def]
+    async def create(**kwargs):
         captured.update(kwargs)
         return SimpleNamespace(
             content=[SimpleNamespace(type="text", text="hi")],
@@ -477,7 +478,9 @@ def test_bad_request_keeps_status_and_text() -> None:
     resp = httpx.Response(400, request=req)
 
     async def boom() -> None:
-        raise APIStatusError("Reasoning is mandatory for this model", response=resp, body=None)
+        raise APIStatusError(
+            "Reasoning is mandatory for this model", response=as_json(resp), body=None
+        )
 
     with pytest.raises(LLMError) as ei:
         run(with_retry(boom))
@@ -515,22 +518,22 @@ class _FakeStream:
         raise StopAsyncIteration
 
 
-def _status_error(status: int, message: str = "upstream"):  # type: ignore[no-untyped-def]
+def _status_error(status: int, message: str = "upstream"):
     import httpx
     from openai import APIStatusError
 
     req = httpx.Request("POST", "http://x/v1/chat/completions")
-    return APIStatusError(message, response=httpx.Response(status, request=req), body=None)
+    return APIStatusError(message, response=as_json(httpx.Response(status, request=req)), body=None)
 
 
-def _streaming_adapter(*replies: object):  # type: ignore[no-untyped-def]
+def _streaming_adapter(*replies: object):
     """Адаптер с поддельным клиентом: ответ на вызов — исключение или ``_FakeStream``."""
     from cod_doc.agent.adapters.openai_compat import OpenAICompatAdapter
 
     calls: list[dict[str, object]] = []
     queue = list(replies)
 
-    async def create(**kwargs):  # type: ignore[no-untyped-def]
+    async def create(**kwargs):
         calls.append(kwargs)
         reply = queue.pop(0)
         if isinstance(reply, BaseException):
@@ -538,14 +541,14 @@ def _streaming_adapter(*replies: object):  # type: ignore[no-untyped-def]
         return reply
 
     adapter = OpenAICompatAdapter(api_key="k", base_url="http://localhost:1")
-    adapter._client = SimpleNamespace(
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
         chat=SimpleNamespace(completions=SimpleNamespace(create=create))
     )
     return adapter, calls
 
 
-def _collect(adapter, **kw):  # type: ignore[no-untyped-def]
-    async def go():  # type: ignore[no-untyped-def]
+def _collect(adapter, **kw):
+    async def go():
         messages = [{"role": "user", "content": "q"}]
         return [c async for c in adapter.stream_chat(messages, [], model="m", max_tokens=50, **kw)]
 
@@ -616,13 +619,12 @@ def test_openai_stream_options_rejected_falls_back() -> None:
 def test_stream_error_before_first_chunk_is_retried_after_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from cod_doc.agent import retry
     from cod_doc.agent.retry import LLMError
 
     async def no_sleep(_s: float) -> None:
         return None
 
-    monkeypatch.setattr(retry.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
     adapter, calls = _streaming_adapter(
         _status_error(500), _FakeStream(_recorded("openai_stream_text.jsonl"))
     )

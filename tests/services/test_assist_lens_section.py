@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from cod_doc.config import Config
 from cod_doc.domain.entities import AssistMode, DocumentStatus, DocumentType, EntityKind
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import AssistPolicyModel, ProjectModel, SectionModel
 from cod_doc.services import doc_service, llm_privacy, revision_service
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 AUTHOR = "human:alice"
 POLICY = llm_privacy.load_policy(None, extra_ignore=["doc:secret"])
 SETUP = TargetRef("section", "guide#setup")
@@ -31,7 +34,7 @@ LONG = "Как поставить сервис: шаги, переменные �
 WRITER = Caller(AUTHOR, "writer", frozenset({"alice"}))
 
 
-def _doc(s: Session, pid: int, key: str, *sections: tuple[str, str]) -> None:
+def _doc(s: Session, pid: ProjectId, key: str, *sections: tuple[str, str]) -> None:
     doc = doc_service.create(
         s, project_id=pid, doc_key=key, title=f"Doc {key}", type=DocumentType.GUIDE,
         status=DocumentStatus.ACTIVE, author=AUTHOR, path=f"{key}.md", owner=AUTHOR,
@@ -70,12 +73,12 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _set_body(s: Session, pid: int, anchor: str, body: str) -> None:
+def _set_body(s: Session, pid: ProjectId, anchor: str, body: str) -> None:
     doc = doc_service.get(s, pid, "guide")
     assert doc is not None and doc.row_id is not None
     doc_service.patch_section(
@@ -84,7 +87,7 @@ def _set_body(s: Session, pid: int, anchor: str, body: str) -> None:
     )  # fmt: skip
 
 
-def test_resolve_section_target(s: Session, pid: int) -> None:
+def test_resolve_section_target(s: Session, pid: ProjectId) -> None:
     assert lens_for(SETUP).name == "section"
     lens, info = resolve_target(s, pid, SETUP)
     row = s.scalars(select(SectionModel).where(SectionModel.anchor == "setup")).one()
@@ -100,14 +103,14 @@ def test_resolve_section_target(s: Session, pid: int) -> None:
             resolve_target(s, pid, TargetRef("section", ref))
 
 
-def _packet(s: Session, pid: int, budget: int = 50_000) -> lc.PacketResult:
+def _packet(s: Session, pid: ProjectId, budget: int = 50_000) -> lc.PacketResult:
     lens, info = resolve_target(s, pid, SETUP)
     return lc.build(
         s, pid, lens, info, SETUP, chips=(), policy=POLICY, budget=lc.ContextBudget(budget)
     )
 
 
-def test_context_packet(s: Session, pid: int) -> None:
+def test_context_packet(s: Session, pid: ProjectId) -> None:
     packet = _packet(s, pid)
     items = {i.ref: i for i in packet.items}
     assert items["section:guide#setup"].source == "target"
@@ -117,7 +120,7 @@ def test_context_packet(s: Session, pid: int) -> None:
     assert "Как пользоваться" in items["section:guide#usage"].body  # следующая
     assert "содержимое цели ссылки" in items["document:other"].body  # исходящая ссылка
     assert "section:ref#see" in items  # входящая ссылка на документ
-    assert not any("secret" in i.ref or "Тайная" in i.body for i in packet.items)
+    assert not any("secret" in str(i.ref) or "Тайная" in i.body for i in packet.items)
     assert ("section:secret#hidden", "llm-ignore") in packet.refused
 
     for budget in (200, 300, 1000):
@@ -127,7 +130,7 @@ def test_context_packet(s: Session, pid: int) -> None:
     assert _packet(s, pid, 200).truncated
 
 
-def test_gaps_short_section_and_no_links(s: Session, pid: int) -> None:
+def test_gaps_short_section_and_no_links(s: Session, pid: ProjectId) -> None:
     from cod_doc.services.assist_service.gaps import SECTION_MIN_CHARS
 
     assert gaps(s, pid, SETUP).gaps == ()
@@ -146,7 +149,7 @@ def _cfg() -> Config:
 
 
 async def _turn(
-    factory: sessionmaker[Session], pid: int, adapter: ScriptedAdapter, **kw: Any
+    factory: sessionmaker[Session], pid: ProjectId, adapter: ScriptedAdapter, **kw: Any
 ) -> TurnResult:
     kw.setdefault("text", "Объясни")
     kw.setdefault("mode", AssistMode.DISCUSS)
@@ -158,7 +161,7 @@ async def _turn(
 ANSWER = {"action": "answer", "blocks": [{"text": "Ок.", "cites": []}]}
 
 
-async def test_selection_reaches_prompt(factory: sessionmaker[Session], pid: int) -> None:
+async def test_selection_reaches_prompt(factory: sessionmaker[Session], pid: ProjectId) -> None:
     adapter = ScriptedAdapter([json_action({"action": "ready"}), json_action(ANSWER)])
     target = TargetRef("section", "guide#setup", selection="абзац про шаги", anchor="setup")
     await _turn(factory, pid, adapter, target=target)
@@ -176,7 +179,7 @@ async def test_selection_reaches_prompt(factory: sessionmaker[Session], pid: int
 
 
 async def test_generate_ops_are_section_patch_and_question_create(
-    factory: sessionmaker[Session], pid: int
+    factory: sessionmaker[Session], pid: ProjectId
 ) -> None:
     assert LENSES["section"].ops["generate"] == ("section_patch", "question_create")
     adapter = ScriptedAdapter([json_action({"action": "ready"}), json_action(ANSWER)])

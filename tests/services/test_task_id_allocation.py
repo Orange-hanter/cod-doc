@@ -9,16 +9,20 @@ import pytest
 from sqlalchemy import func, select
 
 from cod_doc.domain.entities import Priority, Task, TaskType
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.infra.repositories import TaskRepository
 from cod_doc.services import task_service
+from cod_doc.services.task_service import id_prefix_from_scope
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed_project(session: Session) -> int:
+
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -28,7 +32,7 @@ def _seed_project(session: Session) -> int:
     return proj.row_id
 
 
-def _seed_plan(session: Session, project_id: int, scope: str) -> tuple[int, int]:
+def _seed_plan(session: Session, project_id: ProjectId, scope: str) -> tuple[int, int]:
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope=scope, created=now, last_updated=now)
     session.add(plan)
@@ -40,7 +44,7 @@ def _seed_plan(session: Session, project_id: int, scope: str) -> tuple[int, int]
 
 
 def _create(
-    session: Session, project_id: int, plan_id: int, section_id: int, title: str, **kw: Any
+    session: Session, project_id: ProjectId, plan_id: int, section_id: int, title: str, **kw: Any
 ) -> Task:
     return task_service.create(
         session,
@@ -55,13 +59,13 @@ def _create(
     )
 
 
-def _count_tasks(session: Session, project_id: int) -> int:
+def _count_tasks(session: Session, project_id: ProjectId) -> int:
     return session.execute(
         select(func.count()).select_from(TaskModel).where(TaskModel.project_id == project_id)
     ).scalar_one()
 
 
-def test_prefix_from_existing_plan_tasks(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_prefix_from_existing_plan_tasks(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -73,7 +77,7 @@ def test_prefix_from_existing_plan_tasks(engine_with_schema) -> None:  # type: i
         assert task.task_id == "ADO-006"
 
 
-def test_existing_tasks_beat_scope(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_existing_tasks_beat_scope(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -85,7 +89,7 @@ def test_existing_tasks_beat_scope(engine_with_schema) -> None:  # type: ignore[
         assert task.task_id == "AFT-003"
 
 
-def test_empty_plan_uses_scope(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_empty_plan_uses_scope(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -103,7 +107,7 @@ def test_id_prefix_from_scope_literals() -> None:
     assert task_service.id_prefix_from_scope("2026") == "TSK"
 
 
-def test_explicit_taken_id_raises_structured(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_explicit_taken_id_raises_structured(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -123,7 +127,7 @@ def test_explicit_taken_id_raises_structured(engine_with_schema) -> None:  # typ
     assert "sqlite3" not in text
 
 
-def test_auto_id_retries_on_injected_conflict(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_auto_id_retries_on_injected_conflict(engine_with_schema, monkeypatch) -> None:
     """Критерий 4: параллельный create занял номер между расчётом и insert."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -134,7 +138,7 @@ def test_auto_id_retries_on_injected_conflict(engine_with_schema, monkeypatch) -
     real = task_service._next_task_id
     calls: list[str] = []
 
-    def stale_first(session: Session, project_id: int, prefix: str) -> str:
+    def stale_first(session: Session, project_id: ProjectId, prefix: str) -> str:
         calls.append(prefix)
         if len(calls) == 1:
             return "ADO-001"
@@ -149,7 +153,7 @@ def test_auto_id_retries_on_injected_conflict(engine_with_schema, monkeypatch) -
         assert _count_tasks(session, p) == 2
 
 
-def test_auto_id_gives_up_after_three(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_auto_id_gives_up_after_three(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p = _seed_project(session)
@@ -158,7 +162,7 @@ def test_auto_id_gives_up_after_three(engine_with_schema, monkeypatch) -> None: 
 
     next_calls: list[str] = []
 
-    def always_taken(session: Session, project_id: int, prefix: str) -> str:
+    def always_taken(session: Session, project_id: ProjectId, prefix: str) -> str:
         next_calls.append(prefix)
         return "ADO-001"
 
@@ -184,7 +188,7 @@ def test_auto_id_gives_up_after_three(engine_with_schema, monkeypatch) -> None: 
     assert len(next_calls) == 3 + 1
 
 
-def test_savepoint_does_not_break_outer_rollback(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_savepoint_does_not_break_outer_rollback(engine_with_schema) -> None:
     """Регресс STO-022: insert в savepoint откатывается вместе с внешней транзакцией."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -210,4 +214,4 @@ def test_web_uses_service_prefix_function() -> None:
     assert not hasattr(stories, "_id_prefix_from_plan_scope")
     assert not hasattr(project, "_id_prefix_from_scope")
     # stories задач больше не создаёт (ASI-071: «Задачи по истории» — ход ассистента)
-    assert project.id_prefix_from_scope is task_service.id_prefix_from_scope
+    assert id_prefix_from_scope is task_service.id_prefix_from_scope

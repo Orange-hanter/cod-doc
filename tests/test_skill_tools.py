@@ -56,7 +56,7 @@ def test_iter_skill_records_returns_sorted_unique() -> None:
     assert len(names) == len(set(names))
 
 
-def test_iter_skill_records_paths_resolve_against_repo(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_iter_skill_records_paths_resolve_against_repo(tmp_path) -> None:
     """Every reported `path` must resolve to an existing file."""
     records = iter_skill_records()
     repo_root = SKILLS_ROOT.parent.parent

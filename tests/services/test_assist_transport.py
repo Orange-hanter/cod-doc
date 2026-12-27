@@ -10,6 +10,7 @@ import pytest
 from cod_doc.agent.adapters.base import AdapterCapabilities, ChatMessage, FunctionCall, ToolCall
 from cod_doc.domain.entities import AssistMode
 from cod_doc.services.assist_service import protocol as p
+from tests._json import as_json
 from tests._scripted_adapter import ScriptedAdapter
 
 TOOLS = ("doc_get", "task_get")
@@ -51,7 +52,7 @@ def test_function_defs_cover_allowed_actions() -> None:
         "ask_user",
     ]
     answer = next(
-        d for d in p.function_defs(allowed("answer")) if d["function"]["name"] == "answer"
+        d for d in as_json(p.function_defs(allowed("answer"))) if d["function"]["name"] == "answer"
     )
     assert "action" not in answer["function"]["parameters"]["properties"]
     assert "action" not in answer["function"]["parameters"].get("required", [])
@@ -116,9 +117,9 @@ def test_text_without_tool_call_is_fallback_answer() -> None:
 def test_switch_to_json_after_two_failures() -> None:
     s = p.TransportState("tools")
     s.record_failure()
-    assert s.protocol == "tools"
+    assert str(s.protocol) == "tools"
     s.record_failure()
-    assert s.protocol == "json"
+    assert str(s.protocol) == "json"
     t = p.TransportState("tools", failures=1)
     t.record_failure()
     assert t.protocol == "json"

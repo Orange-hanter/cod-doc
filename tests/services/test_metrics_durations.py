@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
+from cod_doc.domain.entities import TaskStatus
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, TaskMetricsModel, TaskModel
 from cod_doc.services import metrics_service
@@ -29,16 +30,18 @@ from tests.services.test_checkout_service import _seed_task
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 AUTHOR = "agent:dakh/claude-code"
 
 
 @pytest.fixture
-def sf(engine_with_schema):  # type: ignore[no-untyped-def]
+def sf(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
-def _event(s: Session, pid: int, kind: str, at: datetime, **payload: Any) -> None:
+def _event(s: Session, pid: ProjectId, kind: str, at: datetime, **payload: Any) -> None:
     s.add(
         ActivityEventModel(
             id=str(uuid.uuid4()),
@@ -55,7 +58,7 @@ def _event(s: Session, pid: int, kind: str, at: datetime, **payload: Any) -> Non
     )
 
 
-def _lifecycle(s: Session, pid: int, *, duplicates: bool = False) -> None:
+def _lifecycle(s: Session, pid: ProjectId, *, duplicates: bool = False) -> None:
     """todo → checkout (+1h) → blocked (+3h) → in_progress (+5h) → done (+6h)."""
     _event(
         s,
@@ -89,7 +92,7 @@ def _lifecycle(s: Session, pid: int, *, duplicates: bool = False) -> None:
     )
     _event(s, pid, "task.completed", T0 + timedelta(hours=6), commit_sha="abc1234")
     task = s.scalars(select(TaskModel).where(TaskModel.task_id == "CO-001")).one()
-    task.status = "done"
+    task.status = TaskStatus.DONE
     task.created = T0
     task.completed_at = T0 + timedelta(hours=6)
 
@@ -188,7 +191,7 @@ def test_rebuild_is_idempotent_for_done_task_without_completed_at(
     with transactional(sf) as s:
         pid = _seed_task(s, status="todo")
         task = s.scalars(select(TaskModel).where(TaskModel.task_id == "CO-001")).one()
-        task.status = "done"
+        task.status = TaskStatus.DONE
         task.created = T0
         task.completed_at = None
         task.last_updated = T0 + timedelta(hours=5)

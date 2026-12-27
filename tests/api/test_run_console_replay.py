@@ -28,14 +28,14 @@ from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import run_context
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
 SLUG = "runner"
 
 
 @pytest.fixture
-def run_client(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, Path]]:  # type: ignore[no-untyped-def]
+def run_client(tmp_path: Path, migrate_db) -> Iterator[tuple[TestClient, Path]]:
     repo = tmp_path / "run-demo"
     (repo / ".cod-doc").mkdir(parents=True)
     db_path = repo / ".cod-doc" / "state.db"
@@ -84,7 +84,7 @@ def _add_run(repo: Path, run_id: str, status: str = "done") -> None:
         engine.dispose()
 
 
-def _record(repo: Path, run_id: str, steps: list[tuple[str, object]]) -> None:
+def _record(repo: Path, run_id: str, steps: Sequence[tuple[str, object]]) -> None:
     handle = run_context.start_orchestrator_run(project_path=str(repo), run_id=run_id)
     try:
         for kind, data in steps:
@@ -96,12 +96,12 @@ def _record(repo: Path, run_id: str, steps: list[tuple[str, object]]) -> None:
 # ── acceptance ────────────────────────────────────────────────────────
 
 
-def test_unknown_run_is_404(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_unknown_run_is_404(run_client) -> None:
     client, _ = run_client
     assert client.get(f"/p/{SLUG}/run/01JNOPE0000000000000000000").status_code == 404
 
 
-def test_replay_shows_steps_oldest_first(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_replay_shows_steps_oldest_first(run_client) -> None:
     """Первый пункт acceptance: реплей показывает thinking/tool/error, не ∅."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000A"
@@ -124,7 +124,7 @@ def test_replay_shows_steps_oldest_first(run_client) -> None:  # type: ignore[no
     assert html.index("первый шаг") < html.index("task_get") < html.index("упс")
 
 
-def test_replay_survives_a_second_request(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_replay_survives_a_second_request(run_client) -> None:
     """«События переживают reload» — второй GET отдаёт то же самое."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000B"
@@ -137,7 +137,7 @@ def test_replay_survives_a_second_request(run_client) -> None:  # type: ignore[n
     assert "устойчивый" in second
 
 
-def test_counters_come_from_the_server(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_counters_come_from_the_server(run_client) -> None:
     """Захардкоженные нули в шаблоне делали реплей пустым на вид.
 
     Три thinking, два tool_call, один error → в разметке 3/2/1. Считается
@@ -162,14 +162,14 @@ def test_counters_come_from_the_server(run_client) -> None:  # type: ignore[no-u
     assert 'data-kind="error" aria-pressed="false">Error <span class="count">1</span>' in html
 
 
-def test_live_page_counters_start_at_zero(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_live_page_counters_start_at_zero(run_client) -> None:
     """На живой консоли `event_counts` пуст — рендерится 0, дальше ведёт JS."""
     client, _ = run_client
     html = client.get(f"/p/{SLUG}/run").text
     assert 'Thinking <span class="count">0</span>' in html
 
 
-def test_empty_state_does_not_blame_write_tools(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_empty_state_does_not_blame_write_tools(run_client) -> None:
     """Четвёртый пункт acceptance.
 
     Все прогоны, созданные до ADO-115, останутся с этим экраном навсегда,
@@ -184,7 +184,7 @@ def test_empty_state_does_not_blame_write_tools(run_client) -> None:  # type: ig
     assert "Шаги этого прогона не записаны." in html
 
 
-def test_failed_run_empty_state_mentions_the_failure(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_failed_run_empty_state_mentions_the_failure(run_client) -> None:
     """Упавший прогон без шагов — единственный случай, когда про падение уместно."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000E"
@@ -194,7 +194,7 @@ def test_failed_run_empty_state_mentions_the_failure(run_client) -> None:  # typ
     assert "завершился с ошибкой" in html
 
 
-def test_replay_renders_at_most_the_query_limit(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_replay_renders_at_most_the_query_limit(run_client) -> None:
     """Страница просит 500 — столько же пишется в БД, значит потолок совпадает."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000F"
@@ -212,7 +212,7 @@ def test_replay_renders_at_most_the_query_limit(run_client) -> None:  # type: ig
 # ── полный текст шага ─────────────────────────────────────────────────
 
 
-def test_step_route_returns_the_full_body(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_step_route_returns_the_full_body(run_client) -> None:
     """Обрезка в БД не должна означать потерю деталей."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000G"
@@ -229,12 +229,12 @@ def test_step_route_returns_the_full_body(run_client) -> None:  # type: ignore[n
     assert body not in html
 
 
-def test_step_route_404s_on_unknown_run(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_step_route_404s_on_unknown_run(run_client) -> None:
     client, _ = run_client
     assert client.get(f"/p/{SLUG}/run/01JNOPE0000000000000000000/step/0").status_code == 404
 
 
-def test_step_route_404s_on_unrecorded_step(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_step_route_404s_on_unrecorded_step(run_client) -> None:
     """Прогон старше ADO-115: строки есть, sidecar нет — это не ошибка."""
     client, repo = run_client
     run_id = "01JREPLAY000000000000000H"
@@ -243,7 +243,7 @@ def test_step_route_404s_on_unrecorded_step(run_client) -> None:  # type: ignore
 
 
 @pytest.mark.parametrize("evil", ["..", "../etc", "%2e%2e%2fetc%2fpasswd"])
-def test_step_route_rejects_path_traversal(run_client, evil: str) -> None:  # type: ignore[no-untyped-def]
+def test_step_route_rejects_path_traversal(run_client, evil: str) -> None:
     """`run_id` становится именем файла — путь наружу не должен открываться."""
     client, _ = run_client
     r = client.get(f"/p/{SLUG}/run/{evil}/step/0")
@@ -253,7 +253,7 @@ def test_step_route_rejects_path_traversal(run_client, evil: str) -> None:  # ty
 # ── вёрстка строки шага ───────────────────────────────────────────────
 
 
-def test_step_body_has_no_leading_template_whitespace(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_step_body_has_no_leading_template_whitespace(run_client) -> None:
     """У `.body` стоит `white-space: pre-wrap` — отступ шаблона попадает В ТЕКСТ.
 
     Без управления пробелами (`{%- ... -%}`) каждый шаг начинался с 19
@@ -272,7 +272,7 @@ def test_step_body_has_no_leading_template_whitespace(run_client) -> None:  # ty
     )
 
 
-def test_started_and_stopped_rows_are_not_blank(run_client) -> None:  # type: ignore[no-untyped-def]
+def test_started_and_stopped_rows_are_not_blank(run_client) -> None:
     """У started/stopped нет поля `data`, но им есть что показать.
 
     Без веток на `title` и `reason` самая информативная строка ленты — какая

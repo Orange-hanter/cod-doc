@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import func, select
 
-from cod_doc.domain.entities import EntityKind, Priority, UserStoryStatus
+from cod_doc.domain.entities import EntityKind, Priority, UserStoryStatus, saved_row_id
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, DocumentModel, ProjectModel, RevisionModel
 from cod_doc.services import context_service, revert_service
@@ -33,23 +34,24 @@ from cod_doc.services.assist_service.lens_context import render_data
 from cod_doc.services.doc_errors import DocumentNotFoundError
 from cod_doc.services.validation import ValidationError
 from cod_doc.services.validation.structural import MAX_STORY_SECTION_TITLE
+from tests._json import as_json
 from tests._roles import role
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def _seed_project(session: Session) -> int:
+def _seed_project(session: Session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
     proj.updated = now
     session.add(proj)
     session.flush()
-    return int(proj.row_id)
+    return ProjectId(proj.row_id)
 
 
-def _make_story(session: Session, project_id: int, story_id: str = "US-001", **kw):  # type: ignore[no-untyped-def]
+def _make_story(session: Session, project_id: ProjectId, story_id: str = "US-001", **kw):
     return stories.create(
         session,
         project_id=project_id,
@@ -68,7 +70,7 @@ def _make_story(session: Session, project_id: int, story_id: str = "US-001", **k
 # ============================================================================ #
 
 
-def test_create_section_assigns_incremental_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_assigns_incremental_position(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -82,7 +84,7 @@ def test_create_section_assigns_incremental_position(engine_with_schema) -> None
         assert [s.key for s in stories.list_sections(session, pid)] == ["module-1", "annex"]
 
 
-def test_create_section_rejects_unsafe_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_rejects_unsafe_key(engine_with_schema) -> None:
     """Ключ уходит в путь роута и в CSS-селектор — слэши, точки и пробелы под запретом."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -98,7 +100,7 @@ def test_create_section_rejects_unsafe_key(engine_with_schema) -> None:  # type:
             assert exc.value.code == "US-002"
 
 
-def test_section_revision_does_not_land_in_story_history(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_revision_does_not_land_in_story_history(engine_with_schema) -> None:
     """Адрес ревизии — пара (entity_kind, entity_id).
 
     У `story_section` и `user_story` независимая нумерация row_id, поэтому
@@ -116,7 +118,7 @@ def test_section_revision_does_not_land_in_story_history(engine_with_schema) -> 
         # Предпосылка теста: без совпадения row_id коллизию не поймать.
         assert sec.row_id == story.row_id
         story_row = story.row_id
-        section_row = sec.row_id
+        section_row = saved_row_id(sec)
 
     with transactional(factory) as session:
         story_hist = rev.list_for_entity(session, EntityKind.STORY, story_row, project_id=pid)
@@ -130,7 +132,7 @@ def test_section_revision_does_not_land_in_story_history(engine_with_schema) -> 
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "\t\n"], ids=["empty", "spaces", "whitespace"])
-def test_create_section_rejects_blank_title(engine_with_schema, bad: str) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_rejects_blank_title(engine_with_schema, bad: str) -> None:
     """ADO-160: пустой title рисует безымянную группу, неотличимую от «No section»."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -143,7 +145,7 @@ def test_create_section_rejects_blank_title(engine_with_schema, bad: str) -> Non
         assert exc.value.code == "US-003"
 
 
-def test_create_section_rejects_oversized_title(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_rejects_oversized_title(engine_with_schema) -> None:
     """Потолок — вёрстка, а не безопасность: title подписывает группу и чип фильтра."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -180,7 +182,7 @@ def test_create_section_rejects_oversized_title(engine_with_schema) -> None:  # 
 )
 def test_create_section_rejects_control_characters(
     engine_with_schema, bad: str, label: str
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """Перевод строки посреди названия разъезжает подпись группы и чип фильтра.
 
     Экранирование делает Jinja, так что речь не про XSS, а про инвариант
@@ -196,7 +198,7 @@ def test_create_section_rejects_control_characters(
         assert exc.value.code == "US-003", label
 
 
-def test_create_section_keeps_internal_spaces(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_keeps_internal_spaces(engine_with_schema) -> None:
     """Обычный пробел — не управляющий символ: многословные названия законны."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -211,7 +213,7 @@ def test_create_section_keeps_internal_spaces(engine_with_schema) -> None:  # ty
         assert sec.title == "Управление запасами и закупки"
 
 
-def test_create_section_rejects_negative_position(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_rejects_negative_position(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -227,7 +229,7 @@ def test_create_section_rejects_negative_position(engine_with_schema) -> None:  
         assert exc.value.code == "US-004"
 
 
-def test_create_section_accepts_position_zero(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_accepts_position_zero(engine_with_schema) -> None:
     """Ноль допустим СОЗНАТЕЛЬНО — это и есть зафиксированное правило.
 
     ``next_position`` раздаёт номера с единицы, поэтому 0 не может быть
@@ -254,7 +256,7 @@ def test_create_section_accepts_position_zero(engine_with_schema) -> None:  # ty
         assert [s.key for s in stories.list_sections(session, pid)] == ["pinned", "module-1"]
 
 
-def test_next_position_ignores_other_projects(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_next_position_ignores_other_projects(engine_with_schema) -> None:
     """ADO-161: агрегат обязан быть отфильтрован по проекту, как и выгрузка до него."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -266,7 +268,7 @@ def test_next_position_ignores_other_projects(engine_with_schema) -> None:  # ty
         for i in range(5):
             stories.create_section(
                 session,
-                project_id=int(other.row_id),
+                project_id=ProjectId(other.row_id),
                 key=f"other-{i}",
                 title=f"O{i}",
                 author="human:test",
@@ -277,7 +279,7 @@ def test_next_position_ignores_other_projects(engine_with_schema) -> None:  # ty
         assert first.position == 1, "позиция посчитана по чужому проекту"
 
 
-def test_create_section_rejects_duplicate_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_section_rejects_duplicate_key(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -295,7 +297,7 @@ def test_create_section_rejects_duplicate_key(engine_with_schema) -> None:  # ty
 # ============================================================================ #
 
 
-def test_assign_section_writes_revision_and_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_assign_section_writes_revision_and_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -309,7 +311,7 @@ def test_assign_section_writes_revision_and_event(engine_with_schema) -> None:  
         row_id = story.row_id
 
     with transactional(factory) as session:
-        assert stories.get(session, "US-001", project_id=pid).section_id is not None
+        assert as_json(stories.get(session, "US-001", project_id=pid)).section_id is not None
         history = rev.list_for_entity(session, EntityKind.STORY, row_id, project_id=pid)
         ops = [json.loads(r.diff)["op"] for r in history]
         assert "section" in ops
@@ -323,7 +325,7 @@ def test_assign_section_writes_revision_and_event(engine_with_schema) -> None:  
         assert ev.scope_id == "US-001"
 
 
-def test_assign_same_section_twice_is_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_assign_same_section_twice_is_noop(engine_with_schema) -> None:
     """Идемпотентность как у update_status: повтор не плодит ревизии."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -346,7 +348,7 @@ def test_assign_same_section_twice_is_noop(engine_with_schema) -> None:  # type:
         assert len(section_revs) == 1
 
 
-def test_assign_section_none_detaches(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_assign_section_none_detaches(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -363,10 +365,10 @@ def test_assign_section_none_detaches(engine_with_schema) -> None:  # type: igno
         assert result is None
 
     with transactional(factory) as session:
-        assert stories.get(session, "US-001", project_id=pid).section_id is None
+        assert as_json(stories.get(session, "US-001", project_id=pid)).section_id is None
 
 
-def test_assign_unknown_section_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_assign_unknown_section_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -377,7 +379,7 @@ def test_assign_unknown_section_raises(engine_with_schema) -> None:  # type: ign
             )
 
 
-def test_assign_section_unknown_story_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_assign_section_unknown_story_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -390,7 +392,7 @@ def test_assign_section_unknown_story_raises(engine_with_schema) -> None:  # typ
             )
 
 
-def test_sections_are_scoped_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_sections_are_scoped_per_project(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         now = datetime.now(UTC)
@@ -400,7 +402,7 @@ def test_sections_are_scoped_per_project(engine_with_schema) -> None:  # type: i
         other.updated = now
         session.add(other)
         session.flush()
-        p2 = int(other.row_id)
+        p2 = ProjectId(other.row_id)
 
         stories.create_section(
             session, project_id=p1, key="module-1", title="Первый", author="human:test"
@@ -412,7 +414,7 @@ def test_sections_are_scoped_per_project(engine_with_schema) -> None:  # type: i
         assert [s.title for s in stories.list_sections(session, p2)] == ["Второй"]
 
 
-def test_create_story_with_section_key(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_story_with_section_key(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed_project(session)
@@ -422,10 +424,10 @@ def test_create_story_with_section_key(engine_with_schema) -> None:  # type: ign
         _make_story(session, pid, section_key="module-1")
 
     with transactional(factory) as session:
-        assert stories.get(session, "US-001", project_id=pid).section_id == sec.row_id
+        assert as_json(stories.get(session, "US-001", project_id=pid)).section_id == sec.row_id
 
 
-def test_create_story_with_unknown_section_key_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_story_with_unknown_section_key_raises(engine_with_schema) -> None:
     """Несуществующий ключ — ошибка, а не молча несортированная история."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -434,7 +436,7 @@ def test_create_story_with_unknown_section_key_raises(engine_with_schema) -> Non
             _make_story(session, pid, section_key="no-such")
 
 
-def test_create_writes_section_key_not_row_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_writes_section_key_not_row_id(engine_with_schema) -> None:
     """ADO-159: журнал append-only обязан быть читаемым без БД.
 
     ``row_id`` теряет смысл при переименовании секции, а ``ON DELETE SET
@@ -452,7 +454,10 @@ def test_create_writes_section_key_not_row_id(engine_with_schema) -> None:  # ty
 
     with transactional(factory) as session:
         story = stories.get(session, "US-001", project_id=pid)
-        history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=pid)
+        assert story is not None
+        history = rev.list_for_entity(
+            session, EntityKind.STORY, saved_row_id(story), project_id=pid
+        )
         diff = next(json.loads(r.diff) for r in history if json.loads(r.diff)["op"] == "create")
         assert diff["section"] == "module-1"
         assert "section_id" not in diff
@@ -464,7 +469,7 @@ def test_create_writes_section_key_not_row_id(engine_with_schema) -> None:  # ty
         assert "section_id" not in event.payload
 
 
-def test_create_without_section_records_null(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_create_without_section_records_null(engine_with_schema) -> None:
     """Без секции в журнале ключ есть, но пустой — не отсутствует."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -473,12 +478,15 @@ def test_create_without_section_records_null(engine_with_schema) -> None:  # typ
 
     with transactional(factory) as session:
         story = stories.get(session, "US-001", project_id=pid)
-        history = rev.list_for_entity(session, EntityKind.STORY, story.row_id, project_id=pid)
+        assert story is not None
+        history = rev.list_for_entity(
+            session, EntityKind.STORY, saved_row_id(story), project_id=pid
+        )
         diff = next(json.loads(r.diff) for r in history if json.loads(r.diff)["op"] == "create")
         assert diff["section"] is None
 
 
-def test_section_keys_matches_sections_by_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_section_keys_matches_sections_by_id(engine_with_schema) -> None:
     """Единственная точка резолва: обе формы обязаны отвечать одинаково."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -500,7 +508,7 @@ def test_section_keys_matches_sections_by_id(engine_with_schema) -> None:  # typ
 # ============================================================================ #
 
 
-def test_get_section_by_id_reads_one_row(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_section_by_id_reads_one_row(engine_with_schema) -> None:
     """Секция одной истории берётся одной строкой, а не выгрузкой всего проекта.
 
     Тест считает ПРОЧИТАННЫЕ СТРОКИ, а не число запросов: первая попытка
@@ -531,7 +539,7 @@ def test_get_section_by_id_reads_one_row(engine_with_schema) -> None:  # type: i
         assert len(stories.sections_by_id(session, pid)) == 5
 
 
-def test_get_section_by_id_on_unknown_row_returns_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_section_by_id_on_unknown_row_returns_none(engine_with_schema) -> None:
     """Повисшая ссылка не должна быть исключением: ON DELETE SET NULL это допускает."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -539,7 +547,7 @@ def test_get_section_by_id_on_unknown_row_returns_none(engine_with_schema) -> No
         assert stories.get_section_by_id(session, 9999, project_id=pid) is None
 
 
-def test_get_section_by_id_hides_other_projects_section(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_section_by_id_hides_other_projects_section(engine_with_schema) -> None:
     """STO-024: ``row_id`` секции чужого проекта даёт ``None``, а не её саму."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -554,7 +562,10 @@ def test_get_section_by_id_hides_other_projects_section(engine_with_schema) -> N
         other.updated = now
         session.add(other)
         session.flush()
-        assert stories.get_section_by_id(session, sec.row_id, project_id=int(other.row_id)) is None
+        assert (
+            stories.get_section_by_id(session, sec.row_id, project_id=ProjectId(other.row_id))
+            is None
+        )
         assert stories.get_section_by_id(session, sec.row_id, project_id=pid) is not None
 
 
@@ -565,7 +576,9 @@ def test_get_section_by_id_hides_other_projects_section(engine_with_schema) -> N
 AUTHOR = "human:test"
 
 
-def _add_doc(session: Session, project_id: int, doc_key: str, sensitivity: str = "internal") -> int:
+def _add_doc(
+    session: Session, project_id: ProjectId, doc_key: str, sensitivity: str = "internal"
+) -> int:
     now = datetime.now(UTC)
     doc = DocumentModel(
         project_id=project_id,
@@ -583,7 +596,7 @@ def _add_doc(session: Session, project_id: int, doc_key: str, sensitivity: str =
     return int(doc.row_id)
 
 
-def _seed_module(session: Session, key: str = "stock", **kw) -> int:  # type: ignore[no-untyped-def]
+def _seed_module(session: Session, key: str = "stock", **kw) -> ProjectId:
     """Проект, документ ``stock-spec`` и модуль ``key`` с заполненными границами."""
     pid = _seed_project(session)
     _add_doc(session, pid, "stock-spec")
@@ -606,7 +619,7 @@ def _written(session: Session) -> tuple[int, int]:
     )
 
 
-def _last(session: Session, op: str) -> tuple[RevisionModel, dict]:  # type: ignore[type-arg]
+def _last(session: Session, op: str) -> tuple[RevisionModel, dict]:
     row = next(
         r
         for r in session.scalars(
@@ -617,7 +630,7 @@ def _last(session: Session, op: str) -> tuple[RevisionModel, dict]:  # type: ign
     return row, json.loads(row.diff)
 
 
-def test_update_section_sets_keeps_and_clears(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_section_sets_keeps_and_clears(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         before = _written(session)
@@ -644,7 +657,7 @@ def test_update_section_sets_keeps_and_clears(engine_with_schema) -> None:  # ty
         }
 
 
-def test_update_section_without_changes_writes_nothing(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_section_without_changes_writes_nothing(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         before = _written(session)
@@ -662,7 +675,7 @@ def test_update_section_without_changes_writes_nothing(engine_with_schema) -> No
         assert _written(session) == before
 
 
-def test_update_section_refusal_leaves_the_row_untouched(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_update_section_refusal_leaves_the_row_untouched(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         with pytest.raises(DocumentNotFoundError, match="nope"):
@@ -680,7 +693,7 @@ def test_update_section_refusal_leaves_the_row_untouched(engine_with_schema) -> 
 
 def test_restricted_spec_key_stays_out_of_revisions(
     engine_with_schema,
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """После отвязки история модуля уезжает целиком: ключ закрытого документа в ней — утечка."""
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
@@ -695,11 +708,11 @@ def test_restricted_spec_key_stays_out_of_revisions(
             select(ActivityEventModel).where(ActivityEventModel.kind == "story.section_updated")
         )
         assert {"from": "secret-spec", "to": None} in [
-            e.payload["changes"]["spec_doc_key"] for e in events
+            as_json(e.payload)["changes"]["spec_doc_key"] for e in events
         ]
 
 
-def test_merge_moves_stories_and_keeps_the_source_boundaries(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_merge_moves_stories_and_keeps_the_source_boundaries(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         stories.create_section(
@@ -746,7 +759,7 @@ def test_merge_moves_stories_and_keeps_the_source_boundaries(engine_with_schema)
             revert_service.revert(session, revision.revision_id, author=AUTHOR, project_id=pid)
 
 
-def test_merge_into_itself_or_unknown_is_refused(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_merge_into_itself_or_unknown_is_refused(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         with pytest.raises(ValueError, match="itself"):
@@ -760,7 +773,7 @@ def test_merge_into_itself_or_unknown_is_refused(engine_with_schema) -> None:  #
         assert stories.get_section(session, pid, "stock") is not None
 
 
-def test_delete_section_only_when_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_delete_section_only_when_empty(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         for sid in ("US-001", "US-002"):
@@ -778,7 +791,7 @@ def test_delete_section_only_when_empty(engine_with_schema) -> None:  # type: ig
         assert "story.section_deleted" in session.scalars(select(ActivityEventModel.kind)).all()
 
 
-def test_story_context_carries_the_module(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_context_carries_the_module(engine_with_schema) -> None:
     with transactional(make_session_factory(engine_with_schema)) as session:
         pid = _seed_module(session)
         _make_story(session, pid, section_key="stock")
@@ -790,6 +803,6 @@ def test_story_context_carries_the_module(engine_with_schema) -> None:  # type: 
             "responsibility": "Остатки",
             "out_of_scope": "Закупки",
         }
-        text = render_data(data)
+        text = render_data(as_json(data))
         for value in ("Запасы", "stock-spec", "Остатки", "Закупки"):
             assert value in text

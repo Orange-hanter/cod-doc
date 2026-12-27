@@ -23,8 +23,10 @@ from cod_doc.services.run_context import run_scope
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _add_project(session: Session, slug: str = "rt") -> int:
+
+def _add_project(session: Session, slug: str = "rt") -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug=slug, title=slug.upper(), root_path=f"/tmp/{slug}", config_json={})
     proj.created = now
@@ -39,7 +41,7 @@ def _add_project(session: Session, slug: str = "rt") -> int:
 # --------------------------------------------------------------------------- #
 
 
-def test_list_runs_empty(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_runs_empty(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         project_id = _add_project(session)
@@ -47,7 +49,7 @@ def test_list_runs_empty(engine_with_schema) -> None:  # type: ignore[no-untyped
     assert result == {"items": [], "total": 0, "limit": 50, "offset": 0}
 
 
-def test_list_runs_returns_newest_first(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_runs_returns_newest_first(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _add_project(session)
@@ -64,7 +66,7 @@ def test_list_runs_returns_newest_first(engine_with_schema) -> None:  # type: ig
     assert ids[-1] == "r-0"
 
 
-def test_list_runs_status_filter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_runs_status_filter(engine_with_schema) -> None:
     import pytest as _pytest
 
     factory = make_session_factory(engine_with_schema)
@@ -87,7 +89,7 @@ def test_list_runs_status_filter(engine_with_schema) -> None:  # type: ignore[no
     assert failed["total"] == 1 and failed["items"][0]["run_id"] == "bad-1"
 
 
-def test_list_runs_pagination(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_runs_pagination(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _add_project(session)
@@ -101,7 +103,7 @@ def test_list_runs_pagination(engine_with_schema) -> None:  # type: ignore[no-un
     assert page["limit"] == 2 and page["offset"] == 2 and page["total"] == 5
 
 
-def test_list_runs_isolated_per_project(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_list_runs_isolated_per_project(engine_with_schema) -> None:
     """Run-list never leaks between projects."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -125,7 +127,7 @@ def test_list_runs_isolated_per_project(engine_with_schema) -> None:  # type: ig
 # --------------------------------------------------------------------------- #
 
 
-def test_get_run_unknown_returns_none(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_run_unknown_returns_none(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _add_project(session)
@@ -133,7 +135,7 @@ def test_get_run_unknown_returns_none(engine_with_schema) -> None:  # type: igno
     assert result is None
 
 
-def test_get_run_with_revisions(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_run_with_revisions(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _add_project(session)
@@ -159,7 +161,7 @@ def test_get_run_with_revisions(engine_with_schema) -> None:  # type: ignore[no-
     assert "audit_log" not in result["mutations"]
 
 
-def test_get_run_excludes_other_runs_mutations(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_get_run_excludes_other_runs_mutations(engine_with_schema) -> None:
     """Mutations from a different run must NOT appear in run.get."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:

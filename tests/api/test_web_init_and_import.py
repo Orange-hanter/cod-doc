@@ -21,6 +21,7 @@ from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.services import import_service
 from cod_doc.services import project_service as project_svc
+from cod_doc.services.import_service import import_or_update_markdown
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -405,7 +406,7 @@ def test_failed_file_does_not_undo_the_others(web_inited_client, monkeypatch) ->
     names = ("first", "broken", "last")
     for name in names:
         (entry.root / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
-    real = docs.import_or_update_markdown
+    real = import_or_update_markdown
 
     def fail_after_write(session, **kwargs):
         report = real(session, **kwargs)

@@ -33,6 +33,7 @@ from cod_doc.services import doc_service
 from cod_doc.services.sync_service import _local, merge, pull, push
 from cod_doc.services.sync_service.changeset import Changeset, Op, decode, encode, sha
 from cod_doc.services.sync_service.errors import MergeRequiredError, SchemaMismatchError
+from tests._json import as_json
 from tests.services.sync import _replicas as r
 
 if TYPE_CHECKING:
@@ -425,7 +426,7 @@ def test_concurrent_pulls_apply_each_changeset_once(
 
     assert errors == []
     applied = [sha for res in results for sha in res.applied]
-    assert sorted(applied) == sorted([first.head, second.head])
+    assert sorted(applied) == sorted([str(first.head), str(second.head)])
     assert r.authored_state(b) == r.authored_state(a)
     with transactional(b.sf) as s:
         head = s.get_one(SyncRefModel, (b.project_id, "@local", "main"))
@@ -433,4 +434,4 @@ def test_concurrent_pulls_apply_each_changeset_once(
             select(ActivityEventModel).where(ActivityEventModel.kind == "sync.pulled")
         ).all()
     assert head.sha == second.head
-    assert sum(len(e.payload["applied"]) for e in events) == 2
+    assert sum(len(as_json(e.payload)["applied"]) for e in events) == 2

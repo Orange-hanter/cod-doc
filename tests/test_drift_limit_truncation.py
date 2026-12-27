@@ -12,6 +12,7 @@ import hashlib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
 from cod_doc.infra.models import DocumentModel, ProjectModel
 from cod_doc.services import import_service, projection_service
@@ -131,7 +132,7 @@ def test_detect_project_drift_limit_caps_issues_only(tmp_path: Path) -> None:
     try:
         with transactional(make_session_factory(engine)) as session:
             report = projection_service.detect_project_drift(
-                session, 1, root_path=repo.resolve(), limit=1
+                session, ProjectId(1), root_path=repo.resolve(), limit=1
             )
     finally:
         engine.dispose()

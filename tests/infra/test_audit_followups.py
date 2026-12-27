@@ -42,7 +42,7 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def engine_with_schema(db_url: str):  # type: ignore[no-untyped-def]
+def engine_with_schema(db_url: str):
     _run_alembic_upgrade(db_url)
     engine = make_engine(db_url)
     yield engine
@@ -62,7 +62,7 @@ def _add_project(session, slug: str = "p") -> int:
 # --------------------------- HI-1: document_body view ------------------------
 
 
-def test_document_body_assembles_preamble_and_sections(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_body_assembles_preamble_and_sections(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
@@ -121,7 +121,7 @@ def test_document_body_assembles_preamble_and_sections(engine_with_schema) -> No
     assert body == expected
 
 
-def test_document_body_for_doc_without_sections(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_document_body_for_doc_without_sections(engine_with_schema) -> None:
     """LEFT JOIN must yield preamble with empty section block, not NULL."""
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
@@ -156,7 +156,7 @@ def test_document_body_for_doc_without_sections(engine_with_schema) -> None:  # 
 # --------------------------- HI-2: JSON server_default -----------------------
 
 
-def test_raw_insert_without_json_columns_uses_server_default(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_raw_insert_without_json_columns_uses_server_default(engine_with_schema) -> None:
     """Raw SQL INSERT skipping config_json must rely on server_default '{}', not fail."""
     now = datetime.now(UTC).isoformat()
 
@@ -214,7 +214,7 @@ def _seed_two_tasks(session) -> tuple[int, int]:
     return a.row_id, b.row_id
 
 
-def test_dependency_self_loop_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_dependency_self_loop_rejected(engine_with_schema) -> None:
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)
@@ -224,7 +224,7 @@ def test_dependency_self_loop_rejected(engine_with_schema) -> None:  # type: ign
         session.add(DependencyModel(from_task_id=a, to_task_id=a, kind="blocks"))
 
 
-def test_module_self_loop_rejected(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_module_self_loop_rejected(engine_with_schema) -> None:
     from sqlalchemy.exc import IntegrityError
 
     factory = make_session_factory(engine_with_schema)
@@ -240,7 +240,7 @@ def test_module_self_loop_rejected(engine_with_schema) -> None:  # type: ignore[
 # --------------------------- LO-6: FK SET NULL ------------------------------
 
 
-def test_module_spec_doc_id_set_null_on_doc_delete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_module_spec_doc_id_set_null_on_doc_delete(engine_with_schema) -> None:
     """Deleting a document must NULL out module.spec_doc_id (not cascade-delete the module)."""
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
@@ -275,12 +275,12 @@ def test_module_spec_doc_id_set_null_on_doc_delete(engine_with_schema) -> None: 
         session.delete(session.get(DocumentModel, doc_id))
 
     with transactional(factory) as session:
-        m = session.get(ModuleModel, m_id)
+        m = session.get_one(ModuleModel, m_id)
         assert m is not None  # module survives
         assert m.spec_doc_id is None  # FK was nulled
 
 
-def test_plan_parent_doc_id_set_null_on_doc_delete(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_plan_parent_doc_id_set_null_on_doc_delete(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 
@@ -322,7 +322,7 @@ def test_plan_parent_doc_id_set_null_on_doc_delete(engine_with_schema) -> None: 
 # ------------- LO-7: story_acceptance UNIQUE — снят в CLO-003 (0050) ---------
 
 
-def test_story_acceptance_position_no_longer_unique(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_story_acceptance_position_no_longer_unique(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     now = datetime.now(UTC)
 

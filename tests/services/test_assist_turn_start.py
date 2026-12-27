@@ -11,10 +11,14 @@ from sqlalchemy import func, select
 from cod_doc.config import Config
 from cod_doc.domain.entities import (
     AssistMode,
+    AssistSessionStatus,
+    AssistStopped,
+    AssistTurnStatus,
     DocumentStatus,
     DocumentType,
     Sensitivity,
 )
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
@@ -42,11 +46,14 @@ from cod_doc.services.assist_service import (
     turn_start,
 )
 from cod_doc.services.assist_service.policy import Caller
+from tests._json import as_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sqlalchemy.orm import Session, sessionmaker
+
+    from cod_doc.domain.ids import ProjectId
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 Q1 = TargetRef("question", "Q-001")
@@ -62,7 +69,7 @@ def _cfg(**kw: Any) -> Config:
     return cfg
 
 
-def _doc(s: Session, pid: int, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
+def _doc(s: Session, pid: ProjectId, key: str, sens: Sensitivity = Sensitivity.INTERNAL) -> None:
     doc_service.create(
         s,
         project_id=pid,
@@ -106,12 +113,12 @@ def pid(factory: sessionmaker[Session], tmp_path: Any) -> int:
 
 
 @pytest.fixture
-def s(factory: sessionmaker[Session], pid: int) -> Iterator[Session]:
+def s(factory: sessionmaker[Session], pid: ProjectId) -> Iterator[Session]:
     with transactional(factory) as session:
         yield session
 
 
-def _start(s: Session, pid: int, text: str = "Привет", **kw: Any) -> TurnTicket:
+def _start(s: Session, pid: ProjectId, text: str = "Привет", **kw: Any) -> TurnTicket:
     kw.setdefault("mode", AssistMode.DISCUSS)
     kw.setdefault("caller", WRITER)
     kw.setdefault("cfg", _cfg())
@@ -124,7 +131,7 @@ def _start(s: Session, pid: int, text: str = "Привет", **kw: Any) -> TurnT
 def _finish(s: Session, ticket: TurnTicket) -> None:
     t = s.get(AssistTurnModel, ticket.turn_id)
     assert t is not None
-    t.status, t.stopped, t.finished_at = "done", "answered", NOW
+    t.status, t.stopped, t.finished_at = AssistTurnStatus.DONE, AssistStopped.ANSWERED, NOW
     s.flush()
 
 
@@ -132,7 +139,7 @@ def _count(s: Session, model: Any) -> int:
     return s.scalar(select(func.count()).select_from(model)) or 0
 
 
-def test_creates_session_turn_and_user_message(s: Session, pid: int) -> None:
+def test_creates_session_turn_and_user_message(s: Session, pid: ProjectId) -> None:
     long = "я" * 200
     ticket = _start(s, pid, long)
     assert ticket == TurnTicket(ticket.session_id, ticket.turn_id, 1, 1, True)
@@ -150,7 +157,7 @@ def test_creates_session_turn_and_user_message(s: Session, pid: int) -> None:
     assert msg.payload_json == {"mode": "discuss", "context": ["question:Q-001"]}
 
 
-def test_second_turn_in_session_is_busy(s: Session, pid: int) -> None:
+def test_second_turn_in_session_is_busy(s: Session, pid: ProjectId) -> None:
     _start(s, pid)
     with pytest.raises(AssistBusyError) as ei:
         _start(s, pid, caller=BOB)
@@ -158,7 +165,7 @@ def test_second_turn_in_session_is_busy(s: Session, pid: int) -> None:
     assert _count(s, AssistMessageModel) == 1
 
 
-def test_reuses_open_session_of_target(s: Session, pid: int) -> None:
+def test_reuses_open_session_of_target(s: Session, pid: ProjectId) -> None:
     first = _start(s, pid)
     _finish(s, first)
     second = _start(s, pid, caller=BOB)
@@ -170,7 +177,7 @@ def test_reuses_open_session_of_target(s: Session, pid: int) -> None:
     assert second.user_seq == 2
 
 
-def test_exactly_one_of_session_or_target(s: Session, pid: int) -> None:
+def test_exactly_one_of_session_or_target(s: Session, pid: ProjectId) -> None:
     ticket = _start(s, pid)
     _finish(s, ticket)
     with pytest.raises(ValueError, match="session_id"):
@@ -178,13 +185,13 @@ def test_exactly_one_of_session_or_target(s: Session, pid: int) -> None:
     with pytest.raises(ValueError, match="session_id"):
         _start(s, pid, target=None)
     row = s.scalars(select(AssistSessionModel)).one()
-    row.status = "closed"
+    row.status = AssistSessionStatus.CLOSED
     s.flush()
     with pytest.raises(AssistSessionClosedError):
         _start(s, pid, session_id=ticket.session_id)
 
 
-def test_text_validation(s: Session, pid: int) -> None:
+def test_text_validation(s: Session, pid: ProjectId) -> None:
     with pytest.raises(ValueError, match="text"):
         _start(s, pid, "   ")
     with pytest.raises(ValueError, match="text"):
@@ -192,7 +199,7 @@ def test_text_validation(s: Session, pid: int) -> None:
     assert _count(s, AssistSessionModel) == 0
 
 
-def test_reader_on_foreign_question_denied(s: Session, pid: int) -> None:
+def test_reader_on_foreign_question_denied(s: Session, pid: ProjectId) -> None:
     reader = Caller("human:alice", "reader", frozenset({"alice"}))
     with pytest.raises(AssistAccessError):
         _start(s, pid, caller=reader, target=TargetRef("question", "Q-002"))
@@ -200,7 +207,7 @@ def test_reader_on_foreign_question_denied(s: Session, pid: int) -> None:
     assert _count(s, AssistMessageModel) == 0
 
 
-def test_budget_exhausted_before_turn(s: Session, pid: int) -> None:
+def test_budget_exhausted_before_turn(s: Session, pid: ProjectId) -> None:
     llm_spend.record(
         s, pid, bucket="assist", actor="human:alice", tokens_in=1_000_000, tokens_out=0, now=NOW
     )
@@ -217,7 +224,7 @@ def test_budget_exhausted_before_turn(s: Session, pid: int) -> None:
     assert _count(s, AssistTurnModel) == _count(s, AssistSessionModel) == 0
 
 
-def test_member_budget_is_shared_by_authors_of_one_token(s: Session, pid: int) -> None:
+def test_member_budget_is_shared_by_authors_of_one_token(s: Session, pid: ProjectId) -> None:
     human = Caller("human:alice", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
     agent = Caller("agent:alice/bot", "writer", frozenset({"alice", "alice/bot"}), "member:u1")
     llm_spend.record(
@@ -243,7 +250,7 @@ def test_bound_caller_member_is_token_owner_not_author() -> None:
     assert LOCAL.spend_actor == "human:op"
 
 
-def test_target_under_llm_ignore(s: Session, pid: int) -> None:
+def test_target_under_llm_ignore(s: Session, pid: ProjectId) -> None:
     with pytest.raises(AssistPrivacyError) as ei:
         _start(s, pid, target=TargetRef("document", "secret/x"))
     assert ei.value.reason == "llm-ignore"
@@ -253,14 +260,14 @@ def test_target_under_llm_ignore(s: Session, pid: int) -> None:
     assert _count(s, AssistSessionModel) == 0
 
 
-def test_llm_not_configured(s: Session, pid: int) -> None:
+def test_llm_not_configured(s: Session, pid: ProjectId) -> None:
     assert not gw.is_available(Config(api_key=""))
     with pytest.raises(AssistLLMUnavailableError):
         _start(s, pid, cfg=Config(api_key=""))
     assert _count(s, AssistSessionModel) == 0
 
 
-def test_access_level_off(s: Session, pid: int) -> None:
+def test_access_level_off(s: Session, pid: ProjectId) -> None:
     s.add(AssistPolicyModel(project_id=pid, access_level="off", changed_by="x"))
     s.flush()
     with pytest.raises(AssistDisabledError):
@@ -276,7 +283,7 @@ def _clarify(s: Session, ticket: TurnTicket) -> None:
     )  # fmt: skip
 
 
-def test_reply_to_remark_is_plain_text_turn(s: Session, pid: int) -> None:
+def test_reply_to_remark_is_plain_text_turn(s: Session, pid: ProjectId) -> None:
     """ASI-080: «Сгенерировать правку» ссылается на замечание; реплика — text, повтор можно."""
     first = _start(s, pid)
     _finish(s, first)
@@ -292,11 +299,11 @@ def test_reply_to_remark_is_plain_text_turn(s: Session, pid: int) -> None:
         msg = s.scalars(
             select(AssistMessageModel).where(AssistMessageModel.seq == ticket.user_seq)
         ).one()
-        assert (msg.kind, msg.payload_json["reply_to"]) == ("text", 2)
+        assert (msg.kind, as_json(msg.payload_json)["reply_to"]) == ("text", 2)
         _finish(s, ticket)
 
 
-def test_reply_to_must_point_to_clarify(s: Session, pid: int) -> None:
+def test_reply_to_must_point_to_clarify(s: Session, pid: ProjectId) -> None:
     first = _start(s, pid)
     _clarify(s, first)  # seq 2 — clarify, seq 1 — text
     with pytest.raises(ValueError, match="reply_to"):
@@ -309,17 +316,25 @@ def test_reply_to_must_point_to_clarify(s: Session, pid: int) -> None:
     msg = s.scalars(
         select(AssistMessageModel).where(AssistMessageModel.seq == ticket.user_seq)
     ).one()
-    assert (msg.kind, msg.payload_json["reply_to"], msg.payload_json["option"]) == ("reply", 2, 1)
+    assert (
+        msg.kind,
+        as_json(msg.payload_json)["reply_to"],
+        as_json(msg.payload_json)["option"],
+    ) == (
+        "reply",
+        2,
+        1,
+    )
     _finish(s, ticket)
     with pytest.raises(ValueError, match="reply_to"):  # на clarify уже отвечено
         _start(s, pid, session_id=first.session_id, reply_to=2, option=0)
 
 
-def test_stale_active_turn_is_recovered_on_entry(s: Session, pid: int) -> None:
+def test_stale_active_turn_is_recovered_on_entry(s: Session, pid: ProjectId) -> None:
     first = _start(s, pid)
     turn = s.get(AssistTurnModel, first.turn_id)
     assert turn is not None
-    turn.status, turn.started_at = "running", NOW - timedelta(seconds=500)
+    turn.status, turn.started_at = AssistTurnStatus.RUNNING, NOW - timedelta(seconds=500)
     turn.heartbeat_at = NOW - timedelta(seconds=121)
     s.flush()
     second = _start(s, pid, caller=BOB)
@@ -330,21 +345,21 @@ def test_stale_active_turn_is_recovered_on_entry(s: Session, pid: int) -> None:
     assert err.payload_json == {"code": "interrupted", "retryable": True}
 
 
-def test_fresh_active_turn_is_not_recovered(s: Session, pid: int) -> None:
+def test_fresh_active_turn_is_not_recovered(s: Session, pid: ProjectId) -> None:
     first = _start(s, pid)
     turn = s.get(AssistTurnModel, first.turn_id)
     assert turn is not None
-    turn.status, turn.heartbeat_at = "running", NOW - timedelta(seconds=30)
+    turn.status, turn.heartbeat_at = AssistTurnStatus.RUNNING, NOW - timedelta(seconds=30)
     s.flush()
     with pytest.raises(AssistBusyError):
         _start(s, pid, caller=BOB)
 
 
-def test_cancel_sets_flag_and_checks_owner(s: Session, pid: int) -> None:
+def test_cancel_sets_flag_and_checks_owner(s: Session, pid: ProjectId) -> None:
     t = _start(s, pid)
     turn = s.get(AssistTurnModel, t.turn_id)
     assert turn is not None
-    turn.status, turn.started_at = "running", NOW
+    turn.status, turn.started_at = AssistTurnStatus.RUNNING, NOW
     s.flush()
     kw: dict[str, Any] = {"cfg": _cfg(), "now": NOW + timedelta(seconds=1)}
     with pytest.raises(AssistAccessError):
@@ -357,7 +372,7 @@ def test_cancel_sets_flag_and_checks_owner(s: Session, pid: int) -> None:
     assert cancel(s, pid, t.session_id, 1, caller=WRITER, **kw) is False
 
 
-def test_cancel_queued_turn_finishes_it(s: Session, pid: int) -> None:
+def test_cancel_queued_turn_finishes_it(s: Session, pid: ProjectId) -> None:
     t = _start(s, pid)
     kw: dict[str, Any] = {"cfg": _cfg(), "caller": WRITER}
     assert cancel(s, pid, t.session_id, 1, now=NOW + timedelta(seconds=1), **kw) is True
@@ -371,7 +386,9 @@ def test_cancel_queued_turn_finishes_it(s: Session, pid: int) -> None:
     assert err.payload_json == {"code": "cancelled", "retryable": False}
 
 
-def test_no_events_and_no_llm_calls(s: Session, pid: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_events_and_no_llm_calls(
+    s: Session, pid: ProjectId, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("LLM не зовётся")
 

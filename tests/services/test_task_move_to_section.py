@@ -42,8 +42,10 @@ from cod_doc.services.task_service import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int, int]:
     """Проект + план с двумя секциями A и B. Возвращает (project, plan, A, B)."""
     now = datetime.now(UTC)
     proj = ProjectModel(slug="mv", title="MV", root_path="/tmp/mv", config_json={})
@@ -65,7 +67,7 @@ def _seed(session: Session) -> tuple[int, int, int, int]:
     return proj.row_id, plan.row_id, sec_a.row_id, sec_b.row_id
 
 
-def _second_plan(session: Session, project_id: int) -> tuple[int, int]:
+def _second_plan(session: Session, project_id: ProjectId) -> tuple[int, int]:
     """Второй план того же проекта с одной секцией. Возвращает (plan, section)."""
     now = datetime.now(UTC)
     plan = PlanModel(project_id=project_id, scope="mv-other", created=now, last_updated=now)
@@ -79,7 +81,7 @@ def _second_plan(session: Session, project_id: int) -> tuple[int, int]:
     return plan.row_id, sec.row_id
 
 
-def _task(session: Session, p: int, pl: int, s: int, task_id: str = "MV-001") -> Task:
+def _task(session: Session, p: ProjectId, pl: int, s: int, task_id: str = "MV-001") -> Task:
     return tasks.create(
         session,
         project_id=p,
@@ -93,7 +95,7 @@ def _task(session: Session, p: int, pl: int, s: int, task_id: str = "MV-001") ->
     )
 
 
-def test_move_writes_revision_and_event(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_writes_revision_and_event(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, b = _seed(session)
@@ -137,7 +139,7 @@ def test_move_writes_revision_and_event(engine_with_schema) -> None:  # type: ig
         assert events[0].payload["new_letter"] == "B"
 
 
-def test_move_persists_section_id(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_persists_section_id(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, b = _seed(session)
@@ -156,7 +158,7 @@ def test_move_persists_section_id(engine_with_schema) -> None:  # type: ignore[n
         assert model.plan_id == pl
 
 
-def test_move_to_same_section_is_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_to_same_section_is_noop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -172,7 +174,7 @@ def test_move_to_same_section_is_noop(engine_with_schema) -> None:  # type: igno
         assert after == before
 
 
-def test_move_unknown_section_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_unknown_section_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -188,7 +190,7 @@ def test_move_unknown_section_raises(engine_with_schema) -> None:  # type: ignor
             )
 
 
-def test_move_across_plans_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_across_plans_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -205,7 +207,7 @@ def test_move_across_plans_raises(engine_with_schema) -> None:  # type: ignore[n
             )
 
 
-def test_move_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_unknown_task_raises(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, _pl, _a, b = _seed(session)
@@ -217,7 +219,7 @@ def test_move_unknown_task_raises(engine_with_schema) -> None:  # type: ignore[n
 
 
 class _Other(NamedTuple):
-    project: int
+    project: ProjectId
     plan: int
     section: int
 
@@ -239,7 +241,7 @@ def _other_project_with_plan(session: Session) -> _Other:
     return _Other(proj.row_id, plan.row_id, sec.row_id)
 
 
-def test_move_task_of_another_project_raises(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_move_task_of_another_project_raises(engine_with_schema) -> None:
     """AFT-022: задача одного проекта под ``project_id`` другого — «не найдена», в обе стороны."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -283,7 +285,7 @@ def _tool(mcp: FastMCP, name: str) -> Any:
     return mcp._tool_manager._tools[name].fn
 
 
-def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
+def _register(monkeypatch, factory) -> FastMCP:
     from cod_doc.mcp.tools import task_tools
 
     monkeypatch.setattr(task_tools, "session_factory", lambda project: (factory, None))
@@ -292,7 +294,7 @@ def _register(monkeypatch, factory) -> FastMCP:  # type: ignore[no-untyped-def]
     return mcp
 
 
-def test_mcp_move_batch_moves_all(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_batch_moves_all(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -323,7 +325,7 @@ def test_mcp_move_batch_moves_all(engine_with_schema, monkeypatch) -> None:  # t
         assert len(events) == 3
 
 
-def test_mcp_move_task_of_another_project_is_an_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_task_of_another_project_is_an_error(engine_with_schema, monkeypatch) -> None:
     """AFT-022: ``task_move_to_section(project=B)`` не перекладывает задачу проекта A."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -365,7 +367,7 @@ def test_mcp_move_task_of_another_project_is_an_error(engine_with_schema, monkey
         assert moved_events == []
 
 
-def test_mcp_move_is_case_insensitive_on_letter(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_is_case_insensitive_on_letter(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, b = _seed(session)
@@ -377,7 +379,7 @@ def test_mcp_move_is_case_insensitive_on_letter(engine_with_schema, monkeypatch)
     assert out["moved"][0]["section_id"] == b
 
 
-def test_mcp_move_already_there_is_skipped_not_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_already_there_is_skipped_not_error(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -390,7 +392,7 @@ def test_mcp_move_already_there_is_skipped_not_error(engine_with_schema, monkeyp
     assert out["errors"] == []
 
 
-def test_mcp_move_dry_run_rolls_back(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_dry_run_rolls_back(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -413,7 +415,7 @@ def test_mcp_move_dry_run_rolls_back(engine_with_schema, monkeypatch) -> None:  
         assert model.section_id == a
 
 
-def test_mcp_move_rolls_back_whole_batch_on_error(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_rolls_back_whole_batch_on_error(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -433,7 +435,7 @@ def test_mcp_move_rolls_back_whole_batch_on_error(engine_with_schema, monkeypatc
         assert model.section_id == a
 
 
-def test_mcp_move_continue_on_error_commits_the_good_ones(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_continue_on_error_commits_the_good_ones(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, b = _seed(session)
@@ -455,7 +457,7 @@ def test_mcp_move_continue_on_error_commits_the_good_ones(engine_with_schema, mo
         assert model.section_id == b
 
 
-def test_mcp_move_unknown_section_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_unknown_section_raises(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, a, _b = _seed(session)
@@ -466,7 +468,7 @@ def test_mcp_move_unknown_section_raises(engine_with_schema, monkeypatch) -> Non
         move(project="mv", task_ids=["MV-001"], plan_scope="mv-plan", section_letter="Z")
 
 
-def test_mcp_move_empty_task_ids_raises(engine_with_schema, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_mcp_move_empty_task_ids_raises(engine_with_schema, monkeypatch) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         _p, _pl, _a, _b = _seed(session)

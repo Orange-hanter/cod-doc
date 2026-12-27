@@ -248,7 +248,7 @@ graph TD
     "lint": [
       {"cmd": "ruff check cod_doc/ tests/", "desc": "Проверка стиля и ошибок (pycodestyle, pyflakes, isort, bugbear)"},
       {"cmd": "ruff format --check cod_doc/ tests/", "desc": "Проверка форматирования (без записи)"},
-      {"cmd": "mypy cod_doc/", "desc": "Статическая типизация (strict mode)"}
+      {"cmd": "mypy cod_doc/ tests/", "desc": "Статическая типизация (cod_doc — strict, tests — мягче)"}
     ],
     "test": [
       {"cmd": "pip install -e .[dev]", "desc": "Установка dev-зависимостей (pytest, ruff, mypy, hypothesis)"},

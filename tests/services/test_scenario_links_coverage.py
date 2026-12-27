@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
@@ -16,8 +17,11 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel, ProjectModel
 from cod_doc.services import scenario_service
 
+if TYPE_CHECKING:
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session) -> int:  # type: ignore[no-untyped-def]
+
+def _seed(session) -> ProjectId:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="scn", title="P", root_path="/tmp/scn", config_json={})
     proj.created = now
@@ -27,8 +31,8 @@ def _seed(session) -> int:  # type: ignore[no-untyped-def]
     return proj.row_id
 
 
-def _create(session, pid: int, **kw):  # type: ignore[no-untyped-def]
-    params = {
+def _create(session, pid: ProjectId, **kw):
+    params: dict[str, Any] = {
         "title": "A scenario",
         "kind": ScenarioKind.HAPPY_PATH,
         "group_key": "plan-management",
@@ -46,7 +50,7 @@ def _create(session, pid: int, **kw):  # type: ignore[no-untyped-def]
 # --------------------------------------------------------------------------- #
 
 
-def test_link_and_list(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_and_list(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -64,7 +68,7 @@ def test_link_and_list(engine_with_schema) -> None:  # type: ignore[no-untyped-d
     assert [(link.to_kind.value, link.to_ref) for link in links] == [("task", "TSC-004")]
 
 
-def test_relinking_the_same_edge_is_a_noop(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_relinking_the_same_edge_is_a_noop(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -82,7 +86,7 @@ def test_relinking_the_same_edge_is_a_noop(engine_with_schema) -> None:  # type:
         assert len(scenario_service.list_links(session, s.row_id)) == 1
 
 
-def test_unlink_returns_false_when_absent(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_unlink_returns_false_when_absent(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -99,7 +103,7 @@ def test_unlink_returns_false_when_absent(engine_with_schema) -> None:  # type: 
     assert removed is False
 
 
-def test_link_and_unlink_emit_events(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_link_and_unlink_emit_events(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -131,7 +135,7 @@ def test_link_and_unlink_emit_events(engine_with_schema) -> None:  # type: ignor
 # --------------------------------------------------------------------------- #
 
 
-def test_group_coverage_reports_missing_kinds(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_group_coverage_reports_missing_kinds(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -142,7 +146,7 @@ def test_group_coverage_reports_missing_kinds(engine_with_schema) -> None:  # ty
     assert cov.missing_kinds == ["error_path"]
 
 
-def test_group_coverage_excludes_retired(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_group_coverage_excludes_retired(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -157,7 +161,7 @@ def test_group_coverage_excludes_retired(engine_with_schema) -> None:  # type: i
     assert cov.missing_kinds == ["happy_path"]
 
 
-def test_group_coverage_counts_claim_statuses(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_group_coverage_counts_claim_statuses(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -174,7 +178,7 @@ def test_group_coverage_counts_claim_statuses(engine_with_schema) -> None:  # ty
     assert (cov.draft, cov.confirmed) == (1, 1)
 
 
-def test_project_coverage_lists_every_group(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_project_coverage_lists_every_group(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         pid = _seed(session)
@@ -189,7 +193,7 @@ def test_project_coverage_lists_every_group(engine_with_schema) -> None:  # type
 # --------------------------------------------------------------------------- #
 
 
-def test_project_coverage_issues_a_single_query(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_project_coverage_issues_a_single_query(engine_with_schema) -> None:
     """Раньше: 1 запрос за ключами групп + по одному на группу."""
     from sqlalchemy import event
 
@@ -202,7 +206,7 @@ def test_project_coverage_issues_a_single_query(engine_with_schema) -> None:  # 
 
         statements: list[str] = []
 
-        def _record(conn, cursor, statement, parameters, context, executemany):  # type: ignore[no-untyped-def]
+        def _record(conn, cursor, statement, parameters, context, executemany):
             if statement.lstrip().upper().startswith("SELECT"):
                 statements.append(statement)
 

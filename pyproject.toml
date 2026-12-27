@@ -307,3 +307,20 @@ enable_error_code = [
 [[tool.mypy.overrides]]
 module = ["anthropic", "sentence_transformers", "yaml"]
 ignore_missing_imports = true
+
+# DEBT-084: тесты проверяются мягче кода — аннотации не обязательны, но тело
+# функции проверяется и без них. Ослаблены только требования «аннотируй»;
+# несовпадение типов, `None` и лишний `type: ignore` — ошибка, как в cod_doc/.
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+check_untyped_defs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+disallow_any_generics = false
+disallow_any_unimported = false
+warn_return_any = false
+warn_unreachable = false
+# Шпион в лямбде пишется `calls.append(x) or результат`.
+disable_error_code = ["func-returns-value"]

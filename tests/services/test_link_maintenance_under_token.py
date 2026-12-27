@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
+
 UID = "proj-uid-links"
 SLUG = "lk"
 AUTHOR = "agent:dakh/claude-code"
@@ -54,7 +56,7 @@ def _as_member(role: str) -> Iterator[None]:
 
 
 @pytest.fixture
-def factory(engine_with_schema):  # type: ignore[no-untyped-def]
+def factory(engine_with_schema):
     return make_session_factory(engine_with_schema)
 
 
@@ -96,7 +98,7 @@ def seeded(factory: sessionmaker[Session], tmp_path: Path) -> tuple[int, int]:
 
 
 def test_section_write_with_link_under_token(
-    factory: sessionmaker[Session], seeded: tuple[int, int]
+    factory: sessionmaker[Session], seeded: tuple[ProjectId, int]
 ) -> None:
     """Писатель правит секцию со ссылкой: каскад ссылок проходит, а не глотается.
 
@@ -124,7 +126,7 @@ def test_section_write_with_link_under_token(
 
 
 def test_curator_links_card_under_token(
-    factory: sessionmaker[Session], seeded: tuple[int, int], tmp_path: Path
+    factory: sessionmaker[Session], seeded: tuple[ProjectId, int], tmp_path: Path
 ) -> None:
     """Read-only карточка куратора собирает ``links`` под токеном читателя."""
     project_id, document_id = seeded
@@ -150,7 +152,7 @@ def test_curator_links_card_under_token(
 
 
 def test_reader_still_cannot_write_sections(
-    factory: sessionmaker[Session], seeded: tuple[int, int]
+    factory: sessionmaker[Session], seeded: tuple[ProjectId, int]
 ) -> None:
     """Служебная запись ссылок не открывает читателю запись секций."""
     project_id, document_id = seeded

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from cod_doc.domain.entities import AssistMode
+from cod_doc.domain.ids import ProjectId
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel
 from cod_doc.services import question_service
@@ -21,6 +22,7 @@ from cod_doc.services.assist_service.citations import (
     assemble_strict,
     render_blocks,
 )
+from tests._json import as_json
 from tests.services.test_assist_proposals import (  # noqa: F401
     ANSWER,
     PATCH,
@@ -36,6 +38,7 @@ from tests.services.test_assist_proposals import (  # noqa: F401
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
+    from cod_doc.domain.ids import ProjectId
     from cod_doc.services.assist_service import TurnResult
 
 CITED = {"text": "Берём вариант A.", "cites": ["E1"]}
@@ -63,13 +66,13 @@ def _unconfirmed(factory: sessionmaker[Session]) -> int:  # noqa: F811
         event = s.scalars(
             select(ActivityEventModel).where(ActivityEventModel.kind == "assist.turn")
         ).one()
-        count: int = event.payload["returned"]["unconfirmed"]
+        count: int = as_json(event.payload)["returned"]["unconfirmed"]
         return count
 
 
 async def test_unconfirmed_block_is_kept_in_answer_and_dropped_from_adr(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     action = _propose("adr_create", {"title": "Формат"}, {"decision": [CITED, BARE]})
     action["proposals"][0]["basis"] = ["E1"]
@@ -93,7 +96,7 @@ async def test_unconfirmed_block_is_kept_in_answer_and_dropped_from_adr(
 
 async def test_strict_field_in_args_is_rejected(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     direct = _propose("adr_create", {"title": "Формат", "decision": "Берём A."})
     adapter = _script(READY, direct, direct)
@@ -110,7 +113,7 @@ async def test_strict_field_in_args_is_rejected(
 
 async def test_required_field_fully_dropped_rejects_proposal(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     action = _propose(
         "adr_create", {"title": "Формат"}, {"context": [CITED], "decision": [BARE, BARE2]}
@@ -134,7 +137,7 @@ async def test_required_field_fully_dropped_rejects_proposal(
 
 async def test_question_answer_with_option_only_needs_no_blocks(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     with transactional(factory) as s:
         q = question_service.get(s, pid, "Q-001")
@@ -160,7 +163,7 @@ async def test_question_answer_with_option_only_needs_no_blocks(
 
 async def test_non_strict_op_ignores_cites(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     action = _propose("section_patch", PATCH, {"что угодно": [BARE]})
     res = await _turn(factory, pid, _script(READY, action))
@@ -174,7 +177,7 @@ async def test_non_strict_op_ignores_cites(
 
 async def test_message_body_marks_unconfirmed(
     factory: sessionmaker[Session],  # noqa: F811
-    pid: int,  # noqa: F811
+    pid: ProjectId,  # noqa: F811
 ) -> None:
     answer = {
         "action": "answer",
@@ -223,7 +226,9 @@ def test_assemble_joins_confirmed_blocks_and_drops_the_rest() -> None:
 
 def test_assemble_leaves_non_strict_op_alone() -> None:
     args = {"new_body": "x"}
-    assert assemble_strict("section_patch", args, {"new_body": [NO]}) == StrictBody(args, (), ())
+    assert assemble_strict("section_patch", args, {"new_body": [NO]}) == StrictBody(
+        as_json(args), (), ()
+    )
 
 
 @pytest.mark.parametrize(

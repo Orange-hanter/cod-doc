@@ -14,8 +14,10 @@ from tests._task_scope import sole_project_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from cod_doc.domain.ids import ProjectId
 
-def _seed(session: Session) -> tuple[int, int, int]:
+
+def _seed(session: Session) -> tuple[ProjectId, int, int]:
     now = datetime.now(UTC)
     proj = ProjectModel(slug="p", title="P", root_path="/tmp/p", config_json={})
     proj.created = now
@@ -33,7 +35,7 @@ def _seed(session: Session) -> tuple[int, int, int]:
 
 def _make(
     session: Session,
-    proj: int,
+    proj: ProjectId,
     plan: int,
     sec: int,
     tid: str,
@@ -53,7 +55,7 @@ def _make(
     )
 
 
-def test_limit_caps_returned_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_limit_caps_returned_rows(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -65,7 +67,7 @@ def test_limit_caps_returned_rows(engine_with_schema) -> None:  # type: ignore[n
         assert [r.task_id for r in rows] == ["PR-001", "PR-002", "PR-003"]
 
 
-def test_offset_skips_rows(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_offset_skips_rows(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -76,7 +78,7 @@ def test_offset_skips_rows(engine_with_schema) -> None:  # type: ignore[no-untyp
         assert [r.task_id for r in rows] == ["PR-003", "PR-004"]
 
 
-def test_priority_filter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_priority_filter(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -88,7 +90,7 @@ def test_priority_filter(engine_with_schema) -> None:  # type: ignore[no-untyped
         assert {r.task_id for r in rows} == {"PR-001", "PR-003"}
 
 
-def test_count_for_project_matches_filter(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_count_for_project_matches_filter(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -101,7 +103,7 @@ def test_count_for_project_matches_filter(engine_with_schema) -> None:  # type: 
         assert task_service.count_for_project(session, p, status=TaskStatus.DONE) == 0
 
 
-def test_summarize_aggregates_by_status_and_priority(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_summarize_aggregates_by_status_and_priority(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         p, pl, s = _seed(session)
@@ -128,7 +130,7 @@ def test_summarize_aggregates_by_status_and_priority(engine_with_schema) -> None
         assert summary["by_priority"]["low"] == 1
 
 
-def test_legacy_signature_still_works(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_legacy_signature_still_works(engine_with_schema) -> None:
     """Backwards compat: status-only call without limit returns all tasks."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
@@ -140,7 +142,7 @@ def test_legacy_signature_still_works(engine_with_schema) -> None:  # type: igno
         assert len(rows) == 3
 
 
-def test_count_matches_list_for_an_aliased_bucket(engine_with_schema) -> None:  # type: ignore[no-untyped-def]
+def test_count_matches_list_for_an_aliased_bucket(engine_with_schema) -> None:
     """`count_for_project` и `list_for_project` обязаны считать одно множество.
 
     ADO-182 расширил фильтр списка до класса эквивалентности, а счётчик
