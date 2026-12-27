@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from cod_doc.config import Config, ProjectEntry
 from cod_doc.infra.models import (
     ActivityEventModel,
     ADRModel,
@@ -286,6 +287,26 @@ def test_design_file_must_exist_in_checkout(w: W, tmp_path: Path) -> None:
         to_ref="design:design/x.pen#n1",
         author=AUTHOR,
     )
+
+
+def test_design_file_is_looked_up_under_registry_root(w: W, tmp_path: Path) -> None:
+    """COR-013: на сервере ``root_path`` — путь другой машины, копия лежит по реестру."""
+    root = tmp_path / "server"
+    (root / ".git").mkdir(parents=True)
+    (root / "ui.pen").write_text("{}", encoding="utf-8")
+    Config.load().add_project(ProjectEntry(name="p", path=str(root)))
+    w.s.get_one(ProjectModel, w.pid).root_path = str(tmp_path / "nowhere")
+    w.relate("story:US-007", "designed_in", "design:ui.pen#n1")
+    with pytest.raises(RelationError, match=r"файла 'gone\.pen' нет в рабочей копии"):
+        w.relate("story:US-007", "designed_in", "design:gone.pen#n1")
+    assert rs.verify(w.s, project_id=w.pid).broken == []
+
+    # Строка мимо `relate` (синхронизация): файл за корнем есть, но проверка его не выдаёт.
+    (tmp_path / "out.pen").write_text("{}", encoding="utf-8")
+    row = w.s.scalars(select(RelationModel)).one()
+    row.to_key = "../out.pen#n1"
+    assert len(rs.verify(w.s, project_id=w.pid).broken) == 1
+    assert row.broken_reason == "file_not_found"
 
 
 def test_design_without_checkout_behaves_like_code(w: W) -> None:

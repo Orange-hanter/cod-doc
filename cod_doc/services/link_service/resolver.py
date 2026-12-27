@@ -30,6 +30,7 @@ from cod_doc.infra.models import (
     UserStoryModel,
 )
 from cod_doc.infra.repositories import LinkRepository
+from cod_doc.services import project_root
 from cod_doc.services.markdown_parse import slugify
 
 from ._section_helpers import _link_or_raise, _project_id_for_section, _section_or_raise
@@ -181,7 +182,7 @@ def _resolve_markdown(
             return True, None, None
     if doc_key.endswith("/") and _has_docs_under(session, project_id, doc_key, source_doc_key):
         return True, None, None
-    if _is_file_ref(doc_key) and not _has_source_checkout(root):
+    if _is_file_ref(doc_key) and not project_root.has_checkout(root):
         # Каталог или не-markdown файл (картинка, конфиг) проверяется только по
         # диску; без рабочей копии исходников проверять нечем (см. ниже).
         return True, None, None
@@ -191,18 +192,6 @@ def _resolve_markdown(
 def _is_file_ref(doc_key: str) -> bool:
     """Ссылка на каталог или файл, который документом быть не может."""
     return doc_key.endswith("/") or Path(doc_key).suffix.lower() not in ("", ".md")
-
-
-def _has_source_checkout(root: Path) -> bool:
-    """Лежит ли под корнем проекта рабочая копия исходников.
-
-    Ссылки на код, каталоги и картинки проверяются по диску. На узле, где у
-    проекта только снапшот документации (сервер Гермеса: ``projects/<slug>``
-    без ``.git``), такой файл отсутствует не потому, что ссылка битая, а
-    потому, что исходников там нет: каждая ссылка на код шла в находки. Признак
-    рабочей копии — ``.git`` (каталог или файл worktree'а).
-    """
-    return (root / ".git").exists()
 
 
 def _has_docs_under(
@@ -383,18 +372,6 @@ def resolve_code_ref(
     return _resolve_code_ref(session, project_id, file_path, symbol)
 
 
-def missing_in_checkout(session: Session, project_id: ProjectId, file_path: str) -> bool:
-    """Файла точно нет: рабочая копия под корнем проекта есть, а файла в ней нет (COR-013).
-
-    Без рабочей копии (``_has_source_checkout``) или без известного корня судить не по
-    чему — ``False``. Сам файл ищет то же правило, что у ``resolve_code_ref``.
-    """
-    root = _project_root(session, project_id)
-    if root is None or not _has_source_checkout(root):
-        return False
-    return not _resolve_code_ref(session, project_id, file_path, None)[0]
-
-
 def _resolve_code_ref(
     session: Session,
     project_id: ProjectId,
@@ -407,7 +384,7 @@ def _resolve_code_ref(
     """OBI-020: resolve a code-ref by checking the file exists on disk.
 
     ``lenient_without_checkout`` — ссылка из тела секции: без рабочей копии
-    исходников под корнем (``_has_source_checkout``) отсутствующий файл не
+    исходников под корнем (``project_root.has_checkout``) отсутствующий файл не
     считается битым. Ссылки вопросов и связей (``resolve_code_ref``) остаются
     строгими: их проверку зовут явно, и «не проверено» там — ответ хуже отказа.
 
@@ -444,9 +421,9 @@ def _resolve_code_ref(
             matched_path = candidate_target.relative_to(root).as_posix()
             break
     if target is None:
-        if lenient_without_checkout and not _has_source_checkout(root):
+        if lenient_without_checkout and not project_root.has_checkout(root):
             # Исходников под корнем нет вовсе — ссылку не проверить (см.
-            # ``_has_source_checkout``); битой её не считаем.
+            # ``project_root.has_checkout``); битой её не считаем.
             return (True, file_path, None)
         return (
             False,

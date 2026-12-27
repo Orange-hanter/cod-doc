@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from cod_doc.domain.relations import ENTITY_KINDS, EntityRef, RefKind, RefSyntaxError, parse_ref
-from cod_doc.infra.models import RelationModel
-from cod_doc.services import link_service
+from cod_doc.infra.models import ProjectModel, RelationModel
+from cod_doc.services import link_service, project_root
 from cod_doc.services.entity_ref import resolve_many
 
 from ._types import RelationError, VerifyReport
@@ -39,9 +39,10 @@ def _check_literal(session: Session, project_id: ProjectId, row: RelationModel) 
     if row.to_kind == RefKind.URL.value:
         return None if _URL.fullmatch(key) else "bad_url"
     if row.to_kind == RefKind.DESIGN.value:  # узел не проверить: .pen на сервере не разбирается
-        path, symbol = key.partition("#")[0], ""
-    else:
-        path, _, symbol = key.partition("::")
+        project = session.get_one(ProjectModel, project_id)
+        state = project_root.file_state(project, key.partition("#")[0])
+        return {True: None, False: "file_not_found", None: "no_checkout"}[state]
+    path, _, symbol = key.partition("::")
     ok, _, reason = link_service.resolve_code_ref(session, project_id, path, symbol or None)
     return None if ok else (reason or "code_ref_broken")[:_REASON_MAX]
 
