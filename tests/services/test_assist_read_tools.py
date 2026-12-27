@@ -389,10 +389,10 @@ def test_tool_schemas_are_valid_function_defs() -> None:
 def test_code_excerpt_gates_the_file_actually_read(
     env: tuple[rt.ReadContext, dict[str, str]],
 ) -> None:
-    # symlink внутри корня на закрытый файл; и symlink наружу корня
+    # symlink внутри корня на закрытый файл — отказ; symlink наружу — такого файла в проекте нет
     assert _call(env, "code_excerpt", {"ref": "src/alias.txt"}).refused is not None
     res = _call(env, "code_excerpt", {"ref": "src/escape.txt"})
-    assert res.refused is not None and "outside" not in res.text
+    assert (res.error, res.text) == ("not-found", "")
 
 
 def test_activity_list_hides_every_document_scope_kind(
