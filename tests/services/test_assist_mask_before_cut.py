@@ -160,6 +160,25 @@ def test_search_snippet_does_not_carry_a_torn_secret(seeded) -> None:  # noqa: F
         assert "theta" not in text
 
 
+def test_search_snippet_of_a_title_does_not_carry_a_torn_secret(seeded) -> None:  # noqa: F811
+    """Секрет только в заголовке: тело чистое, но выдержка вырезана из заголовка."""
+    s, pid = seeded
+    adr_service.create(
+        s, project_id=pid, adr_id="ADR-009", author=AUTHOR, decision="без секретов",
+        title="слово " * 20
+        + "token = hunter2.alpha.beta.gamma.delta.epsilon.zeta.eta.theta.iota провайдер "
+        + "слово " * 20,
+    )  # fmt: skip
+    search_service.reindex_all(s, pid)
+    query = {"project_id": pid, "query": "iota", "scope": "adr"}
+    (raw,) = search_service.search(s, **query)["by_kind"]["adr"]
+    assert "theta" in raw["snippet"] and "token" not in raw["snippet"]
+
+    (hit,) = search_service.search(s, **query, clean=lc.masker(_POLICY))["by_kind"]["adr"]
+
+    assert "theta" not in hit["snippet"] + hit["title"]
+
+
 def test_search_title_of_a_story_is_masked_before_the_cut(seeded) -> None:  # noqa: F811
     s, pid = seeded
     story_service.create(

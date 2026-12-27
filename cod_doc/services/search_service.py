@@ -956,8 +956,10 @@ def search(
         if clean is not None:
             # Заголовок истории — обрезанное начало её текста, а тело несёт текст целиком.
             torn = r.kind == "story" and len(title) >= _STORY_TITLE_BUDGET
+            # Источник — с исходным заголовком: выдержка бывает вырезана и из него.
+            source = r.body if torn else f"{title}\n{r.body}"
+            snippet = _clean_snippet(snippet, f"{r.ref}\n{source}", clean)
             title = clean(r.body)[:_STORY_TITLE_BUDGET] if torn else clean(title)
-            snippet = _clean_snippet(snippet, f"{title}\n{r.ref}\n{r.body}", clean)
         by_kind.setdefault(r.kind, []).append(
             {
                 "ref": r.ref,

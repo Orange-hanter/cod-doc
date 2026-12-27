@@ -48,6 +48,7 @@ _ENTITY_KINDS: Final = frozenset(
 _MIN_BEARER_LEN: Final = 16
 _MIN_SECRET_LEN: Final = 6
 _MASKED_PREFIX: Final = "[masked:"
+_TORN_WORD_MAX: Final = 200
 
 
 class PrivacyConfigError(ValueError):
@@ -289,11 +290,12 @@ def cut_words(text: str, limit: int) -> str:
     """Начало текста без разорванного слова — для заголовков, которые режут до политики.
 
     Маска дальше по пути не узнает начало секрета, поэтому половина слова не остаётся.
-    Одно слово длиннее предела режется как есть.
+    Слово длиннее ``_TORN_WORD_MAX`` — не секрет, а сплошной текст: оно режется как есть,
+    иначе с ним пропало бы почти всё начало.
     """
     if len(text) <= limit or text[limit].isspace():
         return text[:limit]
-    return re.sub(r"\s\S*\Z", "", text[:limit])
+    return re.sub(rf"\s\S{{0,{_TORN_WORD_MAX}}}\Z", "", text[:limit])
 
 
 def count_masked(text: str) -> int:
