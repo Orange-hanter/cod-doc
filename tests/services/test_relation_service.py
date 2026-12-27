@@ -391,8 +391,9 @@ def test_relations_labels_and_counts(w: W) -> None:
 
 def test_define_type_flow(w: W) -> None:
     spec = RelationTypeSpec("mitigates", "mitigated_by", ["story"], ["adr"])
-    rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)
-    rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)  # повтор — no-op
+    defined = rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR)
+    # повтор — no-op
+    assert rs.define_type(w.s, project_id=w.pid, spec=spec, author=AUTHOR) == defined
     w.s.add(ADRModel(project_id=w.pid, adr_id="ADR-001", title="a", uid=_uid()))
     w.s.flush()
     edge = w.relate("adr:ADR-001", "mitigated_by", "story:US-007")

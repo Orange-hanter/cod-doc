@@ -60,17 +60,17 @@ def _create(session, p, pl, s, tid: str, title: str, **kwargs) -> object:
 # ---------------------------------------------------------------------------
 
 
-def testnormalize_title_collapses_case_and_punctuation() -> None:
+def test_normalize_title_collapses_case_and_punctuation() -> None:
     assert normalize_title("Implement: Auth-Service!") == "implement auth service"
     assert normalize_title("  Implement   auth   service  ") == "implement auth service"
     assert normalize_title("Implement: Auth/Service") == normalize_title("implement auth service")
 
 
-def testnormalize_title_unicode_keeps_word_chars() -> None:
+def test_normalize_title_unicode_keeps_word_chars() -> None:
     assert normalize_title("Реализовать: Авто-логин!") == "реализовать авто логин"
 
 
-def testnormalize_title_empty_string() -> None:
+def test_normalize_title_empty_string() -> None:
     assert normalize_title("") == ""
     assert normalize_title("   ") == ""
     assert normalize_title("!!!") == ""

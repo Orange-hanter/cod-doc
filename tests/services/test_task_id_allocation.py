@@ -13,7 +13,6 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import PlanModel, PlanSectionModel, ProjectModel, TaskModel
 from cod_doc.infra.repositories import TaskRepository
 from cod_doc.services import task_service
-from cod_doc.services.task_service import id_prefix_from_scope
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -213,4 +212,4 @@ def test_web_uses_service_prefix_function() -> None:
     assert not hasattr(stories, "_id_prefix_from_plan_scope")
     assert not hasattr(project, "_id_prefix_from_scope")
     # stories задач больше не создаёт (ASI-071: «Задачи по истории» — ход ассистента)
-    assert id_prefix_from_scope is task_service.id_prefix_from_scope
+    assert vars(project)["id_prefix_from_scope"] is task_service.id_prefix_from_scope
