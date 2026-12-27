@@ -1431,12 +1431,10 @@ def _master_stale(session: Session, project_id: ProjectId) -> bool:
     расходится с БД, и вызывающий должен об этом знать. Нет документа
     ``MASTER.md`` или путь небезопасен/файл нечитаем — судить не о чем, ``False``.
     """
-    from pathlib import Path
+    from cod_doc.services import project_root, projection_service
 
-    from cod_doc.services import projection_service
-
-    project = session.get(ProjectModel, project_id)
-    if project is None:
+    root = project_root.of(session, project_id)
+    if root is None:
         return False
     rows = session.execute(
         select(DocumentModel.row_id, DocumentModel.path).where(
@@ -1454,9 +1452,7 @@ def _master_stale(session: Session, project_id: ProjectId) -> bool:
     if master_id is None:
         return False
     try:
-        report = projection_service.detect_drift(
-            session, master_id, root_path=Path(project.root_path)
-        )
+        report = projection_service.detect_drift(session, master_id, root_path=root)
     except ValueError, OSError:
         return False
     return report.status in {

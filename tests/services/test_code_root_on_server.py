@@ -1,7 +1,8 @@
-"""DEBT-094: на сервере ``project.root_path`` — путь другой машины, копия лежит по реестру."""
+"""DEBT-094, DEBT-095: на сервере ``project.root_path`` — путь другой машины, копия лежит по реестру."""
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,14 +11,19 @@ from sqlalchemy import select
 from cod_doc.config import Config, ProjectEntry
 from cod_doc.domain.entities import DocumentStatus, DocumentType, QuestionLinkKind
 from cod_doc.infra.db import make_session_factory, transactional
-from cod_doc.infra.models import LinkModel, ProjectModel
+from cod_doc.infra.models import DocumentModel, LinkModel, ProjectModel
 from cod_doc.services import (
+    context_service,
     doc_service,
+    import_service,
     link_service,
     llm_privacy,
     project_root,
     question_service,
 )
+from cod_doc.services.assist_service import TargetRef, lens_context
+from cod_doc.services.assist_service.gaps import is_drifted
+from cod_doc.services.assist_service.lenses import resolve_target
 from cod_doc.services.assist_service.privacy import policy_for
 
 if TYPE_CHECKING:
@@ -113,6 +119,59 @@ def test_root_is_unknown_without_registry_and_path(server: tuple[Session, Projec
     Config.load().remove_project("p")
     assert project_root.of(session, pid) is None
     assert link_service.resolve_code_ref(session, pid, "src/a.py", None)[0] is False
+
+
+def test_master_and_drift_are_read_from_the_same_root(
+    server: tuple[Session, ProjectId, Path],
+) -> None:
+    """DEBT-095: MASTER.md ассистенту, ``master_stale`` и пробел «расходится с БД»."""
+    session, pid, root = server
+    text = "---\ntitle: M\ntype: guide\nstatus: draft\n---\n# M\n\n## Обзор\n\nКорпус.\n"
+    report = import_service.import_or_update_markdown(
+        session,
+        project_id=pid,
+        doc_key="master",
+        raw_markdown=text,
+        author=AUTHOR,
+        source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        path="MASTER.md",
+    )
+    doc = session.get_one(DocumentModel, report.document.row_id)
+    (root / "MASTER.md").write_text(text, encoding="utf-8")
+
+    def master_stale() -> object:
+        packet = context_service.context_get(
+            session, pid, "document", "master", depth="L0", master_content=text
+        )
+        return packet["core"]["master_stale"]
+
+    def master_title(*ignore: str) -> str | None:
+        target = TargetRef("project", "", screen="tasks_list")
+        lens, info = resolve_target(session, pid, target)
+        packet = lens_context.build(
+            session,
+            pid,
+            lens,
+            info,
+            target,
+            chips=(),
+            policy=llm_privacy.load_policy(root, extra_ignore=ignore),
+            budget=lens_context.ContextBudget(50_000),
+        )
+        return next((i.title for i in packet.items if i.ref == "code:MASTER.md"), None)
+
+    assert (master_stale(), is_drifted(session, doc)) == (False, False)
+    assert master_title() == "MASTER (L0)"
+    assert master_title("MASTER.md") is None
+    (root / "MASTER.md").write_text(text + "\nПравка на диске.\n", encoding="utf-8")
+    assert (master_stale(), is_drifted(session, doc)) == (True, True)
+    assert master_title() == "MASTER (L0) — расходится с БД"
+    for secret in (".env", ".git/config"):
+        (root / secret).parent.mkdir(exist_ok=True)
+        (root / secret).write_text("TOKEN=1\n", encoding="utf-8")
+        (root / "MASTER.md").unlink()
+        (root / "MASTER.md").symlink_to(root / secret)
+        assert master_title() is None
 
 
 def test_section_links_do_not_judge_by_stale_copy(server: tuple[Session, ProjectId, Path]) -> None:
