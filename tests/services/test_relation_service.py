@@ -257,6 +257,47 @@ def test_design_ref_is_stored_as_literal_and_verified_by_file(w: W, tmp_path: Pa
         w.relate("design:ui.pen#n1", "discussed_in", "question:Q-001")
 
 
+def test_design_file_must_exist_in_checkout(w: W, tmp_path: Path) -> None:
+    """COR-013: в рабочей копии макет без файла не пишется, исчезнувший — помечается."""
+    (tmp_path / ".git").mkdir()
+    pen = tmp_path / "design" / "x.pen"
+    pen.parent.mkdir()
+    (tmp_path / "dir.pen").mkdir()
+    for bad in ("design/x.pen", "dir.pen"):
+        with pytest.raises(RelationError, match=f"файла '{bad}' нет в рабочей копии"):
+            w.relate("story:US-007", "designed_in", f"design:{bad}#n1")
+    assert w.edges() == 0
+
+    pen.write_text("{}", encoding="utf-8")
+    assert w.relate("story:US-007", "designed_in", "design:design/x.pen#n1").resolved
+    assert rs.verify(w.s, project_id=w.pid).broken == []
+
+    pen.unlink()
+    assert len(rs.verify(w.s, project_id=w.pid).broken) == 1
+    row = w.s.scalars(select(RelationModel)).one()
+    assert not row.resolved
+    assert row.broken_reason
+    # Снять связь с исчезнувшим файлом можно.
+    assert rs.unrelate(
+        w.s,
+        project_id=w.pid,
+        from_ref="story:US-007",
+        type="designed_in",
+        to_ref="design:design/x.pen#n1",
+        author=AUTHOR,
+    )
+
+
+def test_design_without_checkout_behaves_like_code(w: W) -> None:
+    """COR-013: без ``.git`` под корнем ``relate`` не судит, ``relation_verify`` строг."""
+    for ref in ("design:gone.pen#n1", "code:gone.py::f"):
+        assert w.relate("question:Q-001", "about", ref).resolved
+    report = rs.verify(w.s, project_id=w.pid)
+    assert (report.checked, report.resolved, len(report.broken)) == (2, 0, 2)
+    rows = w.s.scalars(select(RelationModel)).all()
+    assert {(r.to_kind, r.resolved) for r in rows} == {("design", False), ("code", False)}
+
+
 def test_designed_in_is_for_story_and_criterion(w: W) -> None:
     """COR-009: у задачи макета нет — отказ называет допустимые виды, без ложного примера."""
     w.relate("story:US-007", "designed_in", "design:ui.pen#n1")

@@ -29,7 +29,7 @@ from cod_doc.domain.relations import (
 )
 from cod_doc.infra import sync_registry
 from cod_doc.infra.models import ProjectModel, RelationModel
-from cod_doc.services import activity_service
+from cod_doc.services import activity_service, link_service
 from cod_doc.services.entity_ref import ResolvedRef, resolve_many
 
 from ._types import RelationEdge, RelationError
@@ -73,7 +73,7 @@ class _Plan:
     to_key: str | None
 
 
-def _literal_problem(ref: EntityRef) -> str | None:
+def _literal_problem(session: Session, project_id: ProjectId, ref: EntityRef) -> str | None:
     if ref.kind is RefKind.URL and not _URL.fullmatch(ref.key):
         return f"to_ref: {ref} — url должен быть http(s)://… без пробелов"
     if ref.kind in {RefKind.CODE, RefKind.DESIGN}:
@@ -81,6 +81,11 @@ def _literal_problem(ref: EntityRef) -> str | None:
         path = PurePosixPath(ref.key.partition(separator)[0])
         if not path.parts or path.is_absolute() or ".." in path.parts:
             return f"to_ref: {ref} — путь файла относительный, без '..' ({form})"
+        # Файл `code:` проверяет только relation_verify; макет — уже запись (COR-013).
+        if ref.kind is RefKind.DESIGN and link_service.missing_in_checkout(
+            session, project_id, str(path)
+        ):
+            return f"to_ref: {ref} — файла {str(path)!r} нет в рабочей копии проекта"
     return None
 
 
@@ -165,7 +170,7 @@ def _prepare(
             if rt.backend == "relation"
             else f"{'from_ref' if rev else 'to_ref'}: {dst} не найден"
         )
-    if writing and (lit := _literal_problem(dst)):
+    if writing and (lit := _literal_problem(session, project_id, dst)):
         problems.append(lit)
     if src_res is not None and dst_res is not None and src_res.uid == dst_res.uid:
         problems.append("связь сущности с самой собой запрещена")
