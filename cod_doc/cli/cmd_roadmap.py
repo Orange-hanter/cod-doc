@@ -1,4 +1,4 @@
-"""`cod-doc roadmap show` — очередь работ проекта и прогноз (RFC 36 §3.6, ROAD-006).
+"""`cod-doc roadmap show|timeline` — очередь работ проекта и прогноз (RFC 36 §3.6, ROAD-006).
 
 Зеркало MCP-тула ``roadmap_get``: та же форма ``--json``
 (``services.serializers.roadmap_to_dict``, контракт C-04). Даты — прогноз по
@@ -24,6 +24,7 @@ from rich.text import Text
 if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.services.serializers import RoadmapPayload
+    from cod_doc.services.timeline_service import TimelinePayload
 
 console = Console()
 
@@ -164,3 +165,92 @@ def _print(payload: RoadmapPayload) -> None:
     console.print(rows)
     for warning in forecast["warnings"]:
         console.print(f"⚠ {_WARNINGS.get(warning, warning)}", style="yellow", markup=False)
+
+
+@roadmap.command("timeline")
+@click.option("--project", "-p", required=True, help="Слаг проекта")
+@click.option("--plan", "plan_scope", default=None, help="Один план, с его задачами")
+@click.option("--include-backlog", is_flag=True, default=False, help="Включить backlog")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Вывод в JSON")
+@click.pass_context
+def roadmap_timeline(
+    ctx: click.Context,
+    project: str,
+    plan_scope: str | None,
+    include_backlog: bool,
+    as_json: bool,
+) -> None:
+    """Когда над планами работали и когда до них дойдёт очередь.
+
+    Факт — время в статусе «в работе» по журналу событий, вместе с простоем.
+    Даты вперёд — прогноз, не сроки. Зеркало MCP-тула timeline_get.
+    """
+    from datetime import UTC, datetime
+
+    from cod_doc.cli._common import require_project_id_click
+    from cod_doc.infra.db import db_for_entry, transactional
+    from cod_doc.services import timeline_service
+    from cod_doc.services.plan_service import PlanNotFoundError
+
+    cfg: Config = ctx.obj["config"]
+    entry = cfg.get_project(project)
+    if entry is None:
+        raise click.ClickException(f"Project not found: {project}")
+    factory, engine = db_for_entry(entry)
+    try:
+        with transactional(factory) as session:
+            payload = timeline_service.build(
+                session,
+                project_id=require_project_id_click(session, project),
+                now=datetime.now(UTC),
+                plan_scope=plan_scope,
+                with_tasks=plan_scope is not None,
+                include_backlog=include_backlog,
+            )
+    except PlanNotFoundError as exc:
+        raise click.ClickException(str(exc)) from None
+    finally:
+        engine.dispose()
+    if as_json:
+        click.echo(_json.dumps(payload, ensure_ascii=False))
+        return
+    _print_timeline(payload)
+
+
+def _day(value: str | None) -> str:
+    return value[: len("YYYY-MM-DD")] if value else "—"
+
+
+def _print_timeline(payload: TimelinePayload) -> None:
+    if payload["cycle"]:
+        console.print(f"⚠ Прогноза нет: {payload['cycle']}", style="yellow", markup=False)
+    plans = Table(show_header=True, header_style="bold")
+    for col in ("План", "Закрыто", "Начало", "Последнее закрытие", "В работе, ч", "≈ p50", "≈ p85"):
+        plans.add_column(col)
+    for plan in payload["plans"]:
+        plans.add_row(
+            Text(plan["scope"]),
+            f"{plan['done']} из {plan['total']}",
+            _day(plan["work_started"]),
+            _day(plan["last_completed"]),
+            f"{plan['work_hours']:g}",
+            _day(plan["p50"]),
+            _day(plan["p85"]),
+        )
+    console.print(plans)
+    for plan in payload["plans"]:
+        if "tasks" not in plan:
+            continue
+        tasks = Table(show_header=True, header_style="bold")
+        for col in ("Задача", "Статус", "Начало", "Закрыта", "≈ p50", "≈ p85"):
+            tasks.add_column(col)
+        for task in plan["tasks"]:
+            tasks.add_row(
+                Text(f"{task['task_id']} {task['title']}"),
+                task["status"],
+                _day(task["work"][0]["start"] if task["work"] else None),
+                _day(task["completed_at"]),
+                _day(task["p50"]),
+                _day(task["p85"]),
+            )
+        console.print(tasks)

@@ -1,0 +1,305 @@
+"""Таймлайн проекта: когда над задачами работали и когда дойдёт очередь (COR-055).
+
+Соединяет два слоя RFC 36 §3.1 — факт и прогноз — для графика, MCP и CLI:
+
+- **факт** — отрезки в статусе ``in_progress`` по журналу переходов
+  (``metrics_service.status_transitions``). Не ``created → completed_at``: та
+  полоса мерит ожидание в очереди (на живой БД cod-doc 2026-12-27 медиана 27 ч
+  против 0,7 ч работы);
+- **прогноз** — ``roadmap_service``: p50/p85 и место в очереди.
+
+Если задачу закрыли без записанного начала (старше журнала, или ``complete`` сам
+сделал checkout), отрезок не выдумывается: ``work`` пуст, есть ``completed_at``.
+
+Модуль только читает (контракт C-11). Прогноз — не срок.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
+
+from sqlalchemy import select
+
+from cod_doc.domain.entities import TaskStatus, canonical_task_status
+from cod_doc.infra.models import PlanModel, PlanSectionModel, TaskModel
+from cod_doc.services import metrics_service, roadmap_service
+from cod_doc.services.plan_service import PlanNotFoundError
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
+    from cod_doc.domain.ids import ProjectId
+    from cod_doc.domain.roadmap import Roadmap
+
+__all__ = [
+    "TimelinePayload",
+    "TimelinePlanPayload",
+    "TimelineTaskPayload",
+    "build",
+    "latest_forecast",
+]
+
+_IN_PROGRESS: Final = TaskStatus.IN_PROGRESS_NEW.value
+_DONE: Final = TaskStatus.DONE.value
+#: Короче — не работа, а checkout, который ``complete`` сделал сам (ADO-038).
+_MIN_SPAN: Final = timedelta(minutes=1)
+_SECONDS_PER_HOUR: Final = 3600.0
+
+MEANING: Final = (
+    "work = time in status in_progress, from the event journal (wall clock, idle time "
+    "included); empty work on a done task = the start was not recorded. p50/p85 are a "
+    "throughput forecast, not deadlines."
+)
+
+
+class WorkSpanPayload(TypedDict):
+    start: str
+    end: str
+
+
+class TimelineTaskPayload(TypedDict):
+    task_id: str
+    title: str
+    status: str
+    section_letter: str
+    work: list[WorkSpanPayload]
+    completed_at: str | None
+    #: Прогноз: очередь доходит до задачи с ``queue_from``, закрыта к ``p50`` (``p85``).
+    queue_from: str | None
+    p50: str | None
+    p85: str | None
+
+
+class TimelinePlanPayload(TypedDict):
+    scope: str
+    principle: str | None
+    done: int
+    total: int
+    work_started: str | None
+    last_completed: str | None
+    work_hours: float
+    p50: str | None
+    p85: str | None
+    tasks: NotRequired[list[TimelineTaskPayload]]
+
+
+class TimelinePayload(TypedDict):
+    meaning: str
+    now: str
+    plans: list[TimelinePlanPayload]
+    warnings: list[str]
+    #: Цикл в графе зависимостей: очереди и прогноза нет, есть только факт.
+    cycle: str | None
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _spans(
+    transitions: Sequence[tuple[str, datetime]],
+    *,
+    status: str,
+    closed: datetime | None,
+    now: datetime,
+) -> list[tuple[datetime, datetime]]:
+    """Отрезки ``in_progress``. Незакрытый тянется до закрытия задачи или до ``now``.
+
+    Задача, ушедшая из работы без события, конца не имеет — такой отрезок
+    отбрасывается, а не тянется до сегодня.
+    """
+    out: list[tuple[datetime, datetime]] = []
+    for i, (state, start) in enumerate(transitions):
+        if state != _IN_PROGRESS:
+            continue
+        if i + 1 < len(transitions):
+            end = transitions[i + 1][1]
+        elif status == _DONE and closed is not None:
+            end = closed
+        elif status == _IN_PROGRESS:
+            end = now
+        else:
+            continue
+        if end - start < _MIN_SPAN:
+            continue
+        # Повторный checkout того же агента продолжает отрезок, а не рвёт его.
+        if out and out[-1][1] == start:
+            out[-1] = (out[-1][0], end)
+        else:
+            out.append((start, end))
+    return out
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Место открытой задачи в очереди и её прогноз; без даты — обе ``None``."""
+
+    position: int
+    queue_from: date | None
+    p50: date | None
+    p85: date | None
+
+
+#: Задача вне очереди: закрыта, или очередь не построилась.
+_NOWHERE: Final = _Place(position=-1, queue_from=None, p50=None, p85=None)
+
+
+def _places(roadmap: Roadmap | None) -> dict[str, _Place]:
+    """Очередь доходит до задачи тогда, когда закрыта предыдущая."""
+    if roadmap is None:
+        return {}
+    out: dict[str, _Place] = {}
+    reached = roadmap.forecast.asof
+    dates = {row.task_id: row for row in roadmap.forecast.rows}
+    for row in roadmap.queue.rows:
+        when = dates[row.task_id]
+        begins = reached if when.p50 is not None else None
+        out[row.task_id] = _Place(row.position, begins, when.p50, when.p85)
+        reached = when.p50 or reached
+    return out
+
+
+def _iso(value: date | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def build(
+    session: Session,
+    *,
+    project_id: ProjectId,
+    now: datetime,
+    plan_scope: str | None = None,
+    with_tasks: bool = False,
+    include_backlog: bool = False,
+    roadmap: Roadmap | None = None,
+) -> TimelinePayload:
+    """Планы проекта на шкале времени: факт работы и прогноз.
+
+    Порядок планов — очередь работ, затем закрытые, от последнего закрытия.
+    ``cancelled`` не входят, ``backlog`` — только с ``include_backlog``.
+    ``plan_scope`` оставляет один план (неизвестный — ``PlanNotFoundError``);
+    прогноз и тогда считается по очереди всего проекта. ``roadmap`` — уже
+    построенная карта, чтобы страница не считала прогноз дважды.
+    """
+    cycle = None
+    if roadmap is None:
+        try:
+            roadmap = roadmap_service.build(
+                session, project_id=project_id, asof=now.date(), include_backlog=include_backlog
+            )
+        except roadmap_service.RoadmapCycleError as exc:
+            cycle = str(exc)
+    places = _places(roadmap)
+    hidden = {TaskStatus.CANCELLED.value} | (
+        set() if include_backlog else {TaskStatus.BACKLOG.value}
+    )
+
+    plans_stmt = select(PlanModel.scope, PlanModel.principle).where(
+        PlanModel.project_id == project_id
+    )
+    tasks_stmt = (
+        select(
+            TaskModel.task_id,
+            TaskModel.title,
+            TaskModel.status,
+            TaskModel.completed_at,
+            PlanModel.scope,
+            PlanSectionModel.letter,
+        )
+        .join(PlanModel, PlanModel.row_id == TaskModel.plan_id)
+        .join(PlanSectionModel, PlanSectionModel.row_id == TaskModel.section_id)
+        .where(TaskModel.project_id == project_id)
+    )
+    if plan_scope is not None:
+        plans_stmt = plans_stmt.where(PlanModel.scope == plan_scope)
+        tasks_stmt = tasks_stmt.where(PlanModel.scope == plan_scope)
+    principles = {scope: principle for scope, principle in session.execute(plans_stmt).all()}
+    if plan_scope is not None and plan_scope not in principles:
+        raise PlanNotFoundError(f"Plan not found: {plan_scope}")
+
+    rows = session.execute(tasks_stmt).all()
+    journal = metrics_service.status_transitions(
+        session, project_id, task_ids=None if plan_scope is None else [r[0] for r in rows]
+    )
+    grouped: dict[str, list[tuple[tuple[int, float, str], TimelineTaskPayload]]] = {}
+    for task_id, title, raw_status, completed_at, scope, letter in rows:
+        status = canonical_task_status(raw_status)
+        if status in hidden:
+            continue
+        closed = _utc(completed_at) if status == _DONE and completed_at is not None else None
+        spans = _spans(journal.get(task_id, ()), status=status, closed=closed, now=now)
+        place = places.get(task_id, _NOWHERE)
+        first = spans[0][0] if spans else closed
+        # Закрытые — по времени работы, за ними открытые в порядке очереди.
+        key = (place.position, first.timestamp() if first else 0.0, task_id)
+        grouped.setdefault(scope, []).append(
+            (
+                key,
+                {
+                    "task_id": task_id,
+                    "title": title,
+                    "status": status,
+                    "section_letter": letter,
+                    "work": [{"start": a.isoformat(), "end": b.isoformat()} for a, b in spans],
+                    "completed_at": _iso(closed),
+                    "queue_from": _iso(place.queue_from),
+                    "p50": _iso(place.p50),
+                    "p85": _iso(place.p85),
+                },
+            )
+        )
+
+    order = {bar.scope: i for i, bar in enumerate(roadmap.queue.plans)} if roadmap else {}
+    plans = [
+        _plan(scope, principles[scope], [task for _key, task in sorted(items, key=lambda x: x[0])])
+        for scope, items in grouped.items()
+    ]
+    plans.sort(key=lambda p: p["last_completed"] or "", reverse=True)
+    plans.sort(key=lambda p: order.get(p["scope"], len(order)))
+    if not with_tasks:
+        for plan in plans:
+            del plan["tasks"]
+    return {
+        "meaning": MEANING,
+        "now": now.isoformat(),
+        "plans": plans,
+        "warnings": [str(w) for w in roadmap.forecast.warnings] if roadmap else [],
+        "cycle": cycle,
+    }
+
+
+def latest_forecast(
+    tasks: Sequence[TimelineTaskPayload], quantile: Literal["p50", "p85"]
+) -> str | None:
+    """Когда закроется последняя открытая задача; хоть одна без даты — даты нет."""
+    dates = [task[quantile] for task in tasks if task["status"] != _DONE]
+    return max((d for d in dates if d), default=None) if all(dates) else None
+
+
+def _plan(
+    scope: str, principle: str | None, tasks: list[TimelineTaskPayload]
+) -> TimelinePlanPayload:
+    spans = [span for task in tasks for span in task["work"]]
+    seconds = sum(
+        (datetime.fromisoformat(s["end"]) - datetime.fromisoformat(s["start"])).total_seconds()
+        for s in spans
+    )
+    # ISO-строки одного вида (UTC) сравниваются как время.
+    return {
+        "scope": scope,
+        "principle": principle,
+        "done": sum(task["status"] == _DONE for task in tasks),
+        "total": len(tasks),
+        "work_started": min((s["start"] for s in spans), default=None),
+        "last_completed": max(
+            (t["completed_at"] for t in tasks if t["completed_at"]), default=None
+        ),
+        "work_hours": round(seconds / _SECONDS_PER_HOUR, 1),
+        "p50": latest_forecast(tasks, "p50"),
+        "p85": latest_forecast(tasks, "p85"),
+        "tasks": tasks,
+    }

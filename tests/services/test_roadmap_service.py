@@ -32,7 +32,6 @@ from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import (
     ActivityEventModel,
     DependencyModel,
-    PlanModel,
     PlanSectionModel,
     ProjectModel,
     RevisionModel,
@@ -449,11 +448,13 @@ def _sample(*closed: int, created: int = 0) -> tuple[ThroughputWeek, ...]:
     )
 
 
-def test_constant_throughput_gives_exact_weeks() -> None:
+def test_constant_throughput_gives_exact_days() -> None:
+    """10 задач в неделю: 1-я — через 0,7 дня, 10-я — через 7, 26-я — через 18,2 (COR-055)."""
     result = roadmap_service.forecast(_queue(30), sample=_sample(*[10] * 8), asof=ASOF)
     row = result.rows[25]
-    assert (row.p50, row.p85) == (ASOF + timedelta(weeks=3), ASOF + timedelta(weeks=3))
-    assert (result.rows[0].p50, result.rows[9].p50) == (ASOF + timedelta(weeks=1),) * 2
+    assert (row.p50, row.p85) == (ASOF + timedelta(days=19),) * 2
+    assert result.rows[0].p50 == ASOF + timedelta(days=1)
+    assert result.rows[9].p50 == ASOF + timedelta(days=7)
     assert result.plans[1].p50_finish == ASOF + timedelta(weeks=3)
     assert result.warnings == ()
 
@@ -508,48 +509,3 @@ def test_empty_queue_has_no_rows() -> None:
     result = roadmap_service.forecast(Queue(rows=(), plans=()), sample=_sample(*[5] * 8), asof=ASOF)
     assert result.rows == ()
     assert result.warnings == ()
-
-
-def test_history_is_facts_only(sf: sessionmaker[Session]) -> None:
-    """ADO-137: факт — закрытые и в работе; todo без дат; закрытое до ``since`` — вне."""
-    with transactional(sf) as s:
-        seed = _Seed(s)
-        seed.plan("p1", "A")
-        seed.plan("p2", "A")
-        seed.task(
-            "OLD",
-            "p1",
-            "A",
-            status="done",
-            created=datetime(2026, 8, 1, tzinfo=UTC),
-            completed_at=datetime(2026, 8, 5, tzinfo=UTC),
-        )
-        seed.task(
-            "NEW",
-            "p1",
-            "A",
-            status="done",
-            created=datetime(2026, 10, 1, tzinfo=UTC),
-            completed_at=datetime(2026, 10, 20, tzinfo=UTC),
-        )
-        seed.task(
-            "WIP", "p1", "A", status="in_progress", created=datetime(2026, 10, 25, tzinfo=UTC)
-        )
-        seed.task("TODO", "p1", "A")
-        seed.task(
-            "OTHER",
-            "p2",
-            "A",
-            status="done",
-            created=datetime(2026, 10, 2, tzinfo=UTC),
-            completed_at=datetime(2026, 10, 3, tzinfo=UTC),
-        )
-        plan_id = s.scalar(select(PlanModel.row_id).where(PlanModel.scope == "p1"))
-        bars = roadmap_service.history(
-            s, project_id=seed.project_id, asof=ASOF, since=date(2026, 9, 1), plan_id=plan_id
-        )
-
-    assert [(b.task_id, b.start, b.end) for b in bars] == [
-        ("NEW", date(2026, 10, 1), date(2026, 10, 20)),
-        ("WIP", date(2026, 10, 25), ASOF),
-    ]

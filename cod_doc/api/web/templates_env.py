@@ -160,6 +160,8 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # `urldecode` lets base.html surface percent-encoded flash cookies (which we
 # encode at write time because cookie headers are latin-1).
 templates.env.filters["urldecode"] = unquote
+# JSON в <script>: кириллица как есть, а не \uXXXX — втрое короче.
+templates.env.policies["json.dumps_kwargs"] = {"sort_keys": True, "ensure_ascii": False}
 
 # ADO-154: единственная точка форматирования времени — cod_doc/api/web/dates.py.
 # Правило: хендлер отдаёт доменное значение как есть, шаблон выбирает форму.

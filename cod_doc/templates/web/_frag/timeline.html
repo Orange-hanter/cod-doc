@@ -1,0 +1,64 @@
+{#- COR-055: таймлайн — факт работы и прогноз. Рисует static/cod_doc_timeline.js,
+страница подключает его в head_extra. Таблица — те же строки без JS.
+
+Variables:
+- view        — `timeline_view.TimelineView`
+- group_name  — что в строке: «План» | «Секция»
+- range       — "all" | "month": с какого масштаба начать
+- can_hide    — прятать ли закрытые группы за тумблером
+-#}
+{%- set _closed = view.groups | rejectattr("open") | list | length -%}
+{%- set _hide = can_hide and _closed and _closed < view.groups | length -%}
+<div class="tl-card" data-range="{{ range }}">
+  <script type="application/json" class="tl-data">{{ view | tojson }}</script>
+  <div class="tl-tools">
+    <div class="tl-seg" role="group" aria-label="Период">
+      <button type="button" data-days="10">Неделя</button>
+      <button type="button" data-days="35">Месяц</button>
+      <button type="button" data-days="110">Квартал</button>
+      <button type="button" data-days="all">Всё</button>
+    </div>
+    <div class="tl-seg" role="group" aria-label="Масштаб">
+      <button type="button" data-tl="out" aria-label="Отдалить">−</button>
+      <button type="button" data-tl="in" aria-label="Приблизить">+</button>
+    </div>
+    <button type="button" class="tl-solo" data-tl="today">Сегодня</button>
+    <span class="tl-space"></span>
+    {%- if _hide %}
+    <label><input type="checkbox" data-tl="closed"> Закрытые: {{ _closed }}</label>
+    {%- endif %}
+    <button type="button" class="tl-solo" data-tl="full" aria-pressed="false" aria-keyshortcuts="F" title="Клавиша F">На весь экран</button>
+  </div>
+  <svg class="tl-head" role="img" aria-label="Шкала времени, UTC"></svg>
+  <div class="tl-body"><svg class="tl-rows" role="group" aria-label="Работа и прогноз по строкам"></svg></div>
+  <svg class="tl-overview" role="img" aria-label="Закрытые задачи по дням за всю историю и видимый период"></svg>
+  <div class="tl-legend">
+    <span><i class="tl-key tl-key-fact"></i>факт: задача в работе</span>
+    <span><i class="tl-key tl-key-closing"></i>закрыта, начало не записано</span>
+    <span><i class="tl-key tl-key-link"></i>между задачами</span>
+    <span><i class="tl-key tl-key-forecast"></i>прогноз и запас, не срок</span>
+    <span>время UTC</span>
+  </div>
+  <div class="tl-tip" role="status"></div>
+  <svg class="tl-defs" width="0" height="0" aria-hidden="true"><defs><linearGradient id="tl-fade"><stop offset="0" class="tl-fade-from"/><stop offset="1" class="tl-fade-to"/></linearGradient></defs></svg>
+</div>
+<details class="tl-table">
+  <summary>Таблицей</summary>
+  <div class="table-scroll">
+  <table class="grid timeline-table">
+    <thead><tr><th>{{ group_name }}</th><th>Закрыто</th><th>Начало работы</th><th>Последнее закрытие</th><th>В статусе «в работе», ч</th><th>Прогноз, ≈ p50</th></tr></thead>
+    <tbody>
+      {%- for g in view.groups %}
+      <tr data-group="{{ g.key }}">
+        <td>{% if g.href %}<a href="{{ g.href }}" class="mono" title="{{ g.hint }}">{{ g.label }}</a>{% else %}{{ g.label }}{% endif %}</td>
+        <td class="mono">{{ g.done }} из {{ g.total }}</td>
+        <td class="mono">{{ g.started or "—" }}</td>
+        <td class="mono">{{ g.closed or "—" }}</td>
+        <td class="mono">{{ g.hours if g.started else "—" }}</td>
+        <td class="mono">{{ g.p50 or ("без даты" if g.open else "—") }}</td>
+      </tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>

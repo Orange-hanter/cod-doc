@@ -1,14 +1,16 @@
-"""ROAD-007/008, ADO-137 (RFC 36 §3.5): экран дорожной карты и Гант на странице плана.
+"""ROAD-007/008, ADO-137, COR-055 (RFC 36 §3.5): дорожная карта и таймлайн плана.
 
-Тесты разметки, не вёрстки: порядок строк, ссылки полос, подписи (C-19),
-перестановка планов htmx, факт на странице плана. Вёрстку проверяет браузер.
+Тесты разметки, не вёрстки: порядок строк, данные таймлайна, подписи (C-19),
+перестановка планов htmx. Раскладку шкалы считает браузер — там её и проверяют.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
@@ -107,6 +109,36 @@ def _queue_order(html: str) -> list[str]:
     return re.findall(r'<tr data-task="([^"]+)">', html)
 
 
+def _timeline(html: str) -> dict[str, Any]:
+    found = re.search(r'<script type="application/json" class="tl-data">(.*?)</script>', html, re.S)
+    assert found is not None
+    data: dict[str, Any] = json.loads(found.group(1))
+    return data
+
+
+def _record_work(task_id: str, start: datetime) -> None:
+    """Событие checkout: ``_seed`` пишет задачи моделью, журнала у них нет."""
+    factory, engine = _factory()
+    try:
+        with transactional(factory) as s:
+            s.add(
+                ActivityEventModel(
+                    id=str(uuid.uuid4()),
+                    project_id=s.scalar(select(PlanModel.project_id).limit(1)),
+                    ts=start,
+                    actor_kind="agent",
+                    actor_id="agent:dakh/claude-code",
+                    kind="task.checked_out",
+                    scope_kind="task",
+                    scope_id=task_id,
+                    payload={"new_status": "in_progress"},
+                    summary="checkout",
+                )
+            )
+    finally:
+        engine.dispose()
+
+
 def _assert_no_deadline_wording(html: str) -> None:
     """C-19: «срок» только в отрицании «не срок(и)», «дедлайн» — нигде."""
     text = re.sub(r"<[^>]+>", " ", html).lower()
@@ -125,8 +157,12 @@ def test_roadmap_page_shows_queue_and_forecast(client: TestClient) -> None:
     html = page.text
     assert 'href="/p/webroad/roadmap"' in html  # вкладка
     assert _queue_order(html) == ["AL-2", "AL-1", "BE-1", "BE-2"]
-    assert 'class="rm-bar rm-bar-forecast' in html
-    assert 'href="/p/webroad/tasks/BE-1" class="rm-bar' in html
+    assert "cod_doc_timeline.js?v=" in html
+    view = _timeline(html)
+    assert [g["key"] for g in view["groups"]] == ["alpha", "beta"]
+    beta = view["groups"][1]
+    assert [t["id"] for t in beta["tasks"]] == ["BE-1", "BE-2"]
+    assert all(t["p"] is not None and t["w"] == [] for t in beta["tasks"])
     _assert_no_deadline_wording(html)
 
 
@@ -134,18 +170,45 @@ def test_thin_history_gives_order_without_dates_and_says_why(client: TestClient)
     _seed(closed_weeks=0)
     html = client.get(f"/p/{SLUG}/roadmap").text
     assert _queue_order(html) == ["AL-2", "AL-1", "BE-1", "BE-2"]
-    assert 'class="rm-bar rm-bar-forecast' not in html
+    assert all(t["p"] is None for g in _timeline(html)["groups"] for t in g["tasks"])
     assert "без даты" in html
     assert "показан только порядок" in html
 
 
-def test_history_toggle_draws_facts(client: TestClient) -> None:
-    _seed(closed_weeks=3)
-    plain = client.get(f"/p/{SLUG}/roadmap").text
-    with_history = client.get(f"/p/{SLUG}/roadmap", params={"history": 1}).text
-    assert 'class="rm-bar rm-bar-done' not in plain
-    assert 'href="/p/webroad/tasks/DN-0" class="rm-bar rm-bar-done"' in with_history
-    assert 'class="rm-bar rm-bar-working' in with_history  # AL-2 в работе
+def test_timeline_draws_recorded_work_not_time_since_creation(client: TestClient) -> None:
+    """COR-055: DN-0 заведена за двое суток до закрытия, в работе была три часа."""
+    _seed(closed_weeks=2)
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    before = {t["id"]: t for t in _timeline(html)["groups"][0]["tasks"]}
+    closed = before["DN-0"]["e"]
+    assert (before["DN-0"]["w"], before["DN-1"]["w"]) == ([], [])  # начала нет — отрезка нет
+
+    start = datetime.fromtimestamp(closed, UTC) - timedelta(hours=3)
+    _record_work("DN-0", start)
+    after = {
+        t["id"]: t for t in _timeline(client.get(f"/p/{SLUG}/roadmap").text)["groups"][0]["tasks"]
+    }
+    assert after["DN-0"]["w"] == [[closed - 3 * 3600, closed]]
+    assert after["DN-1"]["w"] == []
+
+
+def test_closed_plan_stays_reachable(client: TestClient) -> None:
+    """COR-055: план без открытых задач — в данных, на экране за тумблером «Закрытые»."""
+    _seed(closed_weeks=2)
+    factory, engine = _factory()
+    try:
+        with transactional(factory) as s:
+            for task in s.scalars(select(TaskModel).where(TaskModel.task_id.like("BE-%"))):
+                task.status = "done"
+                task.completed_at = datetime.now(UTC)
+    finally:
+        engine.dispose()
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    assert [(g["key"], g["open"]) for g in _timeline(html)["groups"]] == [
+        ("alpha", True),
+        ("beta", False),
+    ]
+    assert "Закрытые: 1" in html
 
 
 def test_move_plan_via_htmx_redraws_and_records(client: TestClient) -> None:
@@ -174,11 +237,11 @@ def test_move_plan_without_htmx_redirects(client: TestClient) -> None:
     _seed(closed_weeks=6)
     response = client.post(
         f"/p/{SLUG}/roadmap/plans/alpha/move",
-        data={"direction": "down", "history": "true"},
+        data={"direction": "down", "backlog": "true"},
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert response.headers["location"] == f"/p/{SLUG}/roadmap?history=1"
+    assert response.headers["location"] == f"/p/{SLUG}/roadmap?backlog=1"
     html = client.get(f"/p/{SLUG}/roadmap").text
     assert [p for p in re.findall(r'data-group="([^"]+)"', html)] == ["beta", "alpha"]
 
@@ -192,11 +255,11 @@ def test_first_plan_cannot_move_up(client: TestClient) -> None:
     assert down_beta is not None and "disabled" in down_beta.group(0)
     # COR-033: стрелки только у очереди работ, на графике их нет.
     assert "/roadmap/plans/" not in html
-    assert "rm-btn" not in html[html.index('class="rm-chart"') :]
+    assert "rm-btn" not in html[html.index('class="tl-card"') : html.index('id="work-queue"')]
 
 
 def test_plan_page_has_timeline(client: TestClient) -> None:
-    """ADO-137: секции × время; закрытые — полосы created→completed_at со ссылкой."""
+    """ADO-137: секции × время, только задачи этого плана."""
     _seed(closed_weeks=3)
     factory, engine = _factory()
     try:
@@ -207,8 +270,8 @@ def test_plan_page_has_timeline(client: TestClient) -> None:
     html = client.get(f"/p/{SLUG}/plans/{plan_id}").text
     timeline = html[html.index('id="timeline"') : html.index("Next batch")]
     assert "A · Main" in timeline
-    assert 'href="/p/webroad/tasks/DN-0" class="rm-bar rm-bar-done"' in timeline
-    assert 'class="rm-bar rm-bar-working' in timeline
+    (section,) = _timeline(timeline)["groups"]
+    assert {t["id"] for t in section["tasks"]} == {"AL-1", "AL-2", "DN-0", "DN-1", "DN-2"}
     assert "BE-1" not in timeline  # чужой план
     assert "спринт" not in timeline.lower()
     assert "Dependency graph" in html
@@ -239,10 +302,12 @@ def test_cycle_is_explained_not_crashed(client: TestClient) -> None:
     assert page.status_code == 200
     assert "Очередь не построена" in page.text
     assert "BE-1" in page.text and "BE-2" in page.text
+    # Факт от очереди не зависит и остаётся на экране.
+    assert [t["id"] for t in _timeline(page.text)["groups"][0]["tasks"] if t["e"]]
 
 
-def test_duration_source_is_shown_per_bar(client: TestClient) -> None:
-    """ROAD-010: очередь в чел·ч — у полосы источник веса, легенда его объясняет."""
+def test_duration_source_is_shown_per_task(client: TestClient) -> None:
+    """ROAD-010: очередь в чел·ч — у задачи вес и его источник."""
     _seed(closed_weeks=6)
     plain = client.get(f"/p/{SLUG}/roadmap").text
     factory, engine = _factory()
@@ -254,7 +319,6 @@ def test_duration_source_is_shown_per_bar(client: TestClient) -> None:
         engine.dispose()
     weighted = client.get(f"/p/{SLUG}/roadmap").text
 
-    assert "rm-src-" not in plain  # очередь в задачах — источник у всех один
-    assert 'href="/p/webroad/tasks/BE-1" class="rm-bar rm-bar-forecast rm-src-explicit"' in weighted
-    assert 'class="rm-bar rm-bar-forecast rm-src-uniform"' in weighted  # остальные — средняя
-    assert "Очередь в чел·ч" in weighted
+    assert "Вес, чел·ч" not in plain  # очередь в задачах — источник у всех один
+    assert "6.0 · оценка" in weighted
+    assert "средняя по проекту" in weighted  # остальные

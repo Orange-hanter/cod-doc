@@ -41,7 +41,6 @@ from cod_doc.domain.roadmap import (
     Forecast,
     ForecastRow,
     ForecastWarning,
-    HistoryBar,
     PlanBar,
     PlanForecast,
     Queue,
@@ -73,7 +72,6 @@ __all__ = [
     "RoadmapCycleError",
     "build",
     "forecast",
-    "history",
     "sequence",
     "task_order",
     "throughput",
@@ -552,27 +550,35 @@ def throughput(
 
 def _weeks_to_reach(
     cumulative: Sequence[float], capacity: Sequence[float], rng: random.Random
-) -> list[int | None]:
-    """Один прогон: позиция k покрыта в неделю, когда ёмкость дошла до её накопленного веса.
+) -> list[float | None]:
+    """Один прогон: через сколько недель ёмкость дошла до накопленного веса позиции k.
+
+    Недели дробные (COR-055): внутри недели ёмкость расходуется равномерно, и
+    позиция, покрытая её половиной, готова в середине недели. С целыми неделями
+    вся очередь ближайшей недели получала одну дату, и порядок на таймлайне
+    пропадал.
 
     ``cumulative[k]`` — сумма весов позиций 0…k. С весом 1 и ёмкостью «закрыто
     задач» это прежний V1: та же проверка перед броском, те же броски ``rng``.
     """
     n = len(cumulative)
-    reached: list[int | None] = [None] * n
+    reached: list[float | None] = [None] * n
     done = 0.0
     k = 0
-    for week in range(1, HORIZON_WEEKS + 1):
+    for week in range(HORIZON_WEEKS):
         if k >= n:
             break
-        done += rng.choice(capacity)
+        before = done
+        spent = rng.choice(capacity)
+        done += spent
         while k < n and cumulative[k] <= done + _REACHED_EPS:
-            reached[k] = week
+            share = (cumulative[k] - before) / spent if spent else 0.0
+            reached[k] = week + min(max(share, 0.0), 1.0)
             k += 1
     return reached
 
 
-def _quantile(values: list[int | None], q: float) -> int | None:
+def _quantile(values: list[float | None], q: float) -> float | None:
     """Порядковая статистика; ``None`` (за горизонтом) — больше любой недели."""
     ranked = sorted(values, key=lambda v: math.inf if v is None else v)
     return ranked[max(0, math.ceil(q * len(ranked)) - 1)]
@@ -602,8 +608,8 @@ def forecast(
     hours = queue.unit is QueueUnit.PERSON_HOURS
     capacity = [w.closed_weight for w in sample] if hours else [float(c) for c in closed]
     n = len(queue.rows)
-    p50: list[int | None] = [None] * n
-    p85: list[int | None] = [None] * n
+    p50: list[float | None] = [None] * n
+    p85: list[float | None] = [None] * n
     if len(sample) < MIN_SAMPLE_WEEKS:
         warnings.append(ForecastWarning.SHORT_SAMPLE)
     elif not any(capacity):
@@ -615,7 +621,7 @@ def forecast(
         for row in queue.rows:
             total += row.weight if hours else 1.0
             cumulative.append(total)
-        per_position: list[list[int | None]] = [[] for _ in range(n)]
+        per_position: list[list[float | None]] = [[] for _ in range(n)]
         for _ in range(runs):
             for k, week in enumerate(_weeks_to_reach(cumulative, capacity, rng)):
                 per_position[k].append(week)
@@ -624,8 +630,10 @@ def forecast(
         if any(w is None for w in p85):
             warnings.append(ForecastWarning.BEYOND_HORIZON)
 
-    def at(week: int | None) -> date | None:
-        return None if week is None else asof + timedelta(days=_DAYS_PER_WEEK * week)
+    def at(weeks: float | None) -> date | None:
+        if weeks is None:
+            return None
+        return asof + timedelta(days=math.ceil(_DAYS_PER_WEEK * weeks - _REACHED_EPS))
 
     rows = tuple(
         ForecastRow(task_id=row.task_id, p50=at(p50[row.position]), p85=at(p85[row.position]))
@@ -650,64 +658,6 @@ def forecast(
         seed=seed,
         unit=queue.unit,
     )
-
-
-def history(
-    session: Session,
-    *,
-    project_id: ProjectId,
-    asof: date,
-    since: date | None = None,
-    plan_id: int | None = None,
-) -> tuple[HistoryBar, ...]:
-    """Факт для тумблера «история» (RFC 36 §3.5, ADO-137): слой «факт», без прогноза.
-
-    Закрытые (``done``) задачи — от ``created`` до ``completed_at``; задачи в
-    работе (``in_progress``/``in_review``) — от ``created`` до ``asof``.
-    ``since`` отсекает задачи, закрытые раньше; у ``todo`` дат факта нет, и
-    фиктивных им не ставим. Порядок — по началу, затем ``task_id``.
-    """
-    stmt = (
-        select(
-            TaskModel.task_id,
-            TaskModel.title,
-            TaskModel.status,
-            TaskModel.created,
-            TaskModel.completed_at,
-            PlanModel.scope,
-            PlanSectionModel.letter,
-        )
-        .join(PlanModel, PlanModel.row_id == TaskModel.plan_id)
-        .join(PlanSectionModel, PlanSectionModel.row_id == TaskModel.section_id)
-        .where(TaskModel.project_id == project_id)
-    )
-    if plan_id is not None:
-        stmt = stmt.where(TaskModel.plan_id == plan_id)
-    bars: list[HistoryBar] = []
-    for task_id, title, raw_status, created, completed_at, scope, letter in session.execute(
-        stmt
-    ).all():
-        status = canonical_task_status(raw_status)
-        if status == TaskStatus.DONE.value and completed_at is not None:
-            end = _as_date(completed_at)
-        elif status in _WORKING:
-            end = asof
-        else:
-            continue
-        if since is not None and end < since:
-            continue
-        bars.append(
-            HistoryBar(
-                task_id=task_id,
-                title=title,
-                plan_scope=scope,
-                section_letter=letter,
-                status=TaskStatus(status),
-                start=min(_as_date(created), end),
-                end=end,
-            )
-        )
-    return tuple(sorted(bars, key=lambda b: (b.start, b.task_id)))
 
 
 def build(

@@ -153,15 +153,15 @@ def test_without_estimates_and_metrics_queue_stays_v1(sf: sessionmaker[Session])
     assert queue.unit is QueueUnit.TASKS
     assert {(r.weight, r.duration_source) for r in queue.rows} == {(1.0, DurationSource.UNIFORM)}
     result = roadmap_service.forecast(queue, sample=_sample(*[2] * 8), asof=ASOF, seed=5)
-    weeks = [1, 1, 2, 2, 3]
+    days = [4, 7, 11, 14, 18]  # 2 задачи в неделю — по 3,5 дня, вверх до целого
     assert [(r.p50, r.p85) for r in result.rows] == [
-        (ASOF + timedelta(weeks=w), ASOF + timedelta(weeks=w)) for w in weeks
+        (ASOF + timedelta(days=d), ASOF + timedelta(days=d)) for d in days
     ]
     assert result.unit is QueueUnit.TASKS
 
 
 def test_person_hours_forecast_consumes_weekly_hours() -> None:
-    """Ёмкость 10 чел·ч/нед, веса 4, 4, 4: накоплено 4, 8, 12 → недели 1, 1, 2."""
+    """Ёмкость 10 чел·ч/нед, веса 4, 4, 4: 0,4, 0,8 и 1,2 недели → дни 3, 6, 9."""
     base = _queue(3)
     queue = replace(
         base, rows=tuple(replace(r, weight=4.0) for r in base.rows), unit=QueueUnit.PERSON_HOURS
@@ -169,9 +169,9 @@ def test_person_hours_forecast_consumes_weekly_hours() -> None:
     sample = tuple(replace(w, closed_weight=10.0) for w in _sample(*[1] * 8))
     result = roadmap_service.forecast(queue, sample=sample, asof=ASOF)
     assert [r.p50 for r in result.rows] == [
-        ASOF + timedelta(weeks=1),
-        ASOF + timedelta(weeks=1),
-        ASOF + timedelta(weeks=2),
+        ASOF + timedelta(days=3),
+        ASOF + timedelta(days=6),
+        ASOF + timedelta(days=9),
     ]
     assert result.unit is QueueUnit.PERSON_HOURS
 

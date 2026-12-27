@@ -1,9 +1,9 @@
 {#- COR-033: единая очередь работ. Variables: work_queue, hints, plan_ids, story_labels, project,
-history, backlog. Формы — обычный POST, без JS. -#}
+backlog. Формы — обычный POST, без JS. -#}
 {% import "_ui/ledger.html" as ui %}
 {%- set _kinds = {"story": "история", "plan": "RFC", "task": "поддержка"} -%}
 {%- set _base = "/p/" ~ project.name -%}
-{%- set _hidden = [("history", history), ("backlog", backlog)] -%}
+{%- set _hidden = [("backlog", backlog)] -%}
 {%- macro queue_row(q) -%}
   {%- if q.kind == "plan" %}{% set _href = _base ~ "/plans/" ~ plan_ids[q.ref] %}
   {%- else %}{% set _href = _base ~ ("/stories/" if q.kind == "story" else "/tasks/") ~ q.ref %}{% endif -%}
