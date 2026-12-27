@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -27,14 +26,13 @@ from cod_doc.infra.models import (
     DocumentModel,
     FindingModel,
     OpenQuestionModel,
-    ProjectModel,
     QuestionLinkModel,
     ScenarioModel,
     SectionModel,
     TaskModel,
     UserStoryModel,
 )
-from cod_doc.services import link_service
+from cod_doc.services import link_service, project_root
 
 from ._internals import _require_question, split_code_ref
 from ._types import CodeExcerptPayload, LinkCheck, VerifyReport
@@ -199,17 +197,16 @@ def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> CodeEx
 
     ``path#L10-L20`` — этот диапазон (не длиннее ``_EXCERPT_MAX_LINES``),
     ``path#symbol`` — окрестность первого вхождения, ``path`` — голова файла.
-    ``None``, если ссылка не резолвится: причину уже показывает бейдж verify.
+    ``None``, если ссылка не резолвится: причину уже показывает бейдж verify. Файлы за
+    корнем и служебные отсекает ``resolve_code_ref``.
     """
     path, fragment = split_code_ref(to_ref)
     ok, matched, _ = link_service.resolve_code_ref(session, project_id, path, fragment)
-    root = session.execute(
-        select(ProjectModel.root_path).where(ProjectModel.row_id == project_id)
-    ).scalar_one_or_none()
-    if not ok or matched is None or not root:
+    root = project_root.of(session, project_id)
+    if not ok or matched is None or root is None:
         return None
     try:
-        lines = (Path(root) / matched).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = (root / matched).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
 

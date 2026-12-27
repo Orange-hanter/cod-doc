@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -36,6 +35,7 @@ from cod_doc.services import (
     finding_service,
     link_service,
     llm_privacy,
+    project_root,
     question_service,
     relation_service,
     revision_service,
@@ -749,12 +749,10 @@ def _code_excerpt(ctx: ReadContext, a: _CodeArgs) -> _Draft:
     if not ok or matched is None:
         raise LookupError(ref)
     _gate_path(ctx, matched)
-    root = ctx.session.scalar(
-        select(ProjectModel.root_path).where(ProjectModel.row_id == ctx.project_id)
-    )
-    if not root:
+    root = project_root.of(ctx.session, ctx.project_id)
+    if root is None:
         raise LookupError(ref)
-    root_dir = Path(root).resolve()
+    root_dir = root.resolve()
     try:  # symlink не должен выводить за корень или к закрытому файлу
         real = (root_dir / matched).resolve().relative_to(root_dir)
     except ValueError:
