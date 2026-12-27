@@ -350,10 +350,11 @@ def test_releases_are_points_and_a_table(client: TestClient) -> None:
     assert "<b>x" not in html
 
     # Синк пишет строку мимо release_service: чужая схема в ссылку не попадает.
-    factory, engine = _factory()
-    with transactional(factory) as session:
-        session.execute(update(ReleaseModel).values(url="javascript:alert(1)"))
-    engine.dispose()
-    html = client.get(f"/p/{SLUG}/roadmap").text
-    assert _timeline(html)["releases"][0]["u"] is None
-    assert "javascript:" not in html
+    for url in ("javascript:alert(1)", "http://["):
+        factory, engine = _factory()
+        with transactional(factory) as session:
+            session.execute(update(ReleaseModel).values(url=url))
+        engine.dispose()
+        html = client.get(f"/p/{SLUG}/roadmap").text
+        assert _timeline(html)["releases"][0]["u"] is None
+        assert f'href="{url}' not in html

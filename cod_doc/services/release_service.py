@@ -17,6 +17,7 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, TypedDict
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
@@ -49,6 +50,15 @@ _URL: Final = re.compile(r"https?://\S+")
 _CONTENT_KINDS: Final = (RefKind.TASK, RefKind.STORY)
 #: Часы машины, что записывает релиз, могут спешить.
 _CLOCK_SKEW: Final = timedelta(minutes=5)
+
+
+def _is_url(value: str) -> bool:
+    if not _URL.fullmatch(value):
+        return False
+    try:
+        return bool(urlsplit(value).hostname)
+    except ValueError:  # `http://[` — страница потом не разберёт
+        return False
 
 
 class ReleaseError(ValueError):
@@ -205,7 +215,7 @@ def record(
     at = _utc(released_at)
     if at > (now or datetime.now(UTC)) + _CLOCK_SKEW:
         raise ReleaseError(f"дата выкатки {at.isoformat()} в будущем: релиз — то, что уже выкатили")
-    if url and not _URL.fullmatch(url):
+    if url and not _is_url(url):
         raise ReleaseError(f"url {url!r}: нужен http(s)://… без пробелов")
     wanted = None if ships is None else _contents(session, project_id, ships)
 

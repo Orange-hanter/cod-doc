@@ -137,3 +137,9 @@ def test_delete_drops_contents_but_not_the_task(w: W) -> None:
     assert relation_service.relations(w.s, project_id=w.pid, ref="task:ADO-001") == []
     with pytest.raises(ReleaseNotFoundError):
         release_service.delete(w.s, project_id=w.pid, version="v1.2.0", author="t")
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "http://[", "https://a b"])
+def test_bad_url_is_refused(w: W, url: str) -> None:
+    with pytest.raises(ReleaseError, match="url"):
+        _record(w, url=url)
