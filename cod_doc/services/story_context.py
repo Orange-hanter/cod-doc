@@ -12,6 +12,8 @@
   (тип отношения заводит COR-015; до него таких рёбер нет);
 - ``question:<about|blocks|addressed_by>:<ref>`` — вопрос стоит на истории, её критерии
   или задаче; ``addressed_by`` — задача выполняет ответ.
+- ``design:<тип>`` — макет истории, ``design:designed_in:criterion:<ref>`` — её критерия
+  (COR-009).
 
 Открытая задача называет незакрытые задачи, которых ждёт (``blocked_by``), а на L2 несёт
 описание и критерии приёмки (``open_task_texts``, COR-053).
@@ -89,6 +91,14 @@ class QuestionEntry(TypedDict):
     priority: str
     resolution: str | None
     resolved_by_adr: str | None
+
+
+class DesignEntry(TypedDict):
+    ref: str
+    title: str | None
+    why: str
+    resolved: bool
+    note: str | None
 
 
 class OpenQuestionHint(TypedDict):
@@ -263,6 +273,35 @@ def story_tasks(
             "blocked_by": blockers.get(card["task_id"], []),
         }
         for card in ordered
+    ]
+
+
+def story_design(
+    story_id: str,
+    views: Iterable[relation_service.RelationView],
+    criteria: Mapping[int, Iterable[relation_service.RelationView]],
+) -> list[DesignEntry]:
+    """Макеты истории, затем её критериев по порядку; ``criteria`` — связи по позиции.
+
+    Один узел у истории и у критерия — две записи: ``why`` говорит, что именно он рисует.
+    ``note`` связи — единственное описание макета: имени узла cod-doc не знает.
+    """
+    sources = [("", v) for v in views]
+    sources += [
+        (f":criterion:{story_id}#{position}", v)
+        for position, found in sorted(criteria.items())
+        for v in found
+    ]
+    return [
+        {
+            "ref": v.other_ref,
+            "title": v.other_title,
+            "why": f"design:{v.label}{suffix}",
+            "resolved": v.resolved,
+            "note": v.note,
+        }
+        for suffix, v in sources
+        if v.other and v.other.kind is RefKind.DESIGN
     ]
 
 

@@ -328,7 +328,7 @@ def _echo_context(payload: ContextPayload) -> None:
             if blockers := cast("list[dict[str, str]]", e.get("blocked_by") or []):
                 waits = ", ".join(f"{b['task_id']} ({b['status']})" for b in blockers)
                 click.echo(f"    ждёт: {waits}")
-            for key in ("excerpt", "resolution", "description", "acceptance"):
+            for key in ("note", "excerpt", "resolution", "description", "acceptance"):
                 if body := e.get(key):
                     click.echo(f"    {key}: {str(body)[:_CTX_GET_VALUE_CHARS]}")
             if e.get("texts_truncated"):

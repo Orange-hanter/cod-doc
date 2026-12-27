@@ -158,8 +158,41 @@ def test_question_l1_has_options_and_relations(seeded: tuple[Session, int]) -> N
     assert _refs(out["related"]["tasks"]) == {"task:T-001": "blocks"}
 
 
+def test_story_gives_its_own_and_criteria_designs(seeded: tuple[Session, int]) -> None:
+    """COR-009: макет истории раньше макетов критериев, ``note`` видна."""
+    session, pid = seeded
+    _relate(session, pid, "criterion:US-001#1", "designed_in", "design:design/x.pen#n2")
+    relation_service.relate(
+        session,
+        project_id=pid,
+        from_ref="story:US-001",
+        type="designed_in",
+        to_ref="design:design/x.pen#n1",
+        note="Пустая корзина",
+        author=AUTHOR,
+    )
+    out = context_service.context_get(session, pid, "story", "US-001")
+    assert out["related"]["design"] == [
+        {
+            "ref": "design:design/x.pen#n1",
+            "title": None,
+            "why": "design:designed_in",
+            "resolved": True,
+            "note": "Пустая корзина",
+        },
+        {
+            "ref": "design:design/x.pen#n2",
+            "title": None,
+            "why": "design:designed_in:criterion:US-001#1",
+            "resolved": True,
+            "note": None,
+        },
+    ]
+    assert [c["scenarios"] for c in out["core"]["criteria"]] == [[], []]
+
+
 def test_design_edges_have_their_own_slot(seeded: tuple[Session, int]) -> None:
-    """COR-008: у истории тип проектный, встроенный ``designed_in`` заводит COR-009."""
+    """COR-008: своё место есть и у проектного типа, и у ``about`` вопроса."""
     session, pid = seeded
     relation_service.define_type(
         session,
@@ -173,7 +206,7 @@ def test_design_edges_have_their_own_slot(seeded: tuple[Session, int]) -> None:
     _relate(session, pid, "question:Q-001", "about", "design:design/x.pen#n1")
     _relate(session, pid, "question:Q-001", "about", "code:a.py::f")
     story = context_service.context_get(session, pid, "story", "US-001")["related"]
-    assert _refs(story["design"]) == {"design:design/x.pen#n1": "drawn_in"}
+    assert _refs(story["design"]) == {"design:design/x.pen#n1": "design:drawn_in"}
     assert story["code"] == []
     question = context_service.context_get(session, pid, "question", "Q-001")["related"]
     assert _refs(question["design"]) == {"design:design/x.pen#n1": "about"}

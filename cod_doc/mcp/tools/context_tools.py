@@ -789,6 +789,8 @@ def register(mcp: FastMCP) -> None:
         ``related.questions`` — открытые и решённые (``resolution``) вопросы на
         историю, её критерии и задачи. ``why`` —
         ``task:implemented_by``, ``question:about:task:<id>``.
+        ``related.design`` — макеты истории (``why`` — ``design:designed_in``) и её
+        критериев (``design:designed_in:criterion:<ref>``) с ``note`` связи.
 
         story L2: ``related.adrs`` (``why`` — ``adr:via_task:<id>``), ``related.commits``
         (``commit:<id>``, последние 20, свежие первыми) и документы задач в
