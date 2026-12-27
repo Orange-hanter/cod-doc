@@ -241,3 +241,25 @@ def test_document_without_a_file_is_not_closed_by_path_rules(
         )
 
     assert _names(sent) == {"open"}
+
+
+def test_document_behind_a_symlink_follows_the_rule_of_its_target(
+    root: Path, sent: list[str], factory: sessionmaker[Session]
+) -> None:
+    """Документ импортирован по ссылке, а правило стоит на настоящем файле."""
+    (root / "private").mkdir()
+    (root / "docs" / "open.md").rename(root / "private" / "real.md")
+    (root / "docs" / "open.md").symlink_to(root / "private" / "real.md")
+    _reindex()
+    sent.clear()
+
+    with transactional(factory) as session:
+        section, pid = _section(session, "docs/open"), _pid(session)
+        semantic.suggest_for_section(session, section, Config.load(), project_id=pid)
+        assert _names(sent) == {"open"}
+        sent.clear()
+        with (root / ".cod-doc" / "llm-ignore").open("a", encoding="utf-8") as rules:
+            rules.write("private/\n")
+        semantic.suggest_for_section(session, section, Config.load(), project_id=pid)
+
+    assert sent == []

@@ -252,7 +252,7 @@ def suggest_for_section(
     # Текст секции уходит эмбеддеру: закрытый документ не идёт, секреты — под маской,
     # и маска до обрезки (DEBT-103).
     policy = doc_privacy.policy_for(session, project_id, config)
-    if doc_privacy.embed_refusal(doc, policy):
+    if doc_privacy.embed_refusal(session, doc, policy):
         return []
     query = llm_privacy.mask(policy, sec.body).text[:_QUERY_CHARS]
 
