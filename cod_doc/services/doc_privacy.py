@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import Sensitivity
 from cod_doc.infra.models import DocumentModel, ProjectModel
-from cod_doc.services import llm_privacy, project_root
+from cod_doc.services import import_service, llm_privacy, project_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -80,14 +80,7 @@ def file_gate(
     иначе restricted-документ, снятый с чтения из БД, уходил бы текстом с диска.
     Символьная ссылка закрыта, если закрыт хотя бы один её конец или она ведёт за корень.
     """
-    documents: dict[str, DocRefusal] = {}
-    for path, key, label in session.execute(
-        select(DocumentModel.path, DocumentModel.doc_key, DocumentModel.sensitivity).where(
-            DocumentModel.project_id == project_id
-        )
-    ):
-        if why := refusal(key, label, policy):
-            documents[path.lstrip("/")] = why
+    files = import_service.ProjectFiles(session, project_id, root)
 
     def _refusal(file: Path) -> DocRefusal | None:
         target = file.resolve()
@@ -96,7 +89,11 @@ def file_gate(
         for name in sorted({p.relative_to(root).as_posix() for p in (file, target)}):
             if llm_privacy.is_path_ignored(policy, name):
                 return "llm-ignore"
-            if why := documents.get(name):
+            # Документ узнаётся так же, как при импорте: у старых ключей нет `docs/`.
+            # Файл ещё не импортирован — правило `doc:` сверяется с его будущим ключом.
+            doc = files.match(name)
+            key = doc.doc_key if doc is not None else import_service.doc_key_for_path(name)
+            if why := refusal(key, doc.sensitivity if doc else Sensitivity.INTERNAL, policy):
                 return why
         return None
 
