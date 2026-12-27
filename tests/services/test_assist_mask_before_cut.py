@@ -127,6 +127,8 @@ def test_revision_diff_is_masked_before_the_cut(seeded) -> None:  # noqa: F811
 
     for budget in (1500, 1504, 1508):  # предел сдвигается, секрет под ним меняется
         _clean(_packet(s, pid, f"revision:{head}", budget=budget))
+    # 33 тыс. символов диффа под маской — около 16 тыс.: в предел 20 тыс. он входит целиком
+    assert "дифф:" in lc.render(_packet(s, pid, f"revision:{head}", budget=10_000))
 
 
 def test_master_excerpt_is_masked_before_the_cut(seeded, tmp_path: Path) -> None:  # noqa: F811

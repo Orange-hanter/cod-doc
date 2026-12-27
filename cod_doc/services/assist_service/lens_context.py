@@ -1004,7 +1004,7 @@ def _revision_text(
     gone = "вид без публичного ключа" if owner is None else ""
     if owner is None and rev.entity_kind.value in {k.value for k in RefKind}:
         gone = "сущность удалена"
-    diff = revision_service.diff_text(rev.diff)
+    diff = llm_privacy.mask(policy, revision_service.diff_text(rev.diff)).text
     room = int(budget.tokens * REVISION_DIFF_SHARE) * _CHARS_PER_TOKEN
     head = render_fields(
         {
@@ -1020,7 +1020,7 @@ def _revision_text(
         }
     )
     note = " (обрезано: целиком — revision_get)" if len(diff) > room else ""
-    return f"{head}\nдифф{note}:\n{llm_privacy.cut(policy, diff, room)}"
+    return f"{head}\nдифф{note}:\n{diff[:room]}"
 
 
 def _revision_cands(
