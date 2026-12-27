@@ -6,7 +6,8 @@
   (``metrics_service.status_transitions``). Не ``created → completed_at``: та
   полоса мерит ожидание в очереди (на живой БД cod-doc 2026-12-27 медиана 27 ч
   против 0,7 ч работы);
-- **прогноз** — ``roadmap_service``: p50/p85 и место в очереди.
+- **прогноз** — ``roadmap_service``: p50/p85 и место в очереди;
+- **релизы** — ``release_service``: что и когда выкатили.
 
 Если задачу закрыли без записанного начала (старше журнала, или ``complete`` сам
 сделал checkout), отрезок не выдумывается: ``work`` пуст, есть ``completed_at``.
@@ -24,8 +25,9 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import TaskStatus, canonical_task_status
 from cod_doc.infra.models import PlanModel, PlanSectionModel, TaskModel
-from cod_doc.services import metrics_service, roadmap_service
+from cod_doc.services import metrics_service, release_service, roadmap_service
 from cod_doc.services.plan_service import PlanNotFoundError
+from cod_doc.services.release_service import ReleasePayload  # noqa: TC001 — FastMCP читает TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,6 +93,8 @@ class TimelinePayload(TypedDict):
     meaning: str
     now: str
     plans: list[TimelinePlanPayload]
+    #: Выкаченные версии проекта, от последней к первой; ``plan_scope`` их не сужает.
+    releases: list[ReleasePayload]
     warnings: list[str]
     #: Цикл в графе зависимостей: очереди и прогноза нет, есть только факт.
     cycle: str | None
@@ -267,6 +271,7 @@ def build(
         "meaning": MEANING,
         "now": now.isoformat(),
         "plans": plans,
+        "releases": release_service.list_for_project(session, project_id),
         "warnings": [str(w) for w in roadmap.forecast.warnings] if roadmap else [],
         "cycle": cycle,
     }

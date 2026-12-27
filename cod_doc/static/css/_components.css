@@ -1249,6 +1249,7 @@ a.nav-card-title:hover { color: var(--accent); }
 .plans-table { min-width: 880px; }        /* scope + принцип прозой + прогресс-бар 100px */
 .roadmap-table { min-width: 960px; }      /* задача прозой + план + две даты + отметки */
 .timeline-table { min-width: 760px; }     /* название + пять коротких колонок чисел и дат */
+.releases-table { min-width: 620px; }     /* версия + дата + прозой + состав */
 .tasks-legacy-table { min-width: 700px; }
 .section-tasks { min-width: 680px; }
 /* Живёт в узком треке `.overview-block` (auto-fit от 340px), поэтому порог
@@ -4116,6 +4117,9 @@ main:has(> .back-bar) .sections-nav {
 .tl-today { stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
 .tl-today-pill { fill: var(--fg); }
 .tl-card svg .tl-today-text { fill: var(--bg); }
+.tl-release { fill: var(--fg); stroke: var(--bg); stroke-width: 2; }
+.tl-hit:hover > .tl-release { fill: var(--accent); }
+.tl-card svg .tl-release-count { fill: var(--bg); pointer-events: none; }
 .tl-row-bg { fill: var(--bg); }
 .tl-row:hover > .tl-row-bg { fill: var(--bg-soft); }
 .tl-meter { fill: var(--border); }
@@ -4131,6 +4135,7 @@ main:has(> .back-bar) .sections-nav {
 .tl-legend { display: flex; flex-wrap: wrap; gap: 5px 20px; padding: 10px 16px 12px; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--muted); border-top: 1px solid var(--border); }
 .tl-legend span { display: inline-flex; gap: 7px; align-items: center; }
 .tl-key { width: 26px; height: 10px; border-radius: 4px; }
+.tl-key-release { width: 10px; border-radius: 50%; background: var(--fg); }
 .tl-key-fact { background: var(--accent); }
 .tl-key-closing { width: 5px; border: 1.5px solid var(--accent); }
 .tl-key-link { height: 2px; background: var(--tl-between); }

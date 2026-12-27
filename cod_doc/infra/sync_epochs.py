@@ -92,6 +92,8 @@ MIGRATIONS: Mapping[str, bool] = MappingProxyType(
         "0067_queue_rank": True,
         # scenario.confirmed_*, scenario_run, scenario_run_result — authored (COR-046).
         "0068_scenario_runs": True,
+        # release — новая authored-таблица (COR-054).
+        "0069_release": True,
     }
 )
 

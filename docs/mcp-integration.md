@@ -17,7 +17,7 @@ cod-doc предоставляет 4 слоя доступа:
 | **MCP** | **LLM-клиенты** | **Copilot, Claude, агенты** |
 
 MCP (Model Context Protocol) — стандартный протокол для подключения LLM
-к внешним инструментам. cod-doc реализует MCP server с **234 инструментами**
+к внешним инструментам. cod-doc реализует MCP server с **237 инструментами**
 (точная цифра валидируется тестом `tests/test_mcp_integration_doc.py`),
 сгруппированных в 4 профиля.
 
@@ -87,8 +87,8 @@ coding-агента.
 ```bash
 cod-doc-mcp                              # agent (default) — 12 curator tools
 cod-doc-mcp --profile minimal            # 21 cold-start tools
-cod-doc-mcp --profile standard           # 230 CRUD tools (без legacy)
-cod-doc-mcp --profile full               # все 234 (включая legacy)
+cod-doc-mcp --profile standard           # 233 CRUD tools (без legacy)
+cod-doc-mcp --profile full               # все 237 (включая legacy)
 COD_DOC_PROFILE=full cod-doc-mcp         # через env
 # CLI equivalent (ADO-079): same catalog filter
 cod-doc mcp --profile standard
@@ -143,7 +143,7 @@ cod-doc mcp --profile standard
 
 | Демон | Адрес | Профиль | Тулов |
 |---|---|---|---|
-| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 230 |
+| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 233 |
 | `com.cod-doc.mcp-agent` | `http://127.0.0.1:8802/mcp` | `agent` | 12 |
 
 Установка, апгрейд и управление — `deploy/launchd/cod-doc-services.sh`
@@ -389,6 +389,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 | **plan.\*** | 16 | Планы исполнения и графы зависимостей. **Breaking (ADO-199, RFC 26 §3.3):** дефолтный слаг секции в `plan_create`/`plan_section_create` — `plan_section_slug` (`{LETTER}-{Kebab}`, напр. `F-Structure-protocol-RFC-24`), а не заголовок целиком; явный слаг вне конвенции, буква вне `^[A-Z]{1,2}$`, отрицательная позиция и управляющие символы в заголовке отклоняются. HTML-сущности в заголовке (`&amp;`) — не ошибка, а `warnings` в ответе. Уже лежащие в БД слаги вне конвенции читаются как прежде | `plan_create`, `plan_move`, `plan_freeze`, `plan_section_create`, `plan_section_update`, `plan_section_move`, `plan_section_delete`, `plan_list`, `plan_sections_list`, `plan_ready`, `plan_progress`, `plan_critical_path`, `plan_forward_chain`, `plan_reverse_chain`, `plan_audit`, `plan_export` |
 | **story.\*** | 21 | User stories + acceptance criteria + секции. Состояния (COR-033): `draft` → `ready` → `in_progress` → `in_review` → `accepted` → `delivered`, в стороне `deferred`; `accepted` — «человек принял результат»: через MCP не ставится ни с каким `author`, только на странице истории или в CLI, «согласована, можно брать» — `ready` | `story_create`, `story_list`, `story_get`, `story_link`, `story_add_criterion`, `story_update_criterion`, `story_remove_criterion`, `story_supersede_criterion`, `story_set_criterion_met`, `story_update_status`, `story_coverage`, `story_section_create`, `story_section_list`, `story_section_update`, `story_section_merge`, `story_section_delete`, `story_set_section`, `story_tag_set`, `story_set_personas`, `story_persona_normalize`, `story_persona_apply` |
 | **persona.\* (RFC 42 §3.4)** | 6 | Справочник ролей историй: исполнители (`acted_by`) и адресаты (`concerns`). Роль адресуется ключом, названием или алиасом; `persona_merge` переносит рёбра и имена `src` на `dst`, `persona_delete` — только роль без рёбер. `story_create`/`story_set_personas` принимают `acted_by`/`concerns`; неизвестная роль — ошибка с подсказками, роли заодно с историей не создаются. Только профили standard/full; `persona_list`/`persona_get` доступны reader'у | `persona_list`, `persona_get`, `persona_create`, `persona_update`, `persona_merge`, `persona_delete` |
+| **release.\* (RFC 43 §8.5)** | 3 | Выкаченные версии: версия, дата выкатки, состав. Релиз — факт, плановой даты у него нет; повторная запись той же версии обновляет её (`1.12.0` и `v1.12.0` — один релиз). Состав — рёбра `ships` к задачам и историям, со стороны задачи виден в `relations` как `shipped_in`. Только профили standard/full; `release_list` доступен reader'у | `release_list`, `release_record`, `release_delete` |
 | **link.\*** | 4 | Гибридные ссылки между документами | `link_list`, `link_sync`, `link_verify`, `link_suggest_for_section` |
 | **revision.\*** | 4 | История изменений сущностей. `revision_list` без `kind`/`ref` отдаёт проектную ленту (фильтры `since`/`author`/`entity_kind`); `revision_summary` — агрегат ленты по `day`/`entity_kind`/`author` за период одним вызовом (ADO-228) | `revision_list`, `revision_get`, `revision_revert`, `revision_summary` |
 | **run.\*** | 1 | Инспекция прогонов встроенного оркестратора (ADR-012) | `run_get` |
@@ -417,7 +418,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 | **roadmap.\* / timeline.\* (RFC 36)** | 2 | Дорожная карта: порядок работ всего проекта (в работе → место в очереди работ → секция → приоритет, блокер подтягивается к задаче, которую держит, в том числе из другого плана) и прогноз по недельной пропускной способности — вилка p50/p85 «когда очередь дойдёт до задачи», **не срок**. Ничего не пишет; цикл в графе — `ValueError` с циклами. Чьё место несёт задачу — `queue_item` строки. Порядок меняют `queue_move` и `plan_move`; в нём же готовую работу берут `task_next_ready` и `agent_pick`, и цикл их не останавливает — блокеры тогда не подтягиваются. `timeline_get` (COR-055) — факт рядом с прогнозом: по планам, а с `plan_scope` и по задачам — отрезки в статусе `in_progress` из журнала событий, закрытие, p50/p85; у цикла в графе есть факт и нет прогноза. Только профили standard/full | `roadmap_get`, `timeline_get` |
 | **queue.\* (COR-033)** | 2 | Единая очередь работ: истории (`ready`/`in_progress`/`in_review`), планы RFC с открытыми задачами и задачи поддержки (план `stream`, без истории) в одном порядке. `queue_list` отдаёт места и `transfer_hints` — задачи, которых ждёт история, стоящая раньше владельца; `queue_move` ставит место `before`/`after` другого (`story:US-014`) или на `position`: одна ревизия, событие `queue.moved`. Только профили standard/full; `queue_list` доступен reader'у | `queue_list`, `queue_move` |
 | **flow.\* (RFC 33)** | 1 | Метрики потока: `flow_metrics_rebuild` пересчитывает `task_metrics` закрытых задач — время в `in_progress` и `blocked` — из журнала переходов `activity_event` (FLW-003); дубли `task.status_changed` без `old_status` игнорируются, задачи старше журнала остаются без длительностей. Идемпотентно, `dry_run`; одно событие `metrics.rebuilt`. Только профили standard/full | `flow_metrics_rebuild` |
-| **ИТОГО** | **234** | | |
+| **ИТОГО** | **237** | | |
 
 Legacy-семейство дублирует часть DB-поверхности (например `add_task` ↔
 `task_create`, `list_tasks` ↔ `task_list`) и помечено `DEPRECATED` в

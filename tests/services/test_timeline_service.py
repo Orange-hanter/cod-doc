@@ -13,7 +13,7 @@ import pytest
 
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel
-from cod_doc.services import timeline_service
+from cod_doc.services import release_service, timeline_service
 from cod_doc.services.plan_service import PlanNotFoundError
 from tests.services.test_roadmap_service import _Seed
 
@@ -220,3 +220,18 @@ def test_cycle_leaves_the_facts(sf: sessionmaker[Session]) -> None:
     assert payload["cycle"] is not None and "A-1" in payload["cycle"]
     assert _tasks(payload)["DONE"]["completed_at"] == T0.isoformat()
     assert _tasks(payload)["A-1"]["p50"] is None
+
+
+def test_releases_come_with_the_facts_for_any_plan(sf: sessionmaker[Session]) -> None:
+    """COR-054: точки релизов — у проекта, выбор плана их не сужает."""
+    with transactional(sf) as s:
+        seed = _Seed(s)
+        seed.plan("p", "A")
+        for version, at in (("v1.0.0", T0), ("v1.1.0", T0 + 5 * HOUR)):
+            release_service.record(
+                s, project_id=seed.project_id, version=version, released_at=at, author="t"
+            )
+        whole = _build(s, seed)
+        only = _build(s, seed, plan_scope="p")
+    assert [r["version"] for r in whole["releases"]] == ["v1.1.0", "v1.0.0"]
+    assert only["releases"] == whole["releases"]

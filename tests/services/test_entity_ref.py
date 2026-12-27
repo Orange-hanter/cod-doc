@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -29,6 +30,7 @@ from cod_doc.infra.models import (
     PlanModel,
     PlanSectionModel,
     ProjectModel,
+    ReleaseModel,
     ScenarioModel,
     SectionModel,
     StoryAcceptanceModel,
@@ -138,6 +140,12 @@ def _seed(session: Session, project_id: ProjectId) -> dict[RefKind, str]:
             PersonaModel(
                 project_id=project_id, key="head-chef", title="Шеф-повар", kind="human", uid=_uid()
             ),
+            ReleaseModel(
+                project_id=project_id,
+                version="v1.0.0",
+                released_at=datetime(2026, 12, 1, tzinfo=UTC),
+                uid=_uid(),
+            ),
         ]
     )
     session.flush()
@@ -155,6 +163,7 @@ def _seed(session: Session, project_id: ProjectId) -> dict[RefKind, str]:
         RefKind.FINDING: "f-1",
         RefKind.MODULE: "core",
         RefKind.PERSONA: "head-chef",
+        RefKind.RELEASE: "v1.0.0",
     }
 
 
@@ -212,6 +221,7 @@ def test_entity_kinds_did_not_get_design() -> None:
         "finding",
         "module",
         "persona",
+        "release",
     } == ENTITY_KINDS
 
 

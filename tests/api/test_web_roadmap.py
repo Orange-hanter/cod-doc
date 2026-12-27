@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from cod_doc.cli import main
 from cod_doc.config import Config
@@ -26,6 +26,7 @@ from cod_doc.infra.models import (
     DependencyModel,
     PlanModel,
     PlanSectionModel,
+    ReleaseModel,
     TaskModel,
 )
 
@@ -326,3 +327,35 @@ def test_duration_source_is_shown_per_task(client: TestClient) -> None:
     assert "Вес, чел·ч" not in plain  # очередь в задачах — источник у всех один
     assert "6.0 · оценка" in weighted
     assert "средняя по проекту" in weighted  # остальные
+
+
+def test_releases_are_points_and_a_table(client: TestClient) -> None:
+    """COR-054: релиз — точка на шкале и строка таблицы со ссылкой на описание."""
+    _seed(closed_weeks=2)
+    assert "releases-table" not in client.get(f"/p/{SLUG}/roadmap").text
+    record = ["release", "record", "-p", SLUG, "--url", "https://example.com/v1"]
+    _cli([*record, "v1.0.0", "--at", "2026-01-05T10:00:00", "--ships", "DN-0", "--summary", "<b>x"])
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    at = int(datetime(2026, 1, 5, 10, tzinfo=UTC).timestamp())
+    assert _timeline(html)["releases"] == [
+        {
+            "v": "v1.0.0",
+            "at": at,
+            "day": "2026-01-05",
+            "t": "<b>x",
+            "u": "https://example.com/v1",
+            "n": ["DN-0"],
+        }
+    ]
+    assert 'href="https://example.com/v1"' in html
+    assert "<b>x" not in html
+
+    # Синк пишет строку мимо release_service: чужая схема в ссылку не попадает.
+    for url in ("javascript:alert(1)", "http://["):
+        factory, engine = _factory()
+        with transactional(factory) as session:
+            session.execute(update(ReleaseModel).values(url=url))
+        engine.dispose()
+        html = client.get(f"/p/{SLUG}/roadmap").text
+        assert _timeline(html)["releases"][0]["u"] is None
+        assert f'href="{url}' not in html

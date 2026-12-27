@@ -43,6 +43,7 @@ from cod_doc.mcp.tools import (
     question_tools,
     queue_tools,
     relation_tools,
+    release_tools,
     repair_tools,
     revision_tools,
     roadmap_tools,
@@ -90,6 +91,8 @@ for _module in (
     story_verification_tools,
     # RFC 42 §3.4 / PER-005 persona_* (справочник ролей историй)
     persona_tools,
+    # RFC 43 §8.5 / COR-054 release_* (что и когда выкатили)
+    release_tools,
     link_tools,
     revision_tools,
     # COD-033 context.get

@@ -25,6 +25,7 @@ class RefKind(StrEnum):
     FINDING = "finding"
     MODULE = "module"
     PERSONA = "persona"
+    RELEASE = "release"
     CODE = "code"
     URL = "url"
     DESIGN = "design"
@@ -51,6 +52,7 @@ KEY_EXAMPLES: dict[RefKind, str] = {
     RefKind.FINDING: "3f2b8c1e-0000-4000-8000-000000000000",
     RefKind.MODULE: "core",
     RefKind.PERSONA: "head-chef",
+    RefKind.RELEASE: "v1.12.0",
     RefKind.CODE: "cod_doc/services/task_service.py::complete",
     RefKind.URL: "https://example.com/spec",
     RefKind.DESIGN: "design/Orakul.pen#frm_8KQ2",

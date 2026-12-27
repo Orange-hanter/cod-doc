@@ -806,3 +806,28 @@ def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
         session.flush()
         kinds = set(session.scalars(select(ActivityEventModel.kind)))
     assert {"persona.created", "persona.updated", "persona.merged", "persona.deleted"} <= kinds
+
+
+def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
+    """COR-054: запись, правка и удаление релиза оставляют событие."""
+    from datetime import UTC, datetime
+
+    from cod_doc.services import release_service as rs
+    from tests.services.test_relation_service import W
+
+    at = datetime(2026, 12, 1, tzinfo=UTC)
+    with make_session_factory(engine_with_schema)() as session:
+        w = W(session, tmp_path)
+        for summary in ("a", "b"):
+            rs.record(
+                session,
+                project_id=w.pid,
+                version="v1",
+                released_at=at,
+                summary=summary,
+                author="t",
+            )
+        rs.delete(session, project_id=w.pid, version="v1", author="t")
+        session.flush()
+        kinds = set(session.scalars(select(ActivityEventModel.kind)))
+    assert {"release.recorded", "release.updated", "release.deleted"} <= kinds

@@ -409,6 +409,7 @@ _cod-doc() {
         (queue)      _cod_doc_queue && ret=0 ;;
         (reindex)    _cod_doc_reindex && ret=0 ;;
         (rel)        _cod_doc_rel && ret=0 ;;
+        (release)    _cod_doc_release && ret=0 ;;
         (remote)     _cod_doc_remote && ret=0 ;;
         (revision)   _cod_doc_revision && ret=0 ;;
         (roadmap)    _cod_doc_roadmap && ret=0 ;;
@@ -472,6 +473,7 @@ _cod-doc() {
     'queue:Очередь работ; истории, планы RFC и задачи поддержки в одном порядк…'
     'reindex:Rebuild repo-level indexes (files / symbols / imports).'
     'rel:Граф связей; relate/unrelate между сущностями, словарь отношений.'
+    'release:Релизы; версия, дата выкатки, состав.'
     'remote:Remotes проекта в ~/.cod-doc/config.yaml (RFC 29 §10.12).'
     'revision:Inspect and revert revision history.'
     'roadmap:Дорожная карта; порядок работ проекта и прогноз «когда очередь дойд…'
@@ -4156,6 +4158,80 @@ _cod-doc() {
     '*--ref=[Только рёбра этого источника (kind;key)]:refs' \
     '(--json)--json[Machine-readable output]' \
     '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_release] )) || _cod_doc_release() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_release_commands' \
+    '*:: :->cod_doc_release_cmd' && ret=0
+
+  case $state in
+    (cod_doc_release_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-release-$words[1]:"
+      case $words[1] in
+        (delete) _cod_doc_release_delete && ret=0 ;;
+        (list)   _cod_doc_release_list && ret=0 ;;
+        (record) _cod_doc_release_record && ret=0 ;;
+        (*)      _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_release_commands] )) || _cod_doc_release_commands() {
+  local -a cmds
+  cmds=(
+    'delete:Удалить ошибочную запись о релизе; задачи и истории остаются.'
+    'list:Релизы от последнего к первому.'
+    'record:Записать выкатку VERSION; повтор той же версии обновляет запись.'
+  )
+  _describe -t cod-doc-release-commands 'cod-doc release command' cmds
+}
+
+(( $+functions[_cod_doc_release_delete] )) || _cod_doc_release_delete() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:version' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_release_list] )) || _cod_doc_release_list() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--limit)--limit=:limit' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_release_record] )) || _cod_doc_release_record() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--at)--at=[Когда выкатили, ISO-8601 (без зоны — UTC)]:released-at' \
+    '(--summary)--summary=[Одной строкой; пустая — стереть]:summary' \
+    '(--url)--url=[Описание релиза]:url' \
+    '*--ships=[Задача или история; COR-013, story;US-064 (повторяемая)]:ships' \
+    '(--clear-ships)--clear-ships[Стереть состав]' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:version' && ret=0
   return ret
 }
 

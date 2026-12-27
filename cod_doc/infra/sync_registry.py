@@ -314,6 +314,7 @@ _PLAIN_EVENT_SCOPES = frozenset(
         "plan_section",
         "project",
         "question",
+        "release",
         "routine",
         "scenario",
         "scenario_group",
@@ -755,6 +756,8 @@ _SPECS: tuple[TableSpec, ...] = (
         rank_column=_RANK,
     ),
     TableSpec("persona", _A, natural_keys=(_name("project_id", "key"),)),
+    # --- authored: релизы (COR-054) -----------------------------------------
+    TableSpec("release", _A, natural_keys=(_name("project_id", "version"),)),
     # --- authored: сценарии -------------------------------------------------
     TableSpec(
         "scenario",
@@ -955,6 +958,7 @@ ENTITY_KIND_TABLES: Mapping[EntityKind, str] = MappingProxyType(
         EntityKind.ADR_TOPIC: "adr_topic",
         EntityKind.SCENARIO: "scenario",
         EntityKind.QUESTION: "open_question",
+        EntityKind.RELEASE: "release",
     }
 )
 
@@ -986,6 +990,7 @@ UID_REF_KIND_TABLES: Mapping[str, str] = MappingProxyType(
         "finding": "finding",
         "module": "module",
         "persona": "persona",
+        "release": "release",
     }
 )
 
@@ -1262,6 +1267,17 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "note",
                 "author",
                 "created_at",
+            }
+        ),
+        "release": frozenset(
+            {
+                "project_id",
+                "version",
+                "released_at",
+                "summary",
+                "url",
+                "created",
+                "last_updated",
             }
         ),
         "relation_type": frozenset(
