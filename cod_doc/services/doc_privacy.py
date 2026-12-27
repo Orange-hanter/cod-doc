@@ -23,7 +23,15 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.domain.ids import ProjectId
 
-__all__ = ["OPEN_SENSITIVITIES", "DocRefusal", "closed_keys", "file_gate", "policy_for", "refusal"]
+__all__ = [
+    "OPEN_SENSITIVITIES",
+    "DocRefusal",
+    "closed_keys",
+    "embed_refusal",
+    "file_gate",
+    "policy_for",
+    "refusal",
+]
 
 #: Метки, с которыми документ можно отдать модели; незнакомая — закрыта, как restricted.
 #: Перечень, а не «все, кроме restricted»: новая метка закрыта, пока её сюда не впишут.
@@ -52,6 +60,18 @@ def refusal(
     if policy is not None and llm_privacy.is_ignored(policy, f"document:{doc_key}"):
         return "llm-ignore"
     return None if sensitivity in OPEN_SENSITIVITIES else "restricted"
+
+
+def embed_refusal(doc: DocumentModel, policy: llm_privacy.PrivacyPolicy) -> DocRefusal | None:
+    """Почему текст документа не идёт эмбеддеру: ``refusal`` и правило на путь его файла.
+
+    Файл под таким правилом не индексируется (``file_gate``); без этой проверки тот же
+    текст ушёл бы эмбеддеру запросом — из базы.
+    """
+    if why := refusal(doc.doc_key, doc.sensitivity, policy):
+        return why
+    # Пустой путь — документ без файла, правила путей к нему не относятся.
+    return "llm-ignore" if doc.path and llm_privacy.is_path_ignored(policy, doc.path) else None
 
 
 def closed_keys(

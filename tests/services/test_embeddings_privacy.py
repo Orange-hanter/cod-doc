@@ -177,7 +177,9 @@ def test_reindex_without_a_project_in_the_db_sends_nothing(
     assert sent == []
 
 
-@pytest.mark.parametrize(("key", "asked"), [("open", True), ("secret", False), ("hidden", False)])
+@pytest.mark.parametrize(
+    ("key", "asked"), [("open", True), ("secret", False), ("hidden", False), ("byfile", False)]
+)
 def test_link_suggestion_query(
     root: Path, sent: list[str], factory: sessionmaker[Session], key: str, asked: bool
 ) -> None:
@@ -195,7 +197,9 @@ def test_link_suggestion_query(
     assert _OWN not in "".join(sent)
 
 
-@pytest.mark.parametrize(("key", "asked"), [("open", True), ("secret", False), ("hidden", False)])
+@pytest.mark.parametrize(
+    ("key", "asked"), [("open", True), ("secret", False), ("hidden", False), ("byfile", False)]
+)
 def test_context_search_query(
     root: Path, sent: list[str], factory: sessionmaker[Session], key: str, asked: bool
 ) -> None:
@@ -222,3 +226,18 @@ def test_agent_search_query_is_masked(root: Path, sent: list[str]) -> None:
     _executor()._tool_search_documents(f"где {_OWN} и {_WALL[:40]}")
 
     assert sent == ["где [masked:custom] и [masked:github_pat]"]
+
+
+def test_document_without_a_file_is_not_closed_by_path_rules(
+    root: Path, sent: list[str], factory: sessionmaker[Session]
+) -> None:
+    _reindex()
+    sent.clear()
+
+    with transactional(factory) as session:
+        session.execute(text("UPDATE document SET path = '' WHERE doc_key = 'docs/open'"))
+        semantic.suggest_for_section(
+            session, _section(session, "docs/open"), Config.load(), project_id=_pid(session)
+        )
+
+    assert _names(sent) == {"open"}
