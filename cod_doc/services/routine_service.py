@@ -25,6 +25,8 @@ maintenance utilities:
   ``resolved``/``broken_reason`` читает ``curator_next``
 - ``assist_sweep``   — ASI-026 (RFC 37 §12.5): закрыть простаивающие сессии ассистента,
   удалить просроченные, ужать служебные реплики; детерминирована, без LLM
+- ``forecast_snapshot`` — COR-056 (RFC 36 §3.2.6): сохранить прогноз очереди как план
+  для таймлайна; раз в неделю, находок не даёт
 
 Plus the meta-check from proposal 12:
 
@@ -612,6 +614,15 @@ def _check_assist_sweep(
     return asdict(sessions.sweep(session, project_id, cfg=cfg))
 
 
+def _check_forecast_snapshot(
+    session: Session, project_id: ProjectId, **_: object
+) -> Mapping[str, object]:
+    """COR-056: сохранить прогноз очереди — план, с которым сравнивает таймлайн."""
+    from cod_doc.services import forecast_snapshot_service
+
+    return {"taken": forecast_snapshot_service.take(session, project_id, now=datetime.now(UTC))}
+
+
 #: Проверки, которые сами ходят в сеть и пишут своими транзакциями (CLO-040):
 #: ``run_now`` фиксирует транзакцию рутины до вызова. На SQLite открытая запись
 #: рутины (строка ``routine_run``) иначе держала бы блокировку, и запись
@@ -634,6 +645,7 @@ CHECK_CATALOG: dict[str, CheckFn] = {
     "alembic_head": _check_alembic_head,
     "sync": _check_sync,
     "assist_sweep": _check_assist_sweep,
+    "forecast_snapshot": _check_forecast_snapshot,
 }
 
 

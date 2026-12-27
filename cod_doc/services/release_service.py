@@ -22,17 +22,17 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 
 from cod_doc.domain.entities import EntityKind
-from cod_doc.domain.relations import EntityRef, RefKind, RefSyntaxError, parse_ref
-from cod_doc.infra.models import RelationModel, ReleaseModel
-from cod_doc.services import activity_service, entity_events, relation_service
-from cod_doc.services.entity_ref import describe, resolve_many
+from cod_doc.domain.relations import EntityRef, RefKind
+from cod_doc.infra.models import ReleaseModel
+from cod_doc.services import activity_service, edge_set, entity_events
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
+    from cod_doc.services.entity_ref import ResolvedRef
 
 __all__ = [
     "ReleaseError",
@@ -93,69 +93,13 @@ def _find(session: Session, project_id: ProjectId, version: str) -> ReleaseModel
     ).first()
 
 
-def _contents(
-    session: Session, project_id: ProjectId, raws: Iterable[str]
-) -> dict[EntityRef, None]:
-    """Состав в порядке ввода; ``COR-013`` без вида ищется среди задач и историй."""
-    wanted: dict[str, list[EntityRef]] = {}
-    problems: list[str] = []
-    for raw in raws:
-        if ":" not in raw:
-            wanted[raw] = [EntityRef(kind, raw) for kind in _CONTENT_KINDS]
-            continue
-        try:
-            ref = parse_ref(raw)
-        except RefSyntaxError as exc:
-            problems.append(str(exc))
-            continue
-        if ref.kind in _CONTENT_KINDS:
-            wanted[raw] = [ref]
-        else:
-            problems.append(f"{raw}: в релиз входят истории и задачи")
-    hits = resolve_many(session, project_id, [ref for refs in wanted.values() for ref in refs])
-    out: dict[EntityRef, None] = {}
-    for raw, refs in wanted.items():
-        found = [ref for ref in refs if ref in hits]
-        if found:
-            out.update(dict.fromkeys(found))
-        else:
-            problems.append(f"{raw}: такой истории или задачи нет")
-    if problems:
-        raise ReleaseError("состав релиза: " + "; ".join(problems))
-    return out
-
-
-def _ships(
-    session: Session, project_id: ProjectId, uids: Sequence[str]
-) -> dict[str, list[EntityRef]]:
-    """uid релиза → его состав по ключу."""
-    rows = session.execute(
-        select(RelationModel.from_uid, RelationModel.to_kind, RelationModel.to_uid).where(
-            RelationModel.project_id == project_id,
-            RelationModel.type == _SHIPS,
-            RelationModel.from_uid.in_(uids),
-            RelationModel.to_uid.is_not(None),
-        )
-    ).all()
-    ends = {(RefKind(kind), uid) for _from, kind, uid in rows if uid is not None}
-    known = describe(session, project_id, ends)
-    out: dict[str, list[EntityRef]] = {}
-    for from_uid, _kind, uid in rows:
-        hit = known.get(uid) if uid is not None else None
-        if hit is not None:
-            out.setdefault(from_uid, []).append(EntityRef(hit.kind, hit.key))
-    for refs in out.values():
-        refs.sort(key=lambda ref: (ref.kind.value, ref.key))
-    return out
-
-
-def _payload(release: ReleaseModel, ships: Iterable[EntityRef]) -> ReleasePayload:
+def _payload(release: ReleaseModel, ships: Iterable[ResolvedRef]) -> ReleasePayload:
     return {
         "version": release.version,
         "released_at": _utc(release.released_at).isoformat(),
         "summary": release.summary,
         "url": release.url,
-        "ships": [str(ref) for ref in ships],
+        "ships": [str(edge_set.ref_of(hit)) for hit in ships],
     }
 
 
@@ -189,7 +133,7 @@ def list_for_project(
         .order_by(ReleaseModel.released_at.desc(), ReleaseModel.row_id.desc())
         .limit(limit)
     ).all()
-    ships = _ships(session, project_id, [r.uid for r in releases if r.uid])
+    ships = edge_set.read(session, project_id, _SHIPS, [r.uid for r in releases if r.uid])
     return [_payload(r, ships.get(r.uid or "", [])) for r in releases]
 
 
@@ -218,7 +162,11 @@ def record(
         raise ReleaseError(f"дата выкатки {at.isoformat()} в будущем: релиз — то, что уже выкатили")
     if url and not _is_url(url):
         raise ReleaseError(f"url {url!r}: нужен http(s)://… без пробелов")
-    wanted = None if ships is None else _contents(session, project_id, ships)
+    wanted: list[EntityRef] | None = None
+    if ships is not None:
+        wanted, problems = edge_set.parse_targets(session, project_id, ships, _CONTENT_KINDS)
+        if problems:
+            raise ReleaseError("состав релиза: " + "; ".join(problems))
 
     fields: dict[str, object] = {"released_at": at}
     fields |= {
@@ -244,46 +192,22 @@ def record(
             session.flush()
             _log(session, release, "updated", author, _json(changes))
     assert release.uid is not None
-    have = _ships(session, project_id, [release.uid]).get(release.uid, [])
     if wanted is not None:
-        _set_ships(session, release, have, wanted, author)
-        have = sorted(wanted, key=lambda ref: (ref.kind.value, ref.key))
-    return _payload(release, have)
+        edge_set.replace(
+            session,
+            project_id=project_id,
+            source=EntityRef(RefKind.RELEASE, release.version),
+            source_uid=release.uid,
+            type_name=_SHIPS,
+            wanted=wanted,
+            author=author,
+        )
+    now_ships = edge_set.read(session, project_id, _SHIPS, [release.uid])
+    return _payload(release, now_ships.get(release.uid, []))
 
 
 def _json(fields: Mapping[str, object]) -> dict[str, object]:
     return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in fields.items()}
-
-
-def _set_ships(
-    session: Session,
-    release: ReleaseModel,
-    have: Iterable[EntityRef],
-    wanted: Mapping[EntityRef, None],
-    author: str,
-) -> None:
-    """Каждое ребро пишет ревизию релиза и событие — это делает ``relation_service``."""
-    me = f"{_SCOPE}:{release.version}"
-    old = set(have)
-    for ref in old - wanted.keys():
-        relation_service.unrelate(
-            session,
-            project_id=release.project_id,
-            from_ref=me,
-            type=_SHIPS,
-            to_ref=str(ref),
-            author=author,
-        )
-    for ref in wanted:
-        if ref not in old:
-            relation_service.relate(
-                session,
-                project_id=release.project_id,
-                from_ref=me,
-                type=_SHIPS,
-                to_ref=str(ref),
-                author=author,
-            )
 
 
 def delete(session: Session, *, project_id: ProjectId, version: str, author: str) -> None:

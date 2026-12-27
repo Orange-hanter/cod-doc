@@ -31,6 +31,8 @@ from cod_doc.infra.repositories import PlanRepository, PlanSectionRepository
 from cod_doc.infra.sql_helpers import is_unique_violation
 from cod_doc.services import activity_service, entity_events
 from cod_doc.services import revision_service as rev
+from cod_doc.services.doc_events import publish
+from cod_doc.services.queue_events import QueueReordered
 from cod_doc.services.validation import (
     validate_id_prefix,
     validate_plan_section_position,
@@ -225,6 +227,7 @@ def move_plan(
             payload={"scope": plan_scope, "order": [m.scope for m in ordered]},
             summary=f"Plan {plan_scope} moved",
         )
+        publish(QueueReordered(session, project_id))
 
     repo = PlanRepository(session)
     result = []

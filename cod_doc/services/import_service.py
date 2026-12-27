@@ -922,6 +922,24 @@ class ProjectFiles:
         old = self.by_key.get(key.removeprefix("docs/"))
         return None if old is None or self.has_file(old) else old
 
+    def candidates(self, rel_path: str) -> list[DocumentModel]:
+        """Все документы, чьим файлом может быть ``rel_path``: ``match`` выбирает один.
+
+        Путь в базе не уникален, а прежние импорты заводили на файл два документа
+        (с ``docs/`` в ключе и без).
+        """
+        rel = rel_path.replace(os.sep, "/")
+        key = doc_key_for_path(rel)
+        found = [d for d in self.by_key.values() if d.path == rel]
+        for name in (key, key.removeprefix("docs/")):
+            doc = self.by_key.get(name)
+            if doc is not None and doc not in found and not self.has_file(doc):
+                found.append(doc)
+        matched = self.match(rel)
+        if matched is not None and matched not in found:
+            found.append(matched)
+        return found
+
     def key_for(self, rel_path: str) -> str:
         """Ключ, под которым файл импортируется: у известного документа — его собственный."""
         found = self.match(rel_path)

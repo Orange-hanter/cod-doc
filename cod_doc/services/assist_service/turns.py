@@ -269,7 +269,7 @@ def check_ref(session: Session, project_id: ProjectId, ref: str, cfg: Config) ->
     kind, _, key = ref.partition(":")
     if kind in ("document", "section"):
         closed = lens_context.doc_refusal(session, project_id, key.split("#", 1)[0], pol)
-        if closed in ("llm-ignore", "restricted"):
+        if closed is not None and closed != "not-found":  # любая другая причина — отказ
             raise AssistPrivacyError(ref, closed)
     elif llm_privacy.is_ignored(pol, ref):
         raise AssistPrivacyError(ref, "llm-ignore")

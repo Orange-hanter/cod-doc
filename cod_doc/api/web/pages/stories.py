@@ -39,7 +39,7 @@ from cod_doc.domain.entities import (
     Priority,
     UserStoryStatus,
 )
-from cod_doc.services import ai_generate, persona_lookup, trace_service
+from cod_doc.services import ai_generate, doc_privacy, persona_lookup, trace_service
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
 from cod_doc.services.ai_text import AIBackendError
@@ -53,12 +53,19 @@ from cod_doc.services.story_status_machine import (
 router = APIRouter()
 
 
-def _gather_master_text(slug: str) -> str:
-    """Read the project's MASTER.md as docs-source for story generation."""
-    proj = get_project(slug)
-    if proj.entry.master_path.exists():
-        return proj.entry.master_path.read_text(encoding="utf-8", errors="replace")
-    return ""
+def _gather_master_text(session: Session, project_id: ProjectId, slug: str, cfg: Config) -> str:
+    """Read the project's MASTER.md as docs-source for story generation.
+
+    Закрытый от модели MASTER.md — ``AIBackendError`` с причиной.
+    """
+    entry = get_project(slug).entry
+    if not entry.master_path.exists():
+        return ""
+    policy = doc_privacy.policy_for(session, project_id, cfg)
+    why = doc_privacy.file_gate(session, project_id, entry.root, policy)(entry.master_path)
+    if why:
+        raise AIBackendError(f"{entry.master_md} закрыт от модели ({why}).")
+    return entry.master_path.read_text(encoding="utf-8", errors="replace")
 
 
 def _last_gen_path(slug: str) -> Path:
@@ -762,10 +769,10 @@ def stories_generate(
     proj = get_project(slug)
     session, project_db_id = db
     cfg = get_config()
-    docs_text = _gather_master_text(slug)
     catalog = _persona_catalog(session, project_db_id)
 
     try:
+        docs_text = _gather_master_text(session, project_db_id, slug, cfg)
         drafts, meta = ai_generate.generate_stories(
             docs_text, cfg=cfg, intent=intent, personas=catalog
         )
@@ -1009,8 +1016,6 @@ def stories_coverage_analyze(
     """
     from cod_doc.services import doc_service as docs_svc
     from cod_doc.services.ai_text import _call_lite_raw
-    from cod_doc.services.assist_service import lens_context
-    from cod_doc.services.assist_service.privacy import policy_for
 
     proj = get_project(slug)
     session, project_db_id = db
@@ -1018,10 +1023,10 @@ def stories_coverage_analyze(
 
     # Опись уходит модели: документ под llm-ignore, restricted или с меткой, которой
     # эта версия не знает, в неё не попадает — тот же отказ, что у ассистента.
-    policy = policy_for(session, project_db_id, cfg)
+    policy = doc_privacy.policy_for(session, project_db_id, cfg)
     inventory_lines = []
     for d in docs_svc.list_for_project(session, project_db_id):
-        if lens_context.doc_refusal(session, project_db_id, d.doc_key, policy):
+        if doc_privacy.refusal(d.doc_key, d.sensitivity, policy):
             continue
         preamble = (d.preamble or "")[:120].replace("\n", " ")
         inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")

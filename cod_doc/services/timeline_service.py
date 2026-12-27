@@ -7,7 +7,10 @@
   полоса мерит ожидание в очереди (на живой БД cod-doc 2026-12-27 медиана 27 ч
   против 0,7 ч работы);
 - **прогноз** — ``roadmap_service``: p50/p85 и место в очереди;
-- **релизы** — ``release_service``: что и когда выкатили.
+- **релизы** — ``release_service``: что и когда выкатили;
+- **вехи** — ``milestone_service``, с прогнозом по задачам обязательных пунктов;
+- **план** — ``forecast_snapshot_service``: прогноз, сохранённый раньше. Сдвиг — на
+  сколько дней факт или нынешний прогноз позже плана.
 
 Если задачу закрыли без записанного начала (старше журнала, или ``complete`` сам
 сделал checkout), отрезок не выдумывается: ``work`` пуст, есть ``completed_at``.
@@ -17,7 +20,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
 
@@ -25,12 +27,22 @@ from sqlalchemy import select
 
 from cod_doc.domain.entities import TaskStatus, canonical_task_status
 from cod_doc.infra.models import PlanModel, PlanSectionModel, TaskModel
-from cod_doc.services import metrics_service, release_service, roadmap_service
+from cod_doc.services import (
+    forecast_snapshot_service,
+    metrics_service,
+    milestone_service,
+    release_service,
+    roadmap_service,
+)
+from cod_doc.services.forecast_snapshot_service import (
+    PlannedPayload,  # noqa: TC001 — FastMCP читает TypedDict
+)
+from cod_doc.services.milestone_service import MilestonePayload
 from cod_doc.services.plan_service import PlanNotFoundError
 from cod_doc.services.release_service import ReleasePayload  # noqa: TC001 — FastMCP читает TypedDict
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -41,6 +53,7 @@ __all__ = [
     "TimelinePayload",
     "TimelinePlanPayload",
     "TimelineTaskPayload",
+    "against_plan",
     "build",
     "latest_forecast",
 ]
@@ -54,7 +67,7 @@ _SECONDS_PER_HOUR: Final = 3600.0
 MEANING: Final = (
     "work = time in status in_progress, from the event journal (wall clock, idle time "
     "included); empty work on a done task = the start was not recorded. p50/p85 are a "
-    "throughput forecast, not deadlines."
+    "throughput forecast, not deadlines; planned = an earlier forecast kept to compare with."
 )
 
 
@@ -74,6 +87,9 @@ class TimelineTaskPayload(TypedDict):
     queue_from: str | None
     p50: str | None
     p85: str | None
+    #: Сохранённый прогноз (``None`` — снимка нет) и сдвиг в днях: больше нуля — позже.
+    planned: PlannedPayload | None
+    shift_days: int | None
 
 
 class TimelinePlanPayload(TypedDict):
@@ -86,7 +102,16 @@ class TimelinePlanPayload(TypedDict):
     work_hours: float
     p50: str | None
     p85: str | None
+    #: По задачам, у которых план есть: заведённые позже сдвиг не меняют.
+    planned: PlannedPayload | None
+    shift_days: int | None
     tasks: NotRequired[list[TimelineTaskPayload]]
+
+
+class TimelineMilestonePayload(MilestonePayload):
+    #: Прогноз последнего обязательного пункта; ``None`` — достигнута или без даты.
+    p50: str | None
+    p85: str | None
 
 
 class TimelinePayload(TypedDict):
@@ -95,6 +120,8 @@ class TimelinePayload(TypedDict):
     plans: list[TimelinePlanPayload]
     #: Выкаченные версии проекта, от последней к первой; ``plan_scope`` их не сужает.
     releases: list[ReleasePayload]
+    #: Вехи проекта, по горизонтам; ``plan_scope`` их не сужает.
+    milestones: list[TimelineMilestonePayload]
     warnings: list[str]
     #: Цикл в графе зависимостей: очереди и прогноза нет, есть только факт.
     cycle: str | None
@@ -138,35 +165,6 @@ def _spans(
     return out
 
 
-@dataclass(frozen=True, slots=True)
-class _Place:
-    """Место открытой задачи в очереди и её прогноз; без даты — обе ``None``."""
-
-    position: int
-    queue_from: date | None
-    p50: date | None
-    p85: date | None
-
-
-#: Задача вне очереди: закрыта, или очередь не построилась.
-_NOWHERE: Final = _Place(position=-1, queue_from=None, p50=None, p85=None)
-
-
-def _places(roadmap: Roadmap | None) -> dict[str, _Place]:
-    """Очередь доходит до задачи тогда, когда закрыта предыдущая."""
-    if roadmap is None:
-        return {}
-    out: dict[str, _Place] = {}
-    reached = roadmap.forecast.asof
-    dates = {row.task_id: row for row in roadmap.forecast.rows}
-    for row in roadmap.queue.rows:
-        when = dates[row.task_id]
-        begins = reached if when.p50 is not None else None
-        out[row.task_id] = _Place(row.position, begins, when.p50, when.p85)
-        reached = when.p50 or reached
-    return out
-
-
 def _iso(value: date | None) -> str | None:
     return value.isoformat() if value is not None else None
 
@@ -197,7 +195,7 @@ def build(
             )
         except roadmap_service.RoadmapCycleError as exc:
             cycle = str(exc)
-    places = _places(roadmap)
+    places = roadmap_service.places(roadmap) if roadmap else {}
     hidden = {TaskStatus.CANCELLED.value} | (
         set() if include_backlog else {TaskStatus.BACKLOG.value}
     )
@@ -229,6 +227,7 @@ def build(
     journal = metrics_service.status_transitions(
         session, project_id, task_ids=None if plan_scope is None else [r[0] for r in rows]
     )
+    snapshots = forecast_snapshot_service.load(session, project_id)
     grouped: dict[str, list[tuple[tuple[int, float, str], TimelineTaskPayload]]] = {}
     for task_id, title, raw_status, completed_at, scope, letter in rows:
         status = canonical_task_status(raw_status)
@@ -236,7 +235,8 @@ def build(
             continue
         closed = _utc(completed_at) if status == _DONE and completed_at is not None else None
         spans = _spans(journal.get(task_id, ()), status=status, closed=closed, now=now)
-        place = places.get(task_id, _NOWHERE)
+        place = places.get(task_id, roadmap_service.NOWHERE)
+        planned = snapshots.planned(task_id, closed=closed)
         first = spans[0][0] if spans else closed
         # Закрытые — по времени работы, за ними открытые в порядке очереди.
         key = (place.position, first.timestamp() if first else 0.0, task_id)
@@ -253,6 +253,8 @@ def build(
                     "queue_from": _iso(place.queue_from),
                     "p50": _iso(place.p50),
                     "p85": _iso(place.p85),
+                    "planned": planned,
+                    "shift_days": _shift(planned, closed.date() if closed else place.p50),
                 },
             )
         )
@@ -272,6 +274,10 @@ def build(
         "now": now.isoformat(),
         "plans": plans,
         "releases": release_service.list_for_project(session, project_id),
+        "milestones": [
+            _milestone(row, places)
+            for row in milestone_service.list_for_project(session, project_id)
+        ],
         "warnings": [str(w) for w in roadmap.forecast.warnings] if roadmap else [],
         "cycle": cycle,
     }
@@ -285,6 +291,55 @@ def latest_forecast(
     return max((d for d in dates if d), default=None) if all(dates) else None
 
 
+def _shift(planned: PlannedPayload | None, end: date | None) -> int | None:
+    if planned is None or end is None:
+        return None
+    return (end - date.fromisoformat(planned["p50"])).days
+
+
+def against_plan(
+    tasks: Sequence[TimelineTaskPayload],
+) -> tuple[PlannedPayload | None, int | None]:
+    """План группы задач и его сдвиг; задачи без плана не участвуют."""
+    pairs = [(task, task["planned"]) for task in tasks]
+    known = [(task, planned) for task, planned in pairs if planned is not None]
+    if not known:
+        return None, None
+    planned: PlannedPayload = {
+        "asof": min(p["asof"] for _task, p in known),
+        "start": min(p["start"] for _task, p in known),
+        "p50": max(p["p50"] for _task, p in known),
+    }
+    ends = [(t["completed_at"] or t["p50"] or "")[:10] for t, _planned in known]
+    return planned, _shift(planned, date.fromisoformat(max(ends)) if all(ends) else None)
+
+
+def _milestone(
+    row: MilestonePayload, places: Mapping[str, roadmap_service.Place]
+) -> TimelineMilestonePayload:
+    """Веху закроет последняя задача обязательных пунктов.
+
+    Пункт без открытых задач в очереди (историю ещё не разложили, задачи в
+    backlog) предсказать нечем: даты нет у всей вехи.
+    """
+    ahead: list[roadmap_service.Place] = []
+    known = True
+    for item in row["items"]:
+        if not item["required"] or item["done"]:
+            continue
+        waiting = [places[task_id] for task_id in item["tasks"] if task_id in places]
+        known = known and bool(waiting)
+        ahead += waiting
+    p50 = [place.p50 for place in ahead if place.p50 is not None]
+    p85 = [place.p85 for place in ahead if place.p85 is not None]
+    dated = known and bool(ahead) and len(p50) == len(ahead)
+    return {
+        **row,
+        "p50": _iso(max(p50)) if dated else None,
+        "p85": _iso(max(p85)) if dated and len(p85) == len(ahead) else None,
+    }
+
+
 def _plan(
     scope: str, principle: str | None, tasks: list[TimelineTaskPayload]
 ) -> TimelinePlanPayload:
@@ -293,6 +348,7 @@ def _plan(
         (datetime.fromisoformat(s["end"]) - datetime.fromisoformat(s["start"])).total_seconds()
         for s in spans
     )
+    planned, shift = against_plan(tasks)
     # ISO-строки одного вида (UTC) сравниваются как время.
     return {
         "scope": scope,
@@ -306,5 +362,7 @@ def _plan(
         "work_hours": round(seconds / _SECONDS_PER_HOUR, 1),
         "p50": latest_forecast(tasks, "p50"),
         "p85": latest_forecast(tasks, "p85"),
+        "planned": planned,
+        "shift_days": shift,
         "tasks": tasks,
     }

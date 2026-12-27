@@ -309,6 +309,7 @@ _PLAIN_EVENT_SCOPES = frozenset(
         "doc_code_claim",
         "doc_node",
         "finding",
+        "milestone",
         "persona",
         "plan",
         "plan_section",
@@ -758,6 +759,8 @@ _SPECS: tuple[TableSpec, ...] = (
     TableSpec("persona", _A, natural_keys=(_name("project_id", "key"),)),
     # --- authored: релизы (COR-054) -----------------------------------------
     TableSpec("release", _A, natural_keys=(_name("project_id", "version"),)),
+    # --- authored: вехи (COR-040) -------------------------------------------
+    TableSpec("milestone", _A, natural_keys=(_name("project_id", "key"),)),
     # --- authored: сценарии -------------------------------------------------
     TableSpec(
         "scenario",
@@ -908,6 +911,8 @@ _SPECS: tuple[TableSpec, ...] = (
     TableSpec("oidc_meta", _L),
     # --- local: суточный расход LLM (0059, RFC 37 §15.3) — расход реплики не уезжает
     TableSpec("llm_spend", _L),
+    # снимок прогноза этой реплики (COR-056)
+    TableSpec("forecast_snapshot", _L),
     # --- local: ассистент страницы (0060, RFC 37 §12.2) — не реплицируется
     TableSpec("assist_policy", _L),
     TableSpec("assist_session", _L),
@@ -959,6 +964,7 @@ ENTITY_KIND_TABLES: Mapping[EntityKind, str] = MappingProxyType(
         EntityKind.SCENARIO: "scenario",
         EntityKind.QUESTION: "open_question",
         EntityKind.RELEASE: "release",
+        EntityKind.MILESTONE: "milestone",
     }
 )
 
@@ -991,6 +997,7 @@ UID_REF_KIND_TABLES: Mapping[str, str] = MappingProxyType(
         "module": "module",
         "persona": "persona",
         "release": "release",
+        "milestone": "milestone",
     }
 )
 
@@ -1267,6 +1274,17 @@ _SHIPPED_BEFORE_UID: Mapping[str, frozenset[str]] = MappingProxyType(
                 "note",
                 "author",
                 "created_at",
+            }
+        ),
+        "milestone": frozenset(
+            {
+                "project_id",
+                "key",
+                "title",
+                "horizon",
+                "description",
+                "created",
+                "last_updated",
             }
         ),
         "release": frozenset(

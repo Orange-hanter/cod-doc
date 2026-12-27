@@ -14,6 +14,7 @@ from cod_doc.services.context_types import ContextPayload
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp.tools.base import Tool as RegisteredTool
     from mcp.types import Tool
 
 
@@ -27,6 +28,30 @@ def _active_profile() -> str:
         return get_active_profile()
     except Exception:
         return "full"
+
+
+def _parse_args(tool: RegisteredTool, args: dict[str, object]) -> dict[str, object]:
+    """Аргументы тула, приведённые к типам его схемой, — как при прямом вызове.
+
+    ``tool.fn`` ждёт уже разобранные значения: строка вместо enum доходила до
+    сервиса и падала там ``AttributeError`` (DEBT-098). Незнакомое имя FastMCP
+    молча отбрасывает; здесь это ошибка — опечатка не должна терять значение.
+    """
+    from pydantic import ValidationError as ArgsError
+
+    meta = tool.fn_metadata
+    known = [field.alias or name for name, field in meta.arg_model.model_fields.items()]
+    problems = [f"{name}: unknown argument" for name in args if name not in known]
+    parsed = None
+    try:
+        parsed = meta.arg_model.model_validate(meta.pre_parse_json(args))
+    except ArgsError as exc:
+        problems += [
+            f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors(include_url=False)
+        ]
+    if parsed is None or problems:
+        raise ValueError(f"{'; '.join(problems)}. {tool.name} takes: {', '.join(known)}")
+    return parsed.model_dump_one_level()
 
 
 class ToolError(TypedDict):
@@ -398,7 +423,9 @@ def register(mcp: FastMCP) -> None:
         already taken (hint names ``next_free_id``) or a raw DB
         ``IntegrityError``. Not retry-safe: the same args collide again.
 
-        ``args`` is the kwargs dict you'd pass directly to ``tool_name``.
+        ``args`` is the kwargs dict you'd pass directly to ``tool_name``; it is
+        checked against the same schema. A missing, unknown or malformed
+        argument is ``validation`` and the tool does not run.
         """
         from sqlalchemy.exc import IntegrityError
 
@@ -426,9 +453,8 @@ def register(mcp: FastMCP) -> None:
             }
 
         target = mcp._tool_manager._tools[tool_name]
-        kwargs = args or {}
         try:
-            result = target.fn(**kwargs)
+            result = target.fn(**_parse_args(target, args or {}))
             # ADO-066: каталог смешанный — часть тулов async (capabilities,
             # tool_search, tools_diff). Синхронный вызов вернул бы корутину, и
             # в конверт уехал бы <coroutine object> вместо результата.

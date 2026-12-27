@@ -397,6 +397,7 @@ _cod-doc() {
         (link)       _cod_doc_link && ret=0 ;;
         (mcp)        _cod_doc_mcp && ret=0 ;;
         (member)     _cod_doc_member && ret=0 ;;
+        (milestone)  _cod_doc_milestone && ret=0 ;;
         (models)     _cod_doc_models && ret=0 ;;
         (obligation) _cod_doc_obligation && ret=0 ;;
         (oidc)       _cod_doc_oidc && ret=0 ;;
@@ -461,6 +462,7 @@ _cod-doc() {
     'link:Manage document links (list, sync, verify).'
     'mcp:Запустить MCP-сервер поверх COD-DOC.'
     'member:Участники проектов и их роли (reader / responder / writer / admin).'
+    'milestone:Вехи; результат, горизонт, обязательные истории. Дат нет.'
     'models:Список LLM-моделей провайдера (тот же, что в веб-настройке).'
     'obligation:Documented obligations for the structure protocol.'
     'oidc:OIDC-привязки веб-логина (Pocket ID); sub → human-actor.'
@@ -2775,6 +2777,101 @@ _cod-doc() {
     '(--remote)--remote=[Через https-remote проекта (роль admin), а не локальное хранилище]:remote-name' \
     '(- *)--help[Show this message and exit.]' \
     '1:handle' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_milestone] )) || _cod_doc_milestone() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C -s -S \
+    '(- *)--help[Show this message and exit.]' \
+    '1: :_cod_doc_milestone_commands' \
+    '*:: :->cod_doc_milestone_cmd' && ret=0
+
+  case $state in
+    (cod_doc_milestone_cmd)
+      curcontext="${curcontext%:*:*}:cod-doc-milestone-$words[1]:"
+      case $words[1] in
+        (create) _cod_doc_milestone_create && ret=0 ;;
+        (delete) _cod_doc_milestone_delete && ret=0 ;;
+        (list)   _cod_doc_milestone_list && ret=0 ;;
+        (update) _cod_doc_milestone_update && ret=0 ;;
+        (*)      _default && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_cod_doc_milestone_commands] )) || _cod_doc_milestone_commands() {
+  local -a cmds
+  cmds=(
+    'create:Завести веху KEY ((a-z0-9-)).'
+    'delete:Удалить веху; истории и секции остаются.'
+    'list:Вехи по горизонтам с составом и состоянием.'
+    'update:Поправить веху KEY; неназванное не меняется.'
+  )
+  _describe -t cod-doc-milestone-commands 'cod-doc milestone command' cmds
+}
+
+(( $+functions[_cod_doc_milestone_create] )) || _cod_doc_milestone_create() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--title)--title=[Результат, а не работа]:title' \
+    '(--horizon)--horizon=:horizon:(now next later)' \
+    '(--description)--description=:description' \
+    '*--required=[Обязательное; US-001 или plan_section;<план>#<буква> (повторяемая)]:required' \
+    '*--optional=[Войдёт, если успеет; US-001 или plan_section;<план>#<буква> (повтор…]:optional' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_milestone_delete] )) || _cod_doc_milestone_delete() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--author)--author=:author' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_milestone_list] )) || _cod_doc_milestone_list() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_milestone_update] )) || _cod_doc_milestone_update() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--title)--title=:title' \
+    '(--horizon)--horizon=:horizon:(now next later)' \
+    '(--description)--description=[Пустая строка — стереть]:description' \
+    '*--required=[Обязательное целиком; US-001 или plan_section;<план>#<буква> (повто…]:required' \
+    '*--optional=[Необязательное целиком; US-001 или plan_section;<план>#<буква> (пов…]:optional' \
+    '(--clear-required)--clear-required' \
+    '(--clear-optional)--clear-optional' \
+    '(--author)--author=:author' \
+    '(--json)--json[Machine-readable output]' \
+    '(- *)--help[Show this message and exit.]' \
+    '1:key' && ret=0
   return ret
 }
 

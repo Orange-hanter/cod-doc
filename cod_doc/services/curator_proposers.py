@@ -39,6 +39,7 @@ from cod_doc.infra.models import DocumentModel, LinkModel, RepoFileModel, Sectio
 from cod_doc.services import (
     approval_service,
     curator_ops,
+    doc_privacy,
     doc_service,
     llm_privacy,
     question_service,
@@ -86,21 +87,21 @@ class ProposerStats:
         return sum(1 for p in self.proposed if p["outcome"] == "created")
 
 
-def _closed(policy: PrivacyPolicy | None, ref: str) -> bool:
-    """Источник закрыт `llm-ignore` (RFC 37 §15.4): его текст в промпт не идёт."""
-    return policy is not None and llm_privacy.is_ignored(policy, ref)
+_OVERFETCH = 3  # запас кандидатов на отсев закрытых
 
 
-_OVERFETCH = 3  # запас кандидатов на отсев llm-ignore
-
-
-def _open_candidates(
-    policy: PrivacyPolicy | None, candidates: list[str], *, doc: bool
-) -> list[str]:
+def _open_code(policy: PrivacyPolicy | None, candidates: list[str]) -> list[str]:
     # Фильтр до обрезки: кандидаты выбираются с запасом (_OVERFETCH), иначе закрытые
-    # llm-ignore вытесняли бы открытые из первых MAX_CANDIDATES.
-    opened = [c for c in candidates if not _closed(policy, f"doc:{c}" if doc else c)]
+    # вытесняли бы открытые из первых MAX_CANDIDATES. То же в `_open_docs`.
+    opened = [c for c in candidates if policy is None or not llm_privacy.is_ignored(policy, c)]
     return opened[:MAX_CANDIDATES]
+
+
+def _open_docs(
+    session: Session, project_id: ProjectId, policy: PrivacyPolicy | None, candidates: list[str]
+) -> list[str]:
+    closed = doc_privacy.closed_keys(session, project_id, candidates, policy)
+    return [c for c in candidates if c not in closed][:MAX_CANDIDATES]
 
 
 def link_target(raw: str) -> str | None:
@@ -247,17 +248,14 @@ def _propose_doc_links(
         old = link_target(link.raw)
         if old is None or link.kind not in _DOC_LINK_KINDS | {"code"}:
             continue
-        if _closed(policy, f"doc:{doc.doc_key}"):
-            stats.reported.append({"kind": "link", "ref": ref, "reason": "llm-ignore"})
+        if closed := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+            stats.reported.append({"kind": "link", "ref": ref, "reason": closed})
             continue
         if link.kind == "code":
-            candidates = _open_candidates(
-                policy, _code_candidates(session, project_id, old), doc=False
-            )
+            candidates = _open_code(policy, _code_candidates(session, project_id, old))
         else:
-            candidates = _open_candidates(
-                policy, _doc_candidates(session, project_id, old, exclude=doc.doc_key), doc=True
-            )
+            found = _doc_candidates(session, project_id, old, exclude=doc.doc_key)
+            candidates = _open_docs(session, project_id, policy, found)
         if not candidates:
             stats.reported.append({"kind": "link", "ref": ref, "reason": "нет кандидатов"})
             continue
@@ -323,13 +321,10 @@ def _propose_question_links(
         ref = f"{broken.question_id} → {kind}:{broken.to_ref}"
         path, _, fragment = broken.to_ref.partition("#")
         if kind == "code":
-            candidates = _open_candidates(
-                policy, _code_candidates(session, project_id, path), doc=False
-            )
+            candidates = _open_code(policy, _code_candidates(session, project_id, path))
         else:
-            candidates = _open_candidates(
-                policy, _doc_candidates(session, project_id, path, exclude=None), doc=True
-            )
+            found = _doc_candidates(session, project_id, path, exclude=None)
+            candidates = _open_docs(session, project_id, policy, found)
         if not candidates:
             stats.reported.append({"kind": "question_link", "ref": ref, "reason": "нет кандидатов"})
             continue
@@ -441,8 +436,8 @@ def propose_node_placements(
         doc = doc_service.get(session, project_id, placement.doc_key)
         if doc is None or doc.row_id is None:
             continue
-        if _closed(policy, f"doc:{doc.doc_key}"):
-            stats.reported.append({"kind": "unplaced", "ref": doc.doc_key, "reason": "llm-ignore"})
+        if closed := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+            stats.reported.append({"kind": "unplaced", "ref": doc.doc_key, "reason": closed})
             continue
         body = (doc_service.render_body(session, doc.row_id, project_id=project_id) or "")[
             :_BODY_CHARS

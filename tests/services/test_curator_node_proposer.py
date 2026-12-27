@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from cod_doc.cli import main
 from cod_doc.config import Config
@@ -180,3 +180,26 @@ def test_the_sweep_proposes_sections_and_records_tokens(project) -> None:
         ).scalar_one()
         assert run.llm_calls >= 2
         assert run.llm_tokens_in >= 100
+
+
+@pytest.mark.parametrize("label", ["restricted", "top-secret"])
+def test_restricted_doc_is_not_sent(project, label) -> None:
+    """DEBT-093: тело закрытого документа не идёт модели, открытый сосед — идёт."""
+    factory, _root = project
+    _seed_tree(factory)
+    with transactional(factory) as session:
+        # Мимо ORM: метка, которой эта версия не знает, приходит только так.
+        session.execute(
+            text("UPDATE document SET sensitivity = :s WHERE doc_key = 'notes/meeting-log'"),
+            {"s": label},
+        )
+    model = FakeModel(choice=1)
+
+    stats = _run(factory, model)
+
+    assert len(model.prompts) == 1
+    assert "random-thoughts" in model.prompts[0]
+    assert "meeting-log" not in model.prompts[0]
+    assert stats.reported == [
+        {"kind": "unplaced", "ref": "notes/meeting-log", "reason": "restricted"}
+    ]

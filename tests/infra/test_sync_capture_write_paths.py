@@ -38,9 +38,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
+from cod_doc.config import Config
 from cod_doc.domain.entities import (
     DocumentStatus,
     DocumentType,
+    MilestoneHorizon,
     Priority,
     QuestionLinkKind,
     QuestionRelation,
@@ -78,6 +80,7 @@ from cod_doc.infra.models import (
     DocumentTagModel,
     ExternalRefModel,
     FindingModel,
+    MilestoneModel,
     ModuleCodeModel,
     ModuleDependencyModel,
     ModuleModel,
@@ -123,6 +126,7 @@ from cod_doc.services import (
     doc_service,
     doc_tree_service,
     finding_service,
+    milestone_service,
     persona_service,
     plan_service,
     question_service,
@@ -893,7 +897,7 @@ def _(w: World) -> Expect:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(doc_node_intent, "_call_lite_raw", lambda *a, **k: json.dumps(verdicts))
         mp.setattr(doc_node_intent, "parse_verdicts", lambda raw: _intent_verdicts(raw))
-        doc_node_intent.analyze(w.session, project_id=w.pid, cfg=object())  # type: ignore[arg-type]
+        doc_node_intent.analyze(w.session, project_id=w.pid, cfg=Config())
     return []
 
 
@@ -2124,6 +2128,44 @@ def _(w: World) -> Expect:
     uid = w.now(PersonaModel, key="chef")
     persona_service.delete(w.session, project_id=w.pid, key="chef", author=AUTHOR)
     return [("persona", uid)]
+
+
+def _milestone(w: World) -> None:
+    milestone_service.create(
+        w.session,
+        project_id=w.pid,
+        key="ctx",
+        title="T",
+        horizon=MilestoneHorizon.NOW,
+        required=["story:US-001"],
+        author=AUTHOR,
+    )
+
+
+@case("milestone_service.create")
+def _(w: World) -> Expect:
+    _milestone(w)
+    return [
+        ("milestone", w.later(MilestoneModel, key="ctx")),
+        ("relation", w.later(RelationModel, type="requires")),
+    ]
+
+
+@case("milestone_service.update")
+def _(w: World) -> Expect:
+    _milestone(w)
+    w.commit()
+    milestone_service.update(w.session, project_id=w.pid, key="ctx", title="U", author=AUTHOR)
+    return [("milestone", w.now(MilestoneModel, key="ctx"))]
+
+
+@case("milestone_service.delete")
+def _(w: World) -> Expect:
+    _milestone(w)
+    w.commit()
+    uid = w.now(MilestoneModel, key="ctx")
+    milestone_service.delete(w.session, project_id=w.pid, key="ctx", author=AUTHOR)
+    return [("milestone", uid)]
 
 
 def _release(w: World, **kw: object) -> None:

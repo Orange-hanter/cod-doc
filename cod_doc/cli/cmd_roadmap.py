@@ -24,7 +24,11 @@ from rich.text import Text
 if TYPE_CHECKING:
     from cod_doc.config import Config
     from cod_doc.services.serializers import RoadmapPayload
-    from cod_doc.services.timeline_service import TimelinePayload
+    from cod_doc.services.timeline_service import (
+        TimelinePayload,
+        TimelinePlanPayload,
+        TimelineTaskPayload,
+    )
 
 console = Console()
 
@@ -224,11 +228,27 @@ def _day(value: str | None) -> str:
     return value[: len("YYYY-MM-DD")] if value else "—"
 
 
+def _plan_cells(row: TimelinePlanPayload | TimelineTaskPayload) -> tuple[str, str]:
+    """План из снимка прогноза и сдвиг от него в днях."""
+    planned, shift = row["planned"], row["shift_days"]
+    return _day(planned["p50"] if planned else None), "—" if shift is None else f"{shift:+d}"
+
+
 def _print_timeline(payload: TimelinePayload) -> None:
     if payload["cycle"]:
         console.print(f"⚠ Прогноза нет: {payload['cycle']}", style="yellow", markup=False)
     plans = Table(show_header=True, header_style="bold")
-    for col in ("План", "Закрыто", "Начало", "Последнее закрытие", "В работе, ч", "≈ p50", "≈ p85"):
+    for col in (
+        "План",
+        "Закрыто",
+        "Начало",
+        "Последнее закрытие",
+        "В работе, ч",
+        "≈ p50",
+        "≈ p85",
+        "План",
+        "Сдвиг",
+    ):
         plans.add_column(col)
     for plan in payload["plans"]:
         plans.add_row(
@@ -239,6 +259,7 @@ def _print_timeline(payload: TimelinePayload) -> None:
             f"{plan['work_hours']:g}",
             _day(plan["p50"]),
             _day(plan["p85"]),
+            *_plan_cells(plan),
         )
     console.print(plans)
     if latest := payload["releases"][:_RELEASES_SHOWN]:
@@ -248,7 +269,7 @@ def _print_timeline(payload: TimelinePayload) -> None:
         if "tasks" not in plan:
             continue
         tasks = Table(show_header=True, header_style="bold")
-        for col in ("Задача", "Статус", "Начало", "Закрыта", "≈ p50", "≈ p85"):
+        for col in ("Задача", "Статус", "Начало", "Закрыта", "≈ p50", "≈ p85", "План", "Сдвиг"):
             tasks.add_column(col)
         for task in plan["tasks"]:
             tasks.add_row(
@@ -258,5 +279,6 @@ def _print_timeline(payload: TimelinePayload) -> None:
                 _day(task["completed_at"]),
                 _day(task["p50"]),
                 _day(task["p85"]),
+                *_plan_cells(task),
             )
         console.print(tasks)

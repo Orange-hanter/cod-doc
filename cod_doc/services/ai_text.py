@@ -3,8 +3,8 @@
 Stays intentionally minimal — one prompt, one return value. Larger AI flows
 (task generation, story extraction) live in dedicated services.
 
-Tests monkey-patch ``improve_text`` directly rather than mocking the OpenAI
-client, so the prompt text in this module is free to evolve.
+Every call goes through ``llm_gateway`` (masks, timeout, errors): ``ask_model`` for a
+system + user pair, ``call_lite`` for a single prompt to the lite model.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from cod_doc.services import llm_gateway, llm_privacy
 
 if TYPE_CHECKING:
+    from cod_doc.agent.adapters.base import Reasoning
     from cod_doc.config import Config
     from cod_doc.domain.json_types import JsonObject
     from cod_doc.services.llm_privacy import PrivacyPolicy
@@ -62,6 +63,55 @@ _SYSTEM_PROMPT = (
 )
 
 
+#: Предел ожидания большой генерации: столько же ждал прямой клиент OpenAI до DEBT-100.
+_GENERATION_TIMEOUT_S = 600.0
+
+
+def node_policy(cfg: Config) -> PrivacyPolicy:
+    """Встроенные и узловые маски; ``llm-ignore`` применяет тот, кто собирает промпт."""
+    try:
+        return llm_privacy.load_policy(None, extra_mask=cfg.privacy.mask)
+    except llm_privacy.PrivacyConfigError as exc:
+        raise AIBackendError(str(exc)) from exc
+
+
+def mask_and_cut(cfg: Config, text: str, limit: int) -> str:
+    """Начало текста для промпта. Маска — до обрезки: разрезанный секрет выражение не узнает."""
+    return llm_privacy.mask(node_policy(cfg), text).text[:limit]
+
+
+def ask_model(
+    cfg: Config,
+    system: str,
+    user: str,
+    *,
+    model: str,
+    max_tokens: int,
+    temperature: float | None = None,
+    reasoning: Reasoning | None = None,
+    json: bool = False,
+) -> llm_gateway.LLMReply:
+    """Один вызов «система + пользователь» через ``llm_gateway``; сбой — ``AIBackendError``."""
+    ctx = llm_gateway.GatewayContext(
+        policy=node_policy(cfg), timeout_s=_GENERATION_TIMEOUT_S, retry_on_timeout=0
+    )
+    try:
+        return llm_gateway.chat_sync(
+            llm_gateway.adapter_from_config(cfg),
+            ctx,
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            reasoning=reasoning,
+            json=json,
+        )
+    except llm_gateway.LLMUnavailableError as exc:
+        raise AIBackendError("LLM backend not configured: set the API key in /settings.") from exc
+    except llm_gateway.LLMCallError as exc:
+        raise AIBackendError(f"LLM call failed: {exc}") from exc
+
+
 def improve_text(text: str, intent: str, *, cfg: Config) -> str:
     """Backwards-compatible wrapper — return only the improved text."""
     return improve_text_traced(text, intent, cfg=cfg).text
@@ -78,43 +128,18 @@ def improve_text_traced(text: str, intent: str, *, cfg: Config) -> ImproveResult
     """
     import time
 
-    if not cfg.api_key:
-        raise AIBackendError("LLM backend not configured: set the API key in /settings.")
     if not text.strip():
         raise AIBackendError("Nothing to improve — text is empty.")
 
-    try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise AIBackendError("openai package is not installed.") from exc
-
-    client = OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
     user_msg = f"Intent: {intent.strip() or '(default)'}\n\nText:\n{text}"
-
     started = time.monotonic()
-    try:
-        completion = client.chat.completions.create(
-            model=cfg.model,
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_msg},
-            ],
-            max_tokens=cfg.max_tokens,
-        )
-    except Exception as exc:  # openai.OpenAIError, network errors, etc.
-        raise AIBackendError(f"LLM call failed: {exc}") from exc
+    reply = ask_model(cfg, _SYSTEM_PROMPT, user_msg, model=cfg.model, max_tokens=cfg.max_tokens)
     duration_ms = int((time.monotonic() - started) * 1000)
-
-    content = (completion.choices[0].message.content or "").strip()
-    if not content:
-        raise AIBackendError("LLM returned empty content.")
-
-    usage = getattr(completion, "usage", None)
     return ImproveResult(
-        text=content,
+        text=(reply.message.content or "").strip(),
         model=cfg.model,
-        input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
-        output_tokens=getattr(usage, "completion_tokens", 0) or 0,
+        input_tokens=reply.tokens_in,
+        output_tokens=reply.tokens_out,
         duration_ms=duration_ms,
     )
 
@@ -159,35 +184,19 @@ def suggest_doc_meta(description: str, *, cfg: Config) -> DocMetaSuggestion:
     """
     import json as _json
 
-    if not cfg.api_key:
-        raise AIBackendError("LLM backend not configured: set the API key in /settings.")
     if not description.strip():
         raise AIBackendError("Description is empty.")
 
-    try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise AIBackendError("openai package is not installed.") from exc
-
-    model = cfg.lite_model.strip() if cfg.lite_model and cfg.lite_model.strip() else cfg.model
-    client = OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
-
-    try:
-        completion = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _DOC_SUGGEST_SYSTEM},
-                {"role": "user", "content": description.strip()},
-            ],
-            max_tokens=512,
-            temperature=0.3,
-        )
-    except Exception as exc:
-        raise AIBackendError(f"LLM call failed: {exc}") from exc
-
-    raw = (completion.choices[0].message.content or "").strip()
-    if not raw:
-        raise AIBackendError("LLM returned empty response.")
+    reply = ask_model(
+        cfg,
+        _DOC_SUGGEST_SYSTEM,
+        description.strip(),
+        model=llm_gateway.lite_model(cfg),
+        max_tokens=512,
+        temperature=0.3,
+        reasoning="off",
+    )
+    raw = (reply.message.content or "").strip()
 
     # Strip markdown fences if model wraps JSON in ```json ... ```
     if raw.startswith("```"):
@@ -232,9 +241,7 @@ def call_lite(
     """
     try:
         adapter = llm_gateway.adapter_from_config(cfg)
-        ctx = llm_gateway.GatewayContext(
-            policy=policy or llm_privacy.load_policy(None, extra_mask=cfg.privacy.mask)
-        )
+        ctx = llm_gateway.GatewayContext(policy=policy or node_policy(cfg))
         reply = llm_gateway.chat_sync(
             adapter,
             ctx,

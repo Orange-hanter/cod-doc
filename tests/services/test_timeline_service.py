@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cod_doc.domain.entities import MilestoneHorizon
 from cod_doc.infra.db import make_session_factory, transactional
 from cod_doc.infra.models import ActivityEventModel
-from cod_doc.services import release_service, timeline_service
+from cod_doc.services import milestone_service, release_service, timeline_service
 from cod_doc.services.plan_service import PlanNotFoundError
 from tests.services.test_roadmap_service import _Seed
 
@@ -235,3 +236,43 @@ def test_releases_come_with_the_facts_for_any_plan(sf: sessionmaker[Session]) ->
         only = _build(s, seed, plan_scope="p")
     assert [r["version"] for r in whole["releases"]] == ["v1.1.0", "v1.0.0"]
     assert only["releases"] == whole["releases"]
+
+
+def test_milestone_forecast_is_its_last_required_task(sf: sessionmaker[Session]) -> None:
+    """COR-040: дата вехи — позднейшая из дат её открытых задач; без одной — нет даты."""
+    with transactional(sf) as s:
+        seed = _Seed(s)
+        seed.plan("old", "A")
+        seed.plan("p", "A", "B")
+        _closed_history(seed, "old")
+        for n in range(4):
+            seed.task(f"A-{n}", "p", "A")
+        seed.task("B-1", "p", "B")
+        for key, required in (("a", ["p#A"]), ("ab", ["p#A", "p#B"]), ("c", ["old#A"])):
+            milestone_service.create(
+                s,
+                project_id=seed.project_id,
+                key=key,
+                title=key,
+                horizon=MilestoneHorizon.NOW,
+                required=[f"plan_section:{key}" for key in required],
+                author="t",
+            )
+        payload = _build(s, seed, plan_scope="p")
+        seed.plan("empty", "A")
+        milestone_service.update(
+            s,
+            project_id=seed.project_id,
+            key="ab",
+            required=["plan_section:p#A", "plan_section:empty#A"],
+            author="t",
+        )
+        later = _build(s, seed)
+    tasks = _tasks(payload)
+    a, ab, c = payload["milestones"]
+    assert a["p50"] == max(str(tasks[f"A-{n}"]["p50"]) for n in range(4))
+    assert ab["p50"] == max(str(a["p50"]), str(tasks["B-1"]["p50"]))
+    assert ab["p85"] is not None and ab["p50"] is not None and ab["p85"] >= ab["p50"]
+    assert (c["reached"], c["p50"]) == (True, None)
+    # В пустой секции предсказывать нечего: даты нет у всей вехи.
+    assert later["milestones"][1]["p50"] is None

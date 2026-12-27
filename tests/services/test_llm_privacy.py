@@ -226,3 +226,21 @@ def test_empty_code_path_is_closed() -> None:
     policy = lp.load_policy(None)
     assert lp.is_ignored(policy, "code:")
     assert lp.is_ignored(policy, "code:#symbol")
+
+
+@pytest.mark.parametrize("unit", ["a.", "a-", "token_a."])
+def test_masks_stay_linear_on_a_whole_file(unit: str) -> None:
+    """DEBT-100: генераторы маскируют текст до обрезки, до 100 тыс. символов на файл."""
+    import time
+
+    policy = lp.load_policy(None)
+    text = unit * (100_000 // len(unit))
+    start = time.perf_counter()
+    lp.mask(policy, text)
+    assert time.perf_counter() - start < 3.0
+
+
+def test_dsn_password_is_masked_for_a_compound_scheme() -> None:
+    """Предел длины схемы не мешает `postgresql+psycopg2`."""
+    res = lp.mask(lp.load_policy(None), "postgresql+psycopg2://app:s3cr3tpass@db/x")
+    assert "s3cr3tpass" not in res.text

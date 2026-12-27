@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from cod_doc.api.web.relations import safe_url
-from cod_doc.services.timeline_service import latest_forecast
+from cod_doc.services.timeline_service import against_plan, latest_forecast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -31,6 +31,7 @@ class TaskView(TypedDict):
     w: list[list[int]]  # отрезки работы, секунды эпохи
     e: int | None  # закрыта
     p: list[int | None] | None  # прогноз: очередь дошла, p50, p85 (None — за горизонтом)
+    b: list[int] | None  # план из снимка прогноза: начало, p50
 
 
 class GroupView(TypedDict):
@@ -46,6 +47,9 @@ class GroupView(TypedDict):
     started: str | None
     closed: str | None
     p50: str | None
+    #: План из снимка прогноза и сдвиг от него в днях.
+    planned: str | None
+    shift: int | None
     tasks: list[TaskView]
 
 
@@ -58,15 +62,33 @@ class ReleaseView(TypedDict):
     n: list[str]  # состав: id историй и задач
 
 
+class MilestoneView(TypedDict):
+    k: str
+    t: str  # название
+    h: str  # горизонт словами
+    d: int  # обязательных пунктов сделано
+    n: int  # и всего
+    ok: bool  # достигнута
+    at: int | None  # когда достигнута или прогноз p50; None — на шкале её нет
+    hi: int | None  # прогноз p85
+    day: str | None  # та же дата словами: ``≈`` — прогноз
+    ids: list[str]  # задачи вехи
+
+
 class TimelineView(TypedDict):
     now: int
     task_base: str
     groups: list[GroupView]
     #: По возрастанию даты — в порядке шкалы.
     releases: list[ReleaseView]
+    milestones: list[MilestoneView]
+    #: Есть хоть один план из снимка: без него экран о плане молчит.
+    planned: bool
 
 
 _SECONDS_PER_HOUR = 3600
+
+HORIZON_LABELS = {"now": "сейчас", "next": "дальше", "later": "потом"}
 
 
 def _epoch(value: str) -> int:
@@ -84,6 +106,7 @@ def _day_end(value: str) -> int:
 
 def _task(task: TimelineTaskPayload, now: int) -> TaskView:
     begins, p50, p85 = task["queue_from"], task["p50"], task["p85"]
+    planned = task["planned"]
     forecast: list[int | None] | None = None
     if begins is not None and p50 is not None:
         end = _day_end(p50)
@@ -95,6 +118,7 @@ def _task(task: TimelineTaskPayload, now: int) -> TaskView:
         "w": [[_epoch(span["start"]), _epoch(span["end"])] for span in task["work"]],
         "e": _epoch(task["completed_at"]) if task["completed_at"] else None,
         "p": forecast,
+        "b": [_day_start(planned["start"]), _day_end(planned["p50"])] if planned else None,
     }
 
 
@@ -114,6 +138,7 @@ def _group(
     views = [_task(task, now) for task in tasks]
     spans = [span for view in views for span in view["w"]]
     done = sum(task["status"] == "done" for task in tasks)
+    planned, shift = against_plan(tasks)
     return {
         "key": key,
         "label": label,
@@ -126,8 +151,36 @@ def _group(
         "started": _date(min((start for start, _end in spans), default=None)),
         "closed": _date(max((v["e"] for v in views if v["e"] is not None), default=None)),
         "p50": latest_forecast(tasks, "p50"),
+        "planned": planned["p50"] if planned else None,
+        "shift": shift,
         "tasks": views,
     }
+
+
+def _has_plan(timeline: TimelinePayload) -> bool:
+    return any(task["planned"] for plan in timeline["plans"] for task in plan.get("tasks", []))
+
+
+def _milestones(timeline: TimelinePayload) -> list[MilestoneView]:
+    out: list[MilestoneView] = []
+    for row in timeline["milestones"]:
+        at, p50, p85 = row["reached_at"], row["p50"], row["p85"]
+        moment = _epoch(at) if at else _day_end(p50) if p50 else None
+        out.append(
+            {
+                "k": row["key"],
+                "t": row["title"],
+                "h": HORIZON_LABELS.get(str(row["horizon"]), str(row["horizon"])),
+                "d": row["done"],
+                "n": row["total"],
+                "ok": row["reached"],
+                "at": moment,
+                "hi": _day_end(p85) if p85 else None,
+                "day": at[:10] if at else f"≈ {p50}" if p50 else None,
+                "ids": sorted({task for item in row["items"] for task in item["tasks"]}),
+            }
+        )
+    return out
 
 
 def _releases(timeline: TimelinePayload) -> list[ReleaseView]:
@@ -163,6 +216,8 @@ def plan_groups(
             for plan in timeline["plans"]
         ],
         "releases": _releases(timeline),
+        "milestones": _milestones(timeline),
+        "planned": _has_plan(timeline),
     }
 
 
@@ -182,4 +237,6 @@ def section_groups(
         "task_base": f"/p/{slug}/tasks/",
         "groups": groups,
         "releases": _releases(timeline),
+        "milestones": _milestones(timeline),
+        "planned": _has_plan(timeline),
     }

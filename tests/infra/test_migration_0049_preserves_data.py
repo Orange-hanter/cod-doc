@@ -41,7 +41,15 @@ if TYPE_CHECKING:
 
 #: Authored-таблицы, появившиеся после 0049: бэкфилл 0049 их не знает.
 _AFTER_0049 = frozenset(
-    {"relation", "relation_type", "persona", "scenario_run", "scenario_run_result", "release"}
+    {
+        "relation",
+        "relation_type",
+        "persona",
+        "scenario_run",
+        "scenario_run_result",
+        "release",
+        "milestone",
+    }
 )
 _AT_0049 = UID_TABLES - _AFTER_0049
 _THIS = "0049_sync_identity"

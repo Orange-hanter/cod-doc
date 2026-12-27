@@ -7,7 +7,7 @@
 2. цепочка `….chat.completions.create(…)` / `….messages.create(…)`;
 3. `.chat(…)` с ≥ 2 позиционными аргументами или ключами `model=` и `max_tokens=`, любой `.stream_chat(…)`
    (`LLMAdapter.chat`);
-4. только в `api/`: импорт `_call_lite_raw`, `call_lite`, `improve_text*`, `_chat_json`,
+4. только в `api/`: импорт `_call_lite_raw`, `call_lite`, `improve_text*`, `ask_model`, `_chat_json`,
    `_call_rewrite` — presentation зовёт LLM-хелперы мимо сервиса.
 
 Правила 1–3 считаются по функциям (клиент и его `create` в одной функции — одно
@@ -30,28 +30,21 @@ MIN_REASON_LEN = 20
 
 _CLIENTS = frozenset({"OpenAI", "AsyncOpenAI", "Anthropic", "AsyncAnthropic"})
 _SDK_CHAINS = (("chat", "completions"), ("messages",))
-_API_HELPERS = re.compile(r"^(_call_lite_raw|call_lite|improve_text\w*|_chat_json|_call_rewrite)$")
-_TASK_REF = re.compile(r"ASI-\d+")
+_API_HELPERS = re.compile(
+    r"^(_call_lite_raw|call_lite|improve_text\w*|ask_model|_chat_json|_call_rewrite)$"
+)
+_TASK_REF = re.compile(r"(?:ASI|DEBT)-\d+")
 _MIN_ADAPTER_POSITIONAL = 2
 
 #: путь от корня репо → (сколько нарушений осталось, причина + задача перевода)
 RATCHET: dict[str, tuple[int, str]] = {
-    "cod_doc/services/ai_text.py": (
-        2,
-        "improve_text/suggest_doc_meta до перевода на шлюз (call_lite снят ASI-008, "
-        "expand_doc_sections удалён ASI-062)",
-    ),
-    "cod_doc/services/ai_generate.py": (
-        1,
-        "_chat_json: генерация документов и задач, перевод — вместе с ASI-062…ASI-063",
-    ),
     "cod_doc/api/web/pages/stories.py": (
         1,
-        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, ASI-062…ASI-063",
+        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, DEBT-102",
     ),
     "cod_doc/api/web/pages/tasks.py": (
         1,
-        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, ASI-062…ASI-063",
+        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, DEBT-102",
     ),
 }
 
@@ -165,7 +158,7 @@ def test_ratchet_entries_are_justified() -> None:
         for path, (_n, reason) in RATCHET.items()
         if len(reason.strip()) < MIN_REASON_LEN or not _TASK_REF.search(reason)
     ]
-    assert not bad, f"нужна причина ≥ {MIN_REASON_LEN} символов и ссылка на задачу ASI-NNN: {bad}"
+    assert not bad, f"нужна причина ≥ {MIN_REASON_LEN} символов и ссылка на задачу: {bad}"
 
 
 def test_detector_catches_new_client(tmp_path: Path) -> None:
