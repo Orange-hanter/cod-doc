@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from cod_doc.cli import main
 from cod_doc.config import Config
@@ -25,6 +25,7 @@ from cod_doc.infra.models import (
     DependencyModel,
     PlanModel,
     PlanSectionModel,
+    ReleaseModel,
     TaskModel,
 )
 
@@ -347,3 +348,12 @@ def test_releases_are_points_and_a_table(client: TestClient) -> None:
     ]
     assert 'href="https://example.com/v1"' in html
     assert "<b>x" not in html
+
+    # Синк пишет строку мимо release_service: чужая схема в ссылку не попадает.
+    factory, engine = _factory()
+    with transactional(factory) as session:
+        session.execute(update(ReleaseModel).values(url="javascript:alert(1)"))
+    engine.dispose()
+    html = client.get(f"/p/{SLUG}/roadmap").text
+    assert _timeline(html)["releases"][0]["u"] is None
+    assert "javascript:" not in html

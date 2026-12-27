@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
+from cod_doc.api.web.relations import safe_url
 from cod_doc.services.timeline_service import latest_forecast
 
 if TYPE_CHECKING:
@@ -136,7 +137,7 @@ def _releases(timeline: TimelinePayload) -> list[ReleaseView]:
             "at": _epoch(release["released_at"]),
             "day": release["released_at"][:10],
             "t": release["summary"],
-            "u": release["url"],
+            "u": safe_url(release["url"]),
             "n": [ref.partition(":")[2] for ref in release["ships"]],
         }
         for release in reversed(timeline["releases"])

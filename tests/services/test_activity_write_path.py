@@ -808,7 +808,7 @@ def test_persona_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
     assert {"persona.created", "persona.updated", "persona.merged", "persona.deleted"} <= kinds
 
 
-def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_release_writes_emit_events(engine_with_schema, tmp_path: Path) -> None:
     """COR-054: запись, правка и удаление релиза оставляют событие."""
     from datetime import UTC, datetime
 

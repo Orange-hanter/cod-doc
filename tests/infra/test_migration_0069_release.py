@@ -61,7 +61,7 @@ def test_upgrade_and_downgrade_keep_neighbours(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def session(tmp_path: Path):  # type: ignore[no-untyped-def]
+def session(tmp_path: Path):
     url = f"sqlite:///{tmp_path / 'p.db'}"
     run_alembic("upgrade", "head", db_url=url)
     engine = make_engine(url)
