@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from cod_doc.services import activity_service, doc_privacy, finding_service, llm_privacy
 from cod_doc.services.activity_service import _uuid7
-from cod_doc.services.ai_text import AIBackendError, _call_lite_raw
+from cod_doc.services.ai_text import AIBackendError, _call_lite_raw, strip_fence
 from cod_doc.services.doc_node_health import (
     FINDING_SOURCE,
     SCOPE_NODE,
@@ -224,11 +224,7 @@ def collect_sections(
 
 def parse_verdicts(raw: str) -> list[Verdict]:
     """Разобрать ответ модели. Ограждение снимается, мусор — это ошибка."""
-    text = raw.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
-    data = json.loads(text)
+    data = json.loads(strip_fence(raw))
     out: list[Verdict] = []
     for item in data.get("verdicts", []):
         node_key = str(item.get("node_key", "")).strip()

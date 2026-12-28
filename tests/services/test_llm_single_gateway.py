@@ -37,16 +37,7 @@ _TASK_REF = re.compile(r"(?:ASI|DEBT)-\d+")
 _MIN_ADAPTER_POSITIONAL = 2
 
 #: путь от корня репо → (сколько нарушений осталось, причина + задача перевода)
-RATCHET: dict[str, tuple[int, str]] = {
-    "cod_doc/api/web/pages/stories.py": (
-        1,
-        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, DEBT-102",
-    ),
-    "cod_doc/api/web/pages/tasks.py": (
-        1,
-        "страница зовёт ai_text._call_lite_raw напрямую — перевод на сервис, DEBT-102",
-    ),
-}
+RATCHET: dict[str, tuple[int, str]] = {}
 
 
 def _name(node: ast.expr) -> str | None:

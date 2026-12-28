@@ -252,7 +252,7 @@ runtime-evaluated-decorators = [
 "cod_doc/tui/screens/wizard/screen.py" = ["PLR2004"]
 # C901 — сложность > 15 (14 функций на момент включения):
 "cod_doc/api/web/markdown.py" = ["C901"]
-"cod_doc/api/web/pages/stories.py" = ["C901", "PERF401"]
+"cod_doc/api/web/pages/stories.py" = ["C901"]
 "cod_doc/mcp/tools/adr_tools.py" = ["C901"]
 "cod_doc/mcp/tools/doc_tools.py" = ["C901"]
 "cod_doc/mcp/tools/story_tools.py" = ["C901"]

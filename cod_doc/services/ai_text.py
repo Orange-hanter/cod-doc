@@ -176,6 +176,15 @@ Rules:
 - Respond ONLY with the JSON object, nothing else."""
 
 
+def strip_fence(raw: str) -> str:
+    """Ответ без markdown-ограждения: модель оборачивает JSON в ```` ```json ````."""
+    text = raw.strip()
+    if not text.startswith("```"):
+        return text
+    lines = text.splitlines()
+    return "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+
 def suggest_doc_meta(description: str, *, cfg: Config) -> DocMetaSuggestion:
     """Call lite model to infer doc title, doc_key, type, and preamble from a free-form description.
 
@@ -196,12 +205,7 @@ def suggest_doc_meta(description: str, *, cfg: Config) -> DocMetaSuggestion:
         temperature=0.3,
         reasoning="off",
     )
-    raw = (reply.message.content or "").strip()
-
-    # Strip markdown fences if model wraps JSON in ```json ... ```
-    if raw.startswith("```"):
-        lines = raw.splitlines()
-        raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+    raw = strip_fence(reply.message.content or "")
 
     try:
         data = _json.loads(raw)
