@@ -106,6 +106,7 @@ from cod_doc.services import (
     adr_service,
     doc_privacy,
     llm_privacy,
+    project_root,
     question_service,
     relation_service,
     story_context,
@@ -1337,6 +1338,9 @@ def _semantic_hits(
         settings = settings_from_config(cfg)
         if not settings.is_usable:
             return []  # no embedding backend → graceful skip
+        root = project_root.of(session, project_id)
+        if root is None:
+            return []  # записи индекса принадлежат корню: без него своих не отобрать
         policy = doc_privacy.policy_for(session, project_id, cfg)
         if target_kind == "document":
             doc = _resolve_document(session, project_id, target_id)
@@ -1347,6 +1351,7 @@ def _semantic_hits(
             query=llm_privacy.mask(policy, query).text[:_SEMANTIC_QUERY_CHARS],
             chroma_path=cfg.chroma_path,
             settings=settings,
+            project_root=str(root),
             n_results=_MAX_SEMANTIC_HITS,
         )
     except Exception:
@@ -1445,7 +1450,7 @@ def _master_stale(session: Session, project_id: ProjectId) -> bool:
     расходится с БД, и вызывающий должен об этом знать. Нет документа
     ``MASTER.md`` или путь небезопасен/файл нечитаем — судить не о чем, ``False``.
     """
-    from cod_doc.services import project_root, projection_service
+    from cod_doc.services import projection_service
 
     root = project_root.of(session, project_id)
     if root is None:
