@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
@@ -293,3 +294,78 @@ def test_document_behind_a_symlink_follows_the_rule_of_its_target(
         semantic.suggest_for_section(session, section, Config.load(), project_id=pid)
 
     assert sent == []
+
+
+@pytest.mark.parametrize("alias", ["symlink", "key"])
+@pytest.mark.parametrize("closing", ["label", "doc-rule"])
+def test_second_document_of_a_closed_file_is_closed(
+    root: Path, sent: list[str], factory: sessionmaker[Session], alias: str, closing: str
+) -> None:
+    """DEBT-107: на файл два документа, закрыт один — текст второго тоже никуда не идёт."""
+    if alias == "symlink":
+        (root / "docs" / "twin.md").symlink_to(root / "docs" / "open.md")
+        assert CliRunner().invoke(main, ["import", "docs", _SLUG]).exit_code == 0
+    else:  # прежний импорт папки: ключ и путь без docs/
+        with transactional(factory) as session:
+            session.execute(
+                text(
+                    "UPDATE document SET doc_key = 'open', path = 'open.md' "
+                    "WHERE doc_key = 'docs/byfile'"
+                )
+            )
+    twin = "docs/twin" if alias == "symlink" else "open"
+    cfg = Config.load()
+    with transactional(factory) as session:
+        pid = _pid(session)
+        both = {twin, "docs/open"}
+        assert (
+            doc_privacy.closed_keys(session, pid, both, doc_privacy.policy_for(session, pid, cfg))
+            == set()
+        )
+
+        if closing == "label":
+            session.execute(
+                text("UPDATE document SET sensitivity = 'restricted' WHERE doc_key = :k"),
+                {"k": twin},
+            )
+        else:
+            cfg.privacy.ignore = {_SLUG: [f"doc:{twin}"]}
+        policy = doc_privacy.policy_for(session, pid, cfg)
+
+        assert doc_privacy.closed_keys(session, pid, both, policy) == both
+        assert doc_privacy.closed_keys(session, pid, {"docs/open"}, policy) == {"docs/open"}
+        semantic.suggest_for_section(session, _section(session, "docs/open"), cfg, project_id=pid)
+        gate = doc_privacy.file_gate(session, pid, root, policy)
+        assert gate(root / "docs" / "open.md") is not None
+    assert sent == []
+
+
+def test_link_backfill_check_reads_only_closed_documents(
+    root: Path, factory: sessionmaker[Session]
+) -> None:
+    """Без правил ``doc:`` запрос отбирает закрытые меткой, а не читает весь проект."""
+    (root / ".cod-doc" / "llm-ignore").write_text("docs/byfile.md\n", "utf-8")
+    with transactional(factory) as session:
+        pid = _pid(session)
+        policy = doc_privacy.policy_for(session, pid, Config.load())
+        doc = session.scalars(select(DocumentModel).where(DocumentModel.doc_key == "docs/open"))
+        gate, first = doc_privacy.doc_gate(session, pid, policy), doc.one()
+        rows: list[str] = []
+        with patch.object(doc_privacy, "_key_refusal", side_effect=lambda k, *_a: rows.append(k)):
+            assert gate(first) is None
+
+    assert rows == ["docs/open", "docs/secret"]
+
+
+def test_path_rule_closes_a_document_with_a_legacy_path(
+    root: Path, factory: sessionmaker[Session]
+) -> None:
+    """Прежний импорт папки: путь в базе без ``docs/``, а правило стоит на настоящем файле."""
+    with transactional(factory) as session:
+        session.execute(
+            text("UPDATE document SET doc_key = 'byfile', path = 'byfile.md' WHERE doc_key = :k"),
+            {"k": "docs/byfile"},
+        )
+        pid = _pid(session)
+        policy = doc_privacy.policy_for(session, pid, Config.load())
+        assert doc_privacy.closed_keys(session, pid, {"byfile", "docs/open"}, policy) == {"byfile"}

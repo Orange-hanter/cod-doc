@@ -23,8 +23,19 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
     from cod_doc.domain.json_types import JsonObject
 
-_LABELS = {"open": "internal", "secret": "restricted", "future": "embargo", "hidden": "public"}
-_REASONS = {"secret": "restricted", "future": "restricted", "hidden": "llm-ignore"}
+_LABELS = {
+    "open": "internal",
+    "secret": "restricted",
+    "future": "embargo",
+    "hidden": "public",
+    "byfile": "public",
+}
+_REASONS = {
+    "secret": "restricted",
+    "future": "restricted",
+    "hidden": "llm-ignore",
+    "byfile": "llm-ignore",
+}
 
 
 def _seed(entry: ProjectEntry, project_id: ProjectId, docs: dict[str, tuple[str, str]]) -> None:
@@ -81,7 +92,7 @@ def test_doc_draft_skips_closed_sources_and_names_them(
 ) -> None:
     client, entry, project_id = stories_client[:3]
     _seed(entry, project_id, {k: (f"docs/{k}.md", label) for k, label in _LABELS.items()})
-    _ignore(entry, "doc:hidden")
+    _ignore(entry, "doc:hidden", "docs/byfile.md")
 
     page = client.post("/p/demo/docs/generate", data={"source": list(_LABELS)}).text
 

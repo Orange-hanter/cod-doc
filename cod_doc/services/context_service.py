@@ -1340,7 +1340,7 @@ def _semantic_hits(
         policy = doc_privacy.policy_for(session, project_id, cfg)
         if target_kind == "document":
             doc = _resolve_document(session, project_id, target_id)
-            if doc is None or doc_privacy.embed_refusal(session, doc, policy):
+            if doc is None or doc_privacy.refusal(session, doc, policy):
                 return []
 
         return search_documents(

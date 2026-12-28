@@ -164,3 +164,31 @@ def test_secret_on_the_cut_does_not_reach_the_prompt(project, ignore) -> None:
     (prompt,) = model.prompts
     assert "[masked:" in prompt
     assert "AKIA" not in prompt
+
+
+@pytest.mark.parametrize("rule", ["alpha.md", "real/"])
+def test_doc_closed_by_its_file_is_not_sent(project, rule) -> None:
+    """DEBT-106: правило на путь файла и на конец символьной ссылки закрывает текст из базы."""
+    entry = Config.load().get_project(_PROJECT)
+    assert entry is not None
+    if rule == "real/":
+        (entry.root / "real").mkdir()
+        (entry.root / "alpha.md").rename(entry.root / "real" / "a.md")
+        (entry.root / "alpha.md").symlink_to(entry.root / "real" / "a.md")
+        _run(project, before := FakeModel(), ())
+        assert len(before.prompts) == 1
+    model = FakeModel()
+
+    stats = _run(project, model, (rule,))
+
+    assert model.prompts == []
+    assert stats.reported == [{"kind": "link", "ref": "alpha#setup", "reason": "llm-ignore"}]
+
+
+def test_candidate_closed_by_its_file_is_not_offered(project) -> None:
+    model = FakeModel()
+
+    stats = _run(project, model, ("guides/",))
+
+    assert model.prompts == []
+    assert stats.reported == [{"kind": "link", "ref": "alpha#setup", "reason": "нет кандидатов"}]
