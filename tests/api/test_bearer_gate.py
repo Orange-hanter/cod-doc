@@ -729,6 +729,24 @@ def test_named_foreign_author_is_still_rejected(
     assert _doc_keys(db_path) == set()
 
 
+def test_read_only_token_without_author_is_refused_by_role(
+    project: tuple[str, Path], store: None, mcp_client: TestClient
+) -> None:
+    """У токена чтения законных авторов нет: ответ — SYNC-202, а не сбой подстановки."""
+    uid, db_path = project
+    _issue("alice", uid, "writer")
+    factory = acc.open_store()
+    assert factory is not None
+    with transactional(factory) as s:
+        acc.oidc_link(s, handle="alice", sub="sub-1", author=ADMIN)
+        token = acc.create_token(
+            s, handle="alice", label="viewer", author=ADMIN, read_only=True
+        ).token
+    is_error, text = _tool_result(_call(mcp_client, "doc_create", token, **_unnamed("x")))
+    assert is_error and "SYNC-202" in text, text
+    assert _doc_keys(db_path) == set()
+
+
 def test_without_a_token_the_default_author_stays(
     project: tuple[str, Path], mcp_client: TestClient
 ) -> None:

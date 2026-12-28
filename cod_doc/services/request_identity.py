@@ -196,7 +196,8 @@ def _token_author(identity: Identity) -> str:
     """Кто пишет через MCP: сам агент; у человека с одним агентом — этот агент."""
     agents = [h for h, kind in identity.authors.items() if kind == "agent"]
     handle = agents[0] if len(agents) == 1 else identity.handle
-    return f"{identity.authors[handle]}:{handle}"
+    # У токена только для чтения авторов нет: имя уйдёт в отказ ``check_write``.
+    return f"{identity.authors.get(handle, identity.kind)}:{handle}"
 
 
 def set_tools(tools: frozenset[str]) -> None:
