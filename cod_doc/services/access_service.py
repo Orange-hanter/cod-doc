@@ -65,6 +65,7 @@ __all__ = [
     "KIND_AGENT",
     "KIND_HUMAN",
     "READ_TOKEN_PREFIX",
+    "READ_TOKEN_TTL",
     "STORE_FILENAME",
     "STORE_SLUG",
     "TOKEN_PREFIX",
@@ -109,6 +110,8 @@ TOKEN_PREFIX: Final = "cdt_"
 #: в каждом своём проекте, каких бы прав он ни имел. Свойство несёт сам префикс, а не
 #: колонка: хэш берётся от токена целиком, и смена префикса даёт незнакомый токен.
 READ_TOKEN_PREFIX: Final = "cdr_"
+#: Дальше — новый вход: потерянное устройство не читает проекты бессрочно.
+READ_TOKEN_TTL: Final = timedelta(days=90)
 KIND_HUMAN: Final = "human"
 KIND_AGENT: Final = "agent"
 _TOKEN_BYTES: Final = 32
@@ -614,7 +617,8 @@ def authenticate(session: Session, token: str) -> Identity | None:
     """Токен → владелец с ролями и законными авторами; ``None`` — не пускать.
 
     Не пускает: незнакомый или отозванный токен, отключённый actor, агент
-    отключённого владельца.
+    отключённого владельца. Токен чтения выдан входом через OIDC, поэтому живёт не
+    дольше привязки ``oidc_sub`` и ``READ_TOKEN_TTL``.
     """
     if not token.startswith((TOKEN_PREFIX, READ_TOKEN_PREFIX)):
         return None
@@ -630,10 +634,13 @@ def authenticate(session: Session, token: str) -> Identity | None:
     owner = session.get(ActorModel, actor.owner_uid) if actor.owner_uid else None
     if actor.kind == KIND_AGENT and (owner is None or owner.disabled):
         return None
+    read_only = token.startswith(READ_TOKEN_PREFIX)
+    if read_only and (actor.oidc_sub is None or _age(row.created) > READ_TOKEN_TTL):
+        return None
     _touch(row)
     roles = _roles(session, actor)
     authors = _authors(session, actor)
-    if token.startswith(READ_TOKEN_PREFIX):
+    if read_only:
         # Без законных авторов закрыты и записи, доступные роли reader (ответ на свой вопрос).
         roles, authors = dict.fromkeys(roles, ROLE_READER), MappingProxyType({})
     return Identity(
@@ -646,13 +653,14 @@ def authenticate(session: Session, token: str) -> Identity | None:
     )
 
 
+def _age(moment: datetime) -> timedelta:
+    """Сколько прошло; SQLite отдаёт время без пояса, а пишем мы UTC."""
+    return datetime.now(UTC) - (moment if moment.tzinfo else moment.replace(tzinfo=UTC))
+
+
 def _touch(row: ApiTokenModel) -> None:
-    now = datetime.now(UTC)
-    last = row.last_used
-    if last is not None and last.tzinfo is None:
-        last = last.replace(tzinfo=UTC)
-    if last is None or now - last >= _TOUCH_EVERY:
-        row.last_used = now
+    if row.last_used is None or _age(row.last_used) >= _TOUCH_EVERY:
+        row.last_used = datetime.now(UTC)
 
 
 def _authors(session: Session, actor: ActorModel) -> Mapping[str, str]:

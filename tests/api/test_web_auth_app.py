@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -35,11 +36,15 @@ ASK = {"challenge": CHALLENGE, "state": STATE}
 @pytest.fixture(autouse=True)
 def _reset() -> Iterator[None]:
     from cod_doc.api.web.pages import auth as auth_page
+    from cod_doc.api.web_session import _GATE_CACHE
 
+    # Гейт кэширует «OIDC включён» на процесс: без сброса следующий модуль получит вход.
+    _GATE_CACHE.clear()
     limiters = (auth_app._FAILS, auth_page._FAILS)
     for limiter in limiters:
         limiter._hits.clear()
     yield
+    _GATE_CACHE.clear()
     for limiter in limiters:
         limiter._hits.clear()
     acc._ENGINES.clear()
@@ -142,6 +147,19 @@ def test_revoke_leaves_full_tokens_alone(client: TestClient) -> None:
         full = acc.create_token(s, handle="alice", label="mac", author=ADMIN).token
     client.post("/auth/app/revoke", headers=_bearer(full))
     assert _identity(full) is not None
+
+
+def test_unlink_closes_the_token(client: TestClient) -> None:
+    token = _token(client)
+    with acc.store_session() as s:
+        acc.oidc_unlink(s, handle="alice", author=ADMIN)
+    assert _identity(token) is None
+
+
+def test_token_expires(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    token = _token(client)
+    monkeypatch.setattr(acc, "READ_TOKEN_TTL", timedelta(0))
+    assert _identity(token) is None
 
 
 def test_code_needs_its_verifier_and_is_not_a_session(client: TestClient) -> None:
