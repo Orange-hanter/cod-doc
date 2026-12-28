@@ -470,11 +470,13 @@ def _capture(prompts: list[str], covers: bool) -> object:
     return _reply
 
 
-@pytest.mark.parametrize("label", [Sensitivity.RESTRICTED.value, "top-secret", "llm-ignore"])
+@pytest.mark.parametrize(
+    "label", [Sensitivity.RESTRICTED.value, "top-secret", "doc:docs/PRIVATE", "docs/PRIVATE.md"]
+)
 def test_closed_document_is_counted_but_not_shown(session_factory, monkeypatch, label) -> None:
     cfg = Config()
-    if label == "llm-ignore":
-        cfg.privacy.ignore = {"p": ["doc:docs/PRIVATE"]}
+    if "PRIVATE" in label:
+        cfg.privacy.ignore = {"p": [label]}
         label = Sensitivity.INTERNAL.value
     prompts: list[str] = []
     monkeypatch.setattr(intent, "_call_lite_raw", _capture(prompts, covers=True))

@@ -752,7 +752,7 @@ async def doc_generate_preview(
         doc = docs.get(session, project_db_id, key)
         if doc is None or doc.row_id is None:
             continue
-        if why := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+        if why := doc_privacy.refusal(session, doc, policy):
             closed[doc.doc_key] = why
             continue
         body = docs.render_body(session, doc.row_id, project_id=project_db_id) or doc.preamble or ""

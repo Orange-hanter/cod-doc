@@ -274,7 +274,7 @@ def doc_refusal(
     doc = _doc_row(session, project_id, doc_key)
     if doc is None:
         return "not-found"
-    return doc_privacy.refusal(doc_key, doc.sensitivity, policy)
+    return doc_privacy.refusal(session, doc, policy)
 
 
 def _refusal(

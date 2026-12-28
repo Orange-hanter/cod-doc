@@ -27,6 +27,7 @@ def test_inventory_skips_closed_documents(
     engine = make_engine(f"sqlite:///{entry.cod_doc_dir / 'state.db'}")
     now = datetime.now(UTC)
     labels = {"open": "internal", "secret": "restricted", "future": "embargo", "hidden": "public"}
+    labels["byfile"] = "public"
     with transactional(make_session_factory(engine)) as s:
         for key, label in labels.items():
             s.add(
@@ -45,7 +46,7 @@ def test_inventory_skips_closed_documents(
                 )
             )
     engine.dispose()
-    (Path(entry.path) / ".cod-doc" / "llm-ignore").write_text("doc:hidden\n")
+    (Path(entry.path) / ".cod-doc" / "llm-ignore").write_text("doc:hidden\ndocs/byfile.md\n")
 
     prompts: list[str] = []
 

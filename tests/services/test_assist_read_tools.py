@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -256,6 +257,29 @@ def test_restricted_document_is_refused(env: tuple[rt.ReadContext, dict[str, str
         assert _call(env, name, args).refused == "restricted"
 
 
+def test_document_closed_by_its_file_is_refused(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """DEBT-106: правило на путь файла закрывает документ базы во всех тулах, что его читают."""
+    base, ids = env
+    closed = (replace(base, policy=llm_privacy.load_policy(None, extra_ignore=["d/one.md"])), ids)
+    for name, args in (
+        ("doc_get", {"doc_key": "d/one"}),
+        ("doc_section_get", {"doc_key": "d/one", "anchor": "intro"}),
+        ("context_get", {"target_kind": "document", "target_id": "d/one"}),
+        ("revision_get", {"revision_id": ids["rid"]}),
+        ("revision_list", {"kind": "document", "ref": "d/one"}),
+        ("relations", {"ref": "document:d/one"}),
+    ):
+        assert (_call(closed, name, args).refused, name) == ("llm-ignore", name)
+    for name, args, line in (
+        ("ctx_search", {"query": "Биллинг"}, "document:d/one"),
+        ("activity_list", {}, "[doc:d/one]"),
+    ):
+        assert line in _call(env, name, args).text
+        assert line not in _call(closed, name, args).text
+
+
 def test_closed_document_revision_and_activity_are_refused(
     env: tuple[rt.ReadContext, dict[str, str]],
 ) -> None:
@@ -395,6 +419,47 @@ def test_code_excerpt_gates_the_file_actually_read(
     assert _call(env, "code_excerpt", {"ref": "src/alias.txt"}).refused is not None
     res = _call(env, "code_excerpt", {"ref": "src/escape.txt"})
     assert (res.error, res.text) == ("not-found", "")
+
+
+def test_code_excerpt_of_a_closed_document_is_refused(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """Файл закрывает метка в нём самом и закрытый документ с прежним путём без ``docs/``."""
+    root = Path(env[0].session.scalars(select(ProjectModel.root_path)).one())
+    (root / "docs" / "d").mkdir(parents=True)
+    for name in ("draft", "d/restricted"):
+        label = "restricted" if name == "draft" else "internal"
+        (root / "docs" / f"{name}.md").write_text(f"---\nsensitivity: {label}\n---\n# X\n\nтело\n")
+        res = _call(env, "code_excerpt", {"ref": f"docs/{name}.md"})
+        assert (res.refused, res.text, name) == ("restricted", "", name)
+
+
+def test_code_excerpt_inside_a_private_key_is_masked(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """DEBT-104: начала ключа в диапазоне нет, а его строки всё равно закрыты; номера те же."""
+    root = Path(env[0].session.scalars(select(ProjectModel.root_path)).one())
+    key = [f"MIIE{i}abcdefghij" for i in range(6)]
+    (root / "src" / "conf.py").write_text(
+        "\n".join(
+            [
+                "до = 1",
+                "-----BEGIN RSA PRIVATE KEY-----",
+                *key,
+                "-----END RSA PRIVATE KEY-----",
+                "после = 2",
+                "ещё = 3",
+            ]
+        )
+    )
+
+    inside = _call(env, "code_excerpt", {"ref": "src/conf.py#L4-L6"})
+    assert inside.text.splitlines()[1:] == [f"{n}: [masked:pem_private_key]" for n in (4, 5, 6)]
+    tail = _call(env, "code_excerpt", {"ref": "src/conf.py#L8-L11"})
+    assert tail.text.splitlines()[-2:] == ["10: после = 2", "11: ещё = 3"]
+    whole = _call(env, "code_excerpt", {"ref": "src/conf.py"})
+    assert whole.text.splitlines()[1] == "1: до = 1"
+    assert not any(line in r.text for r in (inside, tail, whole) for line in key)
 
 
 def test_activity_list_hides_every_document_scope_kind(

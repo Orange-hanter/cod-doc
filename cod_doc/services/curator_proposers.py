@@ -246,6 +246,7 @@ def _propose_doc_links(
         .where(LinkModel.project_id == project_id, LinkModel.resolved.is_(False))
         .order_by(DocumentModel.doc_key, *ordering.order_by(SectionModel), LinkModel.row_id)
     ).all()
+    gate = doc_privacy.doc_gate(session, project_id, policy)
     for link, section, doc in rows:
         if stats.created >= max_proposals:
             return
@@ -253,7 +254,7 @@ def _propose_doc_links(
         old = link_target(link.raw)
         if old is None or link.kind not in _DOC_LINK_KINDS | {"code"}:
             continue
-        if closed := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+        if closed := gate(doc):
             stats.reported.append({"kind": "link", "ref": ref, "reason": closed})
             continue
         if link.kind == "code":
@@ -439,13 +440,14 @@ def propose_node_placements(
     unplaced = doc_tree_service.classify_project(
         session, project_id=project_id, author=author, dry_run=True
     ).unplaced
+    gate = doc_privacy.doc_gate(session, project_id, policy)
     for placement in unplaced:
         if stats.created >= max_proposals:
             return
         doc = doc_service.get(session, project_id, placement.doc_key)
         if doc is None or doc.row_id is None:
             continue
-        if closed := doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+        if closed := gate(doc):
             stats.reported.append({"kind": "unplaced", "ref": doc.doc_key, "reason": closed})
             continue
         body = doc_service.render_body(session, doc.row_id, project_id=project_id) or ""
