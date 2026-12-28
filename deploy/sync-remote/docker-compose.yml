@@ -3,7 +3,7 @@
 #
 # Наружу смотрит только Caddy (443). MCP-контейнер портов на хост не публикует:
 # Caddy ходит к нему по сети compose. Веб (`cod-doc serve`) — на 127.0.0.1:
-# legacy /api/* и POST /settings гейта не получают и в интернет не выставляются.
+# legacy /api/* и веб в интернет напрямую не выставляются.
 services:
   cod-doc:
     image: cod-doc:${COD_DOC_TAG:-local}

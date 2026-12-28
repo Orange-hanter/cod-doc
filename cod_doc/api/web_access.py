@@ -12,6 +12,9 @@ SessionGate аутентифицирует, этот модуль решает �
   пишет только ход ассистента. Ход, его отмена и решение по предложению
   (``_ASSIST_WRITE``) открыты ``reader``/``responder``: маршрут исполняется
   под ``assist_identity.identity_scope``, и допуск по объекту решает сервис.
+- **Legacy REST** (``/api/projects/<slug>…``, ``/api/ws/projects/<slug>…``) — те же
+  правила; зовёт их ``api/legacy_gate.py``. Удаление проекта из реестра
+  (``DELETE /api/projects/<slug>``) и прочий ``/api/*`` — как страница узла.
 - **Страница узла** (``/``, ``/settings``, ``/palette``, ``/standards``,
   legacy JSON вне ``/api``) — только оператору: ``admin`` во всех проектах
   реестра; пустой реестр или проект с непрочитанным uid — оператора нет. Настройки узла правят общий конфиг, индекс перечисляет все проекты.
@@ -48,7 +51,11 @@ _PROJECT_PATHS: Final = (
     re.compile(r"^/p/(?P<slug>[^/]+)(?:/|$)"),
     re.compile(r"^/ws/projects/(?P<slug>[^/]+)(?:/|$)"),
     re.compile(r"^/projects/(?P<slug>[^/]+)(?:/|$)"),
+    re.compile(r"^/api/projects/(?P<slug>[^/]+)(?:/|$)"),
+    re.compile(r"^/api/ws/projects/(?P<slug>[^/]+)(?:/|$)"),
 )
+#: Запись реестра узла: ``DELETE`` убирает проект у всех, роли в проекте для этого мало.
+_REGISTRY_ENTRY: Final = re.compile(r"^/api/projects/[^/]+/?$")
 #: Лента проекта по websocket — чтение; прочие websocket проекта (``…/run``) — запись.
 _WS_FEED: Final = re.compile(r"^/ws/projects/[^/]+/?$")
 #: Запись, доступная ``responder``: ответ на вопрос и добавление варианта ответа.
@@ -126,7 +133,8 @@ def decide(
         # Гейт и маршрут разбирают повтор параметра по-разному (первое против
         # последнего значения): проверили бы один проект, а искали в другом.
         return Deny("неоднозначный параметр project")
-    slug = project_of(path, query)
+    registry_delete = method.upper() == "DELETE" and _REGISTRY_ENTRY.match(path) is not None
+    slug = None if registry_delete else project_of(path, query)
     if slug is not None:
         return _decide_project(
             identity, slug, method=method, path=path, websocket=websocket, uid_of=uid_of

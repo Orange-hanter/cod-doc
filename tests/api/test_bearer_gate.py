@@ -259,7 +259,7 @@ def web_client() -> Iterator[TestClient]:
         yield client
 
 
-def test_v1_gated_legacy_api_not(
+def test_v1_gated_by_membership(
     project: tuple[str, Path], store: None, web_client: TestClient
 ) -> None:
     uid, _db = project

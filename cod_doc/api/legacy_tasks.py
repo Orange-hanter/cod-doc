@@ -20,6 +20,7 @@ from cod_doc.domain.entities import Priority, Task, TaskStatus
 from cod_doc.services import plan_service
 
 if TYPE_CHECKING:
+    from fastapi import Request
     from sqlalchemy.orm import Session
 
     from cod_doc.domain.ids import ProjectId
@@ -30,7 +31,13 @@ LEGACY_SECTION_LETTER = "A"
 LEGACY_SECTION_TITLE = "Legacy REST"
 LEGACY_ID_PREFIX = "LEG"
 LEGACY_AUTHOR = "api-legacy"
-AUTHOR = LEGACY_AUTHOR
+
+
+def request_author(request: Request) -> str:
+    """Кого пропустил гейт (``api/legacy_gate.py``); локально, без хранилища, — ``api-legacy``."""
+    identity = getattr(request.state, "web_identity", None)
+    return f"{identity.kind}:{identity.handle}" if identity is not None else LEGACY_AUTHOR
+
 
 _PRIORITY_TO_INT = {
     Priority.CRITICAL: 1,

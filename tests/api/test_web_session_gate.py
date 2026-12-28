@@ -146,7 +146,7 @@ def test_gate_redirects_web_and_leaves_auth_static_api(
     login = web_client.get("/auth/oidc/login")
     assert login.status_code == 303  # → провайдер
     assert web_client.get("/static/favicon.svg").status_code == 200
-    # /api/v1 остаётся за Bearer-гейтом; legacy API — как раньше
+    # /api/v1 остаётся за Bearer-гейтом; проба контейнера открыта
     assert web_client.get("/api/v1/projects").status_code == 401
     assert web_client.get("/api/health").status_code == 200
 

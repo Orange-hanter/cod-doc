@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -27,6 +27,7 @@ from cod_doc.api.deps import (
     start_daemon,
     stop_daemon,
 )
+from cod_doc.api.legacy_gate import LegacyApiGate, is_legacy_api_path
 from cod_doc.api.routes import router as core_router
 from cod_doc.api.structure import router as structure_router
 from cod_doc.api.sync import router as sync_router
@@ -42,6 +43,7 @@ from cod_doc.config import Config
 from cod_doc.logging_config import setup_logging
 from cod_doc.services import event_bus, event_wiring
 from cod_doc.services.assist_service import background
+from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -106,8 +108,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CLO-036: Bearer-гейт на /api/v1 (и будущем /api/sync/v1); legacy /api/* его
-# не получает. Без хранилища доступа гейт пропускает всё (api/auth.py).
+# DEBT-108: остальной /api/* — Bearer или кукисессия; наборы путей двух гейтов не пересекаются.
+app.add_middleware(LegacyApiGate, protected=is_legacy_api_path)
+# CLO-036: Bearer-гейт на /api/v1 и /api/sync/v1. Без хранилища доступа оба
+# гейта пропускают всё (api/auth.py).
 app.add_middleware(BearerGate, protected=is_web_protected_path)
 # CLO-035: потолок тела /api/sync/v1 снаружи гейта — до разбора JSON и проверки роли.
 app.add_middleware(SyncBodyCap)
@@ -158,6 +162,19 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> R
         {"status_code": exc.status_code, "detail": detail},
         status_code=exc.status_code,
         headers=exc.headers,
+    )
+
+
+@app.exception_handler(AccessDeniedError)
+async def access_denied_handler(request: Request, exc: AccessDeniedError) -> Response:
+    """Отказ сервиса по роли или автору — 403, а не 500 (DEBT-109).
+
+    На ``/api`` тело — как у отказа Bearer-гейта, в браузере — обычная 403-страница.
+    """
+    if not request.url.path.startswith("/api/"):
+        return await http_error_handler(request, StarletteHTTPException(403, str(exc)))
+    return JSONResponse(
+        {"error": {"code": exc.code, "message": str(exc), "details": {}}}, status_code=403
     )
 
 

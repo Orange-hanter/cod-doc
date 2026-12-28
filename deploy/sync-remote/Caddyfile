@@ -26,7 +26,7 @@
 		reverse_proxy cod-doc:8765
 	}
 
-	# Legacy /api/* (включая POST /settings) — только loopback на узле.
+	# Legacy /api/* наружу не нужен; приложение закрывает его и само (legacy_gate.py).
 	handle /api/* {
 		respond 404
 	}

@@ -6,7 +6,7 @@ Cursor / CI: один узел, данные в нём, доступ — Bearer-
 ```text
 клиент ──https──▶ Caddy :443 ──▶ cod-doc-mcp :8801 (/mcp)      ┐ Bearer-гейт,
                                 └▶ cod-doc     :8765 (/api/v1)  ┘ хранилище доступа
-                  веб-UI — за OIDC-логином (Pocket ID, пасскей); legacy /api/* — наружу 404
+                  веб-UI — за OIDC-логином (Pocket ID, пасскей); прочий /api/* — наружу 404
 ```
 
 | Файл | Что |
@@ -28,7 +28,8 @@ Cursor / CI: один узел, данные в нём, доступ — Bearer-
   затем 429. Отказы — `auth.denied` в журнале хранилища:
   `sqlite3 home/access.db "select ts, payload from activity_event where kind='auth.denied' order by ts desc limit 20"`.
 - **Наружу** — только 443 (и 80 для выпуска сертификата). Legacy `/api/*`
-  (включая `POST /settings`) гейта не имеют и через Caddy отдают 404. Веб-UI
+  Caddy отдаёт как 404, а само приложение закрывает его токеном или веб-сессией
+  (`cod_doc/api/legacy_gate.py`): прокси перед вебом может быть и другим. Веб-UI
   — за OIDC-логином (см. ниже) и только при явном `COD_DOC_WEB_PUBLIC=1`:
   без переменной Caddy отвечает на веб 404, потому что SessionGate cod-doc
   включён лишь тогда, когда заданы `COD_DOC_OIDC_*` (ревью #282, раунд 2).

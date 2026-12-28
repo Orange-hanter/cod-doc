@@ -198,7 +198,8 @@ def list_tasks(name: str, status: str | None = None) -> list[legacy_tasks.Legacy
 
 
 @router.post("/projects/{name}/tasks", status_code=201)
-def create_task(name: str, data: TaskCreate) -> legacy_tasks.LegacyTaskPayload:
+def create_task(name: str, data: TaskCreate, request: Request) -> legacy_tasks.LegacyTaskPayload:
+    author = legacy_tasks.request_author(request)
     session, project_id = _legacy_session(name)
     try:
         plan_id: int | None = None
@@ -214,7 +215,7 @@ def create_task(name: str, data: TaskCreate) -> legacy_tasks.LegacyTaskPayload:
             title=data.title,
             type=TaskType.FEATURE,
             priority=legacy_tasks.priority_from_int(data.priority),
-            author=legacy_tasks.AUTHOR,
+            author=author,
             id_prefix=None if rooted else legacy_tasks.LEGACY_ID_PREFIX,
             description=data.description or None,
             story_id=data.story_id,
@@ -235,7 +236,10 @@ def create_task(name: str, data: TaskCreate) -> legacy_tasks.LegacyTaskPayload:
 
 
 @router.patch("/projects/{name}/tasks/{task_id}")
-def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_tasks.LegacyTaskPayload:
+def update_task(
+    name: str, task_id: str, body: dict[str, object], request: Request
+) -> legacy_tasks.LegacyTaskPayload:
+    author = legacy_tasks.request_author(request)
     unknown = set(body) - _SUPPORTED_PATCH_FIELDS
     if unknown:
         raise HTTPException(422, f"Неподдерживаемые поля: {', '.join(sorted(unknown))}")
@@ -249,7 +253,7 @@ def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_task
                 project_id=project_id,
                 task_id=task_id,
                 message=str(body["result"]),
-                author=legacy_tasks.AUTHOR,
+                author=author,
             )
         if "status" in body:
             new_status = str(body["status"])
@@ -259,7 +263,7 @@ def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_task
                         session,
                         project_id=project_id,
                         task_id=task_id,
-                        author=legacy_tasks.AUTHOR,
+                        author=author,
                         reason=str(body.get("result") or "via legacy REST"),
                     )
                 else:
@@ -268,7 +272,7 @@ def update_task(name: str, task_id: str, body: dict[str, object]) -> legacy_task
                         project_id=project_id,
                         task_id=task_id,
                         new_status=TaskStatus(new_status),
-                        author=legacy_tasks.AUTHOR,
+                        author=author,
                         reason=_opt_str(body.get("reason")),
                         strict=True,
                         blocked_by=_id_list(body.get("blocked_by")),

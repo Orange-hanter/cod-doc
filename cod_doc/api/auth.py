@@ -94,7 +94,7 @@ def _auth_required() -> bool:
 
 
 def is_web_protected_path(path: str) -> bool:
-    """Пути веба под гейтом: ``/api/v1`` и ``/api/sync/v1`` (legacy ``/api/*`` — нет)."""
+    """``/api/v1`` и ``/api/sync/v1``; прочий ``/api/*`` закрывает ``api/legacy_gate.py``."""
     return any(path == p or path.startswith(p + "/") for p in ("/api/v1", "/api/sync/v1"))
 
 
@@ -327,33 +327,43 @@ class BearerGate:
 
         factory = await anyio.to_thread.run_sync(access_service.open_store, self.store_url)
         if self.healthz and _is_health_probe(scope):
-            if factory is None and _auth_required():
+            if factory is None and await self._store_required():
                 await _send_denial(send, _NO_STORE)
             else:
                 await _send_ok(send)
             return
         ws = scope["type"] == "websocket"
         if factory is None:
-            if _auth_required():
+            if await self._store_required():
                 await _send_denial(send, _NO_STORE, websocket=ws)
                 return
             await self.app(scope, receive, send)
             return
         ip = _client_ip(scope)
-        path = scope["path"]
         outcome = await anyio.to_thread.run_sync(self._admit, factory, scope, ip)
         if isinstance(outcome, _Denial):
             await _send_denial(send, outcome, websocket=ws)
             return
-        with request_identity.bind(outcome):
-            denial = await self._enter_project(path, outcome)
+        denial = await self._serve(outcome, scope, receive, send)
+        if denial is not None:
+            # Запись отказа — вне привязки: журнал хранилища пишет сервер, а не
+            # владелец токена, и проверка записи (check_write) его бы не пустила.
+            await anyio.to_thread.run_sync(self._record, factory, denial, ip, scope["path"])
+            await _send_denial(send, denial, websocket=ws)
+
+    async def _store_required(self) -> bool:
+        """Хранилища нет: закрыть путь (``True``) или пропустить, как на локальной машине."""
+        return _auth_required()
+
+    async def _serve(
+        self, identity: Identity, scope: Scope, receive: Receive, send: Send
+    ) -> _Denial | None:
+        """Отдать запрос приложению под привязкой владельца; отказ — вернуть, не отправляя."""
+        with request_identity.bind(identity):
+            denial = await self._enter_project(scope["path"], identity)
             if denial is None:
                 await self.app(scope, receive, send)
-                return
-        # Запись отказа — вне привязки: журнал хранилища пишет сервер, а не
-        # владелец токена, и проверка записи (check_write) его бы не пустила.
-        await anyio.to_thread.run_sync(self._record, factory, denial, ip, path)
-        await _send_denial(send, denial, websocket=ws)
+        return denial
 
     def _admit(self, factory: sessionmaker[Session], scope: Scope, ip: str) -> Identity | _Denial:
         """Аутентификация (в потоке: SQLite синхронный). Отказ уже записан в журнал."""
