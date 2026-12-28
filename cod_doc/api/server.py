@@ -27,6 +27,7 @@ from cod_doc.api.deps import (
     start_daemon,
     stop_daemon,
 )
+from cod_doc.api.legacy_gate import LegacyApiGate
 from cod_doc.api.routes import router as core_router
 from cod_doc.api.structure import router as structure_router
 from cod_doc.api.sync import router as sync_router
@@ -106,9 +107,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CLO-036: Bearer-гейт на /api/v1 (и будущем /api/sync/v1); legacy /api/* его
-# не получает. Без хранилища доступа гейт пропускает всё (api/auth.py).
+# CLO-036: Bearer-гейт на /api/v1 и /api/sync/v1. Без хранилища доступа гейт
+# пропускает всё (api/auth.py).
 app.add_middleware(BearerGate, protected=is_web_protected_path)
+# DEBT-108: остальной /api — токен или веб-сессия, права как у страниц.
+app.add_middleware(LegacyApiGate)
 # CLO-035: потолок тела /api/sync/v1 снаружи гейта — до разбора JSON и проверки роли.
 app.add_middleware(SyncBodyCap)
 # 0056: веб-сессия за OIDC-логином (Pocket ID); выключена без COD_DOC_OIDC_ISSUER.

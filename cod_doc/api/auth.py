@@ -94,7 +94,7 @@ def _auth_required() -> bool:
 
 
 def is_web_protected_path(path: str) -> bool:
-    """Пути веба под гейтом: ``/api/v1`` и ``/api/sync/v1`` (legacy ``/api/*`` — нет)."""
+    """Пути веба под гейтом: ``/api/v1`` и ``/api/sync/v1``; остальной ``/api`` — ``legacy_gate``."""
     return any(path == p or path.startswith(p + "/") for p in ("/api/v1", "/api/sync/v1"))
 
 
