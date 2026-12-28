@@ -20,10 +20,11 @@ from cod_doc.api.v1.schemas import (
     ContextTargetKind,
     FindingIngestRequest,
     FindingIngestResponse,
+    ProjectListResponse,
     SearchResponse,
     SearchScope,
 )
-from cod_doc.services import roadmap_service
+from cod_doc.services import access_service, request_identity, roadmap_service
 from cod_doc.services.activity_service import _uuid7, emit
 from cod_doc.services.context_service import context_get
 from cod_doc.services.finding_service import ingest_findings
@@ -50,6 +51,12 @@ _ROADMAP_WEEKS_DEFAULT = 8
 def _build_source_run_id(adapter_name: str) -> str:
     """Stable, uuid7-suffixed source_run_id for ``finding_source_run`` (API path)."""
     return f"api-ingest-{adapter_name}-{_uuid7()}"
+
+
+@router.get("/projects")
+def list_projects_v1() -> ProjectListResponse:
+    """Слаги проектов, где владелец токена — участник; локально (гейта нет) — все."""
+    return ProjectListResponse(projects=access_service.visible_projects(request_identity.current()))
 
 
 @router.post("/projects/{slug}/findings")

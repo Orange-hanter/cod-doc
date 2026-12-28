@@ -12,6 +12,8 @@ SessionGate аутентифицирует, этот модуль решает �
   пишет только ход ассистента. Ход, его отмена и решение по предложению
   (``_ASSIST_WRITE``) открыты ``reader``/``responder``: маршрут исполняется
   под ``assist_identity.identity_scope``, и допуск по объекту решает сервис.
+- **Legacy JSON** (``/api/projects/<slug>…``, ``/api/ws/projects/<slug>/run``, гейт —
+  ``legacy_gate``) — по тем же ролям; удаление проекта из реестра и остальной ``/api`` — страницы узла.
 - **Страница узла** (``/``, ``/settings``, ``/palette``, ``/standards``,
   legacy JSON вне ``/api``) — только оператору: ``admin`` во всех проектах
   реестра; пустой реестр или проект с непрочитанным uid — оператора нет. Настройки узла правят общий конфиг, индекс перечисляет все проекты.
@@ -48,7 +50,11 @@ _PROJECT_PATHS: Final = (
     re.compile(r"^/p/(?P<slug>[^/]+)(?:/|$)"),
     re.compile(r"^/ws/projects/(?P<slug>[^/]+)(?:/|$)"),
     re.compile(r"^/projects/(?P<slug>[^/]+)(?:/|$)"),
+    re.compile(r"^/api/projects/(?P<slug>[^/]+)(?:/|$)"),
+    re.compile(r"^/api/ws/projects/(?P<slug>[^/]+)(?:/|$)"),
 )
+#: Сам проект в реестре узла: удалить его — дело оператора, а не writer'а проекта.
+_REGISTRY_ENTRY: Final = re.compile(r"^/api/projects/[^/]+/?$")
 #: Лента проекта по websocket — чтение; прочие websocket проекта (``…/run``) — запись.
 _WS_FEED: Final = re.compile(r"^/ws/projects/[^/]+/?$")
 #: Запись, доступная ``responder``: ответ на вопрос и добавление варианта ответа.
@@ -127,7 +133,9 @@ def decide(
         # последнего значения): проверили бы один проект, а искали в другом.
         return Deny("неоднозначный параметр project")
     slug = project_of(path, query)
-    if slug is not None:
+    if slug is not None and not (
+        _REGISTRY_ENTRY.match(path) and _is_write(method, path, websocket=websocket)
+    ):
         return _decide_project(
             identity, slug, method=method, path=path, websocket=websocket, uid_of=uid_of
         )

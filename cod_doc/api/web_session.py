@@ -2,7 +2,7 @@
 
 Чистое ASGI-middleware по образцу :class:`cod_doc.api.auth.BearerGate`; оба
 оборачивают приложение в ``api/server.py``. Под гейтом — всё, что не ``/api*``
-(его закрывает Bearer), не ``/auth/*`` (маршруты логина) и не ``/static``
+(его закрывают ``BearerGate`` и ``LegacyApiGate``), не ``/auth/*`` (маршруты логина) и не ``/static``
 (картинки и скрипты без секретов).
 
 - **Фича выключена** (`oidc_service.oidc_configured` — issuer пуст) — гейт
@@ -53,7 +53,7 @@ _HTTP_UNAVAILABLE: Final = 503
 _log = logging.getLogger("cod_doc.api.web_session")
 #: Код закрытия websocket «policy violation» (RFC 6455 §7.4.1).
 _WS_POLICY_VIOLATION: Final = 1008
-#: Префиксы вне гейта: JSON API — у BearerGate, логин — сам гейт, статика — открыта.
+#: Префиксы вне гейта: JSON API — у BearerGate и LegacyApiGate, логин — сам гейт, статика — открыта.
 _OPEN_SEGMENTS: Final = ("/api", "/auth", "/static")
 _LOGIN_PATH: Final = "/auth/oidc/login"
 #: ``store_url → (factory, ключ)`` после первого успешного резолва (см. SessionGate).

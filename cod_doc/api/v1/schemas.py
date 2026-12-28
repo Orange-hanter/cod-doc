@@ -15,6 +15,13 @@ from cod_doc.services.context_types import (
 )
 from cod_doc.services.search_service import SearchHitPayload
 
+# ── Projects ──────────────────────────────────────────────────────────────────
+
+
+class ProjectListResponse(BaseModel):
+    projects: list[str]
+
+
 # ── Findings ingest ───────────────────────────────────────────────────────────
 
 __all__ = [
@@ -23,6 +30,7 @@ __all__ = [
     "ContextTargetKind",
     "FindingIngestRequest",
     "FindingIngestResponse",
+    "ProjectListResponse",
     "SearchResponse",
     "SearchScope",
 ]
