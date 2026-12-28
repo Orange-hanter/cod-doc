@@ -421,6 +421,19 @@ def test_code_excerpt_gates_the_file_actually_read(
     assert (res.error, res.text) == ("not-found", "")
 
 
+def test_code_excerpt_of_a_closed_document_is_refused(
+    env: tuple[rt.ReadContext, dict[str, str]],
+) -> None:
+    """Файл закрывает метка в нём самом и закрытый документ с прежним путём без ``docs/``."""
+    root = Path(env[0].session.scalars(select(ProjectModel.root_path)).one())
+    (root / "docs" / "d").mkdir(parents=True)
+    for name in ("draft", "d/restricted"):
+        label = "restricted" if name == "draft" else "internal"
+        (root / "docs" / f"{name}.md").write_text(f"---\nsensitivity: {label}\n---\n# X\n\nтело\n")
+        res = _call(env, "code_excerpt", {"ref": f"docs/{name}.md"})
+        assert (res.refused, res.text, name) == ("restricted", "", name)
+
+
 def test_code_excerpt_inside_a_private_key_is_masked(
     env: tuple[rt.ReadContext, dict[str, str]],
 ) -> None:

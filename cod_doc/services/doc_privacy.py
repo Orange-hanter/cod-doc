@@ -71,18 +71,23 @@ def _names(root: Path, file: Path) -> list[str] | None:
     return sorted({p.relative_to(root).as_posix() for p in (file, target)})
 
 
-def _real_files(root: Path | None, doc_key: str, path: str) -> set[Path]:
-    """Файлы на диске, текст которых несёт документ; без пути — ни одного.
+def _source_names(root: Path | None, doc_key: str, path: str) -> list[str]:
+    """Пути файлов от корня, текст которых может нести документ; без пути — ни одного.
 
     Прежние импорты заводили на файл два документа, с ``docs/`` в ключе и без. Когда файла
     по своему пути нет, документ мог прийти из файла по ключу — как в
     ``import_service.ProjectFiles.candidates``.
     """
     if not path:
-        return set()
-    names = [path]
-    if root is None or not (root / path).is_file():
-        names += [f"{doc_key}.md", f"docs/{doc_key}.md"]
+        return []
+    if root is not None and (root / path).is_file():
+        return [path]
+    return [path, f"{doc_key}.md", f"docs/{doc_key}.md"]
+
+
+def _real_files(root: Path | None, doc_key: str, path: str) -> set[Path]:
+    """``_source_names`` на диске: символьные ссылки пройдены до конца."""
+    names = _source_names(root, doc_key, path)
     return {(root / n).resolve() if root is not None else Path(n) for n in names}
 
 
@@ -135,7 +140,7 @@ def doc_gate(
             return why
         if not doc.path:
             return None  # документ без файла: правила путей к нему не относятся
-        if _path_closed(doc.path):
+        if any(_path_closed(name) for name in _source_names(root, doc.doc_key, doc.path)):
             return "llm-ignore"
         if closed is None:
             closed = _closed_files(session, project_id, root, policy)

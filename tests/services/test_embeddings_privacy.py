@@ -355,3 +355,17 @@ def test_link_backfill_check_reads_only_closed_documents(
             assert gate(first) is None
 
     assert rows == ["docs/open", "docs/secret"]
+
+
+def test_path_rule_closes_a_document_with_a_legacy_path(
+    root: Path, factory: sessionmaker[Session]
+) -> None:
+    """Прежний импорт папки: путь в базе без ``docs/``, а правило стоит на настоящем файле."""
+    with transactional(factory) as session:
+        session.execute(
+            text("UPDATE document SET doc_key = 'byfile', path = 'byfile.md' WHERE doc_key = :k"),
+            {"k": "docs/byfile"},
+        )
+        pid = _pid(session)
+        policy = doc_privacy.policy_for(session, pid, Config.load())
+        assert doc_privacy.closed_keys(session, pid, {"byfile", "docs/open"}, policy) == {"byfile"}
