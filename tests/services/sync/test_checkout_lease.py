@@ -324,6 +324,21 @@ def test_release_stale_drops_own_lease(lab: tuple[r.Replica, r.Replica, FileRemo
     assert _lease(a, store) is None
 
 
+def test_release_stale_signs_the_lease_event_too(
+    lab: tuple[r.Replica, r.Replica, FileRemote],
+) -> None:
+    """CLO-055: под токеном оба события пишет его владелец — ``system`` там отклоняется."""
+    a, _b, _store = lab
+    _checkout(a, AGENT_A)
+    _age_lock(a, 60)
+    with transactional(a.sf) as s:
+        checkout_service.release_stale(s, project_id=a.project_id, author=AGENT_B)
+        s.flush()
+        kinds = ("task.released", "task.checkout_lease_released")
+        rows = s.scalars(select(ActivityEventModel).where(ActivityEventModel.kind.in_(kinds)))
+        assert {e.kind: e.actor_id for e in rows} == dict.fromkeys(kinds, AGENT_B)
+
+
 @pytest.mark.parametrize(("minutes_ago", "dropped"), [(60, True), (5, False)])
 def test_release_stale_drops_foreign_lease_only_past_its_ttl(
     lab: tuple[r.Replica, r.Replica, FileRemote], minutes_ago: int, dropped: bool

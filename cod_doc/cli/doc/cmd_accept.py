@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 @doc.command("accept")
 @click.argument("doc_key")
 @click.option("--project", "-p", required=True, help="Project slug")
-@click.option("--author", default="human:cli", help="Author recorded on the transition")
+@click.option("--author", default="cli", help="Author recorded on the transition")
 @click.option("--reason", default=None, help="Optional reason for the acceptance")
 @click.pass_context
 def doc_accept(

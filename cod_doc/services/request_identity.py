@@ -40,6 +40,7 @@ __all__ = [
     "ROLE_READER",
     "ROLE_RESPONDER",
     "ROLE_WRITER",
+    "UNNAMED_AUTHORS",
     "AccessDeniedError",
     "Identity",
     "allowed_authors",
@@ -54,6 +55,7 @@ __all__ = [
     "current_role",
     "current_tools",
     "enter_project",
+    "own_author",
     "owns",
     "role_at_least",
     "set_tools",
@@ -169,6 +171,35 @@ def owns(handle: str | None) -> bool:
     return binding is not None and bool(handle) and handle in binding.identity.authors
 
 
+#: Автор по умолчанию у MCP-тулов: вызывающий себя не назвал.
+UNNAMED_AUTHORS: Final = frozenset({"", "mcp", "agent", "human"})
+
+
+def own_author(author: str) -> str:
+    """Автор записи под токеном, когда вызывающий назвал себя не полностью (CLO-054).
+
+    Автор по умолчанию (``UNNAMED_AUTHORS``, ``mcp:<тул>``) и голый handle владельца
+    заменяются полным автором токена. Всё остальное возвращается как есть: чужой ``author``
+    отклонит :func:`check_write`. Нет привязки — строка не меняется.
+    """
+    binding = _BINDING.get()
+    if binding is None:
+        return author
+    identity = binding.identity
+    if (kind := identity.authors.get(author)) is not None:
+        return f"{kind}:{author}"
+    unnamed = author in UNNAMED_AUTHORS or author.startswith("mcp:")
+    return _token_author(identity) if unnamed else author
+
+
+def _token_author(identity: Identity) -> str:
+    """Кто пишет через MCP: сам агент; у человека с одним агентом — этот агент."""
+    agents = [h for h, kind in identity.authors.items() if kind == "agent"]
+    handle = agents[0] if len(agents) == 1 else identity.handle
+    # У токена только для чтения авторов нет: имя уйдёт в отказ ``check_write``.
+    return f"{identity.authors.get(handle, identity.kind)}:{handle}"
+
+
 def set_tools(tools: frozenset[str]) -> None:
     """Запомнить, какие MCP-тулы зовёт запрос: роль reader пускается по списку."""
     binding = _BINDING.get()
@@ -272,8 +303,8 @@ def author_allowed(identity: Identity, author: str | None) -> bool:
     """
     kind, handle = split_author(author)
     expected = identity.authors.get(handle)
-    # Без префикса actor_kind_for_author выводит human (legacy-форма): агенту
-    # без ``agent:`` это дало бы в журнале роль человека.
+    # Без префикса принимается только handle человека (legacy-форма): агент обязан
+    # назвать себя ``agent:``.
     return expected is not None and (kind or "human") == expected
 
 

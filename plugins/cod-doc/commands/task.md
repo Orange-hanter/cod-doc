@@ -14,8 +14,8 @@ argument-hint: "next | <TASK-ID> | done <TASK-ID> <sha> | release <TASK-ID>"
 | Аргумент | Что делать |
 |---|---|
 | пусто или `next` | `task_next_ready` — верх очереди проекта, и 3–5 верхних из `plan_ready` по активному плану → покажи и **спроси**, какую брать; сам не захватывай |
-| `<TASK-ID>` | `task_get` → покажи описание и acceptance → `task_checkout(project, task_id, agent="claude-<тема>")` |
-| `done <TASK-ID> <sha>` | `task_complete(project, task_id, commit_sha=<sha>, author=...)` |
+| `<TASK-ID>` | `task_get` → покажи описание и acceptance → `task_checkout(project, task_id, agent="agent:<модель>")` |
+| `done <TASK-ID> <sha>` | `task_complete(project, task_id, commit_sha=<sha>, author="agent:<модель>")` (на сервере с токенами `author` можно опустить) |
 | `release <TASK-ID>` | `task_release` — отпустить без закрытия |
 
 **Протокол (нарушать нельзя)**

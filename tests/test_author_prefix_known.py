@@ -1,10 +1,9 @@
-"""DEBT-028: литерал-автор с явным префиксом не проваливается в ``human`` молча.
+"""DEBT-028: у литерала-автора с явным префиксом роль известна.
 
-``actor_kind_for_author`` — единственная точка вывода роли (ADR-012). Неизвестный
-префикс она относит к ``human`` (ветка legacy-формы), поэтому автор вроде
-``ai:expand`` записывал правки модели как правки человека. Гейт обходит AST
-``cod_doc/`` и требует: строковый литерал-автор, содержащий ``:``, либо
-начинается с ``human:``, либо функция выводит для него не ``human``.
+``actor_kind_for_author`` — единственная точка вывода роли (ADR-012). Незнакомый
+префикс (``ai:expand``) она относит к ``unknown``: по журналу не понять, кто писал.
+Гейт обходит AST ``cod_doc/`` и требует, чтобы для строкового литерала-автора,
+содержащего ``:``, функция вывела роль.
 
 Своего множества префиксов гейт не заводит — проверка идёт через саму
 функцию, второй точки вывода нет.
@@ -33,18 +32,12 @@ PKG = ROOT / "cod_doc"
 
 _AUTHOR_NAMES = frozenset({"author", "requested_by", "actor_id", "cancelled_by"})
 
-# (путь от корня репо, ведущая часть литерала) → почему ``human`` здесь намеренный.
+# (путь от корня репо, ведущая часть литерала) → почему роль здесь неизвестна.
 # Список только сокращается; устаревшая запись роняет test_allowlist_is_tight.
 ALLOWLIST: dict[tuple[str, str], str] = {
     ("cod_doc/services/approval_service.py", "approval:"): (
         "автор авто-перехода задачи в in_review по решению approval; смена префикса "
         "меняет записи журнала существующего пути — отдельное решение (RFC 37 OQ-4)"
-    ),
-    ("cod_doc/services/update_service.py", "cli:update"): (
-        "за `cod-doc update` стоит человек, запустивший команду: роль human намеренна"
-    ),
-    ("cod_doc/services/repair_service.py", "cli:update"): (
-        "фаза D той же команды `cod-doc update`: роль human намеренна"
     ),
 }
 
@@ -94,9 +87,7 @@ def _author_literals(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 def _violates(literal: str) -> bool:
-    if ":" not in literal or literal.startswith("human:"):
-        return False
-    return actor_kind_for_author(literal) is ActorKind.HUMAN
+    return ":" in literal and actor_kind_for_author(literal) is ActorKind.UNKNOWN
 
 
 def _allowed(rel: str, literal: str) -> bool:
@@ -115,8 +106,8 @@ def _scan() -> list[tuple[str, int, str]]:
 def test_author_literals_have_known_prefix() -> None:
     bad = [f"{rel}:{line}: {lit!r}" for rel, line, lit in _scan() if not _allowed(rel, lit)]
     assert not bad, (
-        "литерал-автор с префиксом, который actor_kind_for_author относит к human "
-        "(запись выглядела бы правкой человека); используйте `agent:`/`routine:`/`system` "
+        "литерал-автор с префиксом, который actor_kind_for_author не знает "
+        "(по журналу не понять, кто писал); используйте `agent:`/`routine:`/`system` "
         "или впишите обоснование в ALLOWLIST:\n" + "\n".join(bad)
     )
 

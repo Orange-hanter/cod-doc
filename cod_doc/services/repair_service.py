@@ -682,6 +682,7 @@ def _run_release_stale(session: Session, action: RepairAction, ctx: _Context) ->
                 session,
                 ttl_minutes=ctx.ttl_minutes,
                 project_id=ctx.project_id,
+                author=ctx.author,
             )
         )
     action.applied = action.ref in ctx.released

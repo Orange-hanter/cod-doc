@@ -34,13 +34,20 @@ from cod_doc.services import activity_service
         ("mcp", ActorKind.SYSTEM),
         ("mcp:claude", ActorKind.SYSTEM),
         ("system", ActorKind.SYSTEM),
-        # Legacy-хвост без префикса — за ним стоит человек.
-        ("cli", ActorKind.HUMAN),
-        ("claude-opus-5", ActorKind.HUMAN),
-        ("roadmap-sync", ActorKind.HUMAN),
-        ("kimi-m4", ActorKind.HUMAN),
-        ("", ActorKind.HUMAN),
-        (None, ActorKind.HUMAN),
+        ("human", ActorKind.HUMAN),
+        # Автора не назвали — известна только поверхность.
+        ("cli", ActorKind.CLI),
+        ("cli:update", ActorKind.CLI),
+        ("api-legacy", ActorKind.API),
+        ("rest", ActorKind.API),
+        # Не по формату: человек или агент — неизвестно, и человеком не считается.
+        ("claude-opus-5", ActorKind.UNKNOWN),
+        ("claude/session-2026-09-08", ActorKind.UNKNOWN),
+        ("roadmap-sync", ActorKind.UNKNOWN),
+        ("kimi-m4", ActorKind.UNKNOWN),
+        ("humanoid", ActorKind.UNKNOWN),
+        ("", ActorKind.UNKNOWN),
+        (None, ActorKind.UNKNOWN),
     ],
 )
 def test_actor_kind_for_author(author: str | None, expected: ActorKind) -> None:

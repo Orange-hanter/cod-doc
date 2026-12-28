@@ -47,7 +47,7 @@ def register(mcp: FastMCP) -> None:
         scope_id: task_id / doc_key / story_id / ...
         kind: canonical event kind (e.g. 'task.status_changed', 'doc.updated')
         actor_kind: см. ``domain.entities.ActorKind`` — 'human' | 'agent' |
-            'orchestrator' | 'routine' | 'system' | 'cli' | 'api'
+            'orchestrator' | 'routine' | 'system' | 'cli' | 'api' | 'unknown'
         actor_id: канонический ``<kind>:<id>`` (``human:dakh``,
             ``agent:claude-opus-5``) — точный фильтр по актору.
         since / until: ISO-8601 datetime strings (UTC).

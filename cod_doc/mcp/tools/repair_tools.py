@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, TypedDict
 from cod_doc.core.hash_calc import HashFinding
 from cod_doc.infra.db import transactional
 from cod_doc.mcp.tools._db import require_project_id, session_factory
-from cod_doc.services import hash_service, repair_service
+from cod_doc.services import hash_service, repair_service, request_identity
 from cod_doc.services.repair_service import RepairResultPayload
 
 if TYPE_CHECKING:
@@ -94,7 +94,7 @@ def register(mcp: FastMCP) -> None:
                 slug=project,
                 ttl_minutes=ttl_minutes,
                 dry_run=dry_run,
-                author="mcp:project_repair",
+                author=request_identity.own_author("mcp:project_repair"),
             )
         return result.as_dict()
 

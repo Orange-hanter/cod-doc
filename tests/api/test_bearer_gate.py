@@ -8,6 +8,7 @@ stateless — так же, как его поднимают демоны: про
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,7 +20,15 @@ from cod_doc.config import Config, ProjectEntry
 from cod_doc.core.project import Project
 from cod_doc.domain.entities import Project as ProjectEntity
 from cod_doc.infra.db import make_engine, make_session_factory, transactional
-from cod_doc.infra.models import ActivityEventModel, DocumentModel
+from cod_doc.infra.models import (
+    ActivityEventModel,
+    ApprovalModel,
+    DocumentModel,
+    PlanModel,
+    PlanSectionModel,
+    ProjectModel,
+    TaskModel,
+)
 from cod_doc.infra.repositories import ProjectRepository
 from cod_doc.services import access_service as acc
 
@@ -666,6 +675,184 @@ def test_kind_prefix_must_match_handle(
         assert is_error, author
         assert "не принадлежит токену" in text
     assert _doc_keys(db_path) == set()
+
+
+def _event_authors(db_path: Path) -> dict[str, tuple[str | None, str]]:
+    engine = make_engine(f"sqlite:///{db_path}")
+    try:
+        with make_session_factory(engine)() as s:
+            rows = s.scalars(select(ActivityEventModel).order_by(ActivityEventModel.ts))
+            return {r.kind: (r.actor_id, r.actor_kind) for r in rows}
+    finally:
+        engine.dispose()
+
+
+def _add_agent(owner: str, name: str) -> None:
+    factory = acc.open_store()
+    assert factory is not None
+    with transactional(factory) as s:
+        acc.add_agent(s, owner=owner, name=name, author=ADMIN)
+
+
+def _unnamed(key: str) -> dict[str, Any]:
+    return {k: v for k, v in _doc_args(key, "").items() if k != "author"}
+
+
+@pytest.mark.parametrize(
+    ("agents", "expected"),
+    [
+        ([], ("human:alice", "human")),
+        (["claude-code"], ("agent:alice/claude-code", "agent")),
+        (["claude-code", "cursor"], ("human:alice", "human")),
+    ],
+)
+def test_write_without_author_is_signed_by_the_token_owner(
+    project: tuple[str, Path],
+    store: None,
+    mcp_client: TestClient,
+    agents: list[str],
+    expected: tuple[str, str],
+) -> None:
+    """CLO-054: ``author`` не назван или стоит по умолчанию — пишет владелец токена."""
+    uid, db_path = project
+    token = _issue("alice", uid, "writer")
+    for name in agents:
+        _add_agent("alice", name)
+    calls = {"omitted": _unnamed("omitted"), "default": _doc_args("default", "mcp")}
+    for key, args in calls.items():
+        is_error, text = _tool_result(_call(mcp_client, "doc_create", token, **args))
+        assert not is_error, text
+        assert _event_authors(db_path)["doc.created"] == expected, key
+    # Тот же автор и через прокси вызова.
+    is_error, text = _tool_result(
+        _call(mcp_client, "tool_call_safe", token, tool_name="doc_create", args=_unnamed("proxied"))
+    )
+    assert '\\"ok\\": true' in text or '"ok": true' in text, text
+    assert "proxied" in _doc_keys(db_path)
+
+
+def test_named_foreign_author_is_still_rejected(
+    project: tuple[str, Path], store: None, mcp_client: TestClient
+) -> None:
+    uid, db_path = project
+    token = _issue("alice", uid, "writer")
+    _add_agent("alice", "claude-code")
+    is_error, text = _tool_result(
+        _call(mcp_client, "doc_create", token, **_doc_args("x", "claude-status-sync"))
+    )
+    assert is_error and "SYNC-202" in text
+    assert _doc_keys(db_path) == set()
+
+
+def test_read_only_token_without_author_is_refused_by_role(
+    project: tuple[str, Path], store: None, mcp_client: TestClient
+) -> None:
+    """У токена чтения законных авторов нет: ответ — SYNC-202, а не сбой подстановки."""
+    uid, db_path = project
+    _issue("alice", uid, "writer")
+    factory = acc.open_store()
+    assert factory is not None
+    with transactional(factory) as s:
+        acc.oidc_link(s, handle="alice", sub="sub-1", author=ADMIN)
+        token = acc.create_token(
+            s, handle="alice", label="viewer", author=ADMIN, read_only=True
+        ).token
+    is_error, text = _tool_result(_call(mcp_client, "doc_create", token, **_unnamed("x")))
+    assert is_error and "SYNC-202" in text, text
+    assert _doc_keys(db_path) == set()
+
+
+def test_without_a_token_the_default_author_stays(
+    project: tuple[str, Path], mcp_client: TestClient
+) -> None:
+    _, db_path = project
+    is_error, text = _tool_result(_call(mcp_client, "doc_create", None, **_unnamed("local")))
+    assert not is_error, text
+    assert _event_authors(db_path)["doc.created"] == ("mcp", "system")
+
+
+def _approval_id(db_path: Path) -> str:
+    engine = make_engine(f"sqlite:///{db_path}")
+    try:
+        with make_session_factory(engine)() as s:
+            return s.scalars(select(ApprovalModel.approval_id)).one()
+    finally:
+        engine.dispose()
+
+
+def _stale_lock(db_path: Path) -> None:
+    """Задача, замок которой истёк: ``project_repair`` снимает его сам."""
+    engine = make_engine(f"sqlite:///{db_path}")
+    with transactional(make_session_factory(engine)) as s:
+        pid = s.scalars(select(ProjectModel.row_id)).one()
+        plan = PlanModel(project_id=pid, scope="pl")
+        s.add(plan)
+        s.flush()
+        section = PlanSectionModel(plan_id=plan.row_id, letter="A", title="A", slug="A", position=0)
+        s.add(section)
+        s.flush()
+        s.add(
+            TaskModel(
+                project_id=pid,
+                task_id="T-001",
+                plan_id=plan.row_id,
+                section_id=section.row_id,
+                title="T",
+                status="in_progress",
+                type="feature",
+                priority="medium",
+                checked_out_by="agent:gone",
+                checked_out_at=datetime.now(UTC) - timedelta(days=30),
+            )
+        )
+    engine.dispose()
+
+
+def test_tools_without_author_work_under_a_token(
+    project: tuple[str, Path], store: None, mcp_client: TestClient
+) -> None:
+    """CLO-055: тулы, которым автора не передать, под токеном не падают на его проверке."""
+    uid, db_path = project
+    token = _issue("alice", uid, "writer")
+    _add_agent("alice", "claude-code")
+
+    def call(tool: str, **args: Any) -> str:
+        is_error, text = _tool_result(_call(mcp_client, tool, token, project="demo", **args))
+        assert not is_error, f"{tool}: {text}"
+        return text
+
+    args = _unnamed("guide")
+    del args["project"]
+    call("doc_create", **args)
+    call(
+        "doc_add_section",
+        doc_key="guide",
+        anchor="intro",
+        heading="Intro",
+        level=2,
+        position=0,
+        body="См. [[doc:guide]] и [нет](missing.md).",
+    )
+    call("link_sync", doc_key="guide", anchor="intro")
+    assert '"broken": 1' in call("link_verify", doc_key="guide", anchor="intro").replace("\\", "")
+    call("question_verify")
+    call("relation_verify")
+    call("doc_backfill_projection")
+    call("routine_create", name="r1", check_name="approval_stale", trigger="manual")
+    call("routine_update_status", name="r1", enabled=False)
+    call("routine_update_status", name="r1", enabled=True)
+    call("routine_run_now", name="r1")
+    call("routine_delete", name="r1")
+    call("approval_request", approval_type="manual", requested_by="agent:alice/claude-code")
+    call("approval_cancel", approval_id=_approval_id(db_path), reason="проверка")
+    _stale_lock(db_path)
+    text = call("project_repair", dry_run=False)
+    assert "SYNC-202" not in text
+
+    authors = _event_authors(db_path)
+    owner = ("agent:alice/claude-code", "agent")
+    for kind in ("approval.cancelled", "project.repaired", "task.released"):
+        assert authors[kind] == owner, kind
 
 
 def test_require_auth_without_store_is_503(

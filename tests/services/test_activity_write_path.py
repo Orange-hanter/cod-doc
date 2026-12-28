@@ -116,7 +116,7 @@ def test_actor_kind_for_author_derivation() -> None:
     assert activity_service._actor_kind_for_author("agent-X") == "agent"
     assert activity_service._actor_kind_for_author("orchestrator-run-X") == "orchestrator"
     assert activity_service._actor_kind_for_author("human:dakh") == "human"
-    assert activity_service._actor_kind_for_author("cli") == "human"
+    assert activity_service._actor_kind_for_author("cli") == "cli"
     assert activity_service._actor_kind_for_author("mcp") == "system"
 
 
@@ -854,3 +854,27 @@ def test_milestone_writes_emit_events(engine_with_schema, tmp_path: Path) -> Non
         session.flush()
         kinds = set(session.scalars(select(ActivityEventModel.kind)))
     assert {"milestone.created", "milestone.updated", "milestone.deleted"} <= kinds
+
+
+@pytest.mark.parametrize(
+    ("author", "kind"),
+    [
+        ("human:dakh", "human"),
+        ("agent:claude-opus-5", "agent"),
+        ("routine:graph_health", "routine"),
+        ("cli", "cli"),
+        ("claude/session-2026-09-08", "unknown"),
+    ],
+)
+def test_authors_of_one_write_path_get_their_own_kind(engine_with_schema, author, kind) -> None:
+    """ADO-163: человек, агент и рутина в журнале различимы; неназванный автор — не человек."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as session:
+        p = _seed_project(session)
+        question_service.create(session, project_id=p, title="X", question="Y?", author=author)
+
+    with transactional(factory) as session:
+        ev = session.execute(
+            select(ActivityEventModel).where(ActivityEventModel.kind == "question.created")
+        ).scalar_one()
+        assert (ev.actor_id, ev.actor_kind) == (author, kind)

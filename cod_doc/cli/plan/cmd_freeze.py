@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 @plan.command("freeze")
 @click.argument("plan_scope")
 @click.option("--project", "-p", required=True, help="Project slug")
-@click.option("--author", default="human:cli", help="Author recorded on the snapshot")
+@click.option("--author", default="cli", help="Author recorded on the snapshot")
 @click.option("--reason", default=None, help="Optional reason for the freeze")
 @click.pass_context
 def plan_freeze(

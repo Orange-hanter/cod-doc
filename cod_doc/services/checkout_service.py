@@ -435,6 +435,7 @@ def release_stale(
     *,
     ttl_minutes: int = 30,
     project_id: ProjectId | None = None,
+    author: str = "system",
 ) -> list[str]:
     """Force-release locks older than ``ttl_minutes``; return released task_ids.
 
@@ -472,7 +473,7 @@ def release_stale(
     for pid in projects:
         checkout_lease.schedule_sweep(session, pid)
     for m in rows:
-        schedule_lease_release(session, m, "system", agent=None, expired_ok=True)
+        schedule_lease_release(session, m, author, agent=None, expired_ok=True)
         m.checked_out_by = None
         m.checked_out_at = None
         m.last_updated = datetime.now(UTC)
@@ -484,7 +485,7 @@ def release_stale(
             session,
             m.project_id,
             "task.released",
-            "system",
+            author,
             scope_kind="task",
             scope_id=m.task_id,
             payload={"status": m.status, "reason": "stale_lock_release"},

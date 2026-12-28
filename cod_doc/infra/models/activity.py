@@ -45,7 +45,7 @@ class ActivityEventModel(Base):
     )
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     # actor_kind: домен-словарь domain.entities.ActorKind —
-    # 'human' | 'agent' | 'orchestrator' | 'routine' | 'system' | 'cli' | 'api'.
+    # 'human' | 'agent' | 'orchestrator' | 'routine' | 'system' | 'cli' | 'api' | 'unknown'.
     # Выводить из строки-автора только через actor_kind_for_author (ADR-012).
     actor_kind: Mapped[ActorKind] = mapped_column(StrEnumType(ActorKind, 32), nullable=False)
     # actor_id: user identifier, agent run_id, routine name, etc.
