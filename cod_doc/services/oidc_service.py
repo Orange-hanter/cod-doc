@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from cod_doc.services.request_identity import Identity
 
 __all__ = [
+    "APP_CODE_TTL",
     "LOGIN_TTL",
     "NEXT_COOKIE",
     "SESSION_COOKIE",
@@ -54,6 +55,7 @@ __all__ = [
     "discover",
     "exchange_code",
     "fetch_userinfo",
+    "issue_app_code",
     "issue_session_value",
     "journal_denied",
     "login_with_store",
@@ -61,6 +63,8 @@ __all__ = [
     "oidc_configured",
     "pkce_pair",
     "read_session",
+    "redeem_app_code",
+    "revoke_app_token",
     "session_actor_alive",
     "session_identity",
     "session_key",
@@ -75,6 +79,8 @@ NEXT_COOKIE: Final = "cod_doc_oidc_next"
 SESSION_TTL: Final = 12 * 3600
 #: State/verifier/next живут одну попытку логина.
 LOGIN_TTL: Final = 600
+#: Код входа приложения живёт от перехода по схеме до обмена на токен.
+APP_CODE_TTL: Final = 60
 #: OIDC-скоупы: ``sub`` и читаемое имя (preferred_username/email) для шапки.
 _SCOPES: Final = "openid profile email"
 _SESSION_KEY_NAME: Final = "session_key"
@@ -254,17 +260,16 @@ def _b64decode(data: str) -> bytes:
 
 
 def issue_session_value(key: bytes, *, actor_uid: str, handle: str) -> str:
+    """Значение кукисессии: подписанный payload со сроком ``SESSION_TTL``."""
+    return _sign(
+        key, {"actor_uid": actor_uid, "handle": handle, "exp": int(time.time()) + SESSION_TTL}
+    )
+
+
+def _sign(key: bytes, body: JsonObject) -> str:
     """``payload_b64.sig_b64``: подпись — HMAC-SHA256 ключа по байтам payload."""
     payload = base64.urlsafe_b64encode(
-        json.dumps(
-            {
-                "actor_uid": actor_uid,
-                "handle": handle,
-                "exp": int(time.time()) + SESSION_TTL,
-            },
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode()
+        json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
     ).rstrip(b"=")
     sig = hmac.new(key, payload, hashlib.sha256).digest()
     return (
@@ -300,6 +305,64 @@ def read_session(key: bytes, value: str | None) -> JsonObject | None:
     if not isinstance(exp, int) or exp < time.time():
         return None
     return payload
+
+
+# --- вход приложения -----------------------------------------------------------
+# Приложение (cod-doc-viewer) — публичный клиент: секрета у него нет, а его URL-схему
+# может занять чужое приложение. Поэтому код привязан к PKCE-challenge (RFC 8252 §8.1).
+
+
+def _app_key(key: bytes) -> bytes:
+    """Отдельный ключ кодов: код не сойдёт за кукисессию, а кука — за код."""
+    return hmac.new(key, b"cod-doc:app-code", hashlib.sha256).digest()
+
+
+def issue_app_code(key: bytes, *, actor_uid: str, challenge: str) -> str:
+    """Код для обмена на токен чтения; годен ``APP_CODE_TTL`` секунд."""
+    body: JsonObject = {
+        "actor_uid": actor_uid,
+        "challenge": challenge,
+        "exp": int(time.time()) + APP_CODE_TTL,
+    }
+    return _sign(_app_key(key), body)
+
+
+def redeem_app_code(factory: sessionmaker[Session], *, code: str, verifier: str) -> str | None:
+    """Код и PKCE-верификатор → токен только для чтения; ``None`` — отказ.
+
+    Актёр сверяется заново: отключённый или отвязанный за минуту жизни кода токена
+    не получит.
+    """
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import access_service
+
+    payload = read_session(_app_key(session_key(factory)), code)
+    if payload is None:
+        return None
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=")
+    if not hmac.compare_digest(challenge, str(payload.get("challenge", "")).encode()):
+        return None
+    with transactional(factory) as session:
+        identity = access_service.identity_for_session(session, str(payload.get("actor_uid", "")))
+        if identity is None:
+            return None
+        return access_service.create_token(
+            session,
+            handle=identity.handle,
+            label=access_service.APP_TOKEN_LABEL,
+            author=f"{identity.kind}:{identity.handle}",
+            read_only=True,
+        ).token
+
+
+def revoke_app_token(factory: sessionmaker[Session], token: str) -> bool:
+    """Выход из приложения: отозвать его токен чтения."""
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import access_service
+
+    with transactional(factory) as session:
+        return access_service.revoke_read_token(session, token)
 
 
 # --- ключ подписи -------------------------------------------------------------

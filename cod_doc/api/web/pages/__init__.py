@@ -16,6 +16,7 @@ from . import (
     assist,
     assist_settings,
     auth,
+    auth_app,
     code_refs,
     comments,
     commits,
@@ -49,6 +50,8 @@ router.include_router(index.router)
 # 0056: OIDC-вход веба (/auth/oidc/login|callback, /auth/logout) — ранний,
 # хоть пути и не пересекаются с docs catch-all, для читаемости.
 router.include_router(auth.router)
+# Вход приложения-читалки через ту же сессию: /auth/app, /auth/app/token|revoke.
+router.include_router(auth_app.router)
 router.include_router(project.router)
 router.include_router(plans.router)
 # RFC 36 / ROAD-007: дорожная карта — очередь проекта и прогноз, перестановка планов.
