@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, TypedDict
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -31,6 +30,7 @@ from cod_doc.core.project import TaskStatus as LegacyTaskStatus
 from cod_doc.domain.entities import TaskStatus
 from cod_doc.domain.ids import ProjectId
 from cod_doc.services import plan_service as plans
+from cod_doc.services import task_audit_service
 from cod_doc.services import task_service as tasks
 from cod_doc.services.plan_service import ChainNode
 
@@ -547,12 +547,7 @@ def tasks_audit(
     Checks: missing descriptions/acceptance, stuck blocked tasks, sequencing
     gaps, orphaned tasks, priority inconsistencies. Caches to task_audit.json.
     """
-    from cod_doc.services.ai_text import AIBackendError, _call_lite_raw
-
     proj = get_project(slug)
-    cfg = get_config()
-
-    all_tasks_data: list[dict[str, object]] = []
     with try_open_project_db(slug) as (session, project_db_id):
         if session is None or project_db_id is None:
             return templates.TemplateResponse(
@@ -563,86 +558,9 @@ def tasks_audit(
                     "audit": {"error": "Database not available for this project."},
                 },
             )
-        for t in tasks.list_for_project(session, project_db_id):
-            all_tasks_data.append(
-                {
-                    "task_id": t.task_id,
-                    "title": t.title,
-                    "status": str(t.status),
-                    "type": str(t.type),
-                    "priority": str(t.priority),
-                    "plan_id": t.plan_id,
-                    "section_id": t.section_id,
-                    "has_description": bool(t.description and t.description.strip()),
-                    "has_acceptance": bool(t.acceptance and t.acceptance.strip()),
-                    "blocked_reason": t.blocked_reason or "",
-                }
-            )
+        rows = task_audit_service.task_rows(session, project_db_id)
 
-    tasks_json = json.dumps(all_tasks_data, ensure_ascii=False)
-    prompt = (
-        "You are a senior project manager auditing a task list for an engineering team.\n\n"
-        f"Task list (JSON):\n{tasks_json}\n\n"
-        "Analyze all tasks and return a JSON object with these exact fields:\n"
-        "{\n"
-        '  "summary": "2-3 sentence overall assessment",\n'
-        '  "score": 7,\n'
-        '  "issues": [\n'
-        '    {"severity": "critical|warning|info", "category": "short label",\n'
-        '     "message": "concrete description", "task_ids": ["T-001", ...]}\n'
-        "  ],\n"
-        '  "recommendations": ["actionable step", ...],\n'
-        '  "strengths": ["positive observation", ...]\n'
-        "}\n\n"
-        "Check for: missing descriptions or acceptance criteria; tasks stuck as "
-        "'blocked' with no blocked_reason; 'in_progress' tasks that look stale; "
-        "sequencing issues (high-priority tasks that may depend on lower-priority "
-        "ones); plan/section distribution imbalances; duplicate or vague titles; "
-        "any obvious coverage gaps.\n"
-        "Max 8 issues, 5 recommendations, 4 strengths. "
-        "Respond ONLY with valid JSON, no markdown fences."
-    )
-
-    audit_path = proj.entry.cod_doc_dir / "task_audit.json"
-    try:
-        raw = _call_lite_raw(prompt, cfg, max_tokens=2048).strip()
-        if raw.startswith("```"):
-            raw_lines = raw.splitlines()
-            raw = "\n".join(raw_lines[1:-1] if raw_lines[-1].strip() == "```" else raw_lines[1:])
-        data = json.loads(raw)
-        audit = {
-            "summary": str(data.get("summary", "")),
-            "score": int(data.get("score", 0)),
-            "issues": [
-                {
-                    "severity": str(i.get("severity", "info")),
-                    "category": str(i.get("category", "")),
-                    "message": str(i.get("message", "")),
-                    "task_ids": [str(x) for x in i.get("task_ids", [])],
-                }
-                for i in data.get("issues", [])
-            ][:8],
-            "recommendations": [str(x) for x in data.get("recommendations", [])][:5],
-            "strengths": [str(x) for x in data.get("strengths", [])][:4],
-            "generated_at": __import__("datetime")
-            .datetime.now(__import__("datetime").UTC)
-            .isoformat(),
-            "task_count": len(all_tasks_data),
-        }
-        audit_path.parent.mkdir(parents=True, exist_ok=True)
-        audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2))
-    except (AIBackendError, json.JSONDecodeError, Exception) as exc:
-        audit = {
-            "summary": "",
-            "score": 0,
-            "issues": [],
-            "recommendations": [],
-            "strengths": [],
-            "generated_at": "",
-            "task_count": len(all_tasks_data),
-            "error": str(exc),
-        }
-
+    audit = task_audit_service.audit(rows, get_config(), proj.entry.cod_doc_dir)
     return templates.TemplateResponse(
         request,
         "_frag/task_audit.html",

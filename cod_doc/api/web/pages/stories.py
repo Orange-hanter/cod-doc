@@ -39,7 +39,13 @@ from cod_doc.domain.entities import (
     Priority,
     UserStoryStatus,
 )
-from cod_doc.services import ai_generate, doc_privacy, llm_privacy, persona_lookup, trace_service
+from cod_doc.services import (
+    ai_generate,
+    doc_coverage_service,
+    doc_privacy,
+    persona_lookup,
+    trace_service,
+)
 from cod_doc.services import plan_service as plans
 from cod_doc.services import story_service as stories
 from cod_doc.services.ai_text import AIBackendError
@@ -571,7 +577,7 @@ def stories_list(
 
     # Coverage cache — populated by POST /stories/coverage/analyze, displayed
     # inline so the user can see prior recommendations without re-running.
-    coverage_path = proj.entry.cod_doc_dir / "context_coverage.json"
+    coverage_path = proj.entry.cod_doc_dir / doc_coverage_service.CACHE_FILE
     coverage: object = None
     if coverage_path.exists():
         try:
@@ -1009,76 +1015,14 @@ def stories_coverage_analyze(
 ) -> Response:
     """Run AI coverage analysis over the project's doc inventory.
 
-    Returns a fragment with structured recommendations:
-    {"summary": str, "gaps": [str], "strengths": [str], "recommendation": str}
-    The result is cached in ``.cod-doc/context_coverage.json`` so subsequent
-    page loads can render it without re-running the AI call.
+    Returns a fragment with ``DocCoveragePayload``; the result is cached so
+    subsequent page loads can render it without re-running the AI call.
     """
-    from cod_doc.services import doc_service as docs_svc
-    from cod_doc.services.ai_text import _call_lite_raw
-
     proj = get_project(slug)
     session, project_db_id = db
-    cfg = get_config()
-
-    # Опись уходит модели: документ под llm-ignore, restricted или с меткой, которой
-    # эта версия не знает, в неё не попадает — тот же отказ, что у ассистента.
-    policy = doc_privacy.policy_for(session, project_db_id, cfg)
-    closed = doc_privacy.doc_gate(session, project_db_id, policy)
-    inventory_lines = []
-    for d in docs_svc.list_for_project(session, project_db_id):
-        if closed(d):
-            continue
-        preamble = llm_privacy.cut(policy, d.preamble or "", 120).replace("\n", " ")
-        inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")
-    inventory = "\n".join(inventory_lines) or "(no documents)"
-
-    prompt = (
-        "You are advising a product analyst who is about to run AI story "
-        "generation against this project's documentation. Assess the doc "
-        "coverage and answer:\n"
-        "1. Which doc types are strong / weak for story generation?\n"
-        "2. What specific gaps would most improve generated stories?\n"
-        "3. Which existing docs should be prioritised as context, beyond MASTER.md?\n\n"
-        f"Doc inventory:\n{inventory}\n\n"
-        "Return ONLY a valid JSON object (no markdown fences):\n"
-        "{\n"
-        '  "summary": "2-3 sentence assessment of overall coverage",\n'
-        '  "strengths": ["short phrase", ...],\n'
-        '  "gaps": ["doc_type — concrete description of what is missing", ...],\n'
-        '  "recommendation": "1-2 sentence next-action suggestion"\n'
-        "}\n"
-        "Max 5 strengths, max 5 gaps. Same language as the doc titles."
+    coverage = doc_coverage_service.analyze(
+        session, project_db_id, get_config(), proj.entry.cod_doc_dir
     )
-
-    coverage_path = proj.entry.cod_doc_dir / "context_coverage.json"
-    try:
-        raw = _call_lite_raw(prompt, cfg, max_tokens=1200).strip()
-        if raw.startswith("```"):
-            raw_lines = raw.splitlines()
-            raw = "\n".join(raw_lines[1:-1] if raw_lines[-1].strip() == "```" else raw_lines[1:])
-        data = json.loads(raw)
-        coverage = {
-            "summary": str(data.get("summary", "")),
-            "strengths": [str(x) for x in data.get("strengths", [])][:5],
-            "gaps": [str(x) for x in data.get("gaps", [])][:5],
-            "recommendation": str(data.get("recommendation", "")),
-            "generated_at": __import__("datetime")
-            .datetime.now(__import__("datetime").UTC)
-            .isoformat(),
-        }
-        coverage_path.parent.mkdir(parents=True, exist_ok=True)
-        coverage_path.write_text(json.dumps(coverage, ensure_ascii=False, indent=2))
-    except (AIBackendError, json.JSONDecodeError, Exception) as exc:
-        coverage = {
-            "summary": "",
-            "strengths": [],
-            "gaps": [],
-            "recommendation": "",
-            "generated_at": "",
-            "error": str(exc),
-        }
-
     return templates.TemplateResponse(
         request,
         "_frag/context_coverage.html",

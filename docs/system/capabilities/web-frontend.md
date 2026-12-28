@@ -127,7 +127,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `GET /p/{slug}/tasks` | Список задач (kanban board / chains, фильтр plan/status; закрытые задачи скрыты, `?closed=1` — показать (TSR-019; старый `?hide_closed=1` = умолчание); планы без открытой работы — в «Архиве» чипов) | `task_service.list_for_project` + `plan_service` | ✅ | WEB-010 |
 | `GET /p/{slug}/tasks/rows` | htmx-догрузка строк группы доски (`group`, `offset`, `plan`, `?sort=`, `closed`): страница несёт 25 строк группы, «Показать ещё» тянет следующие 100 | `task_service.list_for_project` | ✅ | WUI-013 |
 | `GET /p/{slug}/tasks/{task_id}` | Деталь задачи (header + chains + history + trace) | `task_service.get` + `plan_service.forward/reverse_chain` + `revision_service` + `trace_service` | ✅ | WEB-070 |
-| `POST /p/{slug}/tasks/audit` | AI-аудит consistency всех задач проекта | `ai_text._call_lite_raw` + `task_service.list_for_project` | ✅ | OBI-tasks |
+| `POST /p/{slug}/tasks/audit` | AI-аудит consistency всех задач проекта | `task_audit_service.audit` | ✅ | OBI-tasks |
 | `GET /p/{slug}/tasks/legacy` | Список legacy YAML-задач (paginated) | `Project.get_tasks` | ✅ | PCA-410 |
 | `POST /p/{slug}/tasks/legacy/import` | Миграция legacy YAML-задач → DB (с WebSocket прогрессом) | `restate_importer.import_legacy_tasks` | ✅ | PCA-410 |
 | `POST /p/{slug}/tasks/legacy/archive` | Архивация tasks.yaml → tasks.archived.yaml | filesystem rename | ✅ | PCA-410 |
@@ -153,7 +153,7 @@ Web-маршруты живут в `cod_doc.api.web.*` и подключаютс
 | `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/reject` | Отклонить черновик (`retired`) | `scenario_service.retire` | ✅ | COR-047 |
 | `POST /p/{slug}/verification/{story_id}/scenarios/{scenario_id}/bug` | Завести на историю баг по нерабочему сценарию; уже заведённый не дублируется | `story_decision_service.report_bug` | ✅ | COR-047 |
 | `POST /p/{slug}/verification/{story_id}/decision` | Принять историю или вернуть с причиной | `story_decision_service.accept` / `send_back` | ✅ | COR-047 |
-| `POST /p/{slug}/stories/coverage/analyze` | AI-анализ покрытия документов для story-generation | `ai_text._call_lite_raw` + `doc_service.list_for_project` | ✅ | COD-068 |
+| `POST /p/{slug}/stories/coverage/analyze` | AI-анализ покрытия документов для story-generation | `doc_coverage_service.analyze` | ✅ | COD-068 |
 | `POST /p/{slug}/stories/section/{section_key}/analyze` | AI-summary для одной секции stories | `section_summary_service.generate` | ✅ | COD-069 |
 | **ADR — Architecture Decision Records**  | | | |
 | `GET /p/{slug}/adr` | Список ADR с фильтром по статусу | `adr_service.list_for_project` | ✅ | `ADR-004` |
