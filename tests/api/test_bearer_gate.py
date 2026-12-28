@@ -283,6 +283,21 @@ def test_v1_open_without_store(project: tuple[str, Path], web_client: TestClient
 # --- лимитер ------------------------------------------------------------------
 
 
+def test_v1_write_under_reader_is_403(
+    project: tuple[str, Path], store: None, web_client: TestClient
+) -> None:
+    """DEBT-109: отказ сервиса по роли доходит до клиента с причиной, а не ответом 500."""
+    token = _issue("bob", project[0], "reader")
+    item = {"file": "a.py", "line": 1, "category": "bug", "severity": "high", "message": "x"}
+    resp = web_client.post(
+        "/api/v1/projects/demo/findings",
+        json={"adapter": "ai_review", "export": {"version": 1, "findings": [item]}},
+        headers={"authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["error"]["code"] == "SYNC-202"
+
+
 def test_rate_limiter_forgets_expired_keys() -> None:
     limiter = RateLimiter(limit=2, window=10.0)
     for i in range(500):

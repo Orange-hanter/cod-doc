@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -43,6 +43,7 @@ from cod_doc.config import Config
 from cod_doc.logging_config import setup_logging
 from cod_doc.services import event_bus, event_wiring
 from cod_doc.services.assist_service import background
+from cod_doc.services.request_identity import AccessDeniedError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -161,6 +162,19 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> R
         {"status_code": exc.status_code, "detail": detail},
         status_code=exc.status_code,
         headers=exc.headers,
+    )
+
+
+@app.exception_handler(AccessDeniedError)
+async def access_denied_handler(request: Request, exc: AccessDeniedError) -> Response:
+    """Отказ сервиса по роли или автору — 403, а не 500 (DEBT-109).
+
+    На ``/api`` тело — как у отказа Bearer-гейта, в браузере — обычная 403-страница.
+    """
+    if not request.url.path.startswith("/api/"):
+        return await http_error_handler(request, StarletteHTTPException(403, str(exc)))
+    return JSONResponse(
+        {"error": {"code": exc.code, "message": str(exc), "details": {}}}, status_code=403
     )
 
 
