@@ -13,6 +13,9 @@
   ключ в ``oidc_meta`` хранилища). Отказ — 303 на ``/auth/oidc/login`` с
   безопасным ``next``; websocket без сессии — close 1008.
 
+Запись и websocket принимаются только со своих страниц (DEBT-112,
+``same_origin.is_foreign_write``): куку браузер шлёт и с соседнего поддомена.
+
 Авторизация (F1 аудита 0056) — :mod:`cod_doc.api.web_access`: после
 аутентификации гейт читает роли владельца сессии и решает по пути и методу —
 проект только участнику, запись по роли, страницы узла только оператору.
@@ -34,6 +37,7 @@ from urllib.parse import urlencode
 import anyio.to_thread
 
 from cod_doc.api import web_access
+from cod_doc.api.same_origin import is_foreign_write
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import oidc_service
 
@@ -55,6 +59,8 @@ _log = logging.getLogger("cod_doc.api.web_session")
 _WS_POLICY_VIOLATION: Final = 1008
 #: Префиксы вне гейта: JSON API — у BearerGate и LegacyApiGate, логин — сам гейт, статика — открыта.
 _OPEN_SEGMENTS: Final = ("/api", "/auth", "/static")
+#: Причина отказа записи не со своей страницы (DEBT-112); та же у LegacyApiGate.
+FOREIGN_WRITE: Final = "запись под веб-сессией — только со страниц cod-doc"
 _LOGIN_PATH: Final = "/auth/oidc/login"
 #: ``store_url → (factory, ключ)`` после первого успешного резолва (см. SessionGate).
 _GATE_CACHE: dict[str | None, tuple[sessionmaker[Session], bytes]] = {}
@@ -133,10 +139,14 @@ class SessionGate:
                 return
             await _send_login(send, scope)
             return
-        try:
-            verdict = await anyio.to_thread.run_sync(_decide, identity, scope)
-        except Exception:
-            verdict = web_access.Deny("проверка доступа не удалась")
+        verdict: web_access.Verdict
+        if is_foreign_write(scope):
+            verdict = web_access.Deny(FOREIGN_WRITE)
+        else:
+            try:
+                verdict = await anyio.to_thread.run_sync(_decide, identity, scope)
+            except Exception:
+                verdict = web_access.Deny("проверка доступа не удалась")
         if isinstance(verdict, web_access.Deny):
             await anyio.to_thread.run_sync(_journal_denied, factory, scope, verdict, identity)
             if ws:

@@ -137,7 +137,8 @@ def test_web_session_opens_api(client: TestClient, store: None) -> None:
     )
     client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
     assert client.get("/api/projects").status_code == 200
-    assert client.post("/api/daemon/stop").status_code == 200
+    # Ни Origin, ни Referer — не браузер: ему нужен токен, а не кука (DEBT-112).
+    assert client.post("/api/daemon/stop").status_code == 403
     own = {"Origin": "https://cod-doc.example.dev"}
     assert client.post("/api/daemon/stop", headers=own).status_code == 200
     foreign = {"Origin": "https://pages.example.dev"}

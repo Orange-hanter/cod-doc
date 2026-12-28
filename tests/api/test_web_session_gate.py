@@ -10,9 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from starlette.websockets import WebSocketDisconnect
 
 from cod_doc.infra.db import transactional
 from cod_doc.infra.models import ActivityEventModel
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from cod_doc.config import Config
 
 ADMIN = "human:root"
+BASE = "https://cod-doc.example.dev"
 LINKED_SUB = "sub-alice-1"
 _IDP_DISCOVERY = {
     "authorization_endpoint": "https://idp.example/authorize",
@@ -99,7 +101,8 @@ def web_client() -> Iterator[TestClient]:
     from cod_doc.api.server import app
 
     # Хост — тот же, что в redirect URI: на другом вход сначала уводит туда (WRK-006).
-    with TestClient(app, base_url="https://cod-doc.example.dev", follow_redirects=False) as client:
+    with TestClient(app, base_url=BASE, follow_redirects=False) as client:
+        client.headers["origin"] = BASE  # как браузер со своей страницы (DEBT-112)
         yield client
 
 
@@ -446,11 +449,86 @@ def _member_in_demo(monkeypatch: pytest.MonkeyPatch, role: str) -> None:
         acc.oidc_link(s, handle="alice", sub=LINKED_SUB, author=ADMIN)
 
 
+def _behind_gate(app: FastAPI) -> TestClient:
+    """``app`` под SessionGate с живой кукой alice."""
+    from cod_doc.api.web_session import SessionGate
+
+    factory = acc.open_store()
+    assert factory is not None
+    identity = oidc_service.login_with_store(factory, sub=LINKED_SUB, ip="1.2.3.4")
+    assert identity is not None
+    cookie = oidc_service.issue_session_value(
+        oidc_service.session_key(factory), actor_uid=identity.actor_uid, handle=identity.handle
+    )
+    client = TestClient(SessionGate(app, protected=lambda _p: True), base_url=BASE)
+    client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
+    return client
+
+
+@pytest.mark.parametrize(
+    ("headers", "allowed"),
+    [
+        ({"origin": BASE}, True),
+        ({"origin": BASE + ":443"}, True),
+        ({"origin": "https://pages.example.dev"}, False),
+        ({"origin": "http://cod-doc.example.dev"}, False),
+        ({"origin": BASE + ":8443"}, False),
+        ({"origin": "null", "referer": BASE + "/p/demo"}, False),
+        ({"origin": "https://[broken"}, False),
+        # Без Origin решает Referer; нет обоих — отказ.
+        ({"referer": BASE + "/p/demo/tasks"}, True),
+        ({"referer": "https://pages.example.dev/"}, False),
+        ({}, False),
+    ],
+)
+def test_session_write_only_from_own_page(
+    store: None,
+    oidc_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    allowed: bool,
+) -> None:
+    """DEBT-112: кука ходит и с соседнего поддомена, запись и websocket оттуда — отказ."""
+    _member_in_demo(monkeypatch, "writer")
+    echo = FastAPI()
+    writes: list[str] = []
+
+    @echo.api_route("/p/demo/echo", methods=["GET", "POST", "PATCH", "DELETE"])
+    def _echo(request: Request) -> dict[str, str]:
+        writes.append(request.method)
+        return {}
+
+    @echo.websocket("/ws/projects/demo")
+    async def _feed(ws: WebSocket) -> None:
+        await ws.accept()
+        await ws.send_text("ok")
+        await ws.close()
+
+    client = _behind_gate(echo)
+    for method in ("POST", "PATCH", "DELETE"):
+        r = client.request(method, "/p/demo/echo", headers=headers)
+        assert r.status_code == (200 if allowed else 403), method
+    assert writes == (["POST", "PATCH", "DELETE"] if allowed else [])
+    denied = [d for d in _denials() if d["code"] == "SYNC-202"]
+    assert len(denied) == (0 if allowed else 3)
+    # Чтение по ссылке с чужого сайта остаётся.
+    assert client.get("/p/demo/echo", headers=headers).status_code == 200
+
+    ws_url = "wss://cod-doc.example.dev/ws/projects/demo"
+    if allowed:
+        with client.websocket_connect(ws_url, headers=headers) as ws:
+            assert ws.receive_text() == "ok"
+    else:
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(ws_url, headers=headers) as ws,
+        ):
+            ws.receive_text()
+
+
 def test_gate_exposes_identity_to_routes(
     store: None, oidc_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cod_doc.api.web_session import SessionGate
-
     _member_in_demo(monkeypatch, "responder")
     seen: dict[str, Any] = {}
     echo = FastAPI()
@@ -461,15 +539,7 @@ def test_gate_exposes_identity_to_routes(
         seen.update(handle=identity.handle, role=identity.roles.get("p1"))
         return {}
 
-    factory = acc.open_store()
-    assert factory is not None
-    identity = oidc_service.login_with_store(factory, sub=LINKED_SUB, ip="1.2.3.4")
-    assert identity is not None
-    cookie = oidc_service.issue_session_value(
-        oidc_service.session_key(factory), actor_uid=identity.actor_uid, handle=identity.handle
-    )
-    client = TestClient(SessionGate(echo, protected=lambda _p: True))
-    client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
+    client = _behind_gate(echo)
     assert client.get("/p/demo/echo").status_code == 200
     assert seen == {"handle": "alice", "role": "responder"}
 
