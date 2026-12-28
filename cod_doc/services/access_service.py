@@ -49,7 +49,7 @@ from sqlalchemy.exc import IntegrityError
 
 from cod_doc.infra.models import ActorModel, ApiTokenModel, ProjectMemberModel, ProjectModel
 from cod_doc.services import activity_service, request_identity
-from cod_doc.services.request_identity import ROLES, Identity, role_at_least
+from cod_doc.services.request_identity import ROLE_READER, ROLES, Identity, role_at_least
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 __all__ = [
     "KIND_AGENT",
     "KIND_HUMAN",
+    "READ_TOKEN_PREFIX",
     "STORE_FILENAME",
     "STORE_SLUG",
     "TOKEN_PREFIX",
@@ -92,16 +93,22 @@ __all__ = [
     "record_login",
     "registry_project_uids",
     "remove_member",
+    "revoke_read_token",
     "revoke_token",
     "store_session",
     "store_url",
     "upgrade_store",
+    "visible_projects",
 ]
 
 STORE_FILENAME: Final = "access.db"
 #: Строка ``project`` хранилища: держит FK журнала, в реестр не попадает.
 STORE_SLUG: Final = "_access"
 TOKEN_PREFIX: Final = "cdt_"
+#: Токен только для чтения (вход приложения, ``/auth/app``): владелец с ним — reader
+#: в каждом своём проекте, каких бы прав он ни имел. Свойство несёт сам префикс, а не
+#: колонка: хэш берётся от токена целиком, и смена префикса даёт незнакомый токен.
+READ_TOKEN_PREFIX: Final = "cdr_"
 KIND_HUMAN: Final = "human"
 KIND_AGENT: Final = "agent"
 _TOKEN_BYTES: Final = 32
@@ -327,6 +334,15 @@ def registry_project_uids() -> dict[str, str | None]:
     return out
 
 
+def visible_projects(identity: Identity | None) -> list[str]:
+    """Слаги проектов, где ``identity`` — участник; без привязки (локально) — все."""
+    return [
+        slug
+        for slug, uid in registry_project_uids().items()
+        if identity is None or (uid is not None and uid in identity.roles)
+    ]
+
+
 def _uid_or_none(entry: ProjectEntry) -> str | None:
     # Любой сбой открытия БД (файла нет, проект переехал, схема старая) —
     # «проекта нет», а не 500 на каждой странице веба.
@@ -504,7 +520,9 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_token(session: Session, *, handle: str, label: str, author: str) -> IssuedToken:
+def create_token(
+    session: Session, *, handle: str, label: str, author: str, read_only: bool = False
+) -> IssuedToken:
     """Выпустить токен actor'у; открытый текст — только в возвращённом значении."""
     actor = _actor(session, handle)
     if actor.disabled:
@@ -513,7 +531,7 @@ def create_token(session: Session, *, handle: str, label: str, author: str) -> I
     if not label.strip():
         msg = "label токена обязателен: 'macbook', 'ci', 'cursor-cloud'"
         raise AccessError(msg)
-    token = TOKEN_PREFIX + secrets.token_urlsafe(_TOKEN_BYTES)
+    token = (READ_TOKEN_PREFIX if read_only else TOKEN_PREFIX) + secrets.token_urlsafe(_TOKEN_BYTES)
     row = ApiTokenModel(
         uid=str(uuid.uuid7()),
         actor_uid=actor.uid,
@@ -529,7 +547,7 @@ def create_token(session: Session, *, handle: str, label: str, author: str) -> I
         author,
         scope_kind="api_token",
         scope_id=row.uid,
-        payload={"handle": handle, "label": row.label},
+        payload={"handle": handle, "label": row.label, "read_only": read_only},
     )
     return IssuedToken(uid=row.uid, handle=handle, label=row.label, token=token)
 
@@ -561,6 +579,17 @@ def revoke_token(session: Session, *, token_uid: str, author: str) -> bool:
     return True
 
 
+def revoke_read_token(session: Session, token: str) -> bool:
+    """Выход из приложения: токен чтения отзывает сам себя; ``False`` — отзывать нечего."""
+    if not token.startswith(READ_TOKEN_PREFIX):
+        return False
+    row = session.scalar(select(ApiTokenModel).where(ApiTokenModel.token_hash == hash_token(token)))
+    actor = session.get(ActorModel, row.actor_uid) if row is not None else None
+    if row is None or actor is None:
+        return False
+    return revoke_token(session, token_uid=row.uid, author=f"{actor.kind}:{actor.handle}")
+
+
 def list_tokens(session: Session, handle: str | None = None) -> list[TokenRow]:
     stmt = select(ApiTokenModel, ActorModel.handle).join(
         ActorModel, ActorModel.uid == ApiTokenModel.actor_uid
@@ -587,7 +616,7 @@ def authenticate(session: Session, token: str) -> Identity | None:
     Не пускает: незнакомый или отозванный токен, отключённый actor, агент
     отключённого владельца.
     """
-    if not token.startswith(TOKEN_PREFIX):
+    if not token.startswith((TOKEN_PREFIX, READ_TOKEN_PREFIX)):
         return None
     digest = hash_token(token)
     row = session.scalar(select(ApiTokenModel).where(ApiTokenModel.token_hash == digest))
@@ -602,13 +631,18 @@ def authenticate(session: Session, token: str) -> Identity | None:
     if actor.kind == KIND_AGENT and (owner is None or owner.disabled):
         return None
     _touch(row)
+    roles = _roles(session, actor)
+    authors = _authors(session, actor)
+    if token.startswith(READ_TOKEN_PREFIX):
+        # Без законных авторов закрыты и записи, доступные роли reader (ответ на свой вопрос).
+        roles, authors = dict.fromkeys(roles, ROLE_READER), MappingProxyType({})
     return Identity(
         actor_uid=actor.uid,
         handle=actor.handle,
         kind=actor.kind,
         token_label=row.label,
-        authors=_authors(session, actor),
-        roles=MappingProxyType(_roles(session, actor)),
+        authors=authors,
+        roles=MappingProxyType(roles),
     )
 
 

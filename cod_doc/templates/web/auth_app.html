@@ -1,0 +1,36 @@
+<!doctype html>
+{#- Вход приложения (api/web/pages/auth_app.py): согласие или причина отказа.
+    Без base.html: проекта и навигации здесь нет, страница открыта в окне входа iPad. -#}
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вход в приложение — COD-DOC</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           font: 17px/1.5 system-ui, sans-serif; }
+    main { max-width: 26rem; padding: 2rem; }
+    h1 { font-size: 1.4rem; margin: 0 0 .75rem; }
+    button { width: 100%; margin-top: 1rem; padding: .85rem; border: 0; border-radius: .6rem;
+             background: #2f6f5e; color: #fff; font: inherit; font-weight: 600; }
+  </style>
+</head>
+<body>
+<main>
+  {% if message is defined %}
+    <h1>Вход не выполнен</h1>
+    <p>{{ message }}</p>
+  {% else %}
+    <h1>Открыть cod-doc в приложении?</h1>
+    <p>Приложение cod-doc сможет читать проекты, доступные пользователю <b>{{ handle }}</b>.
+       Изменять оно ничего не сможет.</p>
+    <form method="post" action="/auth/app">
+      <input type="hidden" name="challenge" value="{{ challenge }}">
+      <input type="hidden" name="state" value="{{ state }}">
+      <button type="submit">Разрешить чтение</button>
+    </form>
+  {% endif %}
+</main>
+</body>
+</html>
