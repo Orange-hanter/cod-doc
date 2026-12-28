@@ -41,6 +41,8 @@ from ._types import CodeExcerptPayload, LinkCheck, VerifyReport
 _LINE_RANGE_RE = re.compile(r"^L(?P<start>\d+)(?:-L?(?P<end>\d+))?$")
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
@@ -192,13 +194,23 @@ _SYMBOL_CONTEXT = 6
 _WHOLE_FILE_HEAD = 12
 
 
-def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> CodeExcerptPayload | None:
+def code_excerpt(
+    session: Session,
+    project_id: ProjectId,
+    to_ref: str,
+    *,
+    clean: Callable[[str], str] | None = None,
+) -> CodeExcerptPayload | None:
     """Строки файла, на которые указывает code-ссылка: для показа рядом с вопросом.
 
     ``path#L10-L20`` — этот диапазон (не длиннее ``_EXCERPT_MAX_LINES``),
     ``path#symbol`` — окрестность первого вхождения, ``path`` — голова файла.
     ``None``, если ссылка не резолвится: причину уже показывает бейдж verify. Файлы за
     корнем и служебные отсекает ``resolve_code_ref``.
+
+    ``clean`` — маска секретов на весь файл до вырезания строк: в диапазоне внутри ключа
+    его начала нет, и маска вырезанного текста ключ не узнает (DEBT-104). Число строк она
+    обязана сохранять.
     """
     path, fragment = split_code_ref(to_ref)
     ok, matched, _ = link_service.resolve_code_ref(session, project_id, path, fragment)
@@ -206,10 +218,11 @@ def code_excerpt(session: Session, project_id: ProjectId, to_ref: str) -> CodeEx
     if not ok or matched is None or root is None:
         return None
     try:
-        lines = (root / matched).read_text(encoding="utf-8", errors="replace").splitlines()
+        text = (root / matched).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
 
+    lines = (text if clean is None else clean(text)).splitlines()
     start, end = 1, min(len(lines), _WHOLE_FILE_HEAD)
     range_match = _LINE_RANGE_RE.fullmatch(fragment or "")
     if range_match:

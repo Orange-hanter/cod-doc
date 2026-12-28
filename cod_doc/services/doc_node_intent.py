@@ -178,7 +178,7 @@ def collect_sections(
     На свежем проекте пусты все разделы разом — без фильтра первый же прогон
     удвоил бы очередь целиком и оплатил вопрос с заранее известным ответом.
 
-    Документ, закрытый от моделей (``doc_privacy.refusal``), в ``docs`` не попадает,
+    Документ, закрытый от моделей (``doc_privacy.doc_gate``), в ``docs`` не попадает,
     только в счётчик ``closed``. Раздел из одних закрытых остаётся в списке с пустым
     ``docs``: спрашивать о нём нечего, но и вылеченным он не считается.
     """
@@ -189,10 +189,11 @@ def collect_sections(
     already_flagged = {issue.scope_id for issue in assess_nodes(stats)}
     docs_by_node: dict[int, list[str]] = {}
     closed_by_node: Counter[int] = Counter()
+    closed = doc_privacy.doc_gate(session, project_id, policy)
     for doc in session.query(DocumentModel).filter(DocumentModel.project_id == project_id):
         if doc.node_id is None:
             continue
-        if doc_privacy.refusal(doc.doc_key, doc.sensitivity, policy):
+        if closed(doc):
             closed_by_node[doc.node_id] += 1
             continue
         preamble = llm_privacy.cut(policy, doc.preamble or "", _PREAMBLE_CHARS)

@@ -1024,9 +1024,10 @@ def stories_coverage_analyze(
     # Опись уходит модели: документ под llm-ignore, restricted или с меткой, которой
     # эта версия не знает, в неё не попадает — тот же отказ, что у ассистента.
     policy = doc_privacy.policy_for(session, project_db_id, cfg)
+    closed = doc_privacy.doc_gate(session, project_db_id, policy)
     inventory_lines = []
     for d in docs_svc.list_for_project(session, project_db_id):
-        if doc_privacy.refusal(d.doc_key, d.sensitivity, policy):
+        if closed(d):
             continue
         preamble = llm_privacy.cut(policy, d.preamble or "", 120).replace("\n", " ")
         inventory_lines.append(f"- [{d.type}] {d.doc_key}: {d.title} — {preamble}")
