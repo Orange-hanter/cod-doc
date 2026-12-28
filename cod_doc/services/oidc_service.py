@@ -81,8 +81,6 @@ SESSION_TTL: Final = 12 * 3600
 LOGIN_TTL: Final = 600
 #: Код входа приложения живёт от перехода по схеме до обмена на токен.
 APP_CODE_TTL: Final = 60
-#: ``label`` токенов, выданных входом приложения (видна в ``cod-doc token list``).
-_APP_LABEL: Final = "cod-doc-viewer"
 #: OIDC-скоупы: ``sub`` и читаемое имя (preferred_username/email) для шапки.
 _SCOPES: Final = "openid profile email"
 _SESSION_KEY_NAME: Final = "session_key"
@@ -352,7 +350,7 @@ def redeem_app_code(factory: sessionmaker[Session], *, code: str, verifier: str)
         return access_service.create_token(
             session,
             handle=identity.handle,
-            label=_APP_LABEL,
+            label=access_service.APP_TOKEN_LABEL,
             author=f"{identity.kind}:{identity.handle}",
             read_only=True,
         ).token

@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from cod_doc.domain.json_types import JsonObject
 
 __all__ = [
+    "APP_TOKEN_LABEL",
     "KIND_AGENT",
     "KIND_HUMAN",
     "READ_TOKEN_PREFIX",
@@ -110,6 +111,8 @@ TOKEN_PREFIX: Final = "cdt_"
 #: в каждом своём проекте, каких бы прав он ни имел. Свойство несёт сам префикс, а не
 #: колонка: хэш берётся от токена целиком, и смена префикса даёт незнакомый токен.
 READ_TOKEN_PREFIX: Final = "cdr_"
+#: ``label`` токенов, выданных входом приложения: по ней их отзывает смена привязки.
+APP_TOKEN_LABEL: Final = "cod-doc-viewer"
 #: Дальше — новый вход: потерянное устройство не читает проекты бессрочно.
 READ_TOKEN_TTL: Final = timedelta(days=90)
 KIND_HUMAN: Final = "human"
@@ -770,6 +773,7 @@ def oidc_link(session: Session, *, handle: str, sub: str, author: str) -> str | 
         # решает за нас — наружу тот же контракт AccessError, что и без гонки.
         msg = f"sub {sub!r} уже привязан к другому актёру"
         raise AccessError(msg) from exc
+    _revoke_app_tokens(session, actor, author)
     _emit(
         session,
         "access.oidc_linked",
@@ -781,6 +785,17 @@ def oidc_link(session: Session, *, handle: str, sub: str, author: str) -> str | 
     return sub
 
 
+def _revoke_app_tokens(session: Session, actor: ActorModel, author: str) -> None:
+    """Токены приложения выданы прежнему ``sub``: новая привязка их не оживляет."""
+    issued = select(ApiTokenModel.uid).where(
+        ApiTokenModel.actor_uid == actor.uid,
+        ApiTokenModel.label == APP_TOKEN_LABEL,
+        ApiTokenModel.revoked_at.is_(None),
+    )
+    for token_uid in session.scalars(issued).all():
+        revoke_token(session, token_uid=token_uid, author=author)
+
+
 def oidc_unlink(session: Session, *, handle: str, author: str) -> bool:
     """Снять OIDC-привязку; ``False`` — её не было."""
     actor = _actor(session, handle)
@@ -789,6 +804,7 @@ def oidc_unlink(session: Session, *, handle: str, author: str) -> bool:
     previous = actor.oidc_sub
     actor.oidc_sub = None
     session.flush()
+    _revoke_app_tokens(session, actor, author)
     _emit(
         session,
         "access.oidc_unlinked",

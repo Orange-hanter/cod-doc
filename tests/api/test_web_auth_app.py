@@ -154,6 +154,16 @@ def test_unlink_closes_the_token(client: TestClient) -> None:
     with acc.store_session() as s:
         acc.oidc_unlink(s, handle="alice", author=ADMIN)
     assert _identity(token) is None
+    with acc.store_session() as s:
+        acc.oidc_link(s, handle="alice", sub="sub-new", author=ADMIN)
+    assert _identity(token) is None
+
+
+def test_relink_to_another_sub_closes_the_token(client: TestClient) -> None:
+    token = _token(client)
+    with acc.store_session() as s:
+        acc.oidc_link(s, handle="alice", sub="sub-new", author=ADMIN)
+    assert _identity(token) is None
 
 
 def test_token_expires(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
