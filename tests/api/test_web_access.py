@@ -243,6 +243,7 @@ def client() -> Iterator[TestClient]:
     from cod_doc.api.server import app
 
     with TestClient(app, base_url="https://cod-doc.example.dev", follow_redirects=False) as c:
+        c.headers["origin"] = "https://cod-doc.example.dev"  # своя страница (DEBT-112)
         c.get("/auth/oidc/login", params={"next": "/"})
         state = c.cookies[oidc_service.STATE_COOKIE]
         r = c.get("/auth/oidc/callback", params={"code": "c", "state": state})

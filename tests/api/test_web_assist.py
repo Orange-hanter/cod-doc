@@ -330,6 +330,7 @@ def _login_as(client: TestClient, role: str) -> None:
         oidc_service.session_key(factory), actor_uid=identity.actor_uid, handle=identity.handle
     )
     client.cookies.set(oidc_service.SESSION_COOKIE, cookie)
+    client.headers["origin"] = str(client.base_url)  # как браузер со своей страницы (DEBT-112)
 
 
 @pytest.mark.usefixtures("oidc")

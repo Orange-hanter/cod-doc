@@ -16,9 +16,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote, urlsplit
 
-if TYPE_CHECKING:
-    from urllib.parse import SplitResult
+from cod_doc.api.same_origin import same_origin
 
+if TYPE_CHECKING:
     from fastapi import Request
     from fastapi.responses import Response
 
@@ -66,7 +66,6 @@ def set_flash_cookie(response: Response, request: Request, *, severity: str, mes
         )
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
 # Что остаётся в пути и запросе как есть; прочее (пробел, кавычки, угловые
 # скобки, не-ASCII) percent-кодируется. ``%`` здесь — чтобы уже закодированное
 # не кодировалось второй раз.
@@ -80,20 +79,6 @@ def _has_unsafe_chars(value: str) -> bool:
     # ``urlsplit`` молча вырезает \t, \r и \n, поэтому проверка идёт по
     # сырому заголовку, до разбора.
     return "\\" in value or not _CONTROL_CHARS.isdisjoint(value)
-
-
-def _same_origin(parts: SplitResult, request: Request) -> bool:
-    """Схема, хост и порт совпадают без учёта регистра и с дефолтным портом."""
-    scheme = parts.scheme.lower()
-    if scheme not in _DEFAULT_PORTS or scheme != request.url.scheme.lower():
-        return False
-    try:
-        port = parts.port or _DEFAULT_PORTS[scheme]
-    except ValueError:  # порт не число или вне диапазона
-        return False
-    own_port = request.url.port or _DEFAULT_PORTS[scheme]
-    own_host = (request.url.hostname or "").lower()
-    return bool(parts.hostname) and parts.hostname == own_host and port == own_port
 
 
 def _safe_back_url(request: Request, fallback: str) -> str:
@@ -124,7 +109,7 @@ def same_site_path(request: Request, url: str) -> str | None:
         return None
     parts = urlsplit(url)
     if parts.scheme or parts.netloc:
-        if not _same_origin(parts, request):
+        if not same_origin(parts, request.url):
             return None
     elif url.startswith("//"):
         return None

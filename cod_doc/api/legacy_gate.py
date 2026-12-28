@@ -7,7 +7,7 @@ Caddyfile. Второй домен веба без этого правила о�
 - **Кто пришёл.** Есть ``Authorization`` — токен, как у ``/api/v1``. Нет — кукисессия
   веба: кнопки агента и форма нового проекта ходят сюда со страниц. Куку браузер
   приложит и к запросу с соседнего поддомена, поэтому запись и websocket под ней
-  принимаются только со своего ``Origin``.
+  принимаются только со своих страниц (``same_origin.is_foreign_write``).
 - **Что можно.** :func:`cod_doc.api.web_access.decide`: проект — участнику, запись —
   writer+, реестр, конфиг, агент и вебхуки — оператору узла.
 - **Открыты** ``/api/health`` (проба контейнера, без данных проектов) и
@@ -22,7 +22,6 @@ Caddyfile. Второй домен веба без этого правила о�
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
-from urllib.parse import urlsplit
 
 import anyio.to_thread
 
@@ -38,7 +37,8 @@ from cod_doc.api.auth import (
     _send_denial,
     is_web_protected_path,
 )
-from cod_doc.api.web_session import _cookie, _decide
+from cod_doc.api.same_origin import is_foreign_write
+from cod_doc.api.web_session import FOREIGN_WRITE, _cookie, _decide
 from cod_doc.services import access_service, oidc_service
 
 if TYPE_CHECKING:
@@ -88,8 +88,8 @@ class LegacyApiGate(BearerGate):
         if isinstance(owner, _Denial):
             return owner
         verdict: web_access.Verdict
-        if session is not None and _is_foreign_write(scope):
-            verdict = web_access.Deny("запись под веб-сессией — только со страниц cod-doc")
+        if session is not None and is_foreign_write(scope):
+            verdict = web_access.Deny(FOREIGN_WRITE)
         else:
             verdict = _decide(owner, scope)
         if isinstance(verdict, web_access.Allow):
@@ -103,15 +103,6 @@ class LegacyApiGate(BearerGate):
         )
         self._record(factory, denial, ip, scope["path"])
         return denial
-
-
-def _is_foreign_write(scope: Scope) -> bool:
-    """Запись или websocket с чужого ``Origin``; без заголовка — не браузер."""
-    if scope["type"] == "http" and scope["method"] in ("GET", "HEAD", "OPTIONS"):
-        return False
-    headers = {bytes(k): bytes(v).decode("latin-1") for k, v in scope.get("headers", [])}
-    origin = headers.get(b"origin")
-    return origin is not None and urlsplit(origin).netloc != headers.get(b"host")
 
 
 def _session_owner(factory: sessionmaker[Session], scope: Scope) -> Identity | None:

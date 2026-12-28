@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING, Annotated, Final
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from cod_doc.api.auth import FAILURES_PER_WINDOW, RateLimiter, _client_ip
 from cod_doc.api.deps import get_config
-from cod_doc.api.web.errors import _same_origin
+from cod_doc.api.same_origin import is_foreign_write
 from cod_doc.api.web.templates_env import templates
 from cod_doc.services import access_service, oidc_service
 
@@ -104,8 +104,8 @@ def app_consent(
     request: Request, challenge: Annotated[str, Form()], state: Annotated[str, Form()]
 ) -> Response:
     """Согласие получено: одноразовый переход в приложение с кодом."""
-    # SameSite=Lax пускает куку с соседних поддоменов, поэтому сверяется и Origin.
-    if not _same_origin(urlsplit(request.headers.get("origin", "")), request):
+    # ``/auth/*`` вне SessionGate: источник записи сверяется здесь.
+    if is_foreign_write(request.scope):
         return _refuse(request, "Запрос пришёл с другого сайта.")
     if not _CHALLENGE.fullmatch(challenge) or not _STATE.fullmatch(state):
         return _refuse(request, "Запрос приложения неполон. Начните вход в приложении заново.")
