@@ -1,6 +1,6 @@
 # TLS от Let's Encrypt и прокси на MCP (RFC 29 §3.8, CLO-039).
 # /mcp, /api/v1 и /api/sync/v1 — за Bearer-гейтом cod-doc. Остальной /api/*
-# (legacy, POST /settings) гейта не имеет и наружу не выходит — 404.
+# (legacy) закрывает LegacyApiGate; наружу он всё равно не нужен — 404.
 # Веб-UI (миграция 0056) — за OIDC-логином (Pocket ID) и ТОЛЬКО при явном
 # COD_DOC_WEB_PUBLIC=1: SessionGate cod-doc включён, лишь когда заданы
 # COD_DOC_OIDC_*, а без логина открывать веб нельзя. Нет переменной — 404.
