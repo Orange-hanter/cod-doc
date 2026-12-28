@@ -81,9 +81,13 @@ def _calc_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
-def _sanitize_id(path: Path, repo_root: Path) -> str:
-    rel = path.relative_to(repo_root)
-    return "doc:" + str(rel).replace("/", "_").replace("\\", "_").replace(".", "_")
+def _record_id(path: Path, repo_root: Path) -> str:
+    """Id записи: корень проекта и путь файла от него.
+
+    Коллекция одна на все проекты узла, поэтому корень в id обязателен. ``//`` не бывает
+    ни в корне, ни в пути: файл вложенного проекта не совпадёт с тем же файлом внешнего.
+    """
+    return f"doc:{repo_root}//{path.relative_to(repo_root).as_posix()}"
 
 
 def _collect_files(repo_root: Path) -> list[Path]:
@@ -240,6 +244,7 @@ def reindex_project(
     построенного индекса уходят файлы, закрытые позже, а с ними — удалённые с диска. Файл,
     который не удалось проверить или прочитать, тоже: закрыт ли он, неизвестно, а прежняя
     запись могла быть без маски. Он назван в ``errors`` и вернётся следующим прогоном.
+    Так же уходят записи проекта с id прежнего вида, без корня (DEBT-105).
     """
     collection = get_collection(chroma_path, settings)
     indexed = 0
@@ -251,7 +256,7 @@ def reindex_project(
     batch_metas: list[Metadata] = []
 
     for f in _collect_files(repo_root):
-        vid = _sanitize_id(f, repo_root)
+        vid = _record_id(f, repo_root)
         try:
             if refuse(f) is not None:
                 closed += 1

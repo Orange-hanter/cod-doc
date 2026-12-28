@@ -237,7 +237,7 @@ def suggest_for_section(
     from cod_doc.core import reindex as _reindex
     from cod_doc.core.embeddings import settings_from_config
     from cod_doc.infra.models.documents import DocumentModel, SectionModel
-    from cod_doc.services import doc_privacy, llm_privacy
+    from cod_doc.services import doc_privacy, llm_privacy, project_root
 
     # 1. Load section body
     sec = session.get(SectionModel, section_id)
@@ -256,6 +256,10 @@ def suggest_for_section(
         return []
     query = llm_privacy.mask(policy, sec.body).text[:_QUERY_CHARS]
 
+    root = project_root.of(session, project_id)
+    if root is None:
+        return []  # записи индекса принадлежат корню: без него своих не отобрать
+
     # 2. Query ChromaDB
     try:
         collection = _reindex.get_collection(config.chroma_path, settings_from_config(config))
@@ -269,6 +273,9 @@ def suggest_for_section(
             return []
         results = collection.query(
             query_texts=[query],
+            # Путь хита ищется среди документов этого проекта: чужой файл с тем же путём
+            # дал бы ссылку на документ с другим текстом.
+            where={"project": str(root)},
             n_results=min(k, max(1, collection.count())),
             include=["documents", "metadatas", "distances"],
         )
