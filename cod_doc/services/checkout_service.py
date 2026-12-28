@@ -473,7 +473,7 @@ def release_stale(
     for pid in projects:
         checkout_lease.schedule_sweep(session, pid)
     for m in rows:
-        schedule_lease_release(session, m, "system", agent=None, expired_ok=True)
+        schedule_lease_release(session, m, author, agent=None, expired_ok=True)
         m.checked_out_by = None
         m.checked_out_at = None
         m.last_updated = datetime.now(UTC)
