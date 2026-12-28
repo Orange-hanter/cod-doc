@@ -38,7 +38,7 @@ activity events.
    очереди ждёт, срочное наверх ставит человек (`queue_move`). В `plan_ready` —
    приоритет, затем task_id. CLI (по плану):
    `cod-doc plan ready <scope> -p <slug> --json`.
-2. **Захват — атомарный `task_checkout(project, task_id, agent="claude-<тема>")`**
+2. **Захват — атомарный `task_checkout(project, task_id, agent="agent:<модель>")`**
    (CLI: `cod-doc task checkout <TASK_ID> -p <slug> --agent <имя>`).
    Не голый status-переход: `todo → in_progress` через `task_update_status`
    падает по протоколу. Идемпотентен для того же `agent`; чужой лок даёт
@@ -46,7 +46,7 @@ activity events.
 3. **Работа.** Промежуточный прогресс — `task_log_progress`, не комментарий в
    markdown. Гейт проекта — до закрытия, не после.
 4. **Коммит** — conventional + ID задачи: `feat(scope): TASK-ID — суть`.
-5. **Закрытие** — `task_complete(project, task_id, commit_sha=..., author=...)`
+5. **Закрытие** — `task_complete(project, task_id, commit_sha=..., author="agent:<модель>")`
    (CLI: `cod-doc task complete <TASK_ID> -p <slug> --commit <sha>`).
    Валидирует `blocked_by`, из `todo` сам делает checkout-ногу
    `todo → in_progress` (ADO-038), пишет revision + activity event.
@@ -56,6 +56,14 @@ activity events.
    брошенный лок: иначе задача числится захваченной, и всё, что читает замок
    (фильтр `locked` в `task_next_ready`, предупреждение `task_in_progress` в
    `task_add_dep`), видит её занятой.
+
+**Автор.** Формат `author` и `agent` — `<вид>:<имя>`: агент пишет
+`agent:<модель>`, человек — `human:<имя>`. Строка не по формату (`claude-sync`)
+ложится в журнал как `unknown`. На сервере с токенами имя — handle владельца токена:
+`agent:<владелец>/<агент>` (`agent:dakh/claude-code`); `author` там можно не
+передавать, подставится владелец токена, а чужой отклоняется с SYNC-202. `agent` в
+`task_checkout` и `task_release` нужен всегда. В CLI — `--author agent:<модель>`: без
+него в журнале останется только `cli`.
 
 ## Что где лежит
 

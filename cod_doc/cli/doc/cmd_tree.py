@@ -171,7 +171,7 @@ def tree_unplaced(ctx: click.Context, project: str, as_json: bool) -> None:
 
 @tree.command("init")
 @click.option("--project", "-p", required=True, help="Project slug")
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_init(ctx: click.Context, project: str, author: str, as_json: bool) -> None:
@@ -217,7 +217,7 @@ def tree_init(ctx: click.Context, project: str, author: str, as_json: bool) -> N
     default=False,
     help="Переразложить и то, что уже лежит в разделах (перебьёт ручную раскладку).",
 )
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_classify(
@@ -295,7 +295,7 @@ def tree_classify(
     default=None,
     help="Целевой раздел. Не указан — документ возвращается в Инбокс.",
 )
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_move(
@@ -340,7 +340,7 @@ def tree_move(
 @click.option("--parent", "parent_key", default=None, help="Родительский раздел")
 @click.option("--position", type=int, default=None, help="Порядок показа; по умолчанию в конец")
 @click.option("--min-docs", type=int, default=0, show_default=True)
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_node_add(
@@ -390,7 +390,7 @@ def tree_node_add(
 @click.option("--intent", default=None)
 @click.option("--position", type=int, default=None)
 @click.option("--min-docs", type=int, default=None)
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_node_edit(
@@ -441,7 +441,7 @@ def tree_node_edit(
     default=False,
     help="Удалить непустой раздел, вернув его документы в Инбокс.",
 )
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_node_rm(

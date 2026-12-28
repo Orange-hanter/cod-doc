@@ -71,7 +71,7 @@ cod-doc plan audit <scope> -p <slug> --json
 
 # 4. Закрывать только доказанное, с reason-ссылками на file:line + тест
 cod-doc task complete <ID> -p <slug> \
-  --author "reconcile-YYYY-MM-DD" \
+  --author "agent:reconcile-YYYY-MM-DD" \
   --reason "<реализация file:line> + <тест-файл>; acceptance выполнен"
 
 # 5. Синхронизировать markdown-планы из БД, не наоборот

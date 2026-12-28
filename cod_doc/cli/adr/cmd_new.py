@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 @click.option("--alternatives", help="Alternatives considered", default=None)
 @click.option("--consequences", help="Consequences (+ pros / − cons)", default=None)
 @click.option("--adr-id", help="Explicit ADR-NNN id (auto if omitted)", default=None)
-@click.option("--author", default="human", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.pass_context
 def adr_new(
     ctx: click.Context,

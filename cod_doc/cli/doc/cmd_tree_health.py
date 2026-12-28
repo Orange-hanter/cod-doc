@@ -104,7 +104,7 @@ def _print_counters(
     default=False,
     help="Спросить модель, покрывают ли документы раздела его intent. Ходит в сеть.",
 )
-@click.option("--author", default="human:cli", show_default=True)
+@click.option("--author", default="cli", show_default=True)
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_context
 def tree_health(

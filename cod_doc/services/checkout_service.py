@@ -435,6 +435,7 @@ def release_stale(
     *,
     ttl_minutes: int = 30,
     project_id: ProjectId | None = None,
+    author: str = "system",
 ) -> list[str]:
     """Force-release locks older than ``ttl_minutes``; return released task_ids.
 
@@ -484,7 +485,7 @@ def release_stale(
             session,
             m.project_id,
             "task.released",
-            "system",
+            author,
             scope_kind="task",
             scope_id=m.task_id,
             payload={"status": m.status, "reason": "stale_lock_release"},

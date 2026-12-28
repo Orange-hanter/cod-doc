@@ -445,7 +445,7 @@ def structure_link_suggest(
 @click.option("--project", "-p", required=True)
 @click.option("--obligation", required=True)
 @click.option("--contract", required=True)
-@click.option("--author", default="human")
+@click.option("--author", default="cli")
 @click.option("--json/--no-json", "as_json", default=True)
 @click.pass_context
 def structure_link_confirm(
@@ -572,7 +572,7 @@ def structure_replay(ctx: click.Context, project: str, snapshot_id: int, as_json
 )
 @click.option("--plan-id", required=True)
 @click.option("--section-id", required=True)
-@click.option("--author", default="human")
+@click.option("--author", default="cli")
 @click.option("--json/--no-json", "as_json", default=True)
 @click.pass_context
 def structure_promote(

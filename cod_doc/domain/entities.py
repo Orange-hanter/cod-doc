@@ -650,10 +650,21 @@ class ActorKind(StrEnum):
     ORCHESTRATOR = "orchestrator"
     ROUTINE = "routine"
     SYSTEM = "system"
-    #: Поверхностные акторы: их проставляют явно (``cmd_ingest``, ``/api/v1``),
-    #: из строки-автора они не выводятся — см. :func:`actor_kind_for_author`.
+    #: Автора не назвали: известна только поверхность, через которую писали (ADO-163).
     CLI = "cli"
     API = "api"
+    #: Автор назван не по формату ``<kind>:<id>``: человек это или агент — неизвестно.
+    UNKNOWN = "unknown"
+
+
+_KIND_BY_HEAD: Final = {
+    "human": ActorKind.HUMAN,
+    "system": ActorKind.SYSTEM,
+    "mcp": ActorKind.SYSTEM,
+    "cli": ActorKind.CLI,
+    "api": ActorKind.API,
+    "rest": ActorKind.API,
+}
 
 
 def actor_kind_for_author(author: str | None) -> ActorKind:
@@ -675,18 +686,18 @@ def actor_kind_for_author(author: str | None) -> ActorKind:
     - ``orchestrator:*`` / ``orchestrator-run-*``  → ``orchestrator``
     - ``agent:*`` / ``agent-*`` / ``agent``        → ``agent``
     - ``routine:*`` / ``routine-*``                → ``routine``
-    - ``human:*``                                  → ``human``
+    - ``human:*``, ``human``                       → ``human``
     - ``system``, ``mcp``, ``mcp:*``               → ``system``
-    - пусто или legacy-форма без префикса          → ``human``
+    - ``cli``, ``cli:*`` / ``api``, ``api-*``, ``rest`` → ``cli`` / ``api``
+    - пусто или строка не по формату               → ``unknown``
 
-    ``ActorKind.CLI`` / ``ActorKind.API`` из строки не выводятся: это
-    поверхности, а не роли автора, и проставляются явно на своих
-    call-site'ах. Legacy-хвост (``cli``, ``claude-opus-5``,
-    ``roadmap-sync``, ``kimi-m4``) осознанно уезжает в ``human``: за
-    такими строками стоит человек, запустивший инструмент руками.
+    ``human`` — только явно названный человек (ADO-163). ``cli`` — автор команд
+    по умолчанию: запустить её мог и человек, и агент. Раньше и он, и всё
+    незнакомое (``claude-opus-5``, ``kimi-m4``) считалось человеком, и правки
+    агентов в журнале от человеческих не отличались.
     """
     if not author:
-        return ActorKind.HUMAN
+        return ActorKind.UNKNOWN
 
     head = author.split(":", 1)[0].strip().lower()
     # ``orchestrator-run-…`` / ``agent-steward`` — префикс через дефис.
@@ -698,9 +709,7 @@ def actor_kind_for_author(author: str | None) -> ActorKind:
         return ActorKind.AGENT
     if root == "routine":
         return ActorKind.ROUTINE
-    if head in {"system", "mcp"}:
-        return ActorKind.SYSTEM
-    return ActorKind.HUMAN
+    return _KIND_BY_HEAD.get(head) or _KIND_BY_HEAD.get(root, ActorKind.UNKNOWN)
 
 
 class HasRowId[RowIdT](Protocol):

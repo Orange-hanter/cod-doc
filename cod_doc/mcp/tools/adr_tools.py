@@ -106,7 +106,7 @@ def register(mcp: FastMCP) -> None:
         alternatives: str | None = None,
         consequences: str | None = None,
         adr_id: str | None = None,
-        author: str = "human",
+        author: str = "agent",
     ) -> AdrDetailPayload:
         """Create a new ADR. ID auto-allocated as ADR-NNN if not provided.
 
