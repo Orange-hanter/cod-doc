@@ -747,12 +747,19 @@ def _code_excerpt(ctx: ReadContext, a: _CodeArgs) -> _Draft:
     if root is None:
         raise LookupError(ref)
     root_dir = root.resolve()
-    try:  # symlink не должен выводить за корень или к закрытому файлу
-        real = (root_dir / matched).resolve().relative_to(root_dir)
-    except ValueError:
-        raise _Refused("llm-ignore") from None
-    _gate_path(ctx, real.as_posix())
-    ex = question_service.code_excerpt(ctx.session, ctx.project_id, ref)
+    # Тот же гейт, что у остальных чтений с диска: конец symlink, закрытый документ на этом
+    # файле и метка во frontmatter. Наружу корня — отказ.
+    why = doc_privacy.file_gate(ctx.session, ctx.project_id, root_dir, ctx.policy)(
+        root_dir / matched
+    )
+    if why is not None:
+        raise _Refused(why)
+    ex = question_service.code_excerpt(
+        ctx.session,
+        ctx.project_id,
+        ref,
+        clean=lambda text: llm_privacy.mask(ctx.policy, text, keep_lines=True).text,
+    )
     if ex is None:
         raise LookupError(ref)
     _gate_path(ctx, ex["path"])

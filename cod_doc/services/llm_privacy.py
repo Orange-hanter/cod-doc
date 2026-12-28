@@ -67,6 +67,10 @@ class PrivacyPolicy:
     ignore: tuple[IgnoreRule, ...]
     mask: tuple[tuple[str, re.Pattern[str]], ...]  # (вид, выражение)
 
+    @property
+    def has_doc_rules(self) -> bool:
+        return any(r.pattern.lstrip("!").startswith(_DOC_PREFIX) for r in self.ignore)
+
 
 @dataclass(frozen=True, slots=True)
 class MaskResult:
@@ -253,8 +257,15 @@ def is_ignored(policy: PrivacyPolicy, ref: str) -> bool:
 # ── Маскировка ───────────────────────────────────────────────────────────────
 
 
-def mask(policy: PrivacyPolicy, text: str) -> MaskResult:
+def mask(policy: PrivacyPolicy, text: str, *, keep_lines: bool = False) -> MaskResult:
+    """Текст под масками. ``keep_lines`` — секрет на несколько строк закрыт построчно:
+    номера остальных строк не сдвигаются."""
     hits = 0
+
+    def marker(kind: str, removed: str) -> str:
+        # "x" — чтобы перевод строки в самом конце тоже считался.
+        lines = len(f"{removed}x".splitlines()) if keep_lines else 1
+        return "\n".join([f"{_MASKED_PREFIX}{kind}]"] * lines)
 
     for kind, rx in policy.mask:
 
@@ -263,7 +274,7 @@ def mask(policy: PrivacyPolicy, text: str) -> MaskResult:
             secret = m.groupdict().get("secret")
             if secret is None:
                 hits += 1
-                return f"[masked:{kind}]"
+                return marker(kind, m.group(0))
             if secret.startswith(_MASKED_PREFIX) or (
                 kind == "assignment" and _PLACEHOLDER_RE.fullmatch(secret)
             ):
@@ -272,7 +283,7 @@ def mask(policy: PrivacyPolicy, text: str) -> MaskResult:
             start, end = m.span("secret")
             whole = m.group(0)
             off = m.start()
-            return f"{whole[: start - off]}[masked:{kind}]{whole[end - off :]}"
+            return f"{whole[: start - off]}{marker(kind, secret)}{whole[end - off :]}"
 
         text = rx.sub(repl, text)
     return MaskResult(text, hits)
