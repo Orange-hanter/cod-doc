@@ -169,6 +169,48 @@ async def test_document_and_catalog_payloads_reach_client_unchanged(seeded: Any)
 
 
 @pytest.mark.anyio
+async def test_doc_list_carries_tree_section_and_body_heading(seeded: Any) -> None:
+    preambles = {
+        "guide/banner": "> Черновик\n\n```sh\n# не заголовок\n```\n\n# Домен «Пульт» ##\n\nТекст",
+        "guide/plain": "Текст",
+        # Регулярка парсера на такой строке уходит в минуты.
+        "guide/long": "# а" + " " * 20_000 + "б",
+    }
+    for key, preamble in preambles.items():
+        await _call(
+            "doc_create",
+            {
+                "project": PROJECT,
+                "doc_key": key,
+                "type": "guide",
+                "status": "draft",
+                "title": key,
+                "preamble": preamble,
+            },
+        )
+    await _call("doc_tree_init", {"project": PROJECT})
+    await _call(
+        "doc_set_node", {"project": PROJECT, "doc_key": "guide/banner", "node_key": "entry"}
+    )
+    await _call(
+        "doc_node_create",
+        {"project": PROJECT, "node_key": "howto", "title": "Как сделать", "parent_key": "entry"},
+    )
+    tree = await _call("doc_tree_get", {"project": PROJECT})
+    parents = {n["node_key"]: n["parent_key"] for n in tree["nodes"]}
+    assert (parents["howto"], parents["entry"]) == ("entry", None)
+    for tool in ("doc_list", "ctx_docs"):
+        # Список приходит блоком на элемент, поэтому читаем structuredContent.
+        _, structured = as_json(await mcp.call_tool(tool, {"project": PROJECT}))
+        rows = {d["doc_key"]: d for d in structured["result"]}
+        assert (rows["guide/banner"]["node"], rows["guide/banner"]["heading"]) == (
+            "entry",
+            "Домен «Пульт»",
+        )
+        assert (rows["guide/plain"]["node"], rows["guide/plain"]["heading"]) == (None, None)
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("kind", list(ContextTargetKind))
 @pytest.mark.parametrize("depth", [ContextDepth.L0, ContextDepth.L1, ContextDepth.L2])
 async def test_context_package_survives_mcp_and_rest(

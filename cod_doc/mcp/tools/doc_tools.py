@@ -28,6 +28,13 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 
+class DocListItem(DocPayload):
+    #: Раздел дерева (``doc_tree_get``); None — документ не разложен.
+    node: str | None
+    #: H1 из преамбулы; None — заголовок уже в ``title`` либо его нет.
+    heading: str | None
+
+
 class DocUpdatePayload(DocPayload):
     changes: dict[str, FieldChange]
     warnings: list[str]
@@ -178,20 +185,37 @@ class CtxSearchPayload(SearchResult):
 _REPLAY: TypeAdapter[DocPayload] = TypeAdapter(DocPayload)
 
 
+def _list_docs(project: str) -> list[DocListItem]:
+    from cod_doc.infra.db import transactional
+    from cod_doc.services import doc_service, doc_tree_service
+    from cod_doc.services.markdown_parse import first_h1
+
+    sf, _ = session_factory(project)
+    with transactional(sf) as session:
+        project_id = require_project_id(session, project)
+        docs = doc_service.list_for_project(session, project_id)
+        nodes = {n.row_id: n.node_key for n in doc_tree_service.list_nodes(session, project_id)}
+    return [
+        {
+            **doc_to_dict(d),
+            "node": nodes.get(d.node_id) if d.node_id is not None else None,
+            "heading": first_h1(d.preamble),
+        }
+        for d in docs
+    ]
+
+
 def register(mcp: FastMCP) -> None:
     """Register doc.* tools on the given FastMCP instance."""
 
     @mcp.tool(name="doc_list")
-    def doc_list(project: str) -> list[DocPayload]:
-        """List all documents for a project."""
-        from cod_doc.infra.db import transactional
-        from cod_doc.services import doc_service
+    def doc_list(project: str) -> list[DocListItem]:
+        """List all documents for a project.
 
-        sf, _ = session_factory(project)
-        with transactional(sf) as session:
-            project_id = require_project_id(session, project)
-            docs = doc_service.list_for_project(session, project_id)
-        return [doc_to_dict(d) for d in docs]
+        ``node`` is the tree section key (see `doc_tree_get`), null — unfiled.
+        ``heading`` is the H1 found in the body when it did not become ``title``.
+        """
+        return _list_docs(project)
 
     @mcp.tool(name="doc_get")
     def doc_get(
@@ -1150,21 +1174,14 @@ def register(mcp: FastMCP) -> None:
     # ------------------------------------------------------------------- #
 
     @mcp.tool(name="ctx_docs")
-    def ctx_docs(project: str) -> list[DocPayload]:
+    def ctx_docs(project: str) -> list[DocListItem]:
         """RFC 22 (SYM-006D): document listing for external context consumers.
 
         Thin alias of ``doc_list`` — same shape, same data. The RFC's
         ``--paths``/``--budget-tokens`` filtering is a CLI concern
         (``cod-doc ctx docs``); the MCP surface stays minimal.
         """
-        from cod_doc.infra.db import transactional
-        from cod_doc.services import doc_service
-
-        sf, _ = session_factory(project)
-        with transactional(sf) as session:
-            project_id = require_project_id(session, project)
-            docs = doc_service.list_for_project(session, project_id)
-        return [doc_to_dict(d) for d in docs]
+        return _list_docs(project)
 
     @mcp.tool(name="ctx_search")
     def ctx_search(

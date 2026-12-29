@@ -51,6 +51,29 @@ def slugify(text: str) -> str:
     return s or "section"
 
 
+def first_h1(text: str) -> str | None:
+    """Первый H1 текста вне блоков кода.
+
+    ``parse_markdown`` снимает H1 только с первой строки тела; заголовок после
+    баннера или пустой строки остаётся в преамбуле, а документ получает в
+    ``title`` имя файла.
+    """
+    in_fence = False
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            in_fence = not in_fence
+        # Не `_H1_LINE`: на длинной строке пробелов он кубический, а сюда текст
+        # приходит при каждом чтении списка документов.
+        elif (
+            not in_fence
+            and line[:1] == "#"
+            and line[1:2].isspace()
+            and (heading := line[1:].strip().rstrip("#").rstrip())
+        ):
+            return heading
+    return None
+
+
 def parse_markdown(raw: str) -> ParsedMarkdown:
     """Parse a markdown source into frontmatter + preamble + sections."""
     body = raw
