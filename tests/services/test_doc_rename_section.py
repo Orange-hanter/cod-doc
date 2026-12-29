@@ -140,6 +140,23 @@ def test_rename_rewrites_links_and_keeps_section(engine_with_schema) -> None:
         assert _broken_links(s, pid) == 0
 
 
+def test_rename_keeps_link_title(engine_with_schema) -> None:
+    """WUI-052: каскад якоря меняет адрес, подсказка ссылки остаётся."""
+    factory = make_session_factory(engine_with_schema)
+    with transactional(factory) as s:
+        pid, target = _seed(s)
+        _doc(s, pid, "arch/titled", [("refs", 'See [m](target.md#data-model "28.12 (new)").')])
+        docs.rename_section(
+            s,
+            project_id=pid,
+            document_id=target,
+            anchor="data-model",
+            heading="Storage",
+            author="t",
+        )
+        assert _body(s, pid, "arch/titled", "refs") == 'See [m](target.md#storage "28.12 (new)").'
+
+
 def test_explicit_anchor_keeps_links_untouched(engine_with_schema) -> None:
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as s:

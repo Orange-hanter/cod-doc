@@ -91,7 +91,8 @@ def _rewrite_markdown_relative_refs(
         new_target = path_map.get(target)
         if new_target is None:
             return m.group(0)
-        return f"[{label}]({_make_relative_href(new_target, source_dir, anchor)})"
+        new_href = _make_relative_href(new_target, source_dir, anchor)
+        return f"[{label}]({new_href}{m.group(3) or ''})"
 
     return _MD_LINK_RE.sub(_replace, body)
 

@@ -57,7 +57,7 @@ blocking: ["BIL-003 (adapter)", "BILL-G05 (legacy id, not a task)"]
 ## Navigation
 
 - [RU Adaptation](../ru-adaptation.md)
-- [Audit F-1](../audit.md#f-1)
+- [Audit F-1](../audit.md#f-1 "аудит (2026)")
 - [ЮKassa](https://yookassa.ru/)
 - [Missing](../nowhere.md)
 

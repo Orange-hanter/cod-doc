@@ -11,13 +11,21 @@ import re
 from urllib.parse import unquote
 
 from cod_doc.domain.entities import LinkKind
+from cod_doc.services.markdown_parse import LINK_TITLE_PATTERN
 
 from ._types import ParsedLink
 
 _FENCE_RE = re.compile(r"```[A-Za-z0-9_+\-]*\n.*?```", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _WIKI_RE = re.compile(r"\[\[([^\]\n]+)\]\]")
-_MD_LINK_RE = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)")
+# Группы: текст, адрес, подсказка (WUI-052). Подсказку каскады переименования
+# возвращают в ссылку как есть. Начало подсказки — только первая ` "`, а `++` не даёт
+# перебирать остальные: иначе строка из одних кавычек разбирается за квадрат.
+_MD_LINK_RE = re.compile(
+    r"\[([^\]\n]+)\]\("
+    rf"((?:(?![ \t]+\")[^)\n])++(?={LINK_TITLE_PATTERN}\))|[^)\n]++)"
+    rf"({LINK_TITLE_PATTERN})?\)"
+)
 _BARE_URL_RE = re.compile(r"https?://[^\s)\]]+")
 # Bare ADR references: ADR-007, ADR-1234, etc. (3+ digits).  The pattern
 # is unambiguous — does not collide with task ids (COD-NNN) or story ids

@@ -297,7 +297,7 @@ def test_rename_cascade_path_only_change_rewrites_markdown(engine_with_schema) -
 
 
 def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> None:
-    """Anchor part of a markdown-relative ref must be preserved across the rewrite."""
+    """Anchor and title of a markdown-relative ref must survive the rewrite."""
     factory = make_session_factory(engine_with_schema)
     with transactional(factory) as session:
         proj = _seed_project(session)
@@ -313,7 +313,7 @@ def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> 
             heading="I",
             level=2,
             position=0,
-            body="Jump to [step 2](../auth/spec.md#step-2).",
+            body='Jump to [step 2](../auth/spec.md#step-2) or [spec](../auth/spec.md "v1 (old)").',
             author="human:test",
         )
         links.resolve_section(session, saved_row_id(sec))
@@ -330,7 +330,9 @@ def test_rename_cascade_with_anchor_in_markdown_relative(engine_with_schema) -> 
         from cod_doc.infra.models import SectionModel
 
         body = session.get_one(SectionModel, sec.row_id).body
-        assert body == "Jump to [step 2](../auth/v2.md#step-2)."
+        assert body == (
+            'Jump to [step 2](../auth/v2.md#step-2) or [spec](../auth/v2.md "v1 (old)").'
+        )
 
 
 def test_rename_cascade_idempotent_on_repeat(engine_with_schema) -> None:
