@@ -17,7 +17,7 @@ cod-doc предоставляет 4 слоя доступа:
 | **MCP** | **LLM-клиенты** | **Copilot, Claude, агенты** |
 
 MCP (Model Context Protocol) — стандартный протокол для подключения LLM
-к внешним инструментам. cod-doc реализует MCP server с **241 инструментами**
+к внешним инструментам. cod-doc реализует MCP server с **242 инструментами**
 (точная цифра валидируется тестом `tests/test_mcp_integration_doc.py`),
 сгруппированных в 4 профиля.
 
@@ -87,8 +87,8 @@ coding-агента.
 ```bash
 cod-doc-mcp                              # agent (default) — 12 curator tools
 cod-doc-mcp --profile minimal            # 21 cold-start tools
-cod-doc-mcp --profile standard           # 237 CRUD tools (без legacy)
-cod-doc-mcp --profile full               # все 241 (включая legacy)
+cod-doc-mcp --profile standard           # 238 CRUD tools (без legacy)
+cod-doc-mcp --profile full               # все 242 (включая legacy)
 COD_DOC_PROFILE=full cod-doc-mcp         # через env
 # CLI equivalent (ADO-079): same catalog filter
 cod-doc mcp --profile standard
@@ -143,7 +143,7 @@ cod-doc mcp --profile standard
 
 | Демон | Адрес | Профиль | Тулов |
 |---|---|---|---|
-| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 237 |
+| `com.cod-doc.mcp` | `http://127.0.0.1:8801/mcp` | `standard` | 238 |
 | `com.cod-doc.mcp-agent` | `http://127.0.0.1:8802/mcp` | `agent` | 12 |
 
 Установка, апгрейд и управление — `deploy/launchd/cod-doc-services.sh`
@@ -382,7 +382,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 
 | Семейство | Кол-во | Назначение | Ключевые тулы |
 |-----------|-------:|------------|---------------|
-| **doc.\*** | 19 | DB-backed документы | `doc_list`, `doc_body`, `doc_create`, `doc_rename`, `doc_update`, `doc_add_section`, `doc_patch_section`, `doc_delete_section`, `doc_move_section`, `doc_rename_section`, `doc_delete`, `doc_export`, `doc_drift`, `doc_drift_all`, `doc_get`, `doc_section_get`, `doc_accept`, `doc_update_status`, `doc_backfill_projection` |
+| **doc.\*** | 20 | DB-backed документы | `doc_list`, `doc_body`, `doc_create`, `doc_rename`, `doc_update`, `doc_add_section`, `doc_patch_section`, `doc_delete_section`, `doc_move_section`, `doc_rename_section`, `doc_delete`, `doc_export`, `doc_drift`, `doc_drift_all`, `doc_get`, `doc_section_get`, `doc_accept`, `doc_update_status`, `doc_backfill_projection`, `doc_restore_titles` |
 | **task.\*** | 21 | DB-backed задачи (lifecycle). Корень `task_create` — один из трёх (COR-032): `plan_scope` + `section_letter`, `story_id` (модуль берётся у истории) или `module` (поддержка без истории); без плана задача ложится в план `stream`, в секцию модуля. `task_list(module=…)` — задачи этой секции, в строке задачи — `module_key`. В `task_create_many` план и секция обязательны. `task_next_ready` отдаёт готовую задачу с верха очереди работ, в порядке `roadmap_get`: блокер места выше идёт на этом месте, `critical` очередь не обгоняет, срочное поднимает `queue_move` (COR-043) | `task_create`, `task_create_many`, `task_set_estimate`, `task_get`, `task_list`, `task_next_ready`, `task_update_status`, `task_update`, `task_move_to_section`, `task_move_to_plan`, `task_complete`, `task_set_blocker`, `task_add_dependency`, `task_remove_dependency`, `task_find_duplicate`, `task_log_progress`, `task_clear_blocker`, `task_list_blocked`, `task_stale`, `task_summary`, `task_heartbeat_context` |
 | **task_doc.\*** | 5 | Артефакты, связанные с задачей | `task_doc_put`, `task_doc_get`, `task_doc_list`, `task_doc_revisions`, `task_doc_revert` |
 | **task_checkout / task_release** | 2 | Атомарный захват задачи (PCA-200) | `task_checkout`, `task_release` |
@@ -419,7 +419,7 @@ LLM может разобрать MASTER.md и выстроить карту п�
 | **roadmap.\* / timeline.\* (RFC 36)** | 2 | Дорожная карта: порядок работ всего проекта (в работе → место в очереди работ → секция → приоритет, блокер подтягивается к задаче, которую держит, в том числе из другого плана) и прогноз по недельной пропускной способности — вилка p50/p85 «когда очередь дойдёт до задачи», **не срок**. Ничего не пишет; цикл в графе — `ValueError` с циклами. Чьё место несёт задачу — `queue_item` строки. Порядок меняют `queue_move` и `plan_move`; в нём же готовую работу берут `task_next_ready` и `agent_pick`, и цикл их не останавливает — блокеры тогда не подтягиваются. `timeline_get` (COR-055) — факт рядом с прогнозом: по планам, а с `plan_scope` и по задачам — отрезки в статусе `in_progress` из журнала событий, закрытие, p50/p85, план из снимка прогноза и сдвиг в днях (COR-056), релизы, вехи; у цикла в графе есть факт и нет прогноза. Только профили standard/full | `roadmap_get`, `timeline_get` |
 | **queue.\* (COR-033)** | 2 | Единая очередь работ: истории (`ready`/`in_progress`/`in_review`), планы RFC с открытыми задачами и задачи поддержки (план `stream`, без истории) в одном порядке. `queue_list` отдаёт места и `transfer_hints` — задачи, которых ждёт история, стоящая раньше владельца; `queue_move` ставит место `before`/`after` другого (`story:US-014`) или на `position`: одна ревизия, событие `queue.moved`. Только профили standard/full; `queue_list` доступен reader'у | `queue_list`, `queue_move` |
 | **flow.\* (RFC 33)** | 1 | Метрики потока: `flow_metrics_rebuild` пересчитывает `task_metrics` закрытых задач — время в `in_progress` и `blocked` — из журнала переходов `activity_event` (FLW-003); дубли `task.status_changed` без `old_status` игнорируются, задачи старше журнала остаются без длительностей. Идемпотентно, `dry_run`; одно событие `metrics.rebuilt`. Только профили standard/full | `flow_metrics_rebuild` |
-| **ИТОГО** | **241** | | |
+| **ИТОГО** | **242** | | |
 
 Legacy-семейство дублирует часть DB-поверхности (например `add_task` ↔
 `task_create`, `list_tasks` ↔ `task_list`) и помечено `DEPRECATED` в

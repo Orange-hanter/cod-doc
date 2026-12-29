@@ -158,6 +158,7 @@ async def test_document_and_catalog_payloads_reach_client_unchanged(seeded: Any)
     assert (await _call("doc_get", {**args, "include_sections": True}))["sections"]
     await _call("doc_update_status", {**args, "status": "active"})
     await _call("doc_drift", {"project": PROJECT, "doc_key": "guide/intro"})
+    await _call("doc_restore_titles", {"project": PROJECT})
     await _call("doc_tree_get", {"project": PROJECT})
     await _call("doc_tree_init", {"project": PROJECT})
     await _call("doc_node_health_get", {"project": PROJECT})
@@ -173,7 +174,7 @@ async def test_doc_list_carries_tree_section_and_body_heading(seeded: Any) -> No
     preambles = {
         "guide/banner": "> Черновик\n\n```sh\n# не заголовок\n```\n\n# Домен «Пульт» ##\n\nТекст",
         "guide/plain": "Текст",
-        # Регулярка парсера на такой строке уходит в минуты.
+        # Прежняя регулярка парсера на такой строке уходила в минуты (DEBT-117).
         "guide/long": "# а" + " " * 20_000 + "б",
     }
     for key, preamble in preambles.items():

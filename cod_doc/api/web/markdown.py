@@ -44,6 +44,8 @@ from __future__ import annotations
 import re
 from html import escape as html_escape
 
+from cod_doc.services.markdown_parse import heading_line
+
 # ADO-112: одиночная строка из трёх и более `-`/`*`/`_`. Пробелы и табы
 # между маркерами допустимы, поэтому `- - -` тоже горизонтальная черта —
 # и именно поэтому ветка обязана стоять ВЫШЕ проверки буллита.
@@ -61,7 +63,6 @@ _LINK_TITLE = re.compile(
     r"(\]\([^)\s]+\s+&quot;)((?:(?!\]\()[^<]|<code>[^<]*</code>)*?)(?=&quot;\s*\))"
 )
 _LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;((?:(?!\]\()[^<])*?)&quot;\s*)?\)")
-_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _OL_ITEM = re.compile(r"^(\d+)[.)]\s+(.+)$")
 # GFM table delimiter cell: optional leading/trailing colon (alignment), 1+ dashes.
 _TABLE_DELIM_CELL = re.compile(r"^\s*:?-{3,}:?\s*$")
@@ -478,12 +479,11 @@ def render_markdown(text: str) -> str:
                 i += 1
                 continue
         # Heading? Slugify into id-attribute so anchor scroll works on TOC links.
-        m = _HEADING.match(line)
-        if m:
+        if heading := heading_line(line):
             flush_all()
-            level = len(m.group(1))
-            content = _render_inline(m.group(2))
-            slug = _slugify(m.group(2))
+            level, title = heading
+            content = _render_inline(title)
+            slug = _slugify(title)
             blocks.append(f'<h{level} id="{slug}">{content}</h{level}>')
             i += 1
             continue
@@ -575,9 +575,9 @@ def outline(text: str, *, levels: tuple[int, ...] = (2, 3)) -> list[tuple[str, s
     """
     items: list[tuple[str, str]] = []
     for line in _prose_lines(text or ""):
-        m = _HEADING.match(line)
-        if m and len(m.group(1)) in levels:
-            title = m.group(2)
+        heading = heading_line(line)
+        if heading and heading[0] in levels:
+            title = heading[1]
             items.append((_render_inline(_LEADING_NUMBER.sub("", title)), _slugify(title)))
     return items
 
@@ -605,7 +605,7 @@ def lead_paragraph(text: str, *, before_heading: bool = False) -> str:
             if para:
                 break
             continue
-        if _HEADING.match(line):
+        if heading_line(line):
             if para or before_heading:
                 break
             continue

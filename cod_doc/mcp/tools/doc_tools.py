@@ -35,6 +35,23 @@ class DocListItem(DocPayload):
     heading: str | None
 
 
+class RestoredTitlePayload(TypedDict):
+    doc_key: str
+    old: str
+    new: str
+
+
+class SkippedTitlePayload(TypedDict):
+    doc_key: str
+    reason: str
+
+
+class RestoreTitlesPayload(TypedDict):
+    restored: list[RestoredTitlePayload]
+    skipped: list[SkippedTitlePayload]
+    dry_run: bool
+
+
 class DocUpdatePayload(DocPayload):
     changes: dict[str, FieldChange]
     warnings: list[str]
@@ -1108,6 +1125,35 @@ def register(mcp: FastMCP) -> None:
                 {"doc_key": item.doc_key, "path": item.path, "action": item.action.value}
                 for item in report.items
             ],
+        }
+
+    @mcp.tool(name="doc_restore_titles")
+    def doc_restore_titles(
+        project: str, dry_run: bool = True, author: str = "mcp"
+    ) -> RestoreTitlesPayload:
+        """DEBT-116: replace titles that are just the file name with the body's H1.
+
+        Older imports missed an H1 that follows a banner or a blank line. Only
+        documents whose title is not written to the file are touched, so no
+        drift appears; ``last_updated`` stays. Default is a plan — pass
+        ``dry_run=False`` to write. ``skipped`` reasons: ``no_heading``,
+        ``title_in_file``.
+        """
+        from cod_doc.infra.db import transactional
+        from cod_doc.services import title_repair_service
+
+        sf, _ = session_factory(project)
+        with transactional(sf, commit=not dry_run) as session:
+            project_id = require_project_id(session, project)
+            result = title_repair_service.restore_titles(
+                session, project_id=project_id, author=author
+            )
+        return {
+            "restored": [
+                {"doc_key": r.doc_key, "old": r.old, "new": r.new} for r in result.restored
+            ],
+            "skipped": [{"doc_key": s.doc_key, "reason": s.reason} for s in result.skipped],
+            "dry_run": dry_run,
         }
 
     @mcp.tool(name="doc_drift")

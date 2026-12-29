@@ -20,8 +20,9 @@ import yaml
 from cod_doc.domain.json_types import YamlValue  # noqa: TC001 — поле dataclass
 
 _FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
-_H1_LINE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
-_H2_LINE = re.compile(r"^##\s+(.+?)\s*#*\s*$")
+_MAX_HEADING_LEVEL = 6
+#: Уровень, по которому тело режется на секции.
+H2 = 2
 _SLUG_BAD = re.compile(r"[^\w\-]+", re.UNICODE)
 
 #: Подсказка в `[текст](url "подсказка")` вместе с пробелом перед ней — кусок регулярки
@@ -49,6 +50,15 @@ class ParsedMarkdown:
     preamble: str = ""
     sections: list[ParsedSection] = field(default_factory=list)
 
+    @property
+    def heading(self) -> str | None:
+        """Заголовок документа, где бы он ни стоял до первой секции (DEBT-116).
+
+        ``title_h1`` отвечает на другой вопрос — снят ли H1 из тела: от него
+        зависит, вернёт ли его экспорт. H1 после баннера остаётся в преамбуле.
+        """
+        return self.title_h1 or first_h1(self.preamble)
+
 
 def slugify(text: str) -> str:
     s = text.strip().lower().replace(" ", "-")
@@ -56,26 +66,36 @@ def slugify(text: str) -> str:
     return s or "section"
 
 
+def heading_line(line: str) -> tuple[int, str] | None:
+    """Уровень и текст ATX-заголовка; None — строка не заголовок.
+
+    Без регулярки: ``\\s+(.+?)\\s*#*\\s*$`` на длинном ряде пробелов кубическая,
+    одна такая строка занимала процесс на минуты (DEBT-117). Закрывающие ``#``
+    снимаются только после пробела: в «Про C#» решётка — часть текста.
+    """
+    rest = line.lstrip("#")
+    level = len(line) - len(rest)
+    if not 1 <= level <= _MAX_HEADING_LEVEL or not rest[:1].isspace():
+        return None
+    text = rest.strip()
+    bare = text.rstrip("#")
+    if not bare or bare[-1].isspace():
+        text = bare.rstrip()
+    return (level, text) if text else None
+
+
 def first_h1(text: str) -> str | None:
     """Первый H1 текста вне блоков кода.
 
     ``parse_markdown`` снимает H1 только с первой строки тела; заголовок после
-    баннера или пустой строки остаётся в преамбуле, а документ получает в
-    ``title`` имя файла.
+    баннера или пустой строки остаётся в преамбуле.
     """
     in_fence = False
     for line in text.split("\n"):
         if line.startswith("```"):
             in_fence = not in_fence
-        # Не `_H1_LINE`: на длинной строке пробелов он кубический, а сюда текст
-        # приходит при каждом чтении списка документов.
-        elif (
-            not in_fence
-            and line[:1] == "#"
-            and line[1:2].isspace()
-            and (heading := line[1:].strip().rstrip("#").rstrip())
-        ):
-            return heading
+        elif not in_fence and (found := heading_line(line)) and found[0] == 1:
+            return found[1]
     return None
 
 
@@ -98,8 +118,8 @@ def parse_markdown(raw: str) -> ParsedMarkdown:
 
     # 2. Optional leading H1 — strip and remember
     lines = body.split("\n")
-    if lines and (m := _H1_LINE.match(lines[0])):
-        out.title_h1 = m.group(1).strip()
+    if (found := heading_line(lines[0])) and found[0] == 1:
+        out.title_h1 = found[1]
         lines = lines[1:]
         # Drop one blank separator line if any, for clean preamble.
         if lines and not lines[0].strip():
@@ -125,8 +145,8 @@ def parse_markdown(raw: str) -> ParsedMarkdown:
             else:
                 current_body.append(line)
             continue
-        if not in_fence and (m := _H2_LINE.match(line)):
-            heading = m.group(1).strip()
+        if not in_fence and (found := heading_line(line)) and found[0] == H2:
+            heading = found[1]
             anchor_base = slugify(heading)
             anchor = anchor_base
             i = 1

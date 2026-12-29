@@ -1092,6 +1092,7 @@ def update_metadata(
     reason: str | None = None,
     reindex: bool = True,
     allow_declassify: bool = False,
+    touch: bool = True,
 ) -> MetadataUpdate:
     """Change title / type / owner / sensitivity / preamble of an existing doc (DEBT-004).
 
@@ -1112,6 +1113,9 @@ def update_metadata(
     string the caller chooses; the surface does: the CLI, run by a human at a
     terminal, opts in, the MCP tool does not. Raising sensitivity is always
     allowed.
+
+    ``touch=False`` keeps ``last_updated``: it dates the content, and a bulk
+    repair of a derived field would make the whole corpus look fresh.
     """
     doc = _require_doc(session, document_id, project_id)
     if title is not None and not title.strip():
@@ -1170,7 +1174,8 @@ def update_metadata(
         )
     for field, change in changes.items():
         setattr(doc, field, change["to"])
-    doc.last_updated = datetime.now(UTC)
+    if touch:
+        doc.last_updated = datetime.now(UTC)
     session.flush()
 
     rev.write(

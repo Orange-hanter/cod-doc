@@ -9,7 +9,8 @@ Parsing scope (intentionally minimal — same philosophy as the renderer):
 - **YAML frontmatter** between leading `---\\n` … `\\n---\\n` markers, optional.
 - **H1 line** (`# title`) immediately after frontmatter — used as title fallback
   if frontmatter doesn't carry `title`. The H1 line itself is stripped (the doc
-  has its own title field).
+  has its own title field). An H1 further down the preamble (after a banner or
+  a blank line) names the document too, but stays in the body.
 - **Preamble** — everything up to the first `## ` heading.
 - **Sections** — each `## ` line starts a new section. Higher headings (`###`,
   `####`) are kept inside the current section's body. Anchors auto-derived from
@@ -301,7 +302,7 @@ def import_markdown(
     fm = _jsonable_frontmatter(parsed.frontmatter)
     warnings: list[CoercedField] = []
 
-    title = fm.get("title") or parsed.title_h1 or fallback_title or doc_key.rsplit("/", 1)[-1]
+    title = fm.get("title") or parsed.heading or fallback_title or doc_key.rsplit("/", 1)[-1]
     doc_type = _coerce_enum(
         DocumentType,
         fm.get("type"),
@@ -770,7 +771,7 @@ def _update_existing_document_metadata(
     ).scalar_one()
     fm = _jsonable_frontmatter(parsed.frontmatter)
 
-    title = fm.get("title") or parsed.title_h1 or fallback_title or model.title
+    title = fm.get("title") or parsed.heading or fallback_title or model.title
     model.title = str(title)
     model.type = _coerce_enum(
         DocumentType,
@@ -957,9 +958,7 @@ def _file_sha256(path: Path) -> str:
 def _quick_title(parsed: ParsedMarkdown, path: Path) -> str:
     if parsed.frontmatter.get("title"):
         return str(parsed.frontmatter["title"])
-    if parsed.title_h1:
-        return parsed.title_h1
-    return path.stem
+    return parsed.heading or path.stem
 
 
 def _manifest_status(doc: DocumentModel | None, sha: str) -> tuple[ManifestStatus, str]:
