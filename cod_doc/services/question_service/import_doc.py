@@ -52,6 +52,7 @@ from cod_doc.infra.models import (
     SectionModel,
 )
 from cod_doc.services import activity_service, doc_service, link_service
+from cod_doc.services.markdown_parse import LINK_TITLE_PATTERN
 
 from . import crud, links
 
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
     from cod_doc.domain.ids import ProjectId
 
 _TASK_ID = re.compile(r"\b([A-Z]{2,5}-\d{3}[A-Z]?)\b")
-_MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+_MD_LINK = re.compile(rf"\[([^\]]*)\]\(([^)\s]+)(?:{LINK_TITLE_PATTERN})?\)")
 _OPTION_HEADING = re.compile(r"^(?:option|вариант)\b", re.IGNORECASE)
 _REGISTRY_ITEM = re.compile(r"^### (OQ-\d+)\s+(.+?)\s*$", re.MULTILINE)
 _BLOCKS_LINE = re.compile(r"(?:блокирует|blocks)\s*:?\**\s*:?(.*)$", re.IGNORECASE)

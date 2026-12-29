@@ -64,7 +64,7 @@ def _with_anchor(raw: str, new_anchor: str) -> str:
     if m is None:
         return raw
     base = m.group(2).strip().partition("#")[0]
-    return f"[{m.group(1)}]({base}#{new_anchor})"
+    return f"[{m.group(1)}]({base}#{new_anchor}{m.group(3) or ''})"
 
 
 def anchor_cascade(

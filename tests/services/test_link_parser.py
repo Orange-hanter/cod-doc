@@ -7,6 +7,8 @@ parser-only failure isn't buried under the much larger DB suite.
 
 from __future__ import annotations
 
+import pytest
+
 from cod_doc.domain.entities import LinkKind
 from cod_doc.services import link_service as links
 
@@ -74,6 +76,37 @@ def test_parse_markdown_with_anchor() -> None:
     assert parsed[0].kind is LinkKind.SECTION
     assert parsed[0].target_doc_key == "modules/M1-auth/overview"
     assert parsed[0].anchor == "data-model"
+
+
+@pytest.mark.parametrize(
+    ("raw", "field", "target"),
+    [
+        ('[a](/p/x/adr/ADR-007 "28.12.2026")', "target_adr_id", "ADR-007"),
+        ('[a](/p/x/tasks/ADO-001 "t")', "target_task_id", "ADO-001"),
+        ('[a](guide.md "подсказка")', "target_doc_key", "guide"),
+        ('[a](guide.md "см. (раздел 2) и "цитата"")', "target_doc_key", "guide"),
+        ('[a](guide.md "ADR-009, https://example.com")', "target_doc_key", "guide"),
+        ('[a](src/auth.py#login "вход")', "target_symbol", "login"),
+        ("[a](Open Questions.md)", "target_doc_key", "Open Questions"),
+        ('[a](Open Questions.md "t")', "target_doc_key", "Open Questions"),
+    ],
+)
+def test_parse_markdown_title_is_not_part_of_target(raw: str, field: str, target: str) -> None:
+    """WUI-052: `[текст](url "подсказка")` — цель без подсказки, `raw` целиком."""
+    parsed = links.parse(f"См. {raw}.")
+    assert [p.raw for p in parsed] == [raw]
+    assert getattr(parsed[0], field) == target
+
+
+def test_parse_markdown_titles_on_one_line() -> None:
+    parsed = links.parse('[a](a.md "1"), [b](b.md#x "2"), [c](c.md)')
+    assert [(p.target_doc_key, p.anchor) for p in parsed] == [("a", None), ("b", "x"), ("c", None)]
+
+
+def test_parse_unclosed_title_does_not_swallow_next_link() -> None:
+    parsed = links.parse('[a](a.md "нет конца) и [b](b.md "2")')
+    assert parsed[-1].raw == '[b](b.md "2")'
+    assert parsed[-1].target_doc_key == "b"
 
 
 def test_parse_markdown_percent_encoded_path() -> None:
