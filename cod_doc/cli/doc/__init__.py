@@ -24,6 +24,7 @@ from . import (  # noqa: F401 — registration side-effects
     cmd_patch,
     cmd_rename,
     cmd_rename_section,
+    cmd_restore_titles,
     cmd_section,
     cmd_show,
     cmd_status,

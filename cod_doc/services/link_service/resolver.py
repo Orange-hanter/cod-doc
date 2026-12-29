@@ -31,7 +31,7 @@ from cod_doc.infra.models import (
 )
 from cod_doc.infra.repositories import LinkRepository
 from cod_doc.services import project_root
-from cod_doc.services.markdown_parse import slugify
+from cod_doc.services.markdown_parse import heading_line, slugify
 
 from ._section_helpers import _link_or_raise, _project_id_for_section, _section_or_raise
 from ._types import IncomingLink, ParsedLink, VerifyReport
@@ -47,7 +47,6 @@ _MD_LABEL_RE = re.compile(r"\[([^\]]+)\]")
 _LINE_FRAGMENT_RE = re.compile(r"^L(?P<start>\d+)(?:-L?(?P<end>\d+))?$")
 # Якоря внутри тела секции: подзаголовки ``###``…, HTML ``id``/``name``
 # (``<h4 id="t-r-product">``, ``<a name="x">``) и атрибут ``{#x}``.
-_BODY_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _BODY_HTML_ID_RE = re.compile(r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""")
 _BODY_ATTR_ID_RE = re.compile(r"\{#([^}\s]+)\}")
 _HEADING_ATTR_RE = re.compile(r"\s*\{#[^}]*\}\s*$")
@@ -280,8 +279,9 @@ def _body_anchors(session: Session, doc_row: int) -> frozenset[str]:
     for body in bodies:
         if not body:
             continue
-        for heading in _BODY_HEADING_RE.findall(body):
-            found.add(slugify(_HEADING_ATTR_RE.sub("", heading)))
+        for line in body.split("\n"):
+            if heading := heading_line(line):
+                found.add(slugify(_HEADING_ATTR_RE.sub("", heading[1])))
         found.update(_BODY_HTML_ID_RE.findall(body))
         found.update(_BODY_ATTR_ID_RE.findall(body))
     result = frozenset(found)

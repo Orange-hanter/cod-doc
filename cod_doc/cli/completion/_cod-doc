@@ -1668,6 +1668,7 @@ _cod-doc() {
         (patch)               _cod_doc_doc_patch && ret=0 ;;
         (rename)              _cod_doc_doc_rename && ret=0 ;;
         (rename-section)      _cod_doc_doc_rename_section && ret=0 ;;
+        (restore-titles)      _cod_doc_doc_restore_titles && ret=0 ;;
         (section)             _cod_doc_doc_section && ret=0 ;;
         (show)                _cod_doc_doc_show && ret=0 ;;
         (status)              _cod_doc_doc_status && ret=0 ;;
@@ -1698,6 +1699,7 @@ _cod-doc() {
     'patch:Replace the body of section ANCHOR in DOC_KEY.'
     'rename:Rename a document key (and optionally its path); cascades incoming…'
     'rename-section:Rename section ANCHOR of DOC_KEY; links to the old anchor are rewri…'
+    'restore-titles:Replace titles that are just the file name with the H1 from the bod…'
     'section:Тела секций документа по якорям — без чтения тела всего документа.'
     'show:Show document metadata (and optionally sections).'
     'status:Set STATUS on DOC_KEY — any lifecycle value, e.g. deprecated.'
@@ -1940,6 +1942,19 @@ _cod-doc() {
     '(- *)--help[Show this message and exit.]' \
     '1:doc-key:_cod_doc_docs' \
     '2:anchor:_cod_doc_doc_sections' && ret=0
+  return ret
+}
+
+(( $+functions[_cod_doc_doc_restore_titles] )) || _cod_doc_doc_restore_titles() {
+  local curcontext="$curcontext" ret=1
+  local -a line
+  typeset -A opt_args
+  _arguments -s -S \
+    '(-p --project)'{-p+,--project=}'[Project slug]:project:_cod_doc_projects' \
+    '(--apply)--apply[Write; default is a plan]' \
+    '(--author)--author=:author' \
+    '(--json)--json' \
+    '(- *)--help[Show this message and exit.]' && ret=0
   return ret
 }
 
