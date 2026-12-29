@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
+import pytest
+
 from cod_doc.api.web.markdown import render_markdown
 
 
@@ -77,6 +81,56 @@ class TestOrderedList:
         html = render_markdown(src)
         assert html.count("<ol>") == 1
         assert html.count("<p>") == 2
+
+
+class TestLinkTitle:
+    """WUI-051: `[текст](url "подсказка")` → `<a href title>`."""
+
+    def test_title_becomes_attribute(self) -> None:
+        html = render_markdown('[Q-385](/p/orakul/questions/Q-385 "28.12.2026")')
+        assert html == '<p><a href="/p/orakul/questions/Q-385" title="28.12.2026">Q-385</a></p>'
+
+    @pytest.mark.parametrize(
+        ("title", "attr"),
+        [
+            ('a "b" c', "a &quot;b&quot; c"),
+            ('" onclick="alert(1)', "&quot; onclick=&quot;alert(1)"),
+            ("<img src=x>", "&lt;img src=x&gt;"),
+            ("it's (так) & <b>", "it&#x27;s (так) &amp; &lt;b&gt;"),
+            # Разметка в подсказке остаётся текстом: тег внутри атрибута сбил бы разбор.
+            ("**a** *b*", "&#42;&#42;a&#42;&#42; &#42;b&#42;"),
+            ("код `x y`", "код x y"),
+            ("", ""),
+        ],
+    )
+    def test_title_is_escaped(self, title: str, attr: str) -> None:
+        assert render_markdown(f'[x](u "{title}")') == f'<p><a href="u" title="{attr}">x</a></p>'
+
+    def test_emphasis_does_not_cross_into_title(self) -> None:
+        html = render_markdown('*a [x](u "b* c") d*')
+        assert html == '<p><em>a <a href="u" title="b&#42; c">x</a> d</em></p>'
+
+    @pytest.mark.parametrize(
+        "url", ["javascript:alert`1`", "javascript:x", "data:text/html,x", "\x01javascript:x"]
+    )
+    def test_unsafe_scheme_with_title_is_text(self, url: str) -> None:
+        assert render_markdown(f'[click]({url} "t")') == "<p>click</p>"
+
+    def test_two_links_keep_their_titles(self) -> None:
+        html = render_markdown('[a](u "1"), [b](v "2") и [c](w)')
+        assert re.findall(r"<a [^>]*>", html) == [
+            '<a href="u" title="1">',
+            '<a href="v" title="2">',
+            '<a href="w">',
+        ]
+
+    def test_unclosed_title_does_not_swallow_next_link(self) -> None:
+        html = render_markdown('[a](u "нет конца) и [b](v "2")')
+        assert '<a href="v" title="2">b</a>' in html
+        assert 'href="u"' not in html
+
+    def test_link_with_title_in_code_stays_code(self) -> None:
+        assert "<a " not in render_markdown('`[a](u "t")`')
 
 
 # --------------------------------------------------------------------------- #
