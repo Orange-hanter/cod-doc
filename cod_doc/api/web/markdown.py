@@ -28,7 +28,7 @@ What we still DO NOT render: footnotes, images, nested lists, GFM task-lists,
 с сырым frontmatter (`pages/project.py`) блок срезает `strip_frontmatter`.
 
 Inline features (escaped first, then matched):
-- `code`, **bold**, *italic*, [text](url)
+- `code`, **bold**, *italic*, [text](url), [text](url "title")
 - Markdown-active chars inside backticks are entity-shielded so `*foo*`
   inside `\`code\`` doesn't become italics inside <code>.
 
@@ -55,7 +55,12 @@ _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.D
 _INLINE_CODE = re.compile(r"`([^`]+)`")
 _BOLD = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
-_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+# Подсказка ссылки ищется в уже экранированном тексте: её кавычки — `&quot;`. Кавычки
+# внутри допустимы, `](` — нет: незакрытая подсказка не должна съесть следующую ссылку.
+_LINK_TITLE = re.compile(
+    r"(\]\([^)\s]+\s+&quot;)((?:(?!\]\()[^<]|<code>[^<]*</code>)*?)(?=&quot;\s*\))"
+)
+_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;((?:(?!\]\()[^<])*?)&quot;\s*)?\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _OL_ITEM = re.compile(r"^(\d+)[.)]\s+(.+)$")
 # GFM table delimiter cell: optional leading/trailing colon (alignment), 1+ dashes.
@@ -80,6 +85,13 @@ def _shield_inline_code(match: re.Match[str]) -> str:
     for ch, entity in (("*", "&#42;"), ("[", "&#91;"), ("`", "&#96;")):
         content = content.replace(ch, entity)
     return f"<code>{content}</code>"
+
+
+def _shield_link_title(match: re.Match[str]) -> str:
+    """Подсказка ссылки — значение атрибута: тегов в ней быть не должно, поэтому
+    `<code>` снимается, а `*` прячется от проходов bold/italic."""
+    title = match.group(2).replace("<code>", "").replace("</code>", "")
+    return match.group(1) + title.replace("*", "&#42;")
 
 
 def strip_frontmatter(text: str) -> str:
@@ -214,8 +226,8 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _link(m: re.Match[str]) -> str:
-    """`[label](url)` → ссылка, если схема безопасна; иначе — только текст."""
-    label, url = m.group(1), m.group(2)
+    """`[label](url "title")` → ссылка, если схема безопасна; иначе — только текст."""
+    label, url, title = m.groups()
     # Текст уже экранирован: ``<`` здесь — тег от кода или выделения внутри адреса. В
     # атрибуте он сбил бы разбор на теги у ``ProseLinks`` и выпустил текст из кавычек.
     if _CONTROL_CHARS.search(url) or "<" in url:
@@ -223,7 +235,8 @@ def _link(m: re.Match[str]) -> str:
     scheme = _URL_SCHEME.match(url)
     if scheme and scheme.group(1).lower() not in _SAFE_LINK_SCHEMES:
         return label
-    return f'<a href="{url}">{label}</a>'
+    title_attr = "" if title is None else f' title="{title}"'
+    return f'<a href="{url}"{title_attr}>{label}</a>'
 
 
 def _render_inline(text: str) -> str:
@@ -231,6 +244,7 @@ def _render_inline(text: str) -> str:
     text = html_escape(text)
     # Code first, with content shielded — so * inside backticks isn't bolded.
     text = _INLINE_CODE.sub(_shield_inline_code, text)
+    text = _LINK_TITLE.sub(_shield_link_title, text)
     text = _BOLD.sub(r"<strong>\1</strong>", text)
     text = _ITALIC.sub(r"<em>\1</em>", text)
     return _LINK.sub(_link, text)

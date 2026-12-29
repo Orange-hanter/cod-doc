@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 #: Код с пробелом — команда, её переносят в терминал; одиночное слово копировать незачем.
 _COMMAND = re.compile(r"<code>([^<]*\s[^<]*)</code>")
-_EXTERNAL = re.compile(r'<a href="(https?://[^"]*)">')
+_EXTERNAL = re.compile(r'<a href="(https?://[^"]*)"( title="[^"]*")?>')
 
 
 def _command(m: re.Match[str]) -> str:
@@ -68,7 +68,9 @@ def scenario_html(
 
     def finish(rendered: str) -> str:
         # Внешняя страница — в новой вкладке: проход остаётся открытым на том же шаге.
-        return links.apply(_EXTERNAL.sub(r'<a href="\1" target="_blank" rel="noopener">', rendered))
+        return links.apply(
+            _EXTERNAL.sub(r'<a href="\1"\2 target="_blank" rel="noopener">', rendered)
+        )
 
     def to_do(rendered: str) -> str:
         return _COMMAND.sub(_command, finish(rendered))

@@ -270,7 +270,8 @@ def test_scenario_text_is_formatted_and_never_executed(web: Web) -> None:
         scenario_service.update(
             s,
             **at,
-            preconditions="Стенд: [задачи](https://stand.example/p/x/tasks)",
+            preconditions="Стенд: [задачи](https://stand.example/p/x/tasks), "
+            '[вход](https://stand.example/login "28.12.2026")',
             expected="- строка `todo`\n- совет `cod-doc task checkout`\n- <img src=x onerror=alert(1)>",
         )
         steps = ['Выполните `echo "a" <b>`', "Откройте US-002"]
@@ -279,6 +280,7 @@ def test_scenario_text_is_formatted_and_never_executed(web: Web) -> None:
     card = web.c.get("/p/demo/scenarios/SCN-002").text
     for page in (web.get("/US-001"), card):
         assert '<a href="https://stand.example/p/x/tasks" target="_blank"' in page
+        assert '<a href="https://stand.example/login" title="28.12.2026" target="_blank"' in page
         assert 'data-copy="echo &quot;a&quot; &lt;b&gt;"' in page
         assert "<li>строка <code>todo</code></li>" in page
         assert "<li>совет <code>cod-doc task checkout</code></li>" in page
