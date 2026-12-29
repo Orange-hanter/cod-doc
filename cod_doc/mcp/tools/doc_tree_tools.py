@@ -35,6 +35,8 @@ class NodePayload(TypedDict):
 
 
 class NodeStatPayload(NodePayload):
+    #: Ключ родителя: ``parent_id`` — row_id, а своего row_id раздел не отдаёт.
+    parent_key: str | None
     doc_count: int
     under_filled: bool
 
@@ -95,9 +97,11 @@ def _node_to_dict(node: DocNode) -> NodePayload:
     }
 
 
-def _stat_to_dict(stat: NodeStat) -> NodeStatPayload:
+def _stat_to_dict(stat: NodeStat, keys: dict[int | None, str]) -> NodeStatPayload:
+    parent = stat.node.parent_id
     return {
         **_node_to_dict(stat.node),
+        "parent_key": keys.get(parent) if parent is not None else None,
         "doc_count": stat.doc_count,
         "under_filled": stat.under_filled,
     }
@@ -121,8 +125,9 @@ def register(mcp: FastMCP) -> None:
             project_id = require_project_id(session, project)
             stats = tree.node_stats(session, project_id)
             unplaced = tree.unplaced_count(session, project_id)
+            keys = {s.node.row_id: s.node.node_key for s in stats}
             return {
-                "nodes": [_stat_to_dict(s) for s in stats],
+                "nodes": [_stat_to_dict(s, keys) for s in stats],
                 "unplaced": unplaced,
                 "seeded": bool(stats),
             }
